@@ -232,9 +232,9 @@ mod tests {
 
     thread_local! {
         static STORE: RefCell<HashMap<u32, u32>> = RefCell::new(HashMap::new());
-        static SAVED: RefCell<u32> = RefCell::new(0);
-        static OPEN: RefCell<i32> = RefCell::new(0);
-        static DENY_SAVE: RefCell<bool> = RefCell::new(false);
+        static SAVED: RefCell<u32> = const { RefCell::new(0) };
+        static OPEN: RefCell<i32> = const { RefCell::new(0) };
+        static DENY_SAVE: RefCell<bool> = const { RefCell::new(false) };
     }
 
     unsafe extern "C" fn ok() -> i32 {

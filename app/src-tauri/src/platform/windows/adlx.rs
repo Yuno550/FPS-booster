@@ -147,6 +147,8 @@ pub struct Gpu {
     obj: Owned,
     /// ADLX's id for it, as text for the backup file.
     pub id: String,
+    /// The card's name, kept for tests and future messages.
+    #[allow(dead_code)]
     pub name: String,
 }
 
@@ -480,7 +482,7 @@ mod tests {
         let mut t = base();
         t.extend([n, n, n, n]); // 3..6
         t.push(gpu_name as *const () as usize); // 7
-        t.extend(std::iter::repeat(n).take(10)); // 8..17
+        t.extend(std::iter::repeat_n(n, 10)); // 8..17
         t.push(gpu_id as *const () as usize); // 18
         *out = new_obj(leak_table(t), None);
         OK
