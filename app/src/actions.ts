@@ -103,6 +103,11 @@ export const actions: Record<string, (arg: string) => void> = {
       update((s) => { s.notice = { tone: 'bad', title: 'That needs to be a program name', lines: ['Type the game\'s .exe file name, like cs2.exe. Task Manager shows it: right-click the game > Open file location.'] }; });
       return;
     }
+    // Settings keep 30 profiles at most, so a 31st would vanish on restart.
+    if (s0.settings.profiles.length >= 30 && !s0.settings.profiles.some((p) => p.exe === exe)) {
+      update((s) => { s.notice = { tone: 'bad', title: 'That makes too many game profiles', lines: ['FrameForge keeps up to 30. Remove one you no longer play, then add this one.'] }; });
+      return;
+    }
     update((s) => {
       s.settings.profiles = [...s.settings.profiles.filter((p) => p.exe !== exe), { exe, preset: s.drafts.profilePreset, gameMode: false }];
       s.drafts.profileExe = '';

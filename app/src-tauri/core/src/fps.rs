@@ -25,7 +25,9 @@ fn split_row(line: &str) -> Vec<&str> {
 }
 
 /// Reads PresentMon's CSV. Frames from other programs (like Discord's
-/// overlay) are skipped when `game` is given.
+/// overlay) are skipped when `game` is given. A game can have more than one
+/// swap chain (a launcher window, a splash screen): only the one with the
+/// most frames counts, or the frame times would mix.
 pub fn parse_presentmon(csv: &str, game: &str) -> Result<FpsResult, String> {
     let mut lines = csv.lines().filter(|l| !l.trim().is_empty());
     let header = lines.next().ok_or("PresentMon wrote an empty file. Was the game open and showing frames?")?;
@@ -35,9 +37,10 @@ pub fn parse_presentmon(csv: &str, game: &str) -> Result<FpsResult, String> {
         .find_map(|name| cols.iter().position(|c| c.eq_ignore_ascii_case(name)))
         .ok_or("PresentMon's file has no frame time column. FrameForge needs PresentMon 2.")?;
     let app_col = cols.iter().position(|c| c.eq_ignore_ascii_case("Application"));
+    let chain_col = cols.iter().position(|c| c.eq_ignore_ascii_case("SwapChainAddress"));
     let game = game.to_lowercase();
 
-    let mut times: Vec<f64> = Vec::new();
+    let mut chains: Vec<(String, Vec<f64>)> = Vec::new();
     for line in lines {
         let row = split_row(line);
         if let (Some(i), false) = (app_col, game.is_empty()) {
@@ -48,10 +51,15 @@ pub fn parse_presentmon(csv: &str, game: &str) -> Result<FpsResult, String> {
         // Skip "NA" and silly values (a frame over 10 seconds is a pause, not a frame).
         if let Some(ms) = row.get(time_col).and_then(|v| v.parse::<f64>().ok()) {
             if ms > 0.0 && ms < 10_000.0 {
-                times.push(ms);
+                let chain = chain_col.and_then(|i| row.get(i)).unwrap_or(&"").to_string();
+                match chains.iter_mut().find(|(c, _)| *c == chain) {
+                    Some((_, t)) => t.push(ms),
+                    None => chains.push((chain, vec![ms])),
+                }
             }
         }
     }
+    let times = chains.into_iter().map(|(_, t)| t).max_by_key(|t| t.len()).unwrap_or_default();
     summarize(&times, &game)
 }
 
@@ -127,6 +135,20 @@ mod tests {
         assert!((r.avg_fps - 1000.0 * 1000.0 / 10_400.0).abs() < 0.01);
         assert!((r.low1_fps - 20.0).abs() < 0.01, "{}", r.low1_fps);
         assert!((r.low01_fps - 20.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn busiest_swap_chain_only() {
+        let mut s = String::from("Application,SwapChainAddress,MsBetweenPresents\n");
+        for _ in 0..300 {
+            s.push_str("game.exe,0xGAME,10\n");
+        }
+        for _ in 0..50 {
+            s.push_str("game.exe,0xMENU,100\n");
+        }
+        let r = parse_presentmon(&s, "game.exe").unwrap();
+        assert_eq!(r.frames, 300);
+        assert!((r.avg_fps - 100.0).abs() < 0.01);
     }
 
     #[test]

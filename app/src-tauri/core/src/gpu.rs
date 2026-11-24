@@ -741,7 +741,7 @@ fn built_in_in_game(p: &mut Plan, gpu: &GpuCaps) {
 }
 
 fn common_in_game(p: &mut Plan, gpu: &GpuCaps) {
-    if gpu.integrated || gpu.vendor == Vendor::Other {
+    if gpu.integrated && gpu.vendor != Vendor::Other {
         built_in_in_game(p, gpu);
     }
     let vsync = match (p.preset, gpu.vendor) {
@@ -813,7 +813,7 @@ pub struct PresetsInfo {
 /// The preset the scan suggests, and one sentence why.
 pub fn recommend(gpu: &GpuCaps, low_end: bool, display: Option<&DisplayReading>) -> (Preset, String) {
     let hz = display.map(|d| d.max_hz.max(d.current_hz)).unwrap_or(0);
-    if gpu.integrated || gpu.vendor == Vendor::Other {
+    if gpu.integrated && gpu.vendor != Vendor::Other {
         return (
             Preset::MaxFps,
             "Built-in graphics shares power and memory with the CPU, so every frame counts more than extra sharpness.".into(),
@@ -853,7 +853,7 @@ pub fn presets_info(r: &Readings, gpu_name: &str, low_end: bool) -> PresetsInfo 
         Vendor::Intel => "FrameForge can't change Intel Arc settings yet. The game settings below still help.".into(),
         Vendor::Other => "FrameForge didn't find a graphics card it can set up. The game settings below still help.".into(),
     };
-    let built_in = caps.integrated || caps.vendor == Vendor::Other;
+    let built_in = caps.integrated && caps.vendor != Vendor::Other;
 
     PresetsInfo {
         gpu: if gpu_name.is_empty() { "Unknown".into() } else { gpu_name.into() },

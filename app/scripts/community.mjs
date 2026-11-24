@@ -8,6 +8,7 @@ const dir = join('..', 'presets', 'community');
 const out = join('src', 'communityGuides.ts');
 const problems = [];
 const guides = [];
+const seen = new Map();
 
 const text = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max && !/[<>]|https?:/i.test(v);
 
@@ -18,6 +19,10 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith('.json') && !f.star
     g = JSON.parse(readFileSync(join(dir, file), 'utf8'));
   } catch (e) {
     bad(`isn't valid JSON (${e.message})`);
+    continue;
+  }
+  if (!g || typeof g !== 'object' || Array.isArray(g)) {
+    bad('should be one { ... } object, like _example.json');
     continue;
   }
   if (!/^[a-z0-9-]+\.json$/.test(file)) bad('file name should be lower case with dashes, like counter-strike-2.json');
@@ -32,11 +37,13 @@ for (const file of readdirSync(dir).filter((f) => f.endsWith('.json') && !f.star
   else g.settings.forEach((s, i) => {
     if (!s || !text(s.setting, 60) || !text(s.value, 60) || !text(s.why, 200)) bad(`settings item ${i + 1} needs short "setting", "value" and "why" text, with no links`);
   });
+  if (typeof g.exe === 'string' && seen.has(g.exe)) bad(`"exe" ${g.exe} already has a guide in ${seen.get(g.exe)}. Update that one instead.`);
+  else if (typeof g.exe === 'string') seen.set(g.exe, file);
   const extra = Object.keys(g).filter((k) => !['game', 'exe', 'author', 'updated', 'sources', 'settings'].includes(k));
   if (extra.length) bad(`unknown fields: ${extra.join(', ')}`);
   guides.push({
     game: g.game, exe: g.exe, author: g.author, updated: g.updated, sources: g.sources,
-    settings: (g.settings ?? []).map(({ setting, value, why }) => ({ setting, value, why })),
+    settings: (Array.isArray(g.settings) ? g.settings : []).map((s) => ({ setting: s?.setting, value: s?.value, why: s?.why })),
   });
 }
 

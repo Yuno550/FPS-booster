@@ -225,7 +225,7 @@ export interface AppState {
   /** Running as administrator. Some startup apps need it. */
   isAdmin: boolean;
   /** Applying fixes or undoing, so buttons can say "Applying...". */
-  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | null;
+  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'profile' | null;
   /** GPU presets from the last check. Null before the first one. */
   presets: PresetsInfo | null;
   /** Which preset card is open, so its full list shows. */

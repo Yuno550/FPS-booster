@@ -13,6 +13,8 @@ export interface ActiveProfile {
   exe: string;
   /** The preset that was on before the game started, or null for none. */
   presetBefore: string | null;
+  /** The preset this profile turned on, or null if it changed none. */
+  presetSet: string | null;
   /** True when the profile turned Game mode on (so it also turns it off). */
   turnedOnGameMode: boolean;
 }
@@ -37,7 +39,9 @@ export function decide(active: ActiveProfile | null, running: string[], profiles
 export function loadActive(): ActiveProfile | null {
   try {
     const a = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? 'null') as ActiveProfile | null;
-    return a && typeof a.exe === 'string' && normalizeExe(a.exe) === a.exe ? a : null;
+    if (!a || typeof a.exe !== 'string' || normalizeExe(a.exe) !== a.exe) return null;
+    // Older saves had no presetSet: treat it as "this profile set nothing".
+    return { exe: a.exe, presetBefore: a.presetBefore ?? null, presetSet: a.presetSet ?? null, turnedOnGameMode: a.turnedOnGameMode === true };
   } catch {
     return null;
   }
@@ -57,30 +61,65 @@ let checking = false;
 async function start(profile: GameProfile): Promise<void> {
   const s0 = getState();
   const card = s0.presets?.presets.find((p) => p.id === profile.preset);
-  const active: ActiveProfile = { exe: profile.exe, presetBefore: s0.presets?.applied ?? null, turnedOnGameMode: false };
-  const lines: string[] = [];
-  if (card && s0.presets?.canApply && s0.presets.applied !== profile.preset) {
-    const r = await backend.applyPreset(profile.preset);
-    if (r.applied.length > 0) update((s) => { if (s.presets) s.presets.applied = profile.preset; });
-    lines.push(r.problems.length === 0 ? `${card.name} is on.` : `${card.name} is partly on: ${r.problems.join(' ')}`);
-  }
-  if (profile.gameMode && !getState().gameMode && s0.settings.gameModePowerPlan) {
-    const r = await backend.gameMode(true);
-    active.turnedOnGameMode = r.on;
-    update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
-    if (r.on) lines.push('Game mode is on.');
-  }
+  const active: ActiveProfile = { exe: profile.exe, presetBefore: s0.presets?.applied ?? null, presetSet: null, turnedOnGameMode: false };
+  // Saved first, so a failed step below isn't retried every 5 seconds while
+  // the game runs, and whatever did change is still put back when it closes.
   saveActive(active);
-  update((s) => {
-    s.activeProfile = active.exe;
-    if (lines.length > 0) s.notice = { tone: 'good', title: `${profile.exe} started`, lines: [...lines, 'FrameForge puts things back when the game closes.'] };
-  });
+  update((s) => { s.activeProfile = active.exe; });
+  const lines: string[] = [];
+  let ok = true;
+  try {
+    if (card && s0.presets?.canApply && s0.presets.applied !== profile.preset) {
+      const r = await backend.applyPreset(profile.preset);
+      if (r.applied.length > 0) {
+        active.presetSet = profile.preset;
+        saveActive(active);
+        update((s) => { if (s.presets) s.presets.applied = profile.preset; });
+      }
+      ok = r.problems.length === 0;
+      lines.push(ok ? `${card.name} is on.` : `${card.name} is ${r.applied.length > 0 ? 'partly on' : 'not on'}: ${r.problems.join(' ')}`);
+    }
+    if (profile.gameMode && !getState().gameMode && s0.settings.gameModePowerPlan) {
+      const r = await backend.gameMode(true);
+      active.turnedOnGameMode = r.on;
+      saveActive(active);
+      update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
+      if (r.on) lines.push('Game mode is on.');
+    }
+  } catch (e) {
+    ok = false;
+    lines.push(errorText(e));
+  }
+  if (lines.length > 0) {
+    update((s) => {
+      s.notice = { tone: ok ? 'good' : 'bad', title: `${profile.exe} started`, lines: [...lines, 'FrameForge puts things back when the game closes.'] };
+    });
+  }
 }
 
 async function stop(active: ActiveProfile): Promise<void> {
   const lines: string[] = [];
+  let ok = true;
+  // Forget the profile first, so a failed step isn't retried every 5 seconds.
+  // Undo all in Settings still puts everything back.
+  saveActive(null);
+  try {
+    await putBack(active, lines);
+  } catch (e) {
+    ok = false;
+    lines.push(errorText(e), 'Use Undo all changes in Settings to put the rest back.');
+  }
+  update((s) => {
+    s.activeProfile = '';
+    if (lines.length > 0) s.notice = { tone: ok ? 'good' : 'bad', title: `${active.exe} closed`, lines };
+  });
+}
+
+async function putBack(active: ActiveProfile, lines: string[]): Promise<void> {
   const now = getState().presets?.applied ?? null;
-  if (now !== active.presetBefore) {
+  // Only put the preset back when it's still the one this profile turned on.
+  // If you picked another one while playing, that choice stays.
+  if (active.presetSet !== null && now === active.presetSet) {
     if (active.presetBefore) {
       const r = await backend.applyPreset(active.presetBefore);
       if (r.applied.length > 0) update((s) => { if (s.presets) s.presets.applied = active.presetBefore ?? undefined; });
@@ -96,11 +135,6 @@ async function stop(active: ActiveProfile): Promise<void> {
     update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
     lines.push('Game mode is off.');
   }
-  saveActive(null);
-  update((s) => {
-    s.activeProfile = '';
-    if (lines.length > 0) s.notice = { tone: 'good', title: `${active.exe} closed`, lines };
-  });
 }
 
 async function tick(): Promise<void> {
@@ -111,15 +145,20 @@ async function tick(): Promise<void> {
   if (checking || !s.real || s.busy || s.scan.phase === 'running' || !s.presets) return;
   if (s.settings.profiles.length === 0 && !active) return;
   checking = true;
+  let step: Step = null;
   try {
     const exes = [...new Set([...s.settings.profiles.map((p) => p.exe), ...(active ? [active.exe] : [])])];
-    const step = decide(active, await backend.runningGames(exes), s.settings.profiles);
-    if (step?.kind === 'start') await start(step.profile);
-    else if (step?.kind === 'stop' && active) await stop(active);
-  } catch (e) {
-    update((s2) => { s2.notice = { tone: 'bad', title: "A game profile didn't switch", lines: [errorText(e)] }; });
+    step = decide(active, await backend.runningGames(exes), s.settings.profiles);
+    if (!step || getState().busy) return;
+    // Lock the other buttons only while something changes.
+    update((s2) => { s2.busy = 'profile'; });
+    if (step.kind === 'start') await start(step.profile);
+    else if (active) await stop(active);
+  } catch {
+    /* the process list failed this time: try again in 5 seconds */
   } finally {
     checking = false;
+    if (step && getState().busy === 'profile') update((s2) => { s2.busy = null; });
   }
 }
 

@@ -84,6 +84,27 @@ pub fn is_dedicated(name: &str) -> bool {
     }
 }
 
+/// True for graphics built into the CPU that we recognise: Intel UHD, Iris,
+/// Arc on Core Ultra, AMD Radeon Graphics or 780M. Not "Microsoft Basic
+/// Display Adapter" (a missing driver) or a virtual screen from a streaming app.
+pub fn is_built_in(name: &str) -> bool {
+    let caps = detect(name);
+    caps.integrated && caps.vendor != Vendor::Other
+}
+
+/// The PC has no graphics card, only built-in graphics. False when the GPUs
+/// couldn't be read, or when one has no driver (it might be a card).
+pub fn only_built_in(gpus: &[GpuReading]) -> bool {
+    dedicated_gpu(gpus).is_none()
+        && gpus.iter().any(|g| is_built_in(&g.name))
+        && !gpus.iter().any(|g| g.name.contains("Basic Display") || g.name.contains("Basic Render"))
+}
+
+/// An all-in-one PC: the screen is built in, so there's no cable to move.
+pub fn is_all_in_one(reading: &DeviceReading) -> bool {
+    reading.chassis_types.contains(&13)
+}
+
 /// The separate graphics chip, if there is one.
 pub fn dedicated_gpu(gpus: &[GpuReading]) -> Option<&GpuReading> {
     gpus.iter().find(|g| is_dedicated(&g.name))
@@ -151,6 +172,17 @@ mod tests {
         ] {
             assert!(!is_dedicated(name), "{name}");
         }
+    }
+
+    #[test]
+    fn built_in_only() {
+        assert!(only_built_in(&[gpu("Intel(R) Iris(R) Xe Graphics")]));
+        assert!(only_built_in(&[gpu("Parsec Virtual Display Adapter"), gpu("AMD Radeon(TM) Graphics")]));
+        assert!(!only_built_in(&[gpu("Microsoft Basic Display Adapter")]), "missing driver, could be a card");
+        assert!(!only_built_in(&[gpu("Intel(R) UHD Graphics 770"), gpu("Microsoft Basic Display Adapter")]));
+        assert!(!only_built_in(&[gpu("Intel(R) UHD Graphics"), gpu("NVIDIA GeForce RTX 4060")]));
+        assert!(!only_built_in(&[]));
+        assert!(!is_built_in("Parsec Virtual Display Adapter"));
     }
 
     #[test]

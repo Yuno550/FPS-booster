@@ -92,9 +92,10 @@ fn live_stats() -> LiveStats {
 }
 
 /// Game profiles: which of these game programs are running now.
+/// On a background thread like the others, so the window never waits on it.
 #[tauri::command]
-fn running_games(exes: Vec<String>) -> Vec<String> {
-    platform::running_games(&exes)
+async fn running_games(exes: Vec<String>) -> Result<Vec<String>, String> {
+    in_background(move || Ok(platform::running_games(&exes))).await
 }
 
 /// Is PresentMon in the tools folder, and where is that folder?

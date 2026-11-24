@@ -7,16 +7,23 @@ import type { AppState } from './types.js';
 const statusWord = { good: 'OK', warn: 'Could be better', bad: 'Problem', info: 'Info' } as const;
 
 export function buildReport(s: AppState): string {
-  const hide = (text: string): string =>
-    s.pc.name && s.pc.name !== '…' ? text.split(s.pc.name).join('[PC name]') : text;
+  // Swap the PC name for a placeholder in text read from the PC. It only
+  // matches whole words, and the app's own labels (like "Gaming laptop")
+  // are left alone, so a PC called "Gaming" doesn't mangle them.
+  const name = s.pc.name?.trim() ?? '';
+  const hide = (text: string): string => {
+    if (name.length < 3 || name === '…') return text;
+    const safe = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return text.replace(new RegExp(`(^|[^\\w-])${safe}(?![\\w-])`, 'g'), '$1[PC name]');
+  };
   const lines = [
     `FrameForge ${APP_VERSION}${s.real ? '' : ' (preview, sample data)'}`,
     `PC type: ${s.pc.kind}`,
-    `Windows: ${s.pc.os}`,
-    `CPU: ${s.pc.cpu}`,
-    `GPU: ${s.pc.gpu}`,
-    `RAM: ${s.pc.ram}`,
-    `Storage: ${s.pc.storage}`,
+    `Windows: ${hide(s.pc.os)}`,
+    `CPU: ${hide(s.pc.cpu)}`,
+    `GPU: ${hide(s.pc.gpu)}`,
+    `RAM: ${hide(s.pc.ram)}`,
+    `Storage: ${hide(s.pc.storage)}`,
     `Run as administrator: ${s.isAdmin ? 'yes' : 'no'}`,
     `Score: ${s.lastScan.score}/100`,
   ];
@@ -25,7 +32,7 @@ export function buildReport(s: AppState): string {
   }
   lines.push('', 'Checks:');
   for (const c of s.scan.found) {
-    lines.push(`- ${c.area}: ${statusWord[c.status]}. ${c.detail}${c.penalty > 0 ? ` (-${c.penalty})` : ''}`);
+    lines.push(`- ${c.area}: ${statusWord[c.status]}. ${hide(c.detail)}${c.penalty > 0 ? ` (-${c.penalty})` : ''}`);
   }
-  return hide(lines.join('\n'));
+  return lines.join('\n');
 }

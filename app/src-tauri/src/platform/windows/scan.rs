@@ -130,7 +130,6 @@ fn temp_bytes() -> Result<Option<u64>, String> {
     Ok(safe_temp_root().map(|root| temp::old_files(&root, temp::default_cutoff()).iter().map(|(_, size)| size).sum()))
 }
 
-/// Runs one WMI reading, or passes on the error if WMI didn't open.
 /// Plugged in or on battery, and whether battery saver is on.
 /// None on a PC with no battery, or when Windows doesn't know.
 pub fn power_source() -> Option<frameforge_core::device::PowerSource> {
@@ -145,6 +144,7 @@ pub fn power_source() -> Option<frameforge_core::device::PowerSource> {
     })
 }
 
+/// Runs one WMI reading, or passes on the error if WMI didn't open.
 fn with_wmi<T>(wmi: &Result<WMIConnection, String>, read: impl FnOnce(&WMIConnection) -> Result<T, String>) -> Result<T, String> {
     match wmi {
         Ok(conn) => read(conn),

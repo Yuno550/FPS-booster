@@ -90,6 +90,7 @@ pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
             _ => {
                 let _ = child.kill();
+                let _ = child.wait();
                 return Err("PresentMon didn't finish in time, so the test was stopped.".into());
             }
         }

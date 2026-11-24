@@ -130,8 +130,9 @@ pub fn build_report(r: &Readings) -> ScanReport {
     let gpu_list: &[GpuReading] = r.gpus.as_deref().unwrap_or(&[]);
     let kind = device::kind(&r.device, gpu_list);
     let is_laptop = kind.is_portable();
-    // Only "built-in" when we could read the GPUs and none is a card.
-    let built_in = !gpu_list.is_empty() && device::dedicated_gpu(gpu_list).is_none();
+    // Only "built-in" when we could read the GPUs, none is a card, and none
+    // is missing its driver (that one might be a card).
+    let built_in = device::only_built_in(gpu_list);
     let low_end = (ram_gb > 0 && ram_gb < 12) || r.cores <= 4 || !device::is_dedicated(&gpu_name);
 
     // --- Power plan -----------------------------------------------------
@@ -374,9 +375,11 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     "RAM channels",
                     Status::Warn,
                     "One stick = single channel",
-                    10,
+                    // Laptops with RAM soldered on sometimes list it as one
+                    // stick, so the score counts it less there.
+                    if is_laptop { 5 } else { 10 },
                     if is_laptop {
-                        "Built-in graphics uses your RAM as video memory. If your laptop has a free slot, a second matching stick (dual channel) adds the most fps of any upgrade."
+                        "Built-in graphics uses your RAM as video memory. If your laptop has a free RAM slot (check its manual, some have the RAM soldered on), a second matching stick (dual channel) adds the most fps of any upgrade."
                     } else {
                         "Built-in graphics uses your RAM as video memory, so a second matching stick (dual channel) adds the most fps of any upgrade."
                     },
@@ -625,12 +628,14 @@ pub fn build_report(r: &Readings) -> ScanReport {
     // A desktop with a graphics card whose screen is plugged into the
     // motherboard: games either run on the built-in graphics or copy every
     // frame across, which costs a lot of fps.
+    // Only for a built-in chip we recognise: a virtual screen from a streaming
+    // app, or an all-in-one's own screen, has no cable to move.
     let screen_on_built_in = match (&card, kind, &r.displays) {
-        (Some(_), DeviceKind::Desktop, Ok(displays)) => displays
+        (Some(_), DeviceKind::Desktop, Ok(displays)) if !device::is_all_in_one(&r.device) => displays
             .iter()
             .find(|d| d.primary)
             .or(displays.first())
-            .filter(|d| !d.adapter.is_empty() && !device::is_dedicated(&d.adapter))
+            .filter(|d| device::is_built_in(&d.adapter))
             .map(|d| d.adapter.clone()),
         _ => None,
     };
@@ -1480,6 +1485,13 @@ mod tests {
         let rep = build_report(&r);
         assert!(rep.checks.iter().all(|c| c.area != "Screen cable"));
 
+        // A streaming app's virtual screen and an all-in-one: no cable to move.
+        r.displays = Ok(vec![screen("Parsec Virtual Display Adapter")]);
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Screen cable"));
+        r.device.chassis_types = vec![13];
+        r.displays = Ok(vec![screen("Intel(R) UHD Graphics 770")]);
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Screen cable"));
+
         // Laptops always route the screen through the built-in chip: no warning.
         r.device.chassis_types = vec![10];
         r.displays = Ok(vec![screen("Intel(R) UHD Graphics 770")]);
@@ -1539,7 +1551,10 @@ mod tests {
         assert!(rep.built_in_graphics);
         assert!(rep.looks_low_end);
         assert_eq!(check(&rep, "PC type").detail, "Laptop with built-in graphics (Intel(R) Iris(R) Xe Graphics)");
-        assert_eq!(check(&rep, "RAM channels").penalty, 10, "one stick hurts built-in graphics most, laptops too");
+        assert_eq!(check(&rep, "RAM channels").penalty, 5, "laptops may list soldered RAM as one stick");
+        r.device.chassis_types = vec![3];
+        assert_eq!(check(&build_report(&r), "RAM channels").penalty, 10, "one stick hurts built-in graphics most");
+        r.device.chassis_types = vec![9];
         assert!(has_fix(&rep, "built-in-games"));
         assert!(has_fix(&rep, "laptop-cool"));
         assert!(!has_fix(&rep, "laptop-gpu"));
@@ -1552,5 +1567,16 @@ mod tests {
         let rep = build_report(&r);
         assert!(!rep.built_in_graphics);
         assert!(!has_fix(&rep, "built-in-games"));
+
+        // No driver: it might be a graphics card, so no built-in advice.
+        r.gpus = Ok(vec![GpuReading {
+            name: "Microsoft Basic Display Adapter".into(),
+            driver_version: String::new(),
+            driver_date: None,
+        }]);
+        let rep = build_report(&r);
+        assert!(!rep.built_in_graphics);
+        assert!(!rep.presets.built_in);
+        assert_eq!(check(&rep, "GPU driver").status, Status::Bad);
     }
 }
