@@ -18,9 +18,8 @@ const SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
 
 /// Windows PowerShell by full path, so a planted powershell.exe elsewhere on
 /// PATH is never run.
-fn powershell() -> PathBuf {
-    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+pub(super) fn powershell() -> PathBuf {
+    super::sys::system32().join(r"WindowsPowerShell\v1.0\powershell.exe")
 }
 
 /// Makes the restore point. Ok holds a note for the person.

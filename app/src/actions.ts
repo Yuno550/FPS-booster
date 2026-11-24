@@ -38,7 +38,9 @@ export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
     .map((f) => f.title);
 }
 
-async function realScan(note: string, fixesApplied = 0): Promise<number | null> {
+/** `keepNotice`: the check runs after a change, so a failed check adds a line
+ * to the change's notice instead of hiding what the change did. */
+async function realScan(note: string, fixesApplied = 0, keepNotice = false): Promise<number | null> {
   if (getState().scan.phase === 'running') return null;
   const previous = getState().scan;
   update((s) => { s.scan = { phase: 'running', found: [] }; });
@@ -62,7 +64,8 @@ async function realScan(note: string, fixesApplied = 0): Promise<number | null> 
     // Put the last results back, so a failed check doesn't look like "all clear".
     update((s) => {
       s.scan = previous.phase === 'running' ? { phase: 'idle', found: [] } : previous;
-      s.notice = { tone: 'bad', title: "The check didn't finish", lines: [errorText(e)] };
+      if (keepNotice && s.notice) s.notice.lines.push(`The check afterwards didn't finish: ${errorText(e)}`);
+      else s.notice = { tone: 'bad', title: "The check didn't finish", lines: [errorText(e)] };
     });
     return null;
   }
@@ -252,7 +255,8 @@ export const actions: Record<string, (arg: string) => void> = {
     const turnOn = !s0.gameMode;
     if (turnOn && !s0.settings.gameModePowerPlan && !s0.settings.gameModeCalmApps) {
       // Nothing to switch: both things Game mode does are turned off in Settings.
-      update((s) => { s.gameMode = true; s.gameModeNote = 'On. The power plan and background apps are both off in Settings, so nothing changed.'; });
+      // It stays off, because nothing on the PC would show it as on.
+      update((s) => { s.gameModeNote = 'The power plan and background apps are both off in Settings, so Game mode has nothing to switch. Turn one on in Settings first.'; });
       return;
     }
     update((s) => { s.busy = 'gameMode'; });
@@ -312,7 +316,8 @@ export const actions: Record<string, (arg: string) => void> = {
         // The Windows side reads every change back, so "applied" only holds
         // fixes Windows really kept. Anything else is in "problems".
         const n = r.applied.length;
-        const failed = r.problems.length;
+        // Count fixes, not lines: one fix can add a line per startup app.
+        const failed = Math.max(0, picked.length - n);
         update((s) => {
           s.busy = null;
           s.notice = {
@@ -322,7 +327,7 @@ export const actions: Record<string, (arg: string) => void> = {
           };
         });
         // Check again so the score shows what changed.
-        const after = await realScan(n > 0 ? r.applied.join(', ') : 'Check after fixes', n);
+        const after = await realScan(n > 0 ? r.applied.join(', ') : 'Check after fixes', n, true);
         if (after !== null && n > 0) {
           update((s) => {
             s.notice?.lines.unshift(`Your score went from ${before} to ${after}.`);
@@ -344,7 +349,7 @@ export const actions: Record<string, (arg: string) => void> = {
   /** Puts back every setting FrameForge changed. Real app only. */
   undoAll() {
     const s0 = getState();
-    if (!s0.real || s0.busy) return;
+    if (!s0.real || s0.busy || s0.scan.phase === 'running') return;
     update((s) => { s.busy = 'undo'; s.notice = null; });
     backend
       .undo()
@@ -372,7 +377,7 @@ export const actions: Record<string, (arg: string) => void> = {
               s.gameModeNote = '';
             }
           });
-          await realScan('Undo', 0);
+          await realScan('Undo', 0, true);
         }
       })
       .catch((e) => update((s) => {
@@ -415,7 +420,7 @@ export const actions: Record<string, (arg: string) => void> = {
             lines: [...r.problems, ...r.notes],
           };
         });
-        await realScan(`${card.name} preset`, r.applied.length);
+        await realScan(`${card.name} preset`, r.applied.length, true);
       })
       .catch((e) => update((s) => {
         s.busy = null;
@@ -426,7 +431,7 @@ export const actions: Record<string, (arg: string) => void> = {
   /** Puts back the GPU settings and refresh rate from before any preset. */
   undoPreset() {
     const s0 = getState();
-    if (s0.busy) return;
+    if (s0.busy || s0.scan.phase === 'running') return;
     if (!s0.real) {
       update((s) => {
         if (s.presets) delete s.presets.applied;
@@ -448,7 +453,7 @@ export const actions: Record<string, (arg: string) => void> = {
             s.notice = { tone: 'bad', title: 'Some graphics settings still need putting back', lines: ['They stay in the backup, so Undo can try again:', ...r.left] };
           }
         });
-        if (!r.nothingToUndo) await realScan('Undo preset', 0);
+        if (!r.nothingToUndo) await realScan('Undo preset', 0, true);
       })
       .catch((e) => update((s) => {
         s.busy = null;

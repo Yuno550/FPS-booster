@@ -4,7 +4,7 @@
 //! game they name, then read the CSV it writes.
 
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -47,12 +47,31 @@ pub fn status() -> Result<PresentMonStatus, String> {
 pub fn open_folder() -> Result<(), String> {
     let dir = tools()?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't make the tools folder: {e}"))?;
-    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    Command::new(root.join("explorer.exe"))
+    Command::new(super::sys::windows_folder().join("explorer.exe"))
         .arg(&dir)
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("File Explorer didn't open: {e}"))
+}
+
+/// Checks Intel signed this PresentMon file before it runs. The tools folder
+/// is in your own profile, so any program you run could drop a file there,
+/// and the fps test often runs as administrator.
+pub(super) fn check_signed(exe: &Path) -> Result<(), String> {
+    // The path goes in through a variable, so no file name can change the command.
+    const CHECK: &str = "$s = Get-AuthenticodeSignature -LiteralPath $env:FRAMEFORGE_CHECK; \
+        $s.Status.ToString(); $s.SignerCertificate.Subject";
+    let out = Command::new(super::restore::powershell())
+        .args(["-NoProfile", "-NonInteractive", "-Command", CHECK])
+        .env("FRAMEFORGE_CHECK", exe)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Windows PowerShell didn't start to check PresentMon: {e}"))?;
+    if fps::signed_by_intel(&String::from_utf8_lossy(&out.stdout)) {
+        Ok(())
+    } else {
+        Err("This PresentMon file isn't signed by Intel, so FrameForge won't start it. Get PresentMon from Intel's GitHub page and put it in the tools folder again.".into())
+    }
 }
 
 pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
@@ -63,8 +82,10 @@ pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
     if !super::processes::running().iter().any(|r| r.eq_ignore_ascii_case(&game)) {
         return Err(format!("{game} isn't running. Start the game, get into a match or level, then run the test."));
     }
-    let csv = dir.join("fps-test.csv");
-    let _ = std::fs::remove_file(&csv);
+    check_signed(&exe)?;
+    // A new name each time, so nothing can be waiting at that path already.
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let csv = dir.join(format!("fps-test-{}-{stamp}.csv", std::process::id()));
     let secs = seconds.to_string();
     let mut child = Command::new(&exe)
         .args([

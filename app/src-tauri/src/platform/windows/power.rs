@@ -15,8 +15,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// powercfg by full path, so a planted powercfg.exe elsewhere on PATH or in
 /// the app's folder is never run.
 fn powercfg_exe() -> PathBuf {
-    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    root.join(r"System32\powercfg.exe")
+    super::sys::system32().join("powercfg.exe")
 }
 
 fn powercfg(args: &[&str]) -> Result<String, String> {

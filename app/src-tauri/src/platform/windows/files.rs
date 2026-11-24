@@ -81,6 +81,15 @@ pub fn save_game_mode_plan(plan: &PowerPlan) -> Result<(), String> {
     fs::write(&path, serde_json::to_string(plan).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
+/// Changes the plan Game mode goes back to, for a power fix or an Undo made
+/// while it is on.
+pub fn replace_game_mode_plan(plan: &PowerPlan) -> Result<(), String> {
+    let path = game_mode_path()?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, serde_json::to_string(plan).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &path).map_err(|e| e.to_string())
+}
+
 /// The saved plan, or None if Game mode never switched plans. The file stays
 /// until `clear_game_mode_plan`, so a failed switch back can be retried.
 pub fn read_game_mode_plan() -> Result<Option<PowerPlan>, String> {

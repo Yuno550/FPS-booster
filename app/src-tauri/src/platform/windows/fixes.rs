@@ -14,7 +14,7 @@
 //! "problems" with what didn't take. Undo checks the same way.
 
 use frameforge_core::backup::{Backup, RegData, UndoStep};
-use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, PowerPlan, UndoReport};
+use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, PowerPlan, PowerReading, UndoReport};
 use frameforge_core::parse::{self, split_reg_path, Hive};
 use frameforge_core::{rules, temp};
 
@@ -92,6 +92,19 @@ type FixResult = Result<Option<String>, String>;
 
 fn fix_power(backup: &mut Backup) -> FixResult {
     let now = power::read()?;
+    // While Game mode is on, the plan it goes back to is the one to fix, or
+    // turning Game mode off would undo this fix.
+    if let Some(saved) = files::read_game_mode_plan()? {
+        let after = PowerReading { plans: now.plans.clone(), active_guid: saved.guid.clone() };
+        let Some(target) = rules::power_target(&after) else {
+            return Ok(Some("Power plan was already set for speed.".into()));
+        };
+        if backup.record_power(&saved.guid, &saved.name) {
+            files::save_backup(backup)?;
+        }
+        files::replace_game_mode_plan(&target)?;
+        return Ok(Some(format!("Game mode is on, so {} stays on after you turn Game mode off.", target.name)));
+    }
     let Some(target) = rules::power_target(&now) else {
         return Ok(Some("Power plan was already set for speed.".into()));
     };
@@ -194,13 +207,16 @@ fn fix_startup(backup: &mut Backup, names: &[String], admin: bool, report: &mut 
             ));
             continue;
         }
-        reg::set_with_backup(
+        // One app Windows refuses doesn't stop the others.
+        match reg::set_with_backup(
             backup,
             &item.approved_key,
             &item.name,
             RegData::Binary(parse::startup_disabled_bytes(filetime)),
-        )?;
-        done += 1;
+        ) {
+            Ok(()) => done += 1,
+            Err(e) => report.problems.push(format!("{name}: {e}")),
+        }
     }
     if done == 0 {
         return Err("none of the picked apps could be turned off".into());
@@ -275,7 +291,7 @@ pub fn undo_all() -> Result<UndoReport, String> {
 pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
     let exe = frameforge_core::profiles::normalize_exe(exe).ok_or("that isn't a program name like game.exe")?;
     let path = processes::full_path(&exe).ok_or_else(|| format!("{exe} isn't running, or Windows won't say where it's installed"))?;
-    let windows_dir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()).to_lowercase();
+    let windows_dir = super::sys::windows_folder().to_string_lossy().trim_end_matches('\\').to_lowercase();
     if path.to_lowercase().starts_with(&format!("{windows_dir}\\")) {
         return Err(format!("{exe} is part of Windows, so FrameForge leaves it alone"));
     }
@@ -304,10 +320,24 @@ fn undo_backup_file() -> Result<UndoReport, String> {
 
     for step in backup.undo_steps() {
         let result = match &step {
-            UndoStep::PowerPlan { guid, label, .. } => power::set_active(&PowerPlan {
-                guid: guid.clone(),
-                name: label.clone(),
-            }),
+            UndoStep::PowerPlan { guid, label, .. } => {
+                let plan = PowerPlan { guid: guid.clone(), name: label.clone() };
+                // If Game mode is on, it goes back to this plan too, so
+                // turning it off doesn't bring the fix back.
+                power::set_active(&plan).and_then(|_| {
+                    if files::game_mode_saved() {
+                        files::replace_game_mode_plan(&plan)
+                    } else {
+                        Ok(())
+                    }
+                })
+            }
+            UndoStep::SetRegistry { path, .. } | UndoStep::DeleteRegistry { path, .. } if !parse::undo_may_write(path) => {
+                // Not a key FrameForge changes, so someone else put it in the
+                // file. Skip it and drop it from the backup.
+                report.left.push(format!("{}: not a setting FrameForge changes, so Undo skipped it", describe(&step)));
+                continue;
+            }
             UndoStep::SetRegistry { path, name, data, .. } => needs_admin_check(path, admin).and_then(|_| reg::restore(path, name, data)),
             UndoStep::DeleteRegistry { path, name, .. } => needs_admin_check(path, admin).and_then(|_| reg::delete(path, name)),
             UndoStep::Broken { reason, .. } => Err(reason.clone()),
@@ -391,19 +421,22 @@ pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>
     if !on {
         // Background apps first: they never depend on the plan.
         let calm_err = calm::stop().err();
-        let plan_note = match files::read_game_mode_plan()? {
+        // Switch first, then forget the plan, so a failed switch can be retried.
+        let plan = files::read_game_mode_plan().and_then(|saved| match saved {
             Some(plan) => {
-                // Switch first, then forget the plan, so a failed switch can be retried.
                 power::set_active(&plan)?;
                 files::clear_game_mode_plan()?;
-                format!("Back to {}.", plan.name)
+                Ok(format!("Back to {}.", plan.name))
             }
-            None => String::new(),
+            None => Ok(String::new()),
+        });
+        // Both problems are shown, so neither hides the other.
+        return match (plan, calm_err) {
+            (Ok(note), None) => Ok(GameModeReport { on: false, note }),
+            (Ok(_), Some(e)) => Err(format!("Game mode is off, but it {e}")),
+            (Err(p), None) => Err(p),
+            (Err(p), Some(e)) => Err(format!("{p} Also, it {e}")),
         };
-        if let Some(e) = calm_err {
-            return Err(format!("Game mode is off, but it {e}"));
-        }
-        return Ok(GameModeReport { on: false, note: plan_note });
     }
 
     let mut notes: Vec<String> = Vec::new();

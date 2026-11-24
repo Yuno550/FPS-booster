@@ -101,9 +101,28 @@ pub fn pick_presentmon(names: &[String]) -> Option<String> {
     found.last().map(|s| s.to_string())
 }
 
+/// Reads the two lines our PowerShell check prints: the signature status,
+/// then the signer. True only for a valid signature from Intel.
+pub fn signed_by_intel(out: &str) -> bool {
+    let mut lines = out.lines().map(str::trim);
+    let status = lines.next().unwrap_or("");
+    let signer = lines.next().unwrap_or("");
+    status == "Valid" && signer.split(',').any(|part| part.trim() == "O=Intel Corporation")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_intel_signed_presentmon_runs() {
+        assert!(signed_by_intel("Valid\r\nCN=Intel Corporation, O=Intel Corporation, L=Santa Clara, S=California, C=US\r\n"));
+        assert!(!signed_by_intel("NotSigned\r\n\r\n"));
+        assert!(!signed_by_intel("HashMismatch\nCN=Intel Corporation, O=Intel Corporation\n"), "changed after signing");
+        assert!(!signed_by_intel("Valid\nCN=Evil, O=Not Intel Corporation\n"));
+        assert!(!signed_by_intel("Valid\nCN=Intel Corporation, O=Intel Corporation Fake\n"));
+        assert!(!signed_by_intel(""));
+    }
 
     fn csv(rows: &[(&str, &str)]) -> String {
         let mut s = String::from("Application,ProcessID,SwapChainAddress,PresentRuntime,MsBetweenPresents,MsBetweenDisplayChange\n");
