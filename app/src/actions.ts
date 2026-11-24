@@ -266,9 +266,10 @@ export const actions: Record<string, (arg: string) => void> = {
   applyFixes() {
     const s0 = getState();
     if (!s0.real || s0.busy || s0.scan.phase === 'running') return;
-    const picked = s0.fixes.filter((f) => f.selected && !f.infoOnly);
+    const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.name) ?? [];
+    // "Startup apps" with every app unticked has nothing to do, so leave it out.
+    const picked = s0.fixes.filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0));
     if (picked.length === 0) return;
-    const startup = picked.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.name) ?? [];
     const before = s0.lastScan.score;
 
     update((s) => { s.busy = 'apply'; s.notice = null; });

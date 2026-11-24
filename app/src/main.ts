@@ -242,7 +242,9 @@ void connect().then((real) => {
   watchGames();
   actions.checkPresentMon('');
   const s = getState();
-  if (!s.welcome && s.settings.scanOnLaunch) actions.startScan('');
+  // Game profiles need the GPU presets that a check reads, so they also
+  // start one (a check only reads, it never changes anything).
+  if (!s.welcome && (s.settings.scanOnLaunch || s.settings.profiles.length > 0)) actions.startScan('');
 });
 
 /** Adds one reading to a series and keeps the last LIVE_POINTS. */

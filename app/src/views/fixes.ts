@@ -57,7 +57,9 @@ function group(s: AppState, id: string, title: string, note: string, fixes: Fix[
 }
 
 export function renderFixes(s: AppState): SafeHtml {
-  const picked = s.fixes.filter((f) => f.selected && !f.infoOnly);
+  // Same rule as applyFixes: "Startup apps" with no app ticked does nothing.
+  const noStartupApps = !s.fixes.find((f) => f.id === 'startup')?.apps?.some((a) => a.selected);
+  const picked = s.fixes.filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && noStartupApps));
   const gain = Math.min(100 - s.lastScan.score, picked.reduce((sum, f) => sum + f.gain, 0));
   const applying = s.busy === 'apply';
   const blocked = s.busy !== null || s.scan.phase === 'running';
