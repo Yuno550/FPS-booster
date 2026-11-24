@@ -166,6 +166,7 @@ export function initialState(): AppState {
     drafts: { profileExe: '', profilePreset: 'maxfps', fpsGame: '', fpsSeconds: 60 },
     activeProfile: '',
     openGuide: '',
+    settingsArea: 'general',
     presentMon: null,
     fpsRuns: [],
     fpsTest: 'idle',

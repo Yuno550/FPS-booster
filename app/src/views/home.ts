@@ -2,11 +2,10 @@
 // Top to bottom it answers: How is my PC? What should I do? Is it working?
 // Rule we follow (from Apple's design guide): one main button per screen,
 // show the problems first, hide the rest until asked.
-import { sparkline, Tone } from '../components/charts.js';
+import type { Tone } from '../components/charts.js';
 import { statusMark, toggle } from '../components/controls.js';
 import { scoreRing } from '../components/scoreRing.js';
 import { percentChange, scoreLabel, temp, timeAgo } from '../format.js';
-import { icon } from '../icons.js';
 import { sampleChecks } from '../mock.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Check } from '../types.js';
@@ -42,13 +41,16 @@ function stats(s: AppState): Stat[] {
   ];
 }
 
-function statCell(c: Stat): SafeHtml {
+/** A live number with a small bar, in the strip under the title. */
+function meter(c: Stat): SafeHtml {
+  const v = c.series.length ? c.series[c.series.length - 1] : 0;
+  const pct = Math.round(Math.max(0, Math.min(100, ((v - c.min) / ((c.max - c.min) || 1)) * 100)));
   return html`
-    <div class="stat">
-      <p class="stat-label">${c.label}</p>
-      <p class="stat-value"><span data-live="${c.key}">${c.value}</span><span class="stat-unit">${c.unit}</span></p>
-      <div class="spark" data-spark="${c.key}">${sparkline(c.series, c.min, c.max, c.tone, `spark-${c.key}`)}</div>
-    </div>`;
+    <span class="meter">
+      <span class="meter-label">${c.label}</span>
+      <span class="meter-bar" aria-hidden="true"><span class="meter-fill tone-${c.tone}" data-bar="${c.key}" data-w="${pct}"></span></span>
+      <span class="meter-value"><span data-live="${c.key}">${c.value}</span><span class="meter-unit">${c.unit}</span></span>
+    </span>`;
 }
 
 function checkRow(c: Check): SafeHtml {
@@ -62,74 +64,131 @@ function checkRow(c: Check): SafeHtml {
     </li>`;
 }
 
-function hero(s: AppState): SafeHtml {
+/** Title, one line under it, and the buttons on the right. Changes with the check. */
+function head(s: AppState): SafeHtml {
   const { phase, found } = s.scan;
   const score = s.lastScan.score;
 
   if (phase === 'idle') {
     return html`
-      <section class="hero">
-        <div class="hero-ring">${scoreRing(null)}</div>
-        <div class="hero-text">
+      <header class="page-head">
+        <div class="head-text">
           <h1>Let's check your PC</h1>
           <p class="lead">It takes a few seconds and only reads settings.</p>
-          <div class="actions">
-            <button class="btn btn-primary" data-action="startScan" data-key="home-scan">Check my PC</button>
-          </div>
         </div>
-      </section>`;
-  }
-
-  if (phase === 'running' && s.real) {
-    // The real check runs in one go on the Rust side, so there's no "4 of 14" to show.
-    return html`
-      <section class="hero" aria-live="polite">
-        <div class="hero-ring is-dim">${scoreRing(found.length ? score : null)}</div>
-        <div class="hero-text">
-          <h1>Checking your PC</h1>
-          <p class="lead">Reading power, graphics, memory, startup apps and storage.</p>
-          <div class="progress progress-busy" role="progressbar" aria-label="Checking your PC"><span></span></div>
-          <p class="hint">This only reads settings. Nothing on your PC changes.</p>
+        <div class="head-actions">
+          <button class="btn btn-primary" data-action="startScan" data-key="home-scan">Check my PC</button>
         </div>
-      </section>`;
+      </header>`;
   }
 
   if (phase === 'running') {
+    // The real check runs in one go on the Rust side, so there's no "4 of 14" to show.
     const total = sampleChecks.length;
     const current = sampleChecks[Math.min(found.length, total - 1)];
     const pct = Math.round((found.length / total) * 100);
     return html`
-      <section class="hero" aria-live="polite">
-        <div class="hero-ring is-dim">${scoreRing(score)}</div>
-        <div class="hero-text">
+      <header class="page-head" aria-live="polite">
+        <div class="head-text">
           <h1>Checking your PC</h1>
-          <p class="lead">Looking at ${current.area.toLowerCase()}. ${found.length} of ${total} done.</p>
-          <div class="progress" role="progressbar" aria-label="Check progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
-            <span data-w="${pct}"></span>
-          </div>
-          <p class="hint">This only reads settings. Nothing on your PC changes.</p>
+          <p class="lead">${s.real
+            ? 'Reading power, graphics, memory, startup apps and storage. Nothing on your PC changes.'
+            : `Looking at ${current.area.toLowerCase()}. ${found.length} of ${total} done. Nothing on your PC changes.`}</p>
+          ${s.real
+            ? html`<div class="progress progress-busy" role="progressbar" aria-label="Checking your PC"><span></span></div>`
+            : html`<div class="progress" role="progressbar" aria-label="Check progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span data-w="${pct}"></span></div>`}
         </div>
-      </section>`;
+      </header>`;
   }
 
   // Same list the Fixes screen picks for you, so the two screens agree.
   const recommended = s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly);
   const gain = Math.min(100 - score, recommended.reduce((sum, f) => sum + f.gain, 0));
   return html`
-    <section class="hero">
-      <div class="hero-ring">${scoreRing(score)}</div>
-      <div class="hero-text">
+    <header class="page-head">
+      <div class="head-text">
         <h1>${scoreLabel(score)}</h1>
         <p class="lead">${recommended.length > 0
           ? `${recommended.length} safe fixes could add about ${gain} points.`
           : 'Nothing left to fix right now.'}</p>
-        <div class="actions">
-          <button class="btn btn-primary" data-action="go" data-arg="fixes" data-key="home-fixes">See fixes</button>
-          <button class="btn" data-action="startScan" data-key="home-scan">Check again</button>
-        </div>
-        ${s.lastScan.date ? html`<p class="hint">Last checked ${timeAgo(s.lastScan.date)}</p>` : ''}
       </div>
+      <div class="head-actions">
+        <button class="btn" data-action="startScan" data-key="home-scan">Check again</button>
+        ${recommended.length > 0 ? html`<button class="btn btn-primary" data-action="go" data-arg="fixes" data-key="home-fixes">See fixes</button>` : ''}
+      </div>
+    </header>`;
+}
+
+/** One line of chips and live numbers under the title. */
+function strip(s: AppState, problems: Check[]): SafeHtml {
+  const chip = s.scan.phase !== 'done'
+    ? ''
+    : problems.length === 0
+      ? html`<span class="chip chip-good"><span class="dot" aria-hidden="true"></span>Nothing slowing you down</span>`
+      : html`<span class="chip chip-warn"><span class="dot" aria-hidden="true"></span>${problems.length} ${problems.length === 1 ? 'thing' : 'things'} to look at</span>`;
+  return html`
+    <section class="strip" aria-label="Right now">
+      ${chip}
+      ${stats(s).map(meter)}
     </section>`;
+}
+
+function scoreCard(s: AppState): SafeHtml {
+  const { phase } = s.scan;
+  const score = phase === 'idle' ? null : s.lastScan.score;
+  return html`
+    <article class="card score-card">
+      <p class="card-title">PC score</p>
+      <div class="card-ring ${phase === 'running' ? 'is-dim' : ''}">${scoreRing(score, 120)}</div>
+      <p class="card-foot hint">${phase === 'running'
+        ? 'This only reads settings.'
+        : s.lastScan.date ? `Last checked ${timeAgo(s.lastScan.date)}` : 'Not checked yet'}</p>
+    </article>`;
+}
+
+function gameModeCard(s: AppState): SafeHtml {
+  return html`
+    <article class="card">
+      <div class="card-top">
+        <p class="card-title" id="gm-label">Game mode</p>
+        ${toggle({ on: s.gameMode, label: 'Game mode', action: 'toggleGameMode', key: 'gm', disabled: s.busy === 'gameMode' })}
+      </div>
+      <p class="card-value">${s.gameMode ? 'On' : 'Off'}</p>
+      <p class="card-sub">${gameModeText(s)}</p>
+    </article>`;
+}
+
+/** GPU presets, saying which one is on or which we suggest. */
+function presetCard(s: AppState): SafeHtml {
+  const p = s.presets;
+  const name = (id: string | undefined) => p?.presets.find((c) => c.id === id)?.name;
+  const on = name(p?.applied);
+  const pick = name(p?.recommended);
+  return html`
+    <article class="card">
+      <p class="card-title">GPU preset</p>
+      <p class="card-value">${on ?? pick ?? 'Not picked'}</p>
+      <p class="card-sub">${!p
+        ? 'Check your PC first, so FrameForge knows your graphics card.'
+        : on ? `On for your ${p.gpu}` : pick ? `Suggested for your ${p.gpu}` : `Settings for your ${p.gpu}`}</p>
+      <div class="card-actions">
+        <button class="btn btn-small" data-action="go" data-arg="presets" data-key="home-presets">Open presets</button>
+      </div>
+    </article>`;
+}
+
+function resultsCard(s: AppState): SafeHtml {
+  const avg = (k: 'before' | 'after') => Math.round(s.games.reduce((sum, g) => sum + g[k].avg, 0) / s.games.length);
+  return html`
+    <article class="card">
+      <p class="card-title">Before and after</p>
+      <p class="card-value">${avg('before')} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only"> to </span> ${avg('after')} <span class="card-unit">fps</span>
+        <span class="delta">${percentChange(avg('before'), avg('after'))}</span></p>
+      <p class="card-sub">Average of ${s.games.length} games (sample numbers)</p>
+      <div class="card-actions">
+        <button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">See results</button>
+      </div>
+    </article>`;
 }
 
 function gameModeText(s: AppState): string {
@@ -145,93 +204,49 @@ function gameModeText(s: AppState): string {
     : 'Turn on before you play. Switches to the fastest power plan, and back when you turn it off.';
 }
 
-/** A link to GPU presets, saying which one is on or which we suggest. */
-function presetRow(s: AppState): SafeHtml {
-  const p = s.presets;
-  if (!p) return html``;
-  const name = (id: string | undefined) => p.presets.find((c) => c.id === id)?.name;
-  const on = name(p.applied);
-  const pick = name(p.recommended);
-  return html`
-    <li>
-      <button class="row row-link" data-action="go" data-arg="presets" data-key="home-presets">
-        <span class="row-text">
-          <span class="row-title">GPU preset</span>
-          <span class="row-sub">${on ? `${on} is on for your ${p.gpu}` : pick ? `${pick} suggested for your ${p.gpu}` : `Settings for your ${p.gpu}`}</span>
-        </span>
-        ${icon('chevron', 'chev')}
-      </button>
-    </li>`;
-}
-
 export function renderHome(s: AppState): SafeHtml {
   const found = s.scan.found;
   const problems = found.filter((c) => c.status === 'bad' || c.status === 'warn').sort((a, b) => b.penalty - a.penalty);
   const passed = found.filter((c) => !problems.includes(c));
-  const avg = (k: 'before' | 'after') => Math.round(s.games.reduce((sum, g) => sum + g[k].avg, 0) / s.games.length);
 
   return html`
-    ${hero(s)}
+    ${head(s)}
+    ${strip(s, problems)}
 
-    <section class="group" aria-labelledby="gm-label">
-      <ul class="list">
-        <li class="row">
-          <div class="row-text">
-            <p class="row-title" id="gm-label">Game mode</p>
-            <p class="row-sub">${gameModeText(s)}</p>
-          </div>
-          ${toggle({ on: s.gameMode, label: 'Game mode', action: 'toggleGameMode', key: 'gm', disabled: s.busy === 'gameMode' })}
-        </li>
-        ${presetRow(s)}
-      </ul>
-    </section>
-
-    <section class="group" aria-labelledby="now-title">
-      <h2 class="group-title" id="now-title">Right now</h2>
-      <div class="stats ${s.real ? 'stats-2' : ''}">${stats(s).map(statCell)}</div>
+    <section class="cards" aria-label="At a glance">
+      ${scoreCard(s)}
+      ${gameModeCard(s)}
+      ${presetCard(s)}
+      ${resultsCard(s)}
     </section>
 
     <section class="group" aria-labelledby="found-title">
-      <h2 class="group-title" id="found-title">What we found</h2>
+      <div class="group-head">
+        <h2 class="group-title" id="found-title">What we found</h2>
+        ${s.scan.phase === 'done' && passed.length > 0
+          ? html`<button class="link" data-action="toggleAllChecks" data-key="home-more" aria-expanded="${String(s.showAllChecks)}">
+              ${s.showAllChecks ? 'Hide the checks that passed' : `Show ${passed.length} checks that passed`}
+            </button>`
+          : ''}
+      </div>
       <ul class="list">
         ${problems.map(checkRow)}
         ${s.scan.phase === 'done' && problems.length === 0
           ? html`<li class="row"><div class="row-text"><p class="row-title">Nothing is slowing your games</p><p class="row-sub">Check again after big Windows updates.</p></div></li>`
           : ''}
+        ${s.scan.phase === 'idle'
+          ? html`<li class="row"><div class="row-text"><p class="row-title">Nothing checked yet</p><p class="row-sub">Press Check my PC. It only reads settings.</p></div></li>`
+          : ''}
         ${s.scan.phase === 'running'
           ? html`<li class="row row-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li>`
           : ''}
         ${s.showAllChecks ? passed.map(checkRow) : ''}
-        ${s.scan.phase === 'done' && passed.length > 0
-          ? html`
-            <li class="row row-more">
-              <button class="link" data-action="toggleAllChecks" data-key="home-more" aria-expanded="${String(s.showAllChecks)}">
-                ${s.showAllChecks ? 'Hide the checks that passed' : `Show ${passed.length} checks that passed`}
-              </button>
-            </li>`
-          : ''}
-      </ul>
-    </section>
-
-    <section class="group" aria-labelledby="ba-title">
-      <h2 class="group-title" id="ba-title">Before and after</h2>
-      <ul class="list">
-        <li>
-          <button class="row row-link" data-action="go" data-arg="results" data-key="home-results">
-            <span class="row-text">
-              <span class="row-title">${avg('before')} fps before, ${avg('after')} fps after</span>
-              <span class="row-sub">Average of ${s.games.length} games (sample numbers)</span>
-            </span>
-            <span class="delta">${percentChange(avg('before'), avg('after'))}</span>
-            ${icon('chevron', 'chev')}
-          </button>
-        </li>
       </ul>
     </section>`;
 }
 
 /**
- * Runs once a second. It only swaps the live numbers and sparklines instead
+ * Runs once a second. It only swaps the live numbers and bars instead
  * of redrawing the page, so focus and scroll stay put and nothing flickers.
  */
 export function tickHome(root: HTMLElement, s: AppState): void {
@@ -240,7 +255,8 @@ export function tickHome(root: HTMLElement, s: AppState): void {
     if (value) value.textContent = c.value;
     const unit = value?.nextElementSibling;
     if (unit) unit.textContent = c.unit;
-    const spark = root.querySelector(`[data-spark="${c.key}"]`);
-    if (spark) spark.innerHTML = sparkline(c.series, c.min, c.max, c.tone, `spark-${c.key}`).value;
+    const bar = root.querySelector<HTMLElement>(`[data-bar="${c.key}"]`);
+    const v = c.series.length ? c.series[c.series.length - 1] : 0;
+    if (bar) bar.style.width = `${Math.round(Math.max(0, Math.min(100, ((v - c.min) / ((c.max - c.min) || 1)) * 100)))}%`;
   }
 }

@@ -68,7 +68,7 @@ The app's text lives in `app/src/i18n/en.ts`. To add a language:
 
 Anything you leave out falls back to English.
 
-So far the sidebar, the welcome card and Settings read their text from `en.ts`. The other screens (`app/src/views/`) still have English written in them, and the scan's check text comes from the Rust rules in English. Moving one screen's text into `en.ts` with `t()` is a good first pull request.
+So far the top bar, the status bar, the welcome card and Settings read their text from `en.ts`. The other screens (`app/src/views/`) still have English written in them, and the scan's check text comes from the Rust rules in English. Moving one screen's text into `en.ts` with `t()` is a good first pull request.
 
 ## Community game guides
 

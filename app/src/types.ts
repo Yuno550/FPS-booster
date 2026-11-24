@@ -218,6 +218,9 @@ export interface LiveReading {
   ramTotalGb: number;
 }
 
+/** The parts of Settings, in the list on its left. */
+export type SettingsArea = 'general' | 'safety' | 'gameMode' | 'display' | 'sample' | 'pc';
+
 export interface AppState {
   route: Route;
   /** True when the real Rust side is connected (the Windows app). False = sample data. */
@@ -240,6 +243,8 @@ export interface AppState {
   activeProfile: string;
   /** Which community guide is open on the Presets screen. */
   openGuide: string;
+  /** Which part of Settings is showing ('general', 'safety', ...). */
+  settingsArea: SettingsArea;
   presentMon: PresentMonStatus | null;
   fpsRuns: FpsRun[];
   fpsTest: 'idle' | 'running';

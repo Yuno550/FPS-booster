@@ -123,7 +123,7 @@ FrameForge doesn't download anything, so the test uses [Intel PresentMon](https:
 app/
   public/            index.html, styles.css, logo (copied as-is)
   src/               TypeScript for the UI
-    main.ts          draws the sidebar + current screen, handles clicks
+    main.ts          draws the top bar, current screen and status bar, handles clicks
     actions.ts       what each button does (real path and sample path)
     backend.ts       the bridge to the Rust commands
     store.ts         the app's data in one place

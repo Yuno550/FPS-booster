@@ -67,35 +67,46 @@ export function renderFixes(s: AppState): SafeHtml {
   if (s.real && s.fixes.length === 0) {
     return html`
       <header class="page-head">
-        <h1>Fixes</h1>
-        <p class="lead">${s.scan.phase === 'running' ? 'Checking your PC. Fixes show up here when it finishes.' : 'Check your PC first. The fixes it needs show up here.'}</p>
-      </header>
-      ${s.scan.phase === 'running' ? '' : html`<button class="btn btn-primary" data-action="startScan" data-key="fixes-scan">Check my PC</button>`}`;
+        <div class="head-text">
+          <h1>Fixes</h1>
+          <p class="lead">${s.scan.phase === 'running' ? 'Checking your PC. Fixes show up here when it finishes.' : 'Check your PC first. The fixes it needs show up here.'}</p>
+        </div>
+        ${s.scan.phase === 'running' ? '' : html`<div class="head-actions"><button class="btn btn-primary" data-action="startScan" data-key="fixes-scan">Check my PC</button></div>`}
+      </header>`;
   }
 
   return html`
     <header class="page-head">
-      <h1>Fixes</h1>
-      <p class="lead">Turn on the ones you want. We picked the safe ones for you.</p>
+      <div class="head-text">
+        <h1>Fixes</h1>
+        <p class="lead">Turn on the ones you want. We picked the safe ones for you.</p>
+      </div>
     </header>
 
-    ${group(s, 'g-rec', 'Recommended', 'Safe, and each one can be undone.', s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly))}
-    ${group(s, 'g-opt', 'Optional', 'Worth a look. Read what each one does first.', s.fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly))}
-    ${group(s, 'g-diy', 'Do it yourself', 'We explain these. You make the change, so nothing happens without you.', s.fixes.filter((f) => f.infoOnly))}
+    <div class="split">
+      <div class="split-main">
+        ${group(s, 'g-rec', 'Recommended', 'Safe, and each one can be undone.', s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly))}
+        ${group(s, 'g-opt', 'Optional', 'Worth a look. Read what each one does first.', s.fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly))}
+        ${group(s, 'g-diy', 'Do it yourself', 'We explain these. You make the change, so nothing happens without you.', s.fixes.filter((f) => f.infoOnly))}
+      </div>
 
-    <div class="apply-bar">
-      ${picked.length === 0
-        ? html`<p class="hint">Turn on a fix above to apply it.</p>`
-        : html`
-          <div>
-            <p class="apply-count">${picked.length} ${picked.length === 1 ? 'fix' : 'fixes'} selected · about +${gain} points</p>
-            <p class="hint" id="apply-note">${s.real
-              ? 'Your current settings are saved first, so Undo in Settings can put them back.'
-              : 'Preview only. Nothing changes on your PC yet.'}</p>
-          </div>
-          ${s.real
-            ? html`<button class="btn btn-primary" data-action="applyFixes" aria-describedby="apply-note" data-key="apply"
-                ${blocked ? html`aria-disabled="true"` : ''}>${applying ? 'Applying…' : `Apply ${picked.length === 1 ? 'fix' : 'fixes'}`}</button>`
-            : html`<button class="btn btn-primary" aria-disabled="true" aria-describedby="apply-note" data-key="apply">Apply ${picked.length === 1 ? 'fix' : 'fixes'}</button>`}`}
+      <aside class="split-side" aria-labelledby="plan-title">
+        <div class="side-card">
+          <p class="card-title" id="plan-title">Your plan</p>
+          ${picked.length === 0
+            ? html`<p class="card-value">Nothing picked</p><p class="card-sub">Turn on a fix to apply it.</p>`
+            : html`
+              <p class="card-value">${picked.length} ${picked.length === 1 ? 'fix' : 'fixes'}</p>
+              <p class="card-sub">About +${gain} points</p>
+              <ul class="plan-list">${picked.map((f) => html`<li>${f.title}</li>`)}</ul>
+              ${s.real
+                ? html`<button class="btn btn-primary btn-block" data-action="applyFixes" aria-describedby="apply-note" data-key="apply"
+                    ${blocked ? html`aria-disabled="true"` : ''}>${applying ? 'Applying…' : `Apply ${picked.length === 1 ? 'fix' : 'fixes'}`}</button>`
+                : html`<button class="btn btn-primary btn-block" aria-disabled="true" aria-describedby="apply-note" data-key="apply">Apply ${picked.length === 1 ? 'fix' : 'fixes'}</button>`}
+              <p class="hint" id="apply-note">${s.real
+                ? 'Your current settings are saved first, so Undo in Settings can put them back.'
+                : 'Preview only. Nothing changes on your PC yet.'}</p>`}
+        </div>
+      </aside>
     </div>`;
 }
