@@ -1,7 +1,7 @@
 // Everything a click can do. main.ts finds the button's data-action and
 // calls the function with the same name here.
 import { sampleChecks, scoreFrom } from './mock.js';
-import { saveSettings, update } from './store.js';
+import { saveSettings, saveWelcomed, update } from './store.js';
 import type { Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'results', 'settings'];
@@ -12,6 +12,13 @@ export const actions: Record<string, (arg: string) => void> = {
   go(arg) {
     // Only accept routes we know, so a bad value can't break the page.
     if (routes.includes(arg as Route)) update((s) => { s.route = arg as Route; });
+  },
+
+  /** Closes the first-run welcome. "scan" also starts the first check. */
+  dismissWelcome(arg) {
+    update((s) => { s.welcome = false; s.route = 'home'; });
+    saveWelcomed();
+    if (arg === 'scan') actions.startScan('');
   },
 
   toggleGameMode() {

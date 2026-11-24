@@ -6,8 +6,14 @@ import { initialState } from './mock.js';
 import type { AppState, Settings } from './types.js';
 
 const SETTINGS_KEY = 'frameforge.settings';
+const WELCOME_KEY = 'frameforge.welcomed';
 const state: AppState = initialState();
 loadSettings();
+try {
+  if (localStorage.getItem(WELCOME_KEY) === '1') state.welcome = false;
+} catch {
+  /* storage blocked: show the welcome again, no harm done */
+}
 
 const listeners = new Set<() => void>();
 
@@ -41,5 +47,13 @@ export function saveSettings(): void {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
   } catch {
     /* not fatal: settings just won't be remembered */
+  }
+}
+
+export function saveWelcomed(): void {
+  try {
+    localStorage.setItem(WELCOME_KEY, '1');
+  } catch {
+    /* not fatal */
   }
 }

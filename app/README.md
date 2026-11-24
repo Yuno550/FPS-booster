@@ -6,7 +6,7 @@ The desktop app for the FPS booster. **This version is the look and layout only.
 
 ## Screens
 
-Four screens, so there's never much to hunt for.
+Four screens, so there's never much to hunt for. The first time the app opens, a welcome card explains it in one sentence with a single **Check my PC** button.
 
 | Screen | What it shows |
 | --- | --- |
@@ -23,6 +23,8 @@ Based on three references:
 - **Linear and Raycast:** near-black neutral background, thin hairline borders, gray secondary text, no glow or gradients.
 
 Your colors only appear where they mean something: blue (`#3FB8F2`, a lighter shade of Electric Blue `#0297DE` so it's readable on dark) for the main button, switches and good news; Cantaloupe Orange `#FC734D` for "could be better"; Hot Pink for "slowing games". The score ring turns blue, orange or pink depending on the score.
+
+Spacing uses a 4px grid and text uses six sizes (12, 13, 15, 20, 30, 48), all set as variables at the top of `public/styles.css`. Motion is small and quick: the score counts up, screens fade in, buttons and switches react to presses. All of it turns off with **Reduce motion** or the Windows animation setting.
 
 ## Run it
 

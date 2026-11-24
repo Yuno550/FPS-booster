@@ -48,7 +48,7 @@ export const sampleFixes: Fix[] = [
   { id: 'gamemode', title: 'Turn on Game Mode', why: 'Windows gives your game priority and pauses update installs while you play.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
   { id: 'dvr', title: 'Turn off Xbox Game Bar capture', why: 'Stops background recording. Win+Alt+R recording stops working until you undo.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
   { id: 'vfx', title: 'Visual effects: best performance', why: 'Turns off window animations and shadows. Sign out and back in to see it.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 3, selected: true },
-  { id: 'transparency', title: 'Turn off transparency effects', why: 'Makes the taskbar and menus solid. Saves a little GPU work.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
+  { id: 'transparency', title: 'Turn off transparency effects', why: 'Makes the taskbar and menus solid. Saves a little GPU work.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: true },
   { id: 'startup', title: 'Choose startup apps to disable (6 found)', why: 'Fewer apps in the background means more CPU and RAM for games. You pick each one.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: false },
   { id: 'bgapps', title: 'Stop Store apps running in the background', why: 'Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
   { id: 'temp', title: 'Clean 1,840 MB of old temp files', why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
@@ -124,6 +124,7 @@ export function nextLive(live: LiveStats, gameMode: boolean): void {
 export function initialState(): AppState {
   return {
     route: 'home',
+    welcome: true,
     gameMode: false,
     pc: {
       name: 'DESKTOP-SAMPLE',

@@ -46,7 +46,7 @@ export function frameTimeChart(before: number[], after: number[]): SafeHtml {
       <text x="4" y="${Math.max(12, y - 4)}" class="chart-label">${Math.round(f * max)} ms</text>`;
   });
   return html`
-    <svg class="frame-chart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img"
+    <svg class="frame-chart" viewBox="0 0 ${w} ${h}" role="img"
       aria-label="Frame time before and after. The after line is lower and has fewer spikes.">
       ${gridLines}
       <polyline points="${toPoints(before, w, h, 0, max)}" class="line-before" fill="none" vector-effect="non-scaling-stroke"/>

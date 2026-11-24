@@ -44,20 +44,80 @@ function shell(s: AppState): SafeHtml {
               <button class="nav-item ${r === s.route ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
                 ${r === s.route ? html`aria-current="page"` : ''}>
                 ${icon(screens[r].icon)}<span>${screens[r].label}</span>
-                ${r === 'fixes' && picked > 0 ? html`<span class="nav-count" aria-label="${`${picked} selected`}">${picked}</span>` : ''}
+                ${r === 'fixes' && picked > 0 ? html`<span class="nav-count">${picked}<span class="sr-only"> selected</span></span>` : ''}
               </button>
             </li>`)}
         </ul>
       </nav>
-      <p class="sidebar-foot">Sample data · v0.1.0</p>
+      <div class="sidebar-foot">
+        ${s.gameMode ? html`<p class="gm-on"><span class="dot" aria-hidden="true"></span>Game mode on</p>` : ''}
+        <p>Sample data · v0.1.0</p>
+      </div>
     </aside>
     <main class="main" id="content" tabindex="-1">
       <div class="page">${screens[s.route].render(s)}</div>
     </main>`;
 }
 
+/**
+ * First-run screen: one sentence about what the app does and one button.
+ * The rest of the app is "inert" behind it, so Tab can't wander off.
+ */
+function welcome(): SafeHtml {
+  return html`
+    <div class="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-text">
+      <div class="welcome-card">
+        <img src="assets/logo.svg" alt="" width="56" height="56"/>
+        <h1 id="welcome-title">Welcome to ${APP_NAME}</h1>
+        <p class="lead" id="welcome-text">It finds the Windows settings that slow down your games and fixes them, only with your OK.</p>
+        <ul class="welcome-points">
+          <li>${icon('scan')}<span>Checking only reads settings. Nothing changes.</span></li>
+          <li>${icon('undo')}<span>Every fix can be undone, unless it clearly says otherwise.</span></li>
+          <li>${icon('shield')}<span>Never touches BIOS, drivers or Windows security.</span></li>
+        </ul>
+        <button class="btn btn-primary btn-large" data-action="dismissWelcome" data-arg="scan" data-key="welcome-start">Check my PC</button>
+        <button class="link" data-action="dismissWelcome" data-key="welcome-skip">Skip for now</button>
+      </div>
+    </div>`;
+}
+
+function frame(s: AppState): SafeHtml {
+  if (!s.welcome) return shell(s);
+  return html`<div class="frame-behind" inert>${shell(s)}</div>${welcome()}`;
+}
+
+const reducedMotion = () =>
+  getState().settings.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Fills the score ring and counts the number up from 0, about 0.8 seconds. */
+function animateScore(root: HTMLElement): void {
+  if (reducedMotion()) return;
+  const ring = root.querySelector<HTMLElement>('.hero .score-ring');
+  const arc = ring?.querySelector<SVGCircleElement>('.ring-arc');
+  const num = ring?.querySelector<HTMLElement>('.score-number');
+  if (!ring || !arc || !num) return;
+  const target = Number(num.textContent);
+  const dash = arc.getAttribute('stroke-dasharray') ?? '';
+  const total = dash.split(' ')[1] ?? '0';
+  arc.style.transition = 'none';
+  arc.setAttribute('stroke-dasharray', `0 ${total}`);
+  arc.getBoundingClientRect(); // make the browser draw the empty ring first
+  arc.style.transition = '';
+  arc.setAttribute('stroke-dasharray', dash);
+  const start = performance.now();
+  const step = (now: number) => {
+    const t = Math.min(1, (now - start) / 800);
+    const eased = 1 - Math.pow(1 - t, 3); // fast at first, gentle at the end
+    num.textContent = String(Math.round(target * eased));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 const app = document.getElementById('app') as HTMLElement;
 let lastRoute: Route | null = null;
+let lastPhase = '';
+let lastWelcome = true;
 
 function render(): void {
   const s = getState();
@@ -65,7 +125,7 @@ function render(): void {
   const focusedKey = (document.activeElement as HTMLElement | null)?.dataset?.key;
   // Redrawing replaces the scroll area too, so remember how far down you were.
   const scrollTop = app.querySelector<HTMLElement>('.main')?.scrollTop ?? 0;
-  app.innerHTML = shell(s).value;
+  app.innerHTML = frame(s).value;
   if (lastRoute === s.route) app.querySelector<HTMLElement>('.main')?.scrollTo(0, scrollTop);
   applyWidths(app);
   document.documentElement.classList.toggle('reduce-motion', s.settings.reduceMotion);
@@ -74,12 +134,22 @@ function render(): void {
   if (focusedKey) {
     app.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)?.focus();
   }
-  if (lastRoute !== null && lastRoute !== s.route) {
+  const newScreen = lastRoute !== s.route;
+  if (lastRoute !== null && newScreen) {
     // New screen: scroll to top and move focus to the content for screen readers.
     app.querySelector<HTMLElement>('.main')?.scrollTo(0, 0);
     if (!focusedKey?.startsWith('nav-')) app.querySelector<HTMLElement>('#content')?.focus();
   }
+  // Fade the page in only when the screen changes, not on every redraw.
+  if (newScreen && !reducedMotion()) app.querySelector('.page')?.classList.add('enter');
+  if (s.welcome && !focusedKey?.startsWith('welcome')) app.querySelector<HTMLElement>('[data-key="welcome-start"]')?.focus();
+
+  // Count the score up when Home appears, the welcome closes, or a check finishes.
+  const scanFinished = lastPhase === 'running' && s.scan.phase === 'done';
+  if (s.route === 'home' && !s.welcome && s.scan.phase !== 'running' && (newScreen || scanFinished || lastWelcome)) animateScore(app);
   lastRoute = s.route;
+  lastPhase = s.scan.phase;
+  lastWelcome = s.welcome;
 }
 
 // One click listener for the whole app ("event delegation").
@@ -89,6 +159,11 @@ app.addEventListener('click', (event) => {
   if (!target || target.getAttribute('aria-disabled') === 'true') return;
   const fn = actions[target.dataset.action ?? ''];
   if (fn) fn(target.dataset.arg ?? '');
+});
+
+// Esc closes the welcome, like most dialogs.
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && getState().welcome) actions.dismissWelcome('');
 });
 
 subscribe(render);

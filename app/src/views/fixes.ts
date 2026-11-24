@@ -53,10 +53,13 @@ export function renderFixes(s: AppState): SafeHtml {
     ${group('g-diy', 'Do it yourself', 'We explain these. You make the change, so nothing happens without you.', s.fixes.filter((f) => f.infoOnly))}
 
     <div class="apply-bar">
-      <div>
-        <p class="apply-count">${picked.length} ${picked.length === 1 ? 'fix' : 'fixes'} selected</p>
-        <p class="hint" id="apply-note">About +${gain} points. Preview only: nothing changes yet.</p>
-      </div>
-      <button class="btn btn-primary" aria-disabled="true" aria-describedby="apply-note" data-key="apply">Apply ${picked.length} ${picked.length === 1 ? 'fix' : 'fixes'}</button>
+      ${picked.length === 0
+        ? html`<p class="hint">Turn on a fix above to apply it.</p>`
+        : html`
+          <div>
+            <p class="apply-count">${picked.length} ${picked.length === 1 ? 'fix' : 'fixes'} selected · about +${gain} points</p>
+            <p class="hint" id="apply-note">Preview only. Nothing changes on your PC yet.</p>
+          </div>
+          <button class="btn btn-primary" aria-disabled="true" aria-describedby="apply-note" data-key="apply">Apply ${picked.length === 1 ? 'fix' : 'fixes'}</button>`}
     </div>`;
 }

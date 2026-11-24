@@ -76,14 +76,17 @@ function hero(s: AppState): SafeHtml {
       </section>`;
   }
 
-  const todo = s.fixes.filter((f) => !f.infoOnly && f.gain > 0);
-  const gain = Math.min(100 - score, todo.reduce((sum, f) => sum + f.gain, 0));
+  // Same list the Fixes screen picks for you, so the two screens agree.
+  const recommended = s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly);
+  const gain = Math.min(100 - score, recommended.reduce((sum, f) => sum + f.gain, 0));
   return html`
     <section class="hero">
       <div class="hero-ring">${scoreRing(score)}</div>
       <div class="hero-text">
         <h1>${scoreLabel(score)}</h1>
-        <p class="lead">${todo.length} fixes could add about ${gain} points to your score.</p>
+        <p class="lead">${recommended.length > 0
+          ? `${recommended.length} safe fixes could add about ${gain} points.`
+          : 'Nothing left to fix right now.'}</p>
         <div class="actions">
           <button class="btn btn-primary" data-action="go" data-arg="fixes" data-key="home-fixes">See fixes</button>
           <button class="btn" data-action="startScan" data-key="home-scan">Check again</button>
@@ -125,6 +128,12 @@ export function renderHome(s: AppState): SafeHtml {
       <h2 class="group-title" id="found-title">What we found</h2>
       <ul class="list">
         ${problems.map(checkRow)}
+        ${s.scan.phase === 'done' && problems.length === 0
+          ? html`<li class="row"><div class="row-text"><p class="row-title">Nothing is slowing your games</p><p class="row-sub">Check again after big Windows updates.</p></div></li>`
+          : ''}
+        ${s.scan.phase === 'running'
+          ? html`<li class="row row-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li>`
+          : ''}
         ${s.showAllChecks ? passed.map(checkRow) : ''}
         ${s.scan.phase === 'done' && passed.length > 0
           ? html`
@@ -142,10 +151,10 @@ export function renderHome(s: AppState): SafeHtml {
       <ul class="list">
         <li>
           <button class="row row-link" data-action="go" data-arg="results" data-key="home-results">
-            <div class="row-text">
-              <p class="row-title">${avg('before')} fps before, ${avg('after')} fps after</p>
-              <p class="row-sub">Average of ${s.games.length} games (sample numbers)</p>
-            </div>
+            <span class="row-text">
+              <span class="row-title">${avg('before')} fps before, ${avg('after')} fps after</span>
+              <span class="row-sub">Average of ${s.games.length} games (sample numbers)</span>
+            </span>
             <span class="delta">${percentChange(avg('before'), avg('after'))}</span>
             ${icon('chevron', 'chev')}
           </button>

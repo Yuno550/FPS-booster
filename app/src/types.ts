@@ -85,6 +85,8 @@ export type Phase = 'idle' | 'running' | 'done';
 
 export interface AppState {
   route: Route;
+  /** True until the person closes the first-run welcome. */
+  welcome: boolean;
   gameMode: boolean;
   pc: PcInfo;
   lastScan: { date: string; score: number };
