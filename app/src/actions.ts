@@ -127,7 +127,7 @@ export const actions: Record<string, (arg: string) => void> = {
       return;
     }
     update((s) => {
-      s.settings.profiles = [...s.settings.profiles.filter((p) => p.exe !== exe), { exe, preset: s.drafts.profilePreset, gameMode: false }];
+      s.settings.profiles = [...s.settings.profiles.filter((p) => p.exe !== exe), { exe, preset: s.drafts.profilePreset, gameMode: false, ...(s.twoGpus && !s.presets?.canApply ? { graphicsCard: true } : {}) }];
       s.drafts.profileExe = '';
     });
     saveSettings();

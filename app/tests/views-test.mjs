@@ -31,8 +31,20 @@ assert.ok(!out.includes('profile-gpu-'), 'no graphics card switch on a one-GPU P
 s.twoGpus = true;
 s.settings.profiles[0].graphicsCard = true;
 out = renderPresets(s).value;
-assert.ok(out.includes('data-key="profile-gpu-cs2.exe"') && out.includes('on the graphics card'), 'two GPUs: the switch shows');
+assert.ok(out.includes('data-key="profile-gpu-cs2.exe"') && out.includes('Max FPS, Game mode and the graphics card'), 'two GPUs: the switch shows');
+// A card FrameForge can't set driver presets on (Intel Arc): profiles still
+// show for the graphics card switch, without preset buttons.
+s.real = true;
+const canApplyWas = s.presets.canApply;
+s.presets.canApply = false;
+out = renderPresets(s).value;
+assert.ok(out.includes('Game profiles') && out.includes('data-key="profile-gpu-cs2.exe"'), 'profiles show without driver presets');
+assert.ok(!out.includes('profile-preset-') && out.includes('Game mode and the graphics card'), 'no preset buttons or preset name');
 s.twoGpus = false;
+out = renderPresets(s).value;
+assert.ok(!out.includes('Game profiles'), 'one GPU and no driver presets: nothing a profile could do');
+s.presets.canApply = canApplyWas;
+s.real = false;
 out = renderSettings(s).value;
 assert.ok(out.includes('Check my PC when the app opens'), 'Settings opens on General');
 assert.ok(out.includes('data-key="area-sample"'), 'sample PCs listed in the preview');
