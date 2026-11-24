@@ -29,8 +29,16 @@ pub fn read() -> Result<PowerReading, String> {
     Ok(PowerReading { plans, active_guid })
 }
 
-/// Switches plans. Only takes a GUID we parsed ourselves, never free text.
+/// Switches plans, then asks Windows which plan is on, so a switch that
+/// didn't take is never reported as done. Only takes a GUID we parsed
+/// ourselves, never free text.
 pub fn set_active(plan: &PowerPlan) -> Result<(), String> {
     let guid = parse::find_guid(&plan.guid).ok_or("not a power plan id")?;
-    powercfg(&["/setactive", &guid]).map(|_| ())
+    powercfg(&["/setactive", &guid])?;
+    let now = read()?.active_guid;
+    if now.eq_ignore_ascii_case(&guid) {
+        Ok(())
+    } else {
+        Err(format!("Windows didn't switch to the {} power plan", plan.name))
+    }
 }

@@ -11,7 +11,7 @@ import { buildReport } from './report.js';
 import { normalizeExe } from './profiles.js';
 import { languages } from './i18n/index.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
-import type { Route, Settings } from './types.js';
+import type { Fix, Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'results', 'settings'];
 let scanTimer: number | undefined;
@@ -21,6 +21,23 @@ let benchTimer: number | undefined;
  * Real scan. `note` and `fixesApplied` go into the score history.
  * Returns the new score, or null if the check failed.
  */
+/** The notice title after applying: what worked, and what didn't. */
+export function fixTitle(applied: number, failed: number): string {
+  const word = (n: number) => `${n} ${n === 1 ? 'fix' : 'fixes'}`;
+  if (applied === 0) return 'No fixes were applied';
+  if (failed === 0) return `${word(applied)} applied`;
+  return `${word(applied)} applied, ${failed} didn't take`;
+}
+
+/** Fixes that should be gone after a fresh check but aren't. Startup apps
+ * and temp files can come back on their own, so they're left out. */
+export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
+  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'vfx', 'transparency', 'bgapps']);
+  return picked
+    .filter((f) => settled.has(f.id) && fresh.some((x) => x.id === f.id && !x.infoOnly))
+    .map((f) => f.title);
+}
+
 async function realScan(note: string, fixesApplied = 0): Promise<number | null> {
   if (getState().scan.phase === 'running') return null;
   const previous = getState().scan;
@@ -281,19 +298,30 @@ export const actions: Record<string, (arg: string) => void> = {
     restore
       .then(async (restoreNotes) => {
         const r = await backend.apply(picked.map((f) => f.id), startup);
+        // The Windows side reads every change back, so "applied" only holds
+        // fixes Windows really kept. Anything else is in "problems".
         const n = r.applied.length;
+        const failed = r.problems.length;
         update((s) => {
           s.busy = null;
           s.notice = {
             tone: n > 0 ? 'good' : 'bad',
-            title: n > 0 ? `${n} ${n === 1 ? 'fix' : 'fixes'} applied` : 'No fixes were applied',
+            title: fixTitle(n, failed),
             lines: [...restoreNotes, ...r.problems, ...r.notes],
           };
         });
         // Check again so the score shows what changed.
         const after = await realScan(n > 0 ? r.applied.join(', ') : 'Check after fixes', n);
         if (after !== null && n > 0) {
-          update((s) => { s.notice?.lines.unshift(`Your score went from ${before} to ${after}.`); });
+          update((s) => {
+            s.notice?.lines.unshift(`Your score went from ${before} to ${after}.`);
+            // A second, separate check: the fresh scan shouldn't still offer a
+            // fix that was just applied. If it does, say so instead of hiding it.
+            const still = stillNeeded(picked, s.fixes);
+            if (still.length > 0) {
+              s.notice?.lines.push(`The new check still shows ${still.join(', ')} as needing a fix. Restart, then check again.`);
+            }
+          });
         }
       })
       .catch((e) => update((s) => {

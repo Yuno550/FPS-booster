@@ -14,11 +14,12 @@ const dist = process.argv[2];
 const { initialState } = await import(`${dist}/js/mock.js`);
 const sample = initialState();
 
-const win = { calls: [], score: 60, failRestore: false, fixed: false, gameMode: false };
+const win = { calls: [], score: 60, failRestore: false, fixed: false, gameMode: false, partly: false };
 const report = () => ({
   checks: sample.scan.found,
   score: win.score,
-  fixes: sample.fixes.map((f) => ({ ...f })),
+  // After a partly failed apply, the fresh check still offers that fix.
+  fixes: sample.fixes.map((f) => ({ ...f })).filter((f) => !(win.partly && win.fixed && f.id === 'power')),
   pc: { ...sample.pc, name: 'MYPC' },
   isAdmin: true,
   presets: structuredClone(sample.presets),
@@ -37,7 +38,10 @@ globalThis.__TAURI__ = {
         case 'make_restore_point':
           if (win.failRestore) throw "This version of Windows can't make restore points.";
           return 'Made a Windows restore point first.';
-        case 'apply_fixes': win.score = 80; return { applied: ['Power plan', 'Game Mode'], problems: [], notes: ['Restart or sign out so every change kicks in.'] };
+        case 'apply_fixes':
+          win.score = 80; win.fixed = true;
+          if (win.partly) return { applied: ['Power plan'], problems: ["Game Bar capture: Windows didn't keep the new value for HKCU:\\System\\GameConfigStore\\GameDVR_Enabled"], notes: [] };
+          return { applied: ['Power plan', 'Game Mode'], problems: [], notes: ['Restart or sign out so every change kicks in.'] };
         case 'undo_all':
           if (win.score === 60) return { restored: 0, left: [], nothingToUndo: true };
           win.score = 60; return { restored: 15, left: [], nothingToUndo: false };
@@ -121,5 +125,26 @@ Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true }
 actions.copyReport('');
 await settle();
 assert.equal(getState().reportText, copied, 'shown in a box to copy by hand');
+
+// 7. A fix Windows didn't keep is shown as not taken, never as done, and the
+// fresh check pointing at it is said out loud.
+const { fixTitle, stillNeeded } = await import(`${dist}/js/actions.js`);
+assert.equal(fixTitle(2, 0), '2 fixes applied');
+assert.equal(fixTitle(1, 1), "1 fix applied, 1 didn't take");
+assert.equal(fixTitle(0, 3), 'No fixes were applied');
+const dvr = sample.fixes.find((f) => f.id === 'dvr');
+assert.ok(dvr, 'sample has the Game Bar fix');
+assert.deepEqual(stillNeeded([dvr], [dvr]), [dvr.title]);
+assert.deepEqual(stillNeeded([dvr], []), []);
+win.partly = true;
+win.fixed = false;
+update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'dvr' || f.id === 'power'; }); });
+actions.applyFixes('');
+await settle();
+const partly = getState().notice;
+assert.equal(partly.title, "1 fix applied, 1 didn't take");
+assert.ok(partly.lines.some((l) => l.includes("didn't keep")), 'the reason is shown');
+assert.ok(partly.lines.some((l) => l.includes('still shows') && l.includes(dvr.title)), partly.lines.join(' | '));
+calls();
 
 console.log('button simulation passes (scan, fixes, restore point, Undo, Game mode, report)');

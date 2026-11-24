@@ -3,6 +3,7 @@
 //! Paths use the script's style, `HKCU:\Software\...`, everywhere, so the
 //! backup file stays the same as the PowerShell version.
 //! Every write goes through `set_with_backup`, which saves the original first.
+//! Every write and delete is read back, so "done" means Windows kept it.
 
 use frameforge_core::backup::{Backup, RegData};
 use frameforge_core::parse::{split_reg_path, Hive};
@@ -103,8 +104,26 @@ fn write(path: &str, name: &str, data: &RegData) -> Result<(), String> {
     .map_err(|e| friendly(path, e))
 }
 
-/// Removes a value. Already gone counts as success.
+/// Writes a value, then reads it back. Only a value Windows really kept
+/// counts as done, so the app never says a change worked when it didn't.
+fn write_checked(path: &str, name: &str, data: &RegData) -> Result<(), String> {
+    write(path, name, data)?;
+    match read(path, name) {
+        Some(now) if &now == data => Ok(()),
+        _ => Err(format!("Windows didn't keep the new value for {path}\\{name}")),
+    }
+}
+
+/// Removes a value, then checks it's really gone. Already gone counts as success.
 pub fn delete(path: &str, name: &str) -> Result<(), String> {
+    delete_unchecked(path, name)?;
+    if read(path, name).is_some() {
+        return Err(format!("Windows didn't remove {path}\\{name}"));
+    }
+    Ok(())
+}
+
+fn delete_unchecked(path: &str, name: &str) -> Result<(), String> {
     let (hive, sub) = split_reg_path(path).ok_or("unknown registry path")?;
     let key = match hive_key(hive).open_subkey_with_flags(sub, winreg::enums::KEY_WRITE) {
         Ok(key) => key,
@@ -118,9 +137,9 @@ pub fn delete(path: &str, name: &str) -> Result<(), String> {
     }
 }
 
-/// Restores a value from the backup (used by Undo).
+/// Restores a value from the backup (used by Undo), and checks it's back.
 pub fn restore(path: &str, name: &str, data: &RegData) -> Result<(), String> {
-    write(path, name, data)
+    write_checked(path, name, data)
 }
 
 /// The one way fixes change the registry: remember the original, save the
@@ -135,7 +154,7 @@ pub fn set_with_backup(backup: &mut Backup, path: &str, name: &str, data: RegDat
     if backup.record_registry(path, name, current.as_ref()) {
         files::save_backup(backup)?;
     }
-    write(path, name, &data)
+    write_checked(path, name, &data)
 }
 
 fn friendly(path: &str, e: std::io::Error) -> String {
