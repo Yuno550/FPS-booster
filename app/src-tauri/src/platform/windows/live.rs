@@ -220,13 +220,12 @@ struct AdapterPerfData {
     power_state_override: u8,
 }
 
-/// KMTQAITYPE_ADAPTERPERFDATA. Microsoft's enum lists it as member 61 from
-/// zero, and other headers give 62, so both are tried. The size passed only
-/// fits this structure, so another query type is refused rather than read.
-const ADAPTER_PERF_DATA: [u32; 2] = [61, 62];
+/// KMTQAITYPE_ADAPTERPERFDATA, 62 in the Windows SDK's d3dkmthk.h
+/// (checked on the Windows test machine's SDK 10.0.26100).
+const ADAPTER_PERF_DATA: u32 = 62;
 
 /// The hottest graphics card's heat, if any driver reports one.
-fn gpu_temp() -> Option<f64> {
+pub(super) fn gpu_temp() -> Option<f64> {
     let mut e = EnumAdapters2 { count: 0, adapters: std::ptr::null_mut() };
     // Safety: asking for the count only, with no array.
     if unsafe { D3DKMTEnumAdapters2(&mut e) } != 0 || e.count == 0 {
@@ -240,20 +239,17 @@ fn gpu_temp() -> Option<f64> {
     }
     let mut hottest: Option<f64> = None;
     for a in list.iter().take(e.count as usize) {
-        for kind in ADAPTER_PERF_DATA {
-            let mut perf = AdapterPerfData::default();
-            let mut q = QueryAdapterInfo {
-                handle: a.handle,
-                kind,
-                data: (&mut perf as *mut AdapterPerfData).cast(),
-                size: std::mem::size_of::<AdapterPerfData>() as u32,
-            };
-            // Safety: `perf` is a local of exactly the size passed.
-            if unsafe { D3DKMTQueryAdapterInfo(&mut q) } == 0 {
-                if let Some(c) = frameforge_core::live::gpu_celsius(perf.temperature) {
-                    hottest = Some(hottest.map_or(c, |h| h.max(c)));
-                }
-                break;
+        let mut perf = AdapterPerfData::default();
+        let mut q = QueryAdapterInfo {
+            handle: a.handle,
+            kind: ADAPTER_PERF_DATA,
+            data: (&mut perf as *mut AdapterPerfData).cast(),
+            size: std::mem::size_of::<AdapterPerfData>() as u32,
+        };
+        // Safety: `perf` is a local of exactly the size passed.
+        if unsafe { D3DKMTQueryAdapterInfo(&mut q) } == 0 {
+            if let Some(c) = frameforge_core::live::gpu_celsius(perf.temperature) {
+                hottest = Some(hottest.map_or(c, |h| h.max(c)));
             }
         }
         // Safety: a handle Windows gave us, closed once.
