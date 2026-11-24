@@ -6,14 +6,22 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 
 ## What it does
 
-- **Checks your PC** (read only): power plan, Game Mode, Game Bar capture, GPU driver age, RAM speed and channels, startup apps, temp files, screen refresh rate and more. You get a score out of 100.
+- **Checks your PC** (read only): power plan, Game Mode, Game Bar capture, GPU driver age, RAM speed and channels, startup apps, temp files, screen refresh rate, Windows 11's optimizations for windowed games and more. You get a score out of 100.
 - **Knows what kind of PC it is:** desktop, laptop or gaming laptop, and whether there's a graphics card at all. Laptops get battery, power mode and cooling advice. Gaming laptops get "make games use the graphics card". PCs with only built-in graphics get their own advice and in-game settings.
 - **Fixes with your OK:** pick the fixes you want. Old values are saved first, and Undo restores them. You can also make a Windows restore point first.
 - **Checked, not assumed:** after each change, FrameForge reads the setting back from Windows (or the NVIDIA or AMD driver). A fix only counts as applied when Windows shows the new value. If it didn't take, the app says so. Undo is checked the same way.
 - **GPU presets:** Max FPS, Balanced and Best Quality for NVIDIA and AMD cards, applied for you and undoable.
-- **Game profiles:** turn a preset on when a game starts and back off when it closes.
+- **Game profiles:** turn a preset on when a game starts and back off when it closes. On laptops with built-in graphics and a graphics card, a profile can also make Windows run that game on the card.
 - **Real fps test:** average fps and worst 1%, measured with Intel's free PresentMon tool, so you can compare before and after.
 - **Game guides** from the community, each with sources.
+
+## How it's different from other FPS boosters
+
+- **It never closes your apps.** Some boosters end processes to "free up RAM", which can kill OBS, Discord or your game launcher mid-session. FrameForge shows what's using your CPU and lets you decide.
+- **It measures instead of promising.** Run the fps test before and after, and you see the real change, even when it's small.
+- **Everything comes back.** Each change is backed up first and Undo restores the exact old values.
+- **Only settings Windows documents.** No registry "debloat" packs, no network tweaks that do nothing, no disabled services.
+- **No account, no ads, no internet.** The code is open, so anyone can check what it does.
 
 ## What it never touches
 

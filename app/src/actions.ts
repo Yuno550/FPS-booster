@@ -32,7 +32,7 @@ export function fixTitle(applied: number, failed: number): string {
 /** Fixes that should be gone after a fresh check but aren't. Startup apps
  * and temp files can come back on their own, so they're left out. */
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
-  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'vfx', 'transparency', 'bgapps']);
+  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps']);
   return picked
     .filter((f) => settled.has(f.id) && fresh.some((x) => x.id === f.id && !x.infoOnly))
     .map((f) => f.title);
@@ -51,6 +51,7 @@ async function realScan(note: string, fixesApplied = 0): Promise<number | null> 
       s.pc = report.pc;
       s.isAdmin = report.isAdmin;
       s.presets = report.presets;
+      s.twoGpus = report.twoGpus;
       if (!report.presets.presets.some((p) => p.id === s.openPreset)) s.openPreset = '';
       s.lastScan = { date, score: report.score };
       s.history.push({ date, score: report.score, fixesApplied, note });
@@ -126,7 +127,7 @@ export const actions: Record<string, (arg: string) => void> = {
       return;
     }
     update((s) => {
-      s.settings.profiles = [...s.settings.profiles.filter((p) => p.exe !== exe), { exe, preset: s.drafts.profilePreset, gameMode: false }];
+      s.settings.profiles = [...s.settings.profiles.filter((p) => p.exe !== exe), { exe, preset: s.drafts.profilePreset, gameMode: false, ...(s.twoGpus && !s.presets?.canApply ? { graphicsCard: true } : {}) }];
       s.drafts.profileExe = '';
     });
     saveSettings();
@@ -138,6 +139,14 @@ export const actions: Record<string, (arg: string) => void> = {
 
   removeProfile(exe) {
     update((s) => { s.settings.profiles = s.settings.profiles.filter((p) => p.exe !== exe); });
+    saveSettings();
+  },
+
+  toggleProfileGpu(exe) {
+    update((s) => {
+      const p = s.settings.profiles.find((x) => x.exe === exe);
+      if (p) p.graphicsCard = !p.graphicsCard;
+    });
     saveSettings();
   },
 
@@ -209,11 +218,13 @@ export const actions: Record<string, (arg: string) => void> = {
         s.scan = { phase: 'done', found: pc.checks.map((c) => ({ ...c })) };
         s.fixes = pc.fixes.map((f) => ({ ...f }));
         s.presets = structuredClone(pc.presets);
+        s.twoGpus = pc.twoGpus;
         s.pc = { ...base.pc, name: 'LAPTOP-SAMPLE', kind: pc.kind, cpu: pc.cpu, gpu: pc.gpu, ram: pc.ram, storage: '512 GB NVMe SSD' };
       } else {
         s.scan = base.scan;
         s.fixes = base.fixes;
         s.presets = base.presets;
+        s.twoGpus = base.twoGpus;
         s.pc = base.pc;
       }
       s.lastScan = { date: new Date().toISOString(), score: scoreFrom(s.scan.found) };

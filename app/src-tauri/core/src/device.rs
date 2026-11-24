@@ -100,6 +100,13 @@ pub fn only_built_in(gpus: &[GpuReading]) -> bool {
         && !gpus.iter().any(|g| g.name.contains("Basic Display") || g.name.contains("Basic Render"))
 }
 
+/// Both built-in graphics and a graphics card, like most gaming laptops.
+/// Windows picks one of the two for each app, and sometimes picks the
+/// slow one for a game.
+pub fn has_two_gpus(gpus: &[GpuReading]) -> bool {
+    dedicated_gpu(gpus).is_some() && gpus.iter().any(|g| is_built_in(&g.name))
+}
+
 /// A pretend graphics adapter: a virtual machine's (Hyper-V, VMware,
 /// VirtualBox), a remote desktop's, or a streaming app's virtual screen.
 /// Games can't run on it, so it's never picked as the main GPU.

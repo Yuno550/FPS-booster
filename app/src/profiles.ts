@@ -79,6 +79,17 @@ async function start(profile: GameProfile): Promise<void> {
       ok = r.problems.length === 0;
       lines.push(ok ? `${card.name} is on.` : `${card.name} is ${r.applied.length > 0 ? 'partly on' : 'not on'}: ${r.problems.join(' ')}`);
     }
+    if (profile.graphicsCard && getState().twoGpus) {
+      // Its own try, so a game Windows won't say the path of still gets
+      // its preset and Game mode.
+      try {
+        const r = await backend.useGraphicsCard(profile.exe);
+        if (r.changed) lines.push(`From its next start, ${profile.exe} runs on your graphics card. Restart it now to switch.`);
+      } catch (e) {
+        ok = false;
+        lines.push(`Graphics card: ${errorText(e)}`);
+      }
+    }
     if (profile.gameMode && !getState().gameMode && s0.settings.gameModePowerPlan) {
       const r = await backend.gameMode(true);
       active.turnedOnGameMode = r.on;

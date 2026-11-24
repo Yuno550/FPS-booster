@@ -97,6 +97,9 @@ struct Facts {
     anim_on: bool,
     transparency_on: bool,
     bg_apps_on: bool,
+    /// Windows 11 "Optimizations for windowed games" is off. Some(true)
+    /// when someone turned it off on purpose (the value says 0).
+    windowed_off: Option<bool>,
     is_win11: bool,
     startup: Vec<StartupChoice>,
     temp_bytes: u64,
@@ -713,6 +716,26 @@ pub fn build_report(r: &Readings) -> ScanReport {
         ));
     }
 
+    // Windows 11's "Optimizations for windowed games" moves DirectX 10 and
+    // 11 games in windowed or borderless mode to a faster way of showing
+    // frames, which lowers input lag. The switch is in Settings from 22H2.
+    let windowed = crate::parse::windowed_optimizations(r.directx_settings.as_deref());
+    let windowed_off = if r.windows_build >= 22621 && windowed != Some(true) {
+        checks.push(Check::new(
+            "Windowed games",
+            Status::Warn,
+            "Optimizations for windowed games are off",
+            2,
+            "Lowers input lag in borderless and windowed games (fix available)",
+        ));
+        Some(windowed == Some(false))
+    } else {
+        if r.windows_build >= 22621 {
+            checks.push(Check::new("Windowed games", Status::Good, "Optimizations for windowed games are on", 0, ""));
+        }
+        None
+    };
+
     // --- Score: start at 100, take off each penalty -----------------------
     let lost: u32 = checks.iter().map(|c| c.penalty).sum();
     let score = 100u32.saturating_sub(lost);
@@ -730,6 +753,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         anim_on,
         transparency_on,
         bg_apps_on,
+        windowed_off,
         is_win11,
         startup,
         temp_bytes,
@@ -764,6 +788,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         presets,
         device: kind,
         built_in_graphics: built_in,
+        two_gpus: device::has_two_gpus(gpu_list),
     }
 }
 
@@ -886,6 +911,18 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             Risk::Safe,
             f.penalty("Visual effects"),
         ));
+    }
+    if let Some(turned_off) = f.windowed_off {
+        let mut w = fix(
+            "windowed",
+            "Turn on optimizations for windowed games".into(),
+            "Borderless and windowed games get lower input lag, like fullscreen. Restart the game to see it.",
+            Risk::Safe,
+            f.penalty("Windowed games"),
+        );
+        // Someone switched it off in Settings, so leave the choice with them.
+        w.selected = !turned_off;
+        fixes.push(w);
     }
     if f.transparency_on {
         let mut t = fix(
@@ -1190,7 +1227,8 @@ mod tests {
         let lost: u32 = rep.checks.iter().map(|c| c.penalty).sum();
         assert_eq!(rep.score, 100 - lost);
         // Power 15 + Game Mode 10 + capture 4 + driver 8 + RAM below rated speed 10 + visual effects 2
-        assert_eq!(lost, 49);
+        // + windowed games 2
+        assert_eq!(lost, 51);
         assert!(!rep.looks_low_end);
     }
 
@@ -1379,6 +1417,31 @@ mod tests {
         assert_eq!(check(&rep, "Disk space").penalty, 10);
         assert_eq!(check(&rep, "Drive type").penalty, 5);
         assert!(rep.fixes.iter().all(|f| f.id != "temp"), "under 50 MB isn't worth it");
+    }
+
+    #[test]
+    fn windowed_games_optimizations() {
+        let fix_of = |rep: &ScanReport| rep.fixes.iter().find(|f| f.id == "windowed").cloned();
+        // Never saved: off, and picked for you.
+        let mut r = gaming_pc();
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Windowed games").status, Status::Warn);
+        assert!(fix_of(&rep).unwrap().selected);
+        assert!(rep.two_gpus, "Intel UHD 770 and an RTX 3060");
+        // Switched off on purpose: offered, not picked.
+        r.directx_settings = Some("AutoHDREnable=0;SwapEffectUpgradeEnable=0;".into());
+        assert!(!fix_of(&build_report(&r)).unwrap().selected);
+        // On: nothing to fix.
+        r.directx_settings = Some("SwapEffectUpgradeEnable=1;".into());
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Windowed games").status, Status::Good);
+        assert!(fix_of(&rep).is_none());
+        // Windows 10 and early Windows 11 don't have it.
+        r.directx_settings = None;
+        r.windows_build = 22000;
+        let rep = build_report(&r);
+        assert!(rep.checks.iter().all(|c| c.area != "Windowed games"));
+        assert!(fix_of(&rep).is_none());
     }
 
     #[test]
@@ -1579,6 +1642,7 @@ mod tests {
         let rep = build_report(&r);
         assert_eq!(rep.device, DeviceKind::Laptop);
         assert!(rep.built_in_graphics);
+        assert!(!rep.two_gpus, "built-in graphics alone is one GPU");
         assert!(rep.looks_low_end);
         assert_eq!(check(&rep, "PC type").detail, "Laptop with built-in graphics (Intel(R) Iris(R) Xe Graphics)");
         assert_eq!(check(&rep, "RAM channels").penalty, 5, "laptops may list soldered RAM as one stick");

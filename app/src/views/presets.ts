@@ -8,7 +8,7 @@ import { toggle } from '../components/controls.js';
 import { communityGuides } from '../communityGuides.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
-import type { AppState, PlanItem, PresetCard, PresetsInfo } from '../types.js';
+import type { AppState, GameProfile, PlanItem, PresetCard, PresetsInfo } from '../types.js';
 
 /** The card that's open: the one you clicked, else the one that's on, else our pick. */
 export function shownPreset(p: PresetsInfo, open: string): PresetCard | undefined {
@@ -165,7 +165,7 @@ export function renderPresets(s: AppState): SafeHtml {
         <ul class="list">${shown.inGame.map(itemRow)}</ul>
       </section>` : ''}
 
-    ${p.canApply || !s.real ? profilesGroup(s, p) : ''}
+    ${p.canApply || !s.real || s.twoGpus ? profilesGroup(s, p) : ''}
 
     ${guidesGroup(s)}`;
 }
@@ -202,27 +202,38 @@ function guidesGroup(s: AppState): SafeHtml {
 /** Game profiles: a preset that turns on by itself while a game runs. */
 function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
   const name = (id: string): string => p.presets.find((c) => c.id === id)?.name ?? id;
+  // Driver presets can't be set on every card (Intel Arc, or no driver API),
+  // but the graphics card switch is a Windows setting, so profiles still help.
+  const presetsOn = p.canApply || !s.real;
+  const what = (g: GameProfile): string => {
+    const parts = [presetsOn ? name(g.preset) : '', g.gameMode ? 'Game mode' : '', s.twoGpus && g.graphicsCard ? 'the graphics card' : ''].filter(Boolean);
+    return parts.length === 0 ? 'Nothing switched on yet' : parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  };
   return html`
     <section class="group" aria-labelledby="profiles-title">
       <h2 class="group-title" id="profiles-title">Game profiles</h2>
-      <p class="group-note">Turns a preset on when the game starts and puts your settings back when it closes. FrameForge has to be open, and it checks every 5 seconds.</p>
+      <p class="group-note">${presetsOn
+        ? 'Turns a preset on when the game starts and puts your settings back when it closes. FrameForge has to be open, and it checks every 5 seconds.'
+        : 'FrameForge can\'t change this card\'s driver settings, but a profile can still turn on Game mode and make Windows run the game on the graphics card. FrameForge has to be open, and it checks every 5 seconds.'}</p>
+      ${s.twoGpus ? html`<p class="group-note">This PC has built-in graphics and a graphics card. Windows sometimes runs a game on the slower built-in one. Turn on the second switch and FrameForge tells Windows to use the card for that game, from its next start. Undo all changes puts it back.</p>` : ''}
       ${s.settings.profiles.length > 0 ? html`
         <ul class="list">${s.settings.profiles.map((g) => html`
           <li class="row">
             ${icon('play', 'row-icon')}
             <div class="row-text">
               <p class="row-title">${g.exe}${s.activeProfile === g.exe ? html` <span class="tag tag-on">Running</span>` : ''}</p>
-              <p class="row-sub">${name(g.preset)}${g.gameMode ? ' and Game mode' : ''}</p>
+              <p class="row-sub">${what(g)}</p>
             </div>
             ${toggle({ on: g.gameMode, label: `Also turn on Game mode for ${g.exe}`, action: 'toggleProfileGameMode', arg: g.exe, key: `profile-gm-${g.exe}` })}
+            ${s.twoGpus ? toggle({ on: g.graphicsCard === true, label: `Make ${g.exe} use the graphics card`, action: 'toggleProfileGpu', arg: g.exe, key: `profile-gpu-${g.exe}` }) : ''}
             <button class="link" data-action="removeProfile" data-arg="${g.exe}" data-key="profile-rm-${g.exe}" aria-label="Remove ${g.exe}">Remove</button>
           </li>`)}
         </ul>` : ''}
-      <div class="pills pills-gap" role="group" aria-label="Preset for the new profile">
+      ${presetsOn ? html`<div class="pills pills-gap" role="group" aria-label="Preset for the new profile">
         ${p.presets.map((c) => html`
           <button class="pill ${s.drafts.profilePreset === c.id ? 'is-active' : ''}" aria-pressed="${String(s.drafts.profilePreset === c.id)}"
             data-action="setProfilePreset" data-arg="${c.id}" data-key="profile-preset-${c.id}">${c.name}</button>`)}
-      </div>
+      </div>` : ''}
       <div class="field-row">
         <input class="field" type="text" placeholder="Game file name, like cs2.exe" aria-label="Game file name"
           value="${s.drafts.profileExe}" data-model="profileExe" data-enter="addProfile" data-key="profile-exe" spellcheck="false" autocomplete="off">

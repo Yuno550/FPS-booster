@@ -14,15 +14,15 @@
 //! "problems" with what didn't take. Undo checks the same way.
 
 use frameforge_core::backup::{Backup, RegData, UndoStep};
-use frameforge_core::model::{ApplyReport, GameModeReport, PowerPlan, UndoReport};
+use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, PowerPlan, UndoReport};
 use frameforge_core::parse::{self, split_reg_path, Hive};
 use frameforge_core::{rules, temp};
 
 use super::scan::*;
-use super::{apply_now, files, power, presets, registry as reg};
+use super::{apply_now, files, power, presets, processes, registry as reg};
 
 /// The order fixes run in. Anything not on this list is refused.
-const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "vfx", "transparency", "bgapps", "startup", "temp"];
+const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx", "transparency", "bgapps", "startup", "temp"];
 
 /// Runs the chosen fixes. `startup_names` are the startup apps the person
 /// switched on under "Choose startup apps to disable".
@@ -48,6 +48,7 @@ pub fn apply(ids: &[String], startup_names: &[String]) -> Result<ApplyReport, St
             "refresh" => presets::fix_refresh(),
             "gamemode" => fix_game_mode(&mut backup),
             "dvr" => fix_dvr(&mut backup),
+            "windowed" => fix_windowed_games(&mut backup),
             "vfx" => fix_visual_effects(&mut backup),
             "transparency" => fix_transparency(&mut backup),
             "bgapps" => fix_background_apps(&mut backup),
@@ -77,6 +78,7 @@ fn title(id: &str) -> &'static str {
         "refresh" => "Refresh rate",
         "gamemode" => "Game Mode",
         "dvr" => "Game Bar capture",
+        "windowed" => "Windowed games",
         "vfx" => "Visual effects",
         "transparency" => "Transparency",
         "bgapps" => "Background apps",
@@ -112,6 +114,23 @@ fn fix_dvr(backup: &mut Backup) -> FixResult {
     reg::set_with_backup(backup, GAMEDVR, "HistoricalCaptureEnabled", RegData::Dword(0))?;
     reg::set_with_backup(backup, GAMECONFIG, "GameDVR_Enabled", RegData::Dword(0))?;
     Ok(None)
+}
+
+/// Settings > Display > Graphics > "Optimizations for windowed games".
+/// Windows keeps it as one entry in a text value that can hold other
+/// graphics settings (like Auto HDR), so only that entry changes.
+/// https://support.microsoft.com/en-us/topic/3f006843-2c7e-4ed0-9a5e-f9389e535952
+fn fix_windowed_games(backup: &mut Backup) -> FixResult {
+    if windows_build() < 22621 {
+        return Err("this needs Windows 11 version 22H2 or newer".into());
+    }
+    let now = reg::read_text(DIRECTX_USER, DIRECTX_GLOBAL);
+    if parse::windowed_optimizations(now.as_deref()) == Some(true) {
+        return Ok(Some("Optimizations for windowed games were already on.".into()));
+    }
+    let new = parse::with_directx_setting(now.as_deref(), "SwapEffectUpgradeEnable", "1");
+    reg::set_with_backup(backup, DIRECTX_USER, DIRECTX_GLOBAL, RegData::Str(new))?;
+    Ok(Some("Windowed games: restart any game that's open to get the lower input lag.".into()))
 }
 
 fn fix_visual_effects(backup: &mut Backup) -> FixResult {
@@ -238,6 +257,28 @@ pub fn undo_all() -> Result<UndoReport, String> {
         }
     }
     Ok(report)
+}
+
+/// Settings > Display > Graphics > (game) > "High performance": Windows runs
+/// that game on the graphics card instead of the built-in graphics. The game
+/// has to be running, so Windows can say where it's installed. It takes
+/// effect the next time the game starts. Backed up like any fix, so Undo
+/// puts Windows' own choice back.
+pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
+    let exe = frameforge_core::profiles::normalize_exe(exe).ok_or("that isn't a program name like game.exe")?;
+    let path = processes::full_path(&exe).ok_or_else(|| format!("{exe} isn't running, or Windows won't say where it's installed"))?;
+    let windows_dir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()).to_lowercase();
+    if path.to_lowercase().starts_with(&format!("{windows_dir}\\")) {
+        return Err(format!("{exe} is part of Windows, so FrameForge leaves it alone"));
+    }
+    let now = reg::read_text(DIRECTX_USER, &path);
+    if parse::directx_setting(now.as_deref(), "GpuPreference") == Some("2") {
+        return Ok(GpuChoice { path, changed: false });
+    }
+    let mut backup = files::load_backup()?;
+    let new = parse::with_directx_setting(now.as_deref(), "GpuPreference", "2");
+    reg::set_with_backup(&mut backup, DIRECTX_USER, &path, RegData::Str(new))?;
+    Ok(GpuChoice { path, changed: true })
 }
 
 /// Puts back everything in backup.json.

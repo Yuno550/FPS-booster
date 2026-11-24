@@ -25,6 +25,7 @@ const report = () => ({
   presets: structuredClone(sample.presets),
   device: 'desktop',
   builtInGraphics: false,
+  twoGpus: false,
   looksLowEnd: false,
 });
 globalThis.__TAURI__ = {

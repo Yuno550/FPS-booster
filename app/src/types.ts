@@ -94,6 +94,15 @@ export interface GameProfile {
   preset: string;
   /** Also turn on Game mode while the game runs. */
   gameMode: boolean;
+  /** Make Windows run this game on the graphics card (PCs with two GPUs). */
+  graphicsCard?: boolean;
+}
+
+/** What "use the graphics card" did for one game (see core/src/model.rs). */
+export interface GpuChoice {
+  path: string;
+  /** False when Windows already used the graphics card for it. */
+  changed: boolean;
 }
 
 /** One real fps test, from Intel's PresentMon. */
@@ -193,6 +202,8 @@ export interface ScanReport {
   presets: PresetsInfo;
   device: 'desktop' | 'laptop' | 'gamingLaptop';
   builtInGraphics: boolean;
+  /** Built-in graphics and a graphics card, like most gaming laptops. */
+  twoGpus: boolean;
 }
 
 export interface ApplyReport {
@@ -231,6 +242,8 @@ export interface AppState {
   busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'profile' | null;
   /** GPU presets from the last check. Null before the first one. */
   presets: PresetsInfo | null;
+  /** The last check found built-in graphics and a graphics card. */
+  twoGpus: boolean;
   /** Which preset card is open, so its full list shows. */
   openPreset: string;
   /** Browser preview only: which sample PC is shown ('desktop', 'gaming', 'builtin'). */

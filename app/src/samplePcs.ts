@@ -10,6 +10,7 @@ export interface SamplePc {
   fixes: Fix[];
   kind: string;
   device: 'desktop' | 'laptop' | 'gamingLaptop';
+  twoGpus: boolean;
   builtIn: boolean;
   cpu: string;
   gpu: string;
@@ -37,18 +38,20 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Charger", status: 'bad', detail: "Running on battery (64% left)", penalty: 15, tip: "On battery the graphics chip gets much less power, and NVIDIA's Battery Boost can cap games at 30 fps. Plug in the charger to play" },
       { area: "Connection", status: 'info', detail: "Online on Wi-Fi", penalty: 0, tip: "An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router" },
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 2, tip: "Matters most on weaker PCs (fix available)" },
+      { area: "Windowed games", status: 'warn', detail: "Optimizations for windowed games are off", penalty: 2, tip: "Lowers input lag in borderless and windowed games (fix available)" },
     ],
     fixes: [
       { id: "power", title: "Switch power plan to High performance", why: "Keeps your CPU at full speed instead of saving power. On a laptop this drains the battery faster.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 15, selected: true },
       { id: "refresh", title: "Set your screen to 144 Hz", why: "It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
       { id: "dvr", title: "Turn off Xbox Game Bar capture", why: "Stops background recording. Win+Alt+R recording stops working until you undo.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
+      { id: "windowed", title: "Turn on optimizations for windowed games", why: "Borderless and windowed games get lower input lag, like fullscreen. Restart the game to see it.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
       { id: "vfx", title: "Visual effects: best performance", why: "Turns off window animations, taskbar animations and shadows. Sign out and back in to see it.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
       { id: "transparency", title: "Turn off transparency effects", why: "Makes the taskbar and menus solid. Saves a little GPU work.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
       { id: "charger", title: "Plug in the charger to play", why: "Laptops slow down on battery to make it last, so games run worse until you plug in.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 15, howTo: "Plug in the charger, then check again. If fps is still low, look for a power mode in your laptop's own app and pick Performance.", selected: false },
       { id: "laptop-gpu", title: "Make games use your graphics card", why: "Gaming laptops have two graphics chips. Windows sometimes runs a game on the slower built-in one.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "Open Settings > System > Display > Graphics, pick your game (or add it with Browse), choose Options > High performance, then Save. If your laptop's own app (like Armoury Crate, Legion Space, OMEN Gaming Hub or Alienware Command Center) has a dGPU, Ultimate or Discrete mode, turning it on sends every frame straight to the screen for a few more fps and less lag. It needs a restart and uses more battery.", selected: false },
       { id: "laptop-mode", title: "Turn on your laptop's performance mode", why: "Most gaming laptops ship in a quiet mode that holds the CPU and graphics back.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "Open your laptop's own app (like Armoury Crate, Legion Space, OMEN Gaming Hub, MSI Center or Alienware Command Center), plug in, and pick Performance or Turbo. Keep the vents clear: a hot laptop slows itself down.", selected: false },
     ],
-    kind: "Gaming laptop", device: 'gamingLaptop', builtIn: false,
+    kind: "Gaming laptop", device: 'gamingLaptop', builtIn: false, twoGpus: true,
     presets: {
       gpu: "NVIDIA GeForce RTX 4060 Laptop GPU", vendor: 'nvidia', features: ["Reflex", "DLSS", "Frame Generation"], refreshHz: 60, maxRefreshHz: 144, canApply: true, builtIn: false, cannotApply: "", recommended: "balanced", reason: "Low latency, with a cap just under your 144 Hz screen so it stays smooth and cooler.",
       presets: [
@@ -116,18 +119,20 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Battery saver", status: 'warn', detail: "Battery saver is on", penalty: 8, tip: "It lowers CPU speed and pauses background work. Turn it off while you play (steps in Fixes)" },
       { area: "Connection", status: 'info', detail: "Online on Wi-Fi", penalty: 0, tip: "An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router" },
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 6, tip: "Switch to best performance (fix available)" },
+      { area: "Windowed games", status: 'warn', detail: "Optimizations for windowed games are off", penalty: 2, tip: "Lowers input lag in borderless and windowed games (fix available)" },
       { area: "Transparency", status: 'warn', detail: "See-through taskbar and menus are on", penalty: 2, tip: "Turn off (fix available)" },
     ],
     fixes: [
       { id: "power", title: "Switch power plan to High performance", why: "Keeps your CPU at full speed instead of saving power. On a laptop this drains the battery faster.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 15, selected: true },
       { id: "dvr", title: "Turn off Xbox Game Bar capture", why: "Stops background recording. Win+Alt+R recording stops working until you undo.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
+      { id: "windowed", title: "Turn on optimizations for windowed games", why: "Borderless and windowed games get lower input lag, like fullscreen. Restart the game to see it.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
       { id: "vfx", title: "Visual effects: best performance", why: "Turns off window animations, taskbar animations and shadows. Sign out and back in to see it.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 6, selected: true },
       { id: "transparency", title: "Turn off transparency effects", why: "Makes the taskbar and menus solid. Saves a little GPU work.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
       { id: "battery-saver", title: "Turn off battery saver while you play", why: "It lowers CPU speed and pauses background work.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 8, howTo: "Click the battery icon on the taskbar and turn off Battery saver (Energy saver on Windows 11). Or open Settings > System > Power & battery.", selected: false },
       { id: "laptop-cool", title: "Keep your laptop cool and plugged in", why: "Laptops slow themselves down when they get hot, and most of all with built-in graphics.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "Play on a hard, flat surface (not a bed or lap) so the vents can breathe, and keep the charger in. If your laptop has its own app with a power mode, pick Performance.", selected: false },
       { id: "built-in-games", title: "Game settings for built-in graphics", why: "With no graphics card, the biggest fps gains come from the game's own settings.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the GPU presets screen.", selected: false },
     ],
-    kind: "Laptop", device: 'laptop', builtIn: true,
+    kind: "Laptop", device: 'laptop', builtIn: true, twoGpus: false,
     presets: {
       gpu: "Intel(R) Iris(R) Xe Graphics", vendor: 'intel', features: [], refreshHz: 60, maxRefreshHz: 60, canApply: false, builtIn: true, cannotApply: "Intel's built-in graphics has no driver settings that add fps, so FrameForge doesn't change any. Most of the fps comes from the game settings below and the fixes on the Fixes screen.", recommended: "maxfps", reason: "Built-in graphics shares power and memory with the CPU, so every frame counts more than extra sharpness.",
       presets: [

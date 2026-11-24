@@ -289,6 +289,50 @@ pub fn thousands(n: u64) -> String {
     out
 }
 
+// ---------------------------------------------------------------------------
+// DirectX settings ("Optimizations for windowed games")
+// ---------------------------------------------------------------------------
+
+/// Windows keeps its graphics settings as one text value, like
+/// "SwapEffectUpgradeEnable=1;VRROptimizeEnable=0;". This finds one entry.
+pub fn directx_setting<'a>(settings: Option<&'a str>, key: &str) -> Option<&'a str> {
+    settings?
+        .split(';')
+        .filter_map(|part| part.split_once('='))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case(key))
+        .map(|(_, v)| v.trim())
+}
+
+/// The same text with one entry set, every other entry kept as it was.
+pub fn with_directx_setting(settings: Option<&str>, key: &str, value: &str) -> String {
+    let mut out = String::new();
+    let mut found = false;
+    for part in settings.unwrap_or("").split(';').filter(|p| !p.trim().is_empty()) {
+        match part.split_once('=') {
+            Some((k, _)) if k.trim().eq_ignore_ascii_case(key) => {
+                if !found {
+                    out.push_str(&format!("{key}={value};"));
+                    found = true;
+                }
+            }
+            _ => {
+                out.push_str(part);
+                out.push(';');
+            }
+        }
+    }
+    if !found {
+        out.push_str(&format!("{key}={value};"));
+    }
+    out
+}
+
+/// "Optimizations for windowed games": Some(true) on, Some(false) off,
+/// None when Windows has no setting saved yet.
+pub fn windowed_optimizations(settings: Option<&str>) -> Option<bool> {
+    directx_setting(settings, "SwapEffectUpgradeEnable").map(|v| v == "1")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -368,5 +412,23 @@ mod tests {
         assert_eq!(thousands(12), "12");
         assert_eq!(thousands(1_234_567), "1,234,567");
         assert_eq!(gb(17_179_869_184), 16);
+    }
+
+    #[test]
+    fn directx_settings_keep_other_entries() {
+        assert_eq!(windowed_optimizations(None), None);
+        assert_eq!(windowed_optimizations(Some("")), None);
+        assert_eq!(windowed_optimizations(Some("SwapEffectUpgradeEnable=1;")), Some(true));
+        assert_eq!(windowed_optimizations(Some("AutoHDREnable=1;SwapEffectUpgradeEnable=0;")), Some(false));
+        assert_eq!(with_directx_setting(None, "SwapEffectUpgradeEnable", "1"), "SwapEffectUpgradeEnable=1;");
+        assert_eq!(
+            with_directx_setting(Some("AutoHDREnable=1;SwapEffectUpgradeEnable=0;VRROptimizeEnable=0"), "SwapEffectUpgradeEnable", "1"),
+            "AutoHDREnable=1;SwapEffectUpgradeEnable=1;VRROptimizeEnable=0;"
+        );
+        // A value written twice by something else ends up once.
+        assert_eq!(
+            with_directx_setting(Some("swapeffectupgradeenable=0;X=2;SwapEffectUpgradeEnable=0;"), "SwapEffectUpgradeEnable", "1"),
+            "SwapEffectUpgradeEnable=1;X=2;"
+        );
     }
 }

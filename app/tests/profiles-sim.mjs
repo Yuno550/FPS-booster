@@ -12,7 +12,7 @@ let tickFn = null;
 globalThis.window = { setInterval(fn) { tickFn = fn; return 1; }, clearInterval() {} };
 
 // Pretend Windows.
-const win = { running: [], preset: null, gameMode: false, calls: [], failApply: false, failList: false };
+const win = { running: [], preset: null, gameMode: false, calls: [], failApply: false, failList: false, gpuSet: false, failGpu: false };
 globalThis.__TAURI__ = {
   core: {
     invoke: async (cmd, args = {}) => {
@@ -21,7 +21,13 @@ globalThis.__TAURI__ = {
         if (win.failList) throw new Error('process list failed');
         return args.exes.filter((e) => win.running.includes(e));
       }
-      win.calls.push(cmd === 'apply_preset' ? `apply ${args.id}` : cmd === 'set_game_mode' ? `gameMode ${args.on}` : cmd);
+      win.calls.push(cmd === 'apply_preset' ? `apply ${args.id}` : cmd === 'set_game_mode' ? `gameMode ${args.on}` : cmd === 'use_graphics_card' ? `gpu ${args.exe}` : cmd);
+      if (cmd === 'use_graphics_card') {
+        if (win.failGpu) throw new Error('not running');
+        const changed = !win.gpuSet;
+        win.gpuSet = true;
+        return { path: `C:\\Games\\${args.exe}`, changed };
+      }
       if (cmd === 'apply_preset') {
         if (win.failApply) throw new Error('driver said no');
         win.preset = args.id;
@@ -152,4 +158,47 @@ win.running = [];
 await tick();
 assert.deepEqual(calls(), ['undo_preset', 'gameMode false']);
 
-console.log('game profile simulation passes (10 scenarios)');
+// 11. "Use the graphics card" on a two-GPU PC: asked on start, said once,
+// never undone when the game closes (it's a lasting Windows choice).
+update((s) => {
+  s.twoGpus = true;
+  s.settings.profiles = [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: false, graphicsCard: true }];
+});
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps', 'gpu cs2.exe']);
+assert.ok(getState().notice.lines.some((l) => l.includes('graphics card')), 'says it from the next start');
+win.running = [];
+await tick();
+assert.deepEqual(calls(), ['undo_preset'], 'the graphics card choice stays');
+win.running = ['cs2.exe'];
+await tick();
+calls();
+assert.ok(!getState().notice.lines.some((l) => l.includes('graphics card')), 'nothing new to say the second time');
+win.running = [];
+await tick();
+calls();
+
+// 12. Windows won't say where the game is: the preset still goes on.
+win.failGpu = true;
+win.gpuSet = false;
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps', 'gpu cs2.exe']);
+assert.equal(getState().presets.applied, 'maxfps');
+assert.equal(getState().notice.tone, 'bad');
+win.running = [];
+await tick();
+calls();
+
+// 13. One GPU: the switch is ignored even if a saved profile has it.
+win.failGpu = false;
+update((s) => { s.twoGpus = false; });
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps']);
+win.running = [];
+await tick();
+calls();
+
+console.log('game profile simulation passes (13 scenarios)');
