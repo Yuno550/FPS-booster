@@ -1,6 +1,7 @@
 // SAMPLE DATA. Nothing here comes from your real PC yet.
 // The checks and fixes copy the ones in fps-booster.ps1, so when we wire the
 // real scan in, the UI already knows how to show them.
+import { samplePresets } from './samplePresets.js';
 import type { AppState, Check, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
 
 /**
@@ -24,6 +25,7 @@ export const sampleChecks: Check[] = [
   { area: 'Power plan', status: 'warn', detail: 'Balanced is active', penalty: 8, tip: 'Switch to High performance (fix available)' },
   { area: 'Game Mode', status: 'bad', detail: 'Off', penalty: 10, tip: 'Turn it on so Windows puts your game first (fix available)' },
   { area: 'Game Bar capture', status: 'warn', detail: 'Capture is enabled', penalty: 4, tip: 'Turn it off if you record with something else (fix available)' },
+  { area: 'Refresh rate', status: 'bad', detail: 'Your screen runs at 60 Hz but can do 144 Hz', penalty: 10, tip: 'Switch to the top rate (fix available)' },
   { area: 'GPU scheduling', status: 'good', detail: 'Hardware-accelerated GPU scheduling is on', penalty: 0 },
   { area: 'GPU driver', status: 'warn', detail: 'NVIDIA GeForce RTX 3060, driver is 7 months old', penalty: 8, tip: 'A newer driver is likely out. Get it from NVIDIA.' },
   { area: 'RAM size', status: 'good', detail: '16 GB installed', penalty: 0 },
@@ -34,6 +36,8 @@ export const sampleChecks: Check[] = [
   { area: 'Visual effects', status: 'warn', detail: 'Animations and shadows are on', penalty: 3, tip: 'Set to best performance (fix available)' },
   { area: 'Disk space', status: 'good', detail: '212 GB free of 931 GB (23%)', penalty: 0 },
   { area: 'Drive type', status: 'good', detail: 'Windows is on an SSD', penalty: 0 },
+  { area: 'Memory Integrity', status: 'info', detail: 'On. Tests found it costs up to about 5% fps, more in a few games', penalty: 0, tip: 'It protects Windows from attacks, so FrameForge never turns it off' },
+  { area: 'Connection', status: 'info', detail: 'Online on Wi-Fi', penalty: 0, tip: 'An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router' },
   { area: 'Temp files', status: 'info', detail: '1,840 MB of old temp files', penalty: 0, tip: 'Cleanup frees disk space. It does not raise fps by itself.' },
 ];
 
@@ -45,6 +49,7 @@ export function scoreFrom(checks: Check[]): number {
 
 export const sampleFixes: Fix[] = [
   { id: 'power', title: 'Switch power plan to High performance', why: 'Keeps your CPU at full speed instead of slowing down mid-game.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 8, selected: true },
+  { id: 'refresh', title: 'Set your screen to 144 Hz', why: 'It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
   { id: 'gamemode', title: 'Turn on Game Mode', why: 'Windows gives your game priority and pauses update installs while you play.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
   { id: 'dvr', title: 'Turn off Xbox Game Bar capture', why: 'Stops background recording. Win+Alt+R recording stops working until you undo.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
   { id: 'vfx', title: 'Visual effects: best performance', why: 'Turns off window animations and shadows. Sign out and back in to see it.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 3, selected: true },
@@ -61,6 +66,7 @@ export const sampleFixes: Fix[] = [
   { id: 'bgapps', title: 'Stop Store apps running in the background', why: 'Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
   { id: 'temp', title: 'Clean 1,840 MB of old temp files', why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'driver', title: 'Update your GPU driver', why: 'Your driver is about 7 months old. New drivers often fix stutter in new games.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: true, gain: 8, howTo: 'Download it from your GPU maker (NVIDIA app, AMD Adrenalin or Intel Arc). FrameForge never downloads drivers for you.', selected: false },
+  { id: 'vbs', title: 'Memory Integrity (your choice)', why: "Tom's Hardware measured up to about 5% fewer fps with it on, and around 10% in a few games. It also blocks some attacks, so the safest choice is to leave it on.", risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 0, howTo: 'Only if you accept the risk: Windows Security > Device security > Core isolation > Memory integrity > Off, then restart. Turn it back on the same way. FrameForge never changes it.', selected: false },
   { id: 'xmp', title: 'Turn on XMP in BIOS', why: 'Your RAM runs at its slow default speed. XMP runs it at the speed on the box.', risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 6, howTo: 'Restart, open BIOS (often the Del or F2 key), find XMP or EXPO, pick Profile 1, save and exit. If the PC won\'t start, clearing CMOS puts it back.', selected: false },
 ];
 
@@ -78,7 +84,7 @@ function sampleHistory(): HistoryEntry[] {
     { date: hoursAgo(24 * 18), score: 58, fixesApplied: 2, note: 'Power plan, Game Mode' },
     { date: hoursAgo(24 * 12), score: 63, fixesApplied: 1, note: 'Game Bar capture' },
     { date: hoursAgo(24 * 6), score: 61, fixesApplied: 0, note: 'New startup apps found' },
-    { date: hoursAgo(2), score: 57, fixesApplied: 0, note: 'Windows update reset Game Mode' },
+    { date: hoursAgo(2), score: 47, fixesApplied: 0, note: 'Windows update reset Game Mode' },
   ];
 }
 
@@ -151,6 +157,8 @@ export function initialState(): AppState {
     scan: { phase: 'done', found: sampleChecks.map((c) => ({ ...c })) },
     showAllChecks: false,
     fixes: sampleFixes.map((f) => ({ ...f })),
+    presets: structuredClone(samplePresets),
+    openPreset: '',
     bench: { phase: 'done', progress: 100, game: 0 },
     games: sampleGames,
     history: sampleHistory(),

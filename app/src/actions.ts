@@ -9,7 +9,7 @@ import { sampleChecks, scoreFrom } from './mock.js';
 import { getState, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Route, Settings } from './types.js';
 
-const routes: Route[] = ['home', 'fixes', 'results', 'settings'];
+const routes: Route[] = ['home', 'fixes', 'presets', 'results', 'settings'];
 let scanTimer: number | undefined;
 let benchTimer: number | undefined;
 
@@ -29,6 +29,8 @@ async function realScan(note: string, fixesApplied = 0): Promise<number | null> 
       s.fixes = report.fixes;
       s.pc = report.pc;
       s.isAdmin = report.isAdmin;
+      s.presets = report.presets;
+      if (!report.presets.presets.some((p) => p.id === s.openPreset)) s.openPreset = '';
       s.lastScan = { date, score: report.score };
       s.history.push({ date, score: report.score, fixesApplied, note });
     });
@@ -182,6 +184,81 @@ export const actions: Record<string, (arg: string) => void> = {
           }
         });
         if (!r.nothingToUndo) await realScan('Undo', 0);
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: "Undo didn't run", lines: [errorText(e)] };
+      }));
+  },
+
+  /** Picks which preset card is open on the GPU presets screen. */
+  openPreset(id) {
+    update((s) => {
+      if (s.presets?.presets.some((p) => p.id === id)) s.openPreset = id;
+    });
+  },
+
+  /** Applies Max FPS, Balanced or Best Quality. Saves the old settings first (Rust side). */
+  applyPreset(id) {
+    const s0 = getState();
+    const card = s0.presets?.presets.find((p) => p.id === id);
+    if (!card || s0.busy || s0.scan.phase === 'running') return;
+    if (!s0.real) {
+      // Preview: pretend, so you can see how Apply and Undo feel.
+      update((s) => {
+        if (s.presets) s.presets.applied = id;
+        s.notice = { tone: 'good', title: `${card.name} is on (preview)`, lines: [`In the app this changes ${card.auto.length} settings for you. Nothing changed on this computer.`] };
+      });
+      return;
+    }
+    if (!s0.presets?.canApply) return;
+    update((s) => { s.busy = 'preset'; s.notice = null; });
+    backend
+      .applyPreset(id)
+      .then(async (r) => {
+        const ok = r.problems.length === 0;
+        update((s) => {
+          s.busy = null;
+          s.notice = {
+            tone: ok ? 'good' : 'bad',
+            title: ok ? `${card.name} is on` : r.applied.length > 0 ? `${card.name} is partly on` : `${card.name} wasn't applied`,
+            lines: [...r.problems, ...r.notes],
+          };
+        });
+        await realScan(`${card.name} preset`, r.applied.length);
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: `${card.name} wasn't applied`, lines: [errorText(e)] };
+      }));
+  },
+
+  /** Puts back the GPU settings and refresh rate from before any preset. */
+  undoPreset() {
+    const s0 = getState();
+    if (s0.busy) return;
+    if (!s0.real) {
+      update((s) => {
+        if (s.presets) delete s.presets.applied;
+        s.notice = { tone: 'good', title: 'Preset undone (preview)', lines: ['In the app this puts back your old driver settings and refresh rate.'] };
+      });
+      return;
+    }
+    update((s) => { s.busy = 'undoPreset'; s.notice = null; });
+    backend
+      .undoPreset()
+      .then(async (r) => {
+        update((s) => {
+          s.busy = null;
+          if (r.nothingToUndo) {
+            s.notice = { tone: 'good', title: 'Nothing to undo', lines: ["FrameForge hasn't changed any graphics settings."] };
+          } else if (r.left.length === 0) {
+            s.notice = { tone: 'good', title: 'Graphics settings are back how they were', lines: ['Restart any open game so it picks them up.'] };
+          } else {
+            s.notice = { tone: 'bad', title: 'Some graphics settings still need putting back', lines: ['They stay in the backup, so Undo can try again:', ...r.left] };
+          }
+        });
+        if (!r.nothingToUndo) await realScan('Undo preset', 0);
       })
       .catch((e) => update((s) => {
         s.busy = null;

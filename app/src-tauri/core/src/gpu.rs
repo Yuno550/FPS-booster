@@ -499,10 +499,15 @@ fn nvidia_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
     // In-game settings.
     if gpu.reflex {
         let value = if preset == MaxFps { "On + Boost" } else { "On" };
+        let why = if preset == MaxFps {
+            "The biggest latency cut you can get. Boost also keeps clocks up when the CPU is the limit."
+        } else {
+            "The biggest latency cut you can get, in every game that has it."
+        };
         p.in_game.push(item(
             "NVIDIA Reflex",
             value,
-            "The biggest latency cut you can get. Boost also keeps clocks up when the CPU is the limit.",
+            why,
             Source::NvidiaLatencyGuide,
         ));
     }

@@ -8,6 +8,7 @@ import { getState, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
+import { renderPresets } from './views/presets.js';
 import { renderResults } from './views/results.js';
 import { renderSettings } from './views/settings.js';
 import type { AppState, Notice, Route } from './types.js';
@@ -21,10 +22,11 @@ interface Screen {
   render: (s: AppState) => SafeHtml;
 }
 
-// Four places only. Each screen puts its own big title at the top.
+// Five places only. Each screen puts its own big title at the top.
 const screens: Record<Route, Screen> = {
   home: { label: 'Home', icon: 'home', render: renderHome },
   fixes: { label: 'Fixes', icon: 'fixes', render: renderFixes },
+  presets: { label: 'GPU presets', icon: 'gpu', render: renderPresets },
   results: { label: 'Results', icon: 'benchmark', render: renderResults },
   settings: { label: 'Settings', icon: 'settings', render: renderSettings },
 };
@@ -188,6 +190,8 @@ function blankState(s: AppState): void {
   s.real = true;
   s.scan = { phase: 'idle', found: [] };
   s.fixes = [];
+  s.presets = null;
+  s.openPreset = '';
   s.lastScan = { date: '', score: 0 };
   s.pc = { name: '…', os: '…', cpu: '…', gpu: '…', ram: '…', storage: '…' };
   s.history = loadHistory();

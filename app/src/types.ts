@@ -2,8 +2,8 @@
 // "type" and "interface" only exist while coding. TypeScript checks them,
 // then removes them, so they cost nothing when the app runs.
 
-/** The four screens. Fewer places to look means the app is easier to learn. */
-export type Route = 'home' | 'fixes' | 'results' | 'settings';
+/** The five screens. Fewer places to look means the app is easier to learn. */
+export type Route = 'home' | 'fixes' | 'presets' | 'results' | 'settings';
 
 /** How risky a fix is. Risky fixes are shown as info only and never applied by the app. */
 export type Risk = 'safe' | 'moderate' | 'risky';
@@ -104,6 +104,42 @@ export interface Notice {
   lines: string[];
 }
 
+/** One line on a preset card, like "Low Latency Mode: On", with why and where it comes from. */
+export interface PlanItem {
+  label: string;
+  value: string;
+  why: string;
+  source: string;
+}
+
+/** Max FPS, Balanced or Best Quality (see core/src/gpu.rs). */
+export interface PresetCard {
+  id: string;
+  name: string;
+  summary: string;
+  /** What FrameForge changes for you. */
+  auto: PlanItem[];
+  /** What you set yourself inside each game. */
+  inGame: PlanItem[];
+}
+
+export interface PresetsInfo {
+  gpu: string;
+  vendor: 'nvidia' | 'amd' | 'intel' | 'other';
+  /** Features this card has, like Reflex or Anti-Lag 2. */
+  features: string[];
+  /** Main screen right now, 0 if unknown. */
+  refreshHz: number;
+  maxRefreshHz: number;
+  canApply: boolean;
+  cannotApply: string;
+  recommended: string;
+  reason: string;
+  /** The preset applied last, until Undo runs. */
+  applied?: string;
+  presets: PresetCard[];
+}
+
 /** What the Rust side sends back after a scan (see core/src/model.rs). */
 export interface ScanReport {
   checks: Check[];
@@ -112,6 +148,7 @@ export interface ScanReport {
   pc: PcInfo;
   looksLowEnd: boolean;
   isAdmin: boolean;
+  presets: PresetsInfo;
 }
 
 export interface ApplyReport {
@@ -144,7 +181,11 @@ export interface AppState {
   /** Running as administrator. Some startup apps need it. */
   isAdmin: boolean;
   /** Applying fixes or undoing, so buttons can say "Applying...". */
-  busy: 'apply' | 'undo' | 'gameMode' | null;
+  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | null;
+  /** GPU presets from the last check. Null before the first one. */
+  presets: PresetsInfo | null;
+  /** Which preset card is open, so its full list shows. */
+  openPreset: string;
   notice: Notice | null;
   /** One sentence under the Game mode switch, from the Rust side. */
   gameModeNote: string;

@@ -57,6 +57,8 @@ export const backend = {
   gameMode: (on: boolean) => call<GameModeReport>('set_game_mode', { on }),
   gameModeIsOn: () => call<boolean>('game_mode_is_on'),
   live: () => call<LiveReading>('live_stats'),
+  applyPreset: (id: string) => call<ApplyReport>('apply_preset', { id }),
+  undoPreset: () => call<UndoReport>('undo_preset'),
 };
 
 /** Rust errors arrive as plain text. Anything else gets a general message. */

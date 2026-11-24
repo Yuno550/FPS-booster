@@ -23,7 +23,7 @@ function undoRow(s: AppState): SafeHtml {
       <div class="row-text">
         <p class="row-title">Undo all changes</p>
         <p class="row-sub" id="undo-note">${s.real
-          ? 'Puts back every setting FrameForge changed, from the backup it saved first.'
+          ? 'Puts back every setting FrameForge changed, GPU presets included, from the backup it saved first.'
           : 'Works in the Windows app. This preview never changes anything.'}</p>
       </div>
       <button class="btn btn-small" data-action="undoAll" data-key="undo" aria-describedby="undo-note"

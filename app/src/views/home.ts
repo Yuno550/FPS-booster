@@ -145,6 +145,25 @@ function gameModeText(s: AppState): string {
     : 'Turn on before you play. Switches to the fastest power plan, and back when you turn it off.';
 }
 
+/** A link to GPU presets, saying which one is on or which we suggest. */
+function presetRow(s: AppState): SafeHtml {
+  const p = s.presets;
+  if (!p) return html``;
+  const name = (id: string | undefined) => p.presets.find((c) => c.id === id)?.name;
+  const on = name(p.applied);
+  const pick = name(p.recommended);
+  return html`
+    <li>
+      <button class="row row-link" data-action="go" data-arg="presets" data-key="home-presets">
+        <span class="row-text">
+          <span class="row-title">GPU preset</span>
+          <span class="row-sub">${on ? `${on} is on for your ${p.gpu}` : pick ? `${pick} suggested for your ${p.gpu}` : `Settings for your ${p.gpu}`}</span>
+        </span>
+        ${icon('chevron', 'chev')}
+      </button>
+    </li>`;
+}
+
 export function renderHome(s: AppState): SafeHtml {
   const found = s.scan.found;
   const problems = found.filter((c) => c.status === 'bad' || c.status === 'warn').sort((a, b) => b.penalty - a.penalty);
@@ -163,6 +182,7 @@ export function renderHome(s: AppState): SafeHtml {
           </div>
           ${toggle({ on: s.gameMode, label: 'Game mode', action: 'toggleGameMode', key: 'gm', disabled: s.busy === 'gameMode' })}
         </li>
+        ${presetRow(s)}
       </ul>
     </section>
 
