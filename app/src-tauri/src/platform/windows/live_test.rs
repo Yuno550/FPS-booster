@@ -114,6 +114,12 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     let plan_before = start_on_balanced();
     // A pretend startup app, so the startup fix has one to turn off.
     reg::restore(RUN, TEST_APP, &RegData::Str(r"C:\Windows\System32\notepad.exe".into())).expect("add test startup app");
+    // Start with window animations on, so the visual effects fix has
+    // something real to switch off. Put back the runner's own setting at the end.
+    let min_animate_runner = reg::read(WINDOW_METRICS, "MinAnimate");
+    let animations_runner = apply_now::animations_on();
+    reg::restore(WINDOW_METRICS, "MinAnimate", &RegData::Str("1".into())).expect("animations on in the registry");
+    apply_now::set_animations(true);
     let before = snapshot();
     // What Windows itself says about window animations, not the registry.
     let animations_before = apply_now::animations_on();
@@ -148,6 +154,7 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     let animations_after = apply_now::animations_on();
     println!("window animations after fixes: {animations_after:?}");
     if animations_before.is_some() {
+        assert_eq!(animations_before, Some(true), "the test started with animations on");
         assert_eq!(animations_after, Some(false), "Windows itself says window animations are off");
     }
     // Every fix that says "applied" made its check in the scan come out good.
@@ -189,6 +196,16 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     let twice = super::undo().expect("second undo");
     assert!(twice.nothing_to_undo, "a second Undo has nothing to do");
 
+    if animations_runner.is_some() {
+        assert_eq!(apply_now::animations_on(), Some(true), "Undo switched animations back on, right now");
+    }
+    match min_animate_runner {
+        Some(v) => reg::restore(WINDOW_METRICS, "MinAnimate", &v).expect("put MinAnimate back"),
+        None => reg::delete(WINDOW_METRICS, "MinAnimate").expect("remove MinAnimate"),
+    }
+    if let Some(on) = animations_runner {
+        apply_now::set_animations(on);
+    }
     reg::delete(RUN, TEST_APP).expect("remove test startup app");
     power::set_active(&plan(&plan_before)).expect("put the runner's plan back");
 }
