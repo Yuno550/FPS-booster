@@ -1,0 +1,159 @@
+//! The few Windows functions FrameForge calls directly, written out by hand
+//! from Microsoft's docs (wingdi.h, winuser.h, libloaderapi.h). The structs
+//! are tested for size on any computer; the functions only exist on Windows.
+
+use std::ffi::c_void;
+
+/// Text for Windows: UTF-16 with a 0 at the end.
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Text from a fixed Windows buffer, up to the first 0.
+pub fn from_wide(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end])
+}
+
+/// DISPLAY_DEVICEW. 840 bytes.
+#[repr(C)]
+pub struct DisplayDevice {
+    pub cb: u32,
+    pub device_name: [u16; 32],
+    pub device_string: [u16; 128],
+    pub state_flags: u32,
+    pub device_id: [u16; 128],
+    pub device_key: [u16; 128],
+}
+
+impl DisplayDevice {
+    pub fn new() -> DisplayDevice {
+        // Safety: all numbers, so all zeros is valid.
+        let mut d: DisplayDevice = unsafe { std::mem::zeroed() };
+        d.cb = std::mem::size_of::<DisplayDevice>() as u32;
+        d
+    }
+}
+
+pub const DISPLAY_DEVICE_ATTACHED_TO_DESKTOP: u32 = 0x1;
+pub const DISPLAY_DEVICE_PRIMARY_DEVICE: u32 = 0x4;
+pub const DISPLAY_DEVICE_MIRRORING_DRIVER: u32 = 0x8;
+
+/// DEVMODEW, display half. 220 bytes. The printer fields share space with
+/// the display ones (a C union), which is the `union_part` here.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DevMode {
+    pub device_name: [u16; 32],
+    pub spec_version: u16,
+    pub driver_version: u16,
+    pub size: u16,
+    pub driver_extra: u16,
+    pub fields: u32,
+    pub union_part: [u32; 4],
+    pub color: i16,
+    pub duplex: i16,
+    pub y_resolution: i16,
+    pub tt_option: i16,
+    pub collate: i16,
+    pub form_name: [u16; 32],
+    pub log_pixels: u16,
+    pub bits_per_pel: u32,
+    pub pels_width: u32,
+    pub pels_height: u32,
+    pub display_flags: u32,
+    pub display_frequency: u32,
+    pub rest: [u32; 8],
+}
+
+impl DevMode {
+    pub fn new() -> DevMode {
+        // Safety: all numbers, so all zeros is valid.
+        let mut d: DevMode = unsafe { std::mem::zeroed() };
+        d.size = std::mem::size_of::<DevMode>() as u16;
+        d
+    }
+}
+
+pub const ENUM_CURRENT_SETTINGS: u32 = 0xFFFF_FFFF;
+pub const DM_BITSPERPEL: u32 = 0x0004_0000;
+pub const DM_PELSWIDTH: u32 = 0x0008_0000;
+pub const DM_PELSHEIGHT: u32 = 0x0010_0000;
+pub const DM_DISPLAYFREQUENCY: u32 = 0x0040_0000;
+pub const DM_INTERLACED: u32 = 0x2;
+pub const CDS_UPDATEREGISTRY: u32 = 0x1;
+pub const CDS_TEST: u32 = 0x2;
+pub const DISP_CHANGE_SUCCESSFUL: i32 = 0;
+pub const DISP_CHANGE_RESTART: i32 = 1;
+/// Only look in C:\Windows\System32 for a DLL, so a planted copy elsewhere
+/// can't be loaded instead of the real driver file.
+pub const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    pub fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
+    pub fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
+    pub fn FreeLibrary(module: *mut c_void) -> i32;
+}
+
+#[cfg(windows)]
+#[link(name = "user32")]
+extern "system" {
+    pub fn EnumDisplayDevicesW(device: *const u16, index: u32, out: *mut DisplayDevice, flags: u32) -> i32;
+    pub fn EnumDisplaySettingsW(device: *const u16, mode: u32, out: *mut DevMode) -> i32;
+    pub fn ChangeDisplaySettingsExW(device: *const u16, mode: *mut DevMode, hwnd: *mut c_void, flags: u32, param: *mut c_void) -> i32;
+}
+
+/// A driver DLL from System32. Unloaded when dropped.
+#[cfg(windows)]
+pub struct Library(*mut c_void);
+
+#[cfg(windows)]
+impl Library {
+    pub fn system32(name: &str) -> Option<Library> {
+        let name = wide(name);
+        let handle = unsafe { LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+        (!handle.is_null()).then_some(Library(handle))
+    }
+
+    /// The address of an exported function, or None.
+    pub fn function(&self, name: &str) -> Option<*mut c_void> {
+        let mut c = name.as_bytes().to_vec();
+        c.push(0);
+        let f = unsafe { GetProcAddress(self.0, c.as_ptr()) };
+        (!f.is_null()).then_some(f)
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Library {
+    fn drop(&mut self) {
+        unsafe {
+            FreeLibrary(self.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_match_windows() {
+        assert_eq!(std::mem::size_of::<DisplayDevice>(), 840);
+        assert_eq!(std::mem::size_of::<DevMode>(), 220);
+        assert_eq!(std::mem::offset_of!(DevMode, fields), 72);
+        assert_eq!(std::mem::offset_of!(DevMode, bits_per_pel), 168);
+        assert_eq!(std::mem::offset_of!(DevMode, pels_width), 172);
+        assert_eq!(std::mem::offset_of!(DevMode, display_frequency), 184);
+    }
+
+    #[test]
+    fn text() {
+        assert_eq!(wide("A"), vec![65, 0]);
+        let mut buf = [0u16; 8];
+        buf[..2].copy_from_slice(&[72, 105]);
+        assert_eq!(from_wide(&buf), "Hi");
+    }
+}

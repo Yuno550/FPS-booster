@@ -69,7 +69,7 @@ fn is_dedicated_gpu(name: &str) -> bool {
 }
 
 /// Picks the main GPU: a gaming card if there is one, else the first.
-fn main_gpu(gpus: &[GpuReading]) -> Option<&GpuReading> {
+pub fn main_gpu(gpus: &[GpuReading]) -> Option<&GpuReading> {
     let gaming = ["NVIDIA", "Radeon RX", "Radeon Pro", "Arc"];
     gpus.iter().find(|g| gaming.iter().any(|w| g.name.contains(w))).or(gpus.first())
 }
@@ -101,6 +101,9 @@ struct Facts {
     driver_old_days: Option<i64>,
     gpu_name: String,
     ram_slow: bool,
+    /// (now, top) refresh rate, when the screen runs below its top rate.
+    refresh_low: Option<(u32, u32)>,
+    memory_integrity_on: bool,
 }
 
 impl Facts {
@@ -519,6 +522,60 @@ pub fn build_report(r: &Readings) -> ScanReport {
         Err(e) => checks.push(could_not_read("Temp files", e)),
     }
 
+    // --- Screen refresh rate ------------------------------------------------
+    // NVIDIA's latency guide: running a high refresh screen at 60 Hz is one
+    // of the most common misses. Windows often picks 60 Hz after a new cable,
+    // driver or monitor.
+    let mut refresh_low = None;
+    match &r.displays {
+        Ok(list) => match crate::gpu::main_display(list) {
+            Some(d) if crate::gpu::refresh_is_low(d) => {
+                refresh_low = Some((d.current_hz, d.max_hz));
+                checks.push(Check::new(
+                    "Refresh rate",
+                    Status::Bad,
+                    format!("Your screen runs at {} Hz but can do {} Hz", d.current_hz, d.max_hz),
+                    10,
+                    "Switch to the top rate (fix available)",
+                ));
+            }
+            Some(d) if d.current_hz > 0 => checks.push(Check::new(
+                "Refresh rate",
+                Status::Good,
+                format!("{} Hz, the top rate your screen offers", d.max_hz.max(d.current_hz)),
+                0,
+                "",
+            )),
+            _ => {}
+        },
+        Err(e) => checks.push(could_not_read("Refresh rate", e)),
+    }
+
+    // --- Memory Integrity (read only) ---------------------------------------
+    let memory_integrity_on = r.memory_integrity == Some(1);
+    if memory_integrity_on {
+        checks.push(Check::new(
+            "Memory Integrity",
+            Status::Info,
+            "On. Tests found it costs up to about 5% fps, more in a few games",
+            0,
+            "It protects Windows from attacks, so FrameForge never turns it off",
+        ));
+    }
+
+    // --- Network --------------------------------------------------------------
+    match r.network {
+        NetworkKind::WiFi => checks.push(Check::new(
+            "Connection",
+            Status::Info,
+            "Online on Wi-Fi",
+            0,
+            "An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router",
+        )),
+        NetworkKind::Wired => checks.push(Check::new("Connection", Status::Good, "Online with a cable", 0, "")),
+        NetworkKind::Unknown => {}
+    }
+
     // --- Visual effects, transparency, background apps ----------------------
     let anim_on = !(r.visual_fx == Some(2) || (r.min_animate.as_deref() == Some("0") && r.taskbar_animations == Some(0)));
     if anim_on {
@@ -578,7 +635,10 @@ pub fn build_report(r: &Readings) -> ScanReport {
         driver_old_days,
         gpu_name: gpu_name.clone(),
         ram_slow,
+        refresh_low,
+        memory_integrity_on,
     };
+    let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
 
     let windows = if is_win11 { "Windows 11" } else { "Windows 10" };
     let pc = PcInfo {
@@ -597,6 +657,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         pc,
         looks_low_end: low_end,
         is_admin: r.is_admin,
+        presets,
     }
 }
 
@@ -682,6 +743,15 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             why,
             Risk::Safe,
             f.penalty("Power plan"),
+        ));
+    }
+    if let Some((now, top)) = f.refresh_low {
+        fixes.push(fix(
+            "refresh",
+            format!("Set your screen to {top} Hz"),
+            &format!("It runs at {now} Hz now, so you only see {now} frames a second however many your PC makes."),
+            Risk::Safe,
+            f.penalty("Refresh rate"),
         ));
     }
     if f.game_mode_off {
@@ -787,6 +857,24 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
                     "their website"
                 }
             )),
+            selected: false,
+            apps: None,
+        });
+    }
+    if f.memory_integrity_on {
+        fixes.push(Fix {
+            id: "vbs".into(),
+            title: "Memory Integrity (your choice)".into(),
+            why: "Tom's Hardware measured up to about 5% fewer fps with it on, and around 10% in a few games. It also blocks some attacks, so the safest choice is to leave it on.".into(),
+            risk: Risk::Risky,
+            undoable: true,
+            needs_admin: true,
+            info_only: true,
+            gain: 0,
+            how_to: Some(
+                "Only if you accept the risk: Windows Security > Device security > Core isolation > Memory integrity > Off, then restart. Turn it back on the same way. FrameForge never changes it."
+                    .into(),
+            ),
             selected: false,
             apps: None,
         });
@@ -1138,6 +1226,33 @@ mod tests {
         assert_eq!(c.status, Status::Info);
         assert_eq!(c.detail, "Could not read: access denied");
         assert!(rep.score <= 100);
+    }
+
+    #[test]
+    fn refresh_rate_memory_integrity_and_network() {
+        let mut r = gaming_pc();
+        r.displays = Ok(vec![
+            DisplayReading { device: "D2".into(), name: "Side".into(), current_hz: 60, max_hz: 75, primary: false },
+            DisplayReading { device: "D1".into(), name: "Main".into(), current_hz: 60, max_hz: 144, primary: true },
+        ]);
+        r.memory_integrity = Some(1);
+        r.network = NetworkKind::WiFi;
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Refresh rate").penalty, 10);
+        assert!(check(&rep, "Refresh rate").detail.contains("144"), "uses the main screen");
+        let fix = rep.fixes.iter().find(|f| f.id == "refresh").expect("refresh fix");
+        assert!(fix.selected && !fix.info_only);
+        assert_eq!(check(&rep, "Memory Integrity").penalty, 0);
+        let vbs = rep.fixes.iter().find(|f| f.id == "vbs").expect("vbs info");
+        assert!(vbs.info_only && !vbs.selected);
+        assert_eq!(check(&rep, "Connection").status, Status::Info);
+        assert_eq!(rep.presets.max_refresh_hz, 144);
+
+        r.displays = Ok(vec![DisplayReading { device: "D1".into(), name: "Main".into(), current_hz: 144, max_hz: 144, primary: true }]);
+        r.memory_integrity = Some(0);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Refresh rate").status, Status::Good);
+        assert!(!rep.fixes.iter().any(|f| f.id == "refresh" || f.id == "vbs"));
     }
 
     #[test]

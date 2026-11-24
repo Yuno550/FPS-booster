@@ -9,7 +9,7 @@ use frameforge_core::temp;
 
 use wmi::WMIConnection;
 
-use super::{power, registry as reg, wmi_reads};
+use super::{display, files, power, presets, registry as reg, wmi_reads};
 
 // Registry places, written the script's way.
 pub const GAMEBAR: &str = r"HKCU:\Software\Microsoft\GameBar";
@@ -22,6 +22,8 @@ pub const EXPLORER_ADVANCED: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVe
 pub const DWM: &str = r"HKCU:\Software\Microsoft\Windows\DWM";
 pub const PERSONALIZE: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 pub const BACKGROUND_APPS: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications";
+/// Memory Integrity's on/off switch. Only read, never written.
+pub const MEMORY_INTEGRITY: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
 
 /// Are we running as administrator? Asks Windows directly.
@@ -146,6 +148,13 @@ pub fn read_all() -> Readings {
     let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
 
     let wmi = wmi_reads::connect(None);
+    let gpus = with_wmi(&wmi, wmi_reads::gpus);
+    let gpu_name = gpus
+        .as_ref()
+        .ok()
+        .and_then(|g| frameforge_core::rules::main_gpu(g))
+        .map(|g| g.name.clone())
+        .unwrap_or_default();
 
     Readings {
         computer_name: std::env::var("COMPUTERNAME").unwrap_or_default(),
@@ -159,7 +168,7 @@ pub fn read_all() -> Readings {
         historical_capture: reg::read_u32(GAMEDVR, "HistoricalCaptureEnabled"),
         dvr_store: reg::read_u32(GAMECONFIG, "GameDVR_Enabled"),
         gpu_scheduling: reg::read_u32(GRAPHICS, "HwSchMode"),
-        gpus: with_wmi(&wmi, wmi_reads::gpus),
+        gpus,
         ram: with_wmi(&wmi, wmi_reads::ram),
         cores,
         cpu_name: wmi.as_ref().map(wmi_reads::cpu_name).unwrap_or_else(|_| "Unknown CPU".into()),
@@ -173,5 +182,10 @@ pub fn read_all() -> Readings {
         taskbar_animations: reg::read_u32(EXPLORER_ADVANCED, "TaskbarAnimations"),
         transparency: reg::read_u32(PERSONALIZE, "EnableTransparency"),
         background_apps_disabled: reg::read_u32(BACKGROUND_APPS, "GlobalUserDisabled"),
+        displays: display::read(),
+        memory_integrity: reg::read_u32(MEMORY_INTEGRITY, "Enabled"),
+        network: wmi_reads::network(),
+        gpu_api_found: presets::driver_found(&gpu_name),
+        preset_applied: files::applied_preset(),
     }
 }

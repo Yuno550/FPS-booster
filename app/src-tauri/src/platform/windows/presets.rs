@@ -1,0 +1,330 @@
+//! Applying and undoing GPU presets (Max FPS, Balanced, Best Quality) and
+//! the refresh rate fix.
+//!
+//! The order is always the same, so Undo can never lose an original:
+//! 1. Read every value we're about to change.
+//! 2. Save the originals to gpu-backup.json.
+//! 3. Change them.
+//!
+//! The plan itself (which setting gets which value, and why) lives in
+//! frameforge-core's gpu.rs, where it's tested.
+
+use std::ffi::c_void;
+
+use frameforge_core::gpu::{self, AmdSetting, Change, Plan, Preset, Vendor};
+use frameforge_core::gpu_backup::{GpuBackup, Restore};
+use frameforge_core::model::{ApplyReport, UndoReport};
+use frameforge_core::rules;
+
+use super::adlx::{self, Adlx, Feature, State};
+use super::nvapi::{self, Current, Drs};
+use super::sys::Library;
+use super::{display, files, wmi_reads};
+
+const NVAPI_DLL: &str = "nvapi64.dll";
+const ADLX_DLL: &str = "amdadlx64.dll";
+
+/// True when the NVIDIA or AMD driver library is there and has what we need.
+/// Loading it only reads the driver; it changes nothing.
+pub fn driver_found(gpu_name: &str) -> bool {
+    match gpu::detect(gpu_name).vendor {
+        Vendor::Nvidia => Library::system32(NVAPI_DLL).is_some_and(|l| l.function("nvapi_QueryInterface").is_some()),
+        Vendor::Amd => Library::system32(ADLX_DLL).is_some_and(|l| l.function("ADLXInitialize").is_some()),
+        _ => false,
+    }
+}
+
+/// NVAPI plus the DLL it lives in. Rust drops struct fields top to bottom,
+/// so the session closes before the DLL is unloaded.
+struct Nvidia {
+    drs: Drs,
+    _lib: Library,
+}
+
+/// ADLX plus its DLL, closed in the same safe order.
+struct Amd {
+    adlx: Adlx,
+    _lib: Library,
+}
+
+fn open_nvidia() -> Result<Nvidia, String> {
+    let lib = Library::system32(NVAPI_DLL).ok_or("FrameForge couldn't find the NVIDIA driver")?;
+    let f = lib.function("nvapi_QueryInterface").ok_or("this NVIDIA driver is too old")?;
+    // Safety: nvapi_QueryInterface is documented as `void* __cdecl (unsigned int)`.
+    let query: nvapi::QueryInterface = unsafe { std::mem::transmute::<*mut c_void, nvapi::QueryInterface>(f) };
+    let drs = unsafe { Drs::open(query)? };
+    Ok(Nvidia { drs, _lib: lib })
+}
+
+fn open_amd() -> Result<Amd, String> {
+    let lib = Library::system32(ADLX_DLL).ok_or("FrameForge couldn't find AMD Software")?;
+    let init = lib.function("ADLXInitialize").ok_or("this AMD driver is too old")?;
+    let term = lib.function("ADLXTerminate").ok_or("this AMD driver is too old")?;
+    // Safety: both are documented in ADLX.h with these exact C signatures.
+    let (init, term) = unsafe {
+        (
+            std::mem::transmute::<*mut c_void, adlx::Initialize>(init),
+            std::mem::transmute::<*mut c_void, adlx::Terminate>(term),
+        )
+    };
+    let adlx = unsafe { Adlx::open(init, term)? };
+    Ok(Amd { adlx, _lib: lib })
+}
+
+fn feature(s: AmdSetting) -> Feature {
+    match s {
+        AmdSetting::AntiLag => Feature::AntiLag,
+        AmdSetting::Chill => Feature::Chill,
+        AmdSetting::Boost => Feature::Boost,
+        AmdSetting::VSync => Feature::VSync,
+        AmdSetting::FrameCap => Feature::FrameCap,
+        AmdSetting::Sharpening => Feature::Sharpening,
+    }
+}
+
+/// Reads the GPU and screens again, right now, and builds the plan.
+/// A scan from a minute ago might be out of date.
+fn fresh_plan(preset: Preset) -> Result<Plan, String> {
+    let wmi = wmi_reads::connect(None)?;
+    let gpus = wmi_reads::gpus(&wmi)?;
+    let name = rules::main_gpu(&gpus).map(|g| g.name.clone()).unwrap_or_default();
+    let displays = display::read().unwrap_or_default();
+    Ok(gpu::plan(preset, &gpu::detect(&name), gpu::main_display(&displays)))
+}
+
+/// Applies one preset. Switching presets first puts back what the old one
+/// changed and the new one doesn't touch.
+pub fn apply(id: &str) -> Result<ApplyReport, String> {
+    let preset = Preset::from_id(id).ok_or_else(|| format!("\"{id}\" isn't a preset FrameForge knows."))?;
+    let plan = fresh_plan(preset)?;
+    let mut backup = files::load_gpu_backup()?;
+    let mut report = ApplyReport::default();
+
+    let has_nvidia = plan.changes.iter().any(|c| matches!(c, Change::Nvidia { .. }));
+    let has_amd = plan.changes.iter().any(|c| matches!(c, Change::Amd { .. }));
+    let mut drivers_ok = false;
+    if has_nvidia {
+        match apply_nvidia(&plan, &mut backup, &mut report) {
+            Ok(()) => drivers_ok = true,
+            Err(e) => report.problems.push(format!("NVIDIA settings: {e}.")),
+        }
+    } else if has_amd {
+        match apply_amd(&plan, &mut backup, &mut report) {
+            Ok(()) => drivers_ok = true,
+            Err(e) => report.problems.push(format!("AMD settings: {e}.")),
+        }
+    } else {
+        report
+            .notes
+            .push("FrameForge can't change this GPU's driver settings, so only the screen and in-game tips apply.".into());
+    }
+
+    for change in &plan.changes {
+        if let Change::Refresh { device, hz } = change {
+            match set_refresh(&mut backup, device, *hz) {
+                Ok(()) => report.applied.push(format!("Screen refresh rate: {hz} Hz")),
+                Err(e) => report.problems.push(format!("Screen refresh rate: {e}.")),
+            }
+        }
+    }
+
+    if drivers_ok {
+        backup.preset = Some(preset.id().into());
+        report.notes.push(format!(
+            "{} is on. Restart any game that's open so it picks up the new settings. The in-game list on this page has what only the game can set.",
+            preset.name()
+        ));
+    }
+    files::save_gpu_backup(&mut backup)?;
+    Ok(report)
+}
+
+fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> Result<(), String> {
+    let nvidia = open_nvidia()?;
+    let drs = &nvidia.drs;
+
+    // 1. Originals first.
+    for c in &plan.changes {
+        if let Change::Nvidia { id, .. } = c {
+            let now = drs.read(*id)?;
+            backup.record_nvidia(*id, now.existed, now.value);
+        }
+    }
+    files::save_gpu_backup(backup)?;
+
+    // 2. Settings the last preset changed and this one doesn't: put them back.
+    let stale = backup.stale(&plan.changes);
+    for step in &stale {
+        if let Restore::Nvidia(s) = step {
+            drs.restore(s.id, Current { existed: s.existed, value: s.value })?;
+        }
+    }
+
+    // 3. The new values. Nothing reaches the driver until save().
+    for (c, shown) in plan.changes.iter().zip(&plan.auto) {
+        if let Change::Nvidia { id, value } = c {
+            drs.write(*id, *value)?;
+            report.applied.push(format!("{}: {}", shown.label, shown.value));
+        }
+    }
+    drs.save()?;
+    for step in &stale {
+        backup.forget(step);
+    }
+    Ok(())
+}
+
+fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> Result<(), String> {
+    let amd = open_amd()?;
+    let adlx = &amd.adlx;
+    // Declared after `amd`, so the GPUs are released before ADLX closes.
+    let gpus = adlx.gpus()?;
+    if gpus.is_empty() {
+        return Err("AMD Software didn't list a graphics card".into());
+    }
+
+    // 1. Originals first, for every AMD GPU.
+    for g in &gpus {
+        for c in &plan.changes {
+            if let Change::Amd { setting, .. } = c {
+                if let Some(now) = adlx.read(g, feature(*setting))? {
+                    backup.record_amd(&g.id, *setting, now.on, now.value);
+                }
+            }
+        }
+    }
+    files::save_gpu_backup(backup)?;
+
+    // 2. Put back what the new preset doesn't use.
+    let stale = backup.stale(&plan.changes);
+    for step in &stale {
+        if let Restore::Amd(s) = step {
+            if let Some(g) = gpus.iter().find(|g| g.id == s.gpu) {
+                adlx.write(g, feature(s.setting), State { on: s.on, value: s.value })?;
+            }
+        }
+    }
+    for step in &stale {
+        backup.forget(step);
+    }
+
+    // 3. The new values. AMD applies each one straight away.
+    let mut skipped = Vec::new();
+    for (c, shown) in plan.changes.iter().zip(&plan.auto) {
+        let Change::Amd { setting, on, value } = c else { continue };
+        let mut done = false;
+        for g in &gpus {
+            done |= adlx.write(g, feature(*setting), State { on: *on, value: *value })?;
+        }
+        if done {
+            report.applied.push(format!("{}: {}", shown.label, shown.value));
+        } else {
+            skipped.push(setting.name());
+        }
+    }
+    if !skipped.is_empty() {
+        report
+            .notes
+            .push(format!("Your card or driver doesn't offer {}, so those were skipped.", skipped.join(", ")));
+    }
+    Ok(())
+}
+
+fn set_refresh(backup: &mut GpuBackup, device: &str, hz: u32) -> Result<(), String> {
+    let now = display::current_hz(device).ok_or("Windows didn't say how the screen is set up")?;
+    if now == hz {
+        return Ok(());
+    }
+    if backup.record_display(device, now) {
+        files::save_gpu_backup(backup)?;
+    }
+    display::set_refresh(device, hz)
+}
+
+/// The "Set your screen to N Hz" fix from the Fixes list.
+pub fn fix_refresh() -> Result<Option<String>, String> {
+    let displays = display::read()?;
+    let Some(d) = gpu::main_display(&displays).filter(|d| gpu::refresh_is_low(d)) else {
+        return Ok(Some("Your screen was already at its top refresh rate.".into()));
+    };
+    let mut backup = files::load_gpu_backup()?;
+    let result = set_refresh(&mut backup, &d.device, d.max_hz);
+    files::save_gpu_backup(&mut backup)?;
+    result.map(|_| None)
+}
+
+/// Puts back every driver setting and refresh rate FrameForge changed.
+pub fn undo() -> Result<UndoReport, String> {
+    let mut backup = files::load_gpu_backup()?;
+    if backup.is_empty() {
+        return Ok(UndoReport {
+            nothing_to_undo: true,
+            ..UndoReport::default()
+        });
+    }
+    let mut report = UndoReport::default();
+    let steps = backup.restore_steps();
+
+    // NVIDIA: one session for all of them, saved once.
+    let nv: Vec<&Restore> = steps.iter().filter(|s| matches!(s, Restore::Nvidia(_))).collect();
+    if !nv.is_empty() {
+        let result = open_nvidia().and_then(|nvidia| {
+            for step in &nv {
+                if let Restore::Nvidia(s) = step {
+                    nvidia.drs.restore(s.id, Current { existed: s.existed, value: s.value })?;
+                }
+            }
+            nvidia.drs.save()
+        });
+        match result {
+            Ok(()) => {
+                for step in &nv {
+                    backup.forget(step);
+                    report.restored += 1;
+                }
+            }
+            Err(e) => report.left.push(format!("NVIDIA settings: {e}")),
+        }
+    }
+
+    let amd: Vec<&Restore> = steps.iter().filter(|s| matches!(s, Restore::Amd(_))).collect();
+    if !amd.is_empty() {
+        match open_amd() {
+            Ok(session) => match session.adlx.gpus() {
+                Ok(gpus) => {
+                    for step in &amd {
+                        let Restore::Amd(s) = step else { continue };
+                        let result = match gpus.iter().find(|g| g.id == s.gpu) {
+                            Some(g) => session.adlx.write(g, feature(s.setting), State { on: s.on, value: s.value }).map(|_| ()),
+                            None => Err("that graphics card isn't in the PC any more".into()),
+                        };
+                        match result {
+                            Ok(()) => {
+                                backup.forget(step);
+                                report.restored += 1;
+                            }
+                            Err(e) => report.left.push(format!("{}: {e}", step.describe())),
+                        }
+                    }
+                    drop(gpus); // release the GPUs before ADLX closes
+                }
+                Err(e) => report.left.push(format!("AMD settings: {e}")),
+            },
+            Err(e) => report.left.push(format!("AMD settings: {e}")),
+        }
+    }
+
+    for step in steps.iter().filter(|s| matches!(s, Restore::Display(_))) {
+        let Restore::Display(d) = step else { continue };
+        match display::set_refresh(&d.device, d.hz) {
+            Ok(()) => {
+                backup.forget(step);
+                report.restored += 1;
+            }
+            Err(e) => report.left.push(format!("{}: {e}", step.describe())),
+        }
+    }
+
+    files::save_gpu_backup(&mut backup)?;
+    Ok(report)
+}

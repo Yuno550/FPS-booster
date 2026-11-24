@@ -30,3 +30,11 @@ pub fn game_mode_is_on() -> bool {
 pub fn live() -> LiveStats {
     LiveStats::default()
 }
+
+pub fn apply_preset(_id: &str) -> Result<ApplyReport, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn undo_preset() -> Result<UndoReport, String> {
+    Err(ONLY_WINDOWS.into())
+}

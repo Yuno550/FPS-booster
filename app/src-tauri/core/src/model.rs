@@ -123,6 +123,8 @@ pub struct ScanReport {
     pub pc: PcInfo,
     pub looks_low_end: bool,
     pub is_admin: bool,
+    /// Max FPS / Balanced / Best Quality for this GPU (see gpu.rs).
+    pub presets: crate::gpu::PresetsInfo,
 }
 
 // ---------------------------------------------------------------------------
@@ -201,6 +203,27 @@ pub struct DiskReading {
     pub size_bytes: u64,
 }
 
+/// One screen, from Windows' display settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisplayReading {
+    /// Windows' device name, like \\.\DISPLAY1. Needed to change it.
+    pub device: String,
+    /// The monitor's name, like "Generic PnP Monitor".
+    pub name: String,
+    pub current_hz: u32,
+    /// Highest refresh rate Windows offers at the current resolution.
+    pub max_hz: u32,
+    pub primary: bool,
+}
+
+/// How the PC reaches the internet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetworkKind {
+    Wired,
+    WiFi,
+    Unknown,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaType {
     Hdd,
@@ -242,6 +265,16 @@ pub struct Readings {
     pub taskbar_animations: Option<u32>,
     pub transparency: Option<u32>,
     pub background_apps_disabled: Option<u32>,
+
+    /// Screens and their refresh rates.
+    pub displays: Result<Vec<DisplayReading>, String>,
+    /// Memory Integrity (HVCI): 1 = on. Read only, never changed.
+    pub memory_integrity: Option<u32>,
+    pub network: NetworkKind,
+    /// The NVIDIA or AMD driver library loaded, so presets can be applied.
+    pub gpu_api_found: bool,
+    /// Preset id from the GPU backup file, if one is applied.
+    pub preset_applied: Option<String>,
 }
 
 impl Readings {
@@ -274,6 +307,11 @@ impl Readings {
             taskbar_animations: None,
             transparency: None,
             background_apps_disabled: None,
+            displays: Err("not read".into()),
+            memory_integrity: None,
+            network: NetworkKind::Unknown,
+            gpu_api_found: false,
+            preset_applied: None,
         }
     }
 }

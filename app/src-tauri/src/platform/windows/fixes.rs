@@ -15,10 +15,10 @@ use frameforge_core::parse::{self, split_reg_path, Hive};
 use frameforge_core::{rules, temp};
 
 use super::scan::*;
-use super::{files, power, registry as reg};
+use super::{files, power, presets, registry as reg};
 
 /// The order fixes run in. Anything not on this list is refused.
-const ORDER: &[&str] = &["power", "gamemode", "dvr", "vfx", "transparency", "bgapps", "startup", "temp"];
+const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "vfx", "transparency", "bgapps", "startup", "temp"];
 
 /// Runs the chosen fixes. `startup_names` are the startup apps the person
 /// switched on under "Choose startup apps to disable".
@@ -31,7 +31,7 @@ pub fn apply(ids: &[String], startup_names: &[String]) -> Result<ApplyReport, St
     for id in ids {
         if !ORDER.contains(&id.as_str()) {
             let why = match id.as_str() {
-                "driver" | "xmp" => "is one you do yourself, so FrameForge didn't touch it",
+                "driver" | "xmp" | "vbs" => "is one you do yourself, so FrameForge didn't touch it",
                 _ => "isn't a fix FrameForge knows",
             };
             report.problems.push(format!("\"{id}\" {why}."));
@@ -41,6 +41,7 @@ pub fn apply(ids: &[String], startup_names: &[String]) -> Result<ApplyReport, St
     for id in ORDER.iter().filter(|id| ids.iter().any(|x| x == *id)) {
         let result = match *id {
             "power" => fix_power(&mut backup),
+            "refresh" => presets::fix_refresh(),
             "gamemode" => fix_game_mode(&mut backup),
             "dvr" => fix_dvr(&mut backup),
             "vfx" => fix_visual_effects(&mut backup),
@@ -69,6 +70,7 @@ pub fn apply(ids: &[String], startup_names: &[String]) -> Result<ApplyReport, St
 fn title(id: &str) -> &'static str {
     match id {
         "power" => "Power plan",
+        "refresh" => "Refresh rate",
         "gamemode" => "Game Mode",
         "dvr" => "Game Bar capture",
         "vfx" => "Visual effects",
@@ -174,8 +176,19 @@ fn fix_temp() -> FixResult {
     )))
 }
 
-/// Puts back everything in the backup file.
+/// Puts back everything: the script-style backup.json, then GPU settings and
+/// the refresh rate from gpu-backup.json.
 pub fn undo_all() -> Result<UndoReport, String> {
+    let mut report = undo_backup_file()?;
+    let gpu = presets::undo()?;
+    report.restored += gpu.restored;
+    report.left.extend(gpu.left);
+    report.nothing_to_undo = report.nothing_to_undo && gpu.nothing_to_undo;
+    Ok(report)
+}
+
+/// Puts back everything in backup.json.
+fn undo_backup_file() -> Result<UndoReport, String> {
     if !files::backup_path()?.exists() {
         return Ok(UndoReport {
             nothing_to_undo: true,

@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use frameforge_core::model::{DiskReading, GpuReading, MediaType, ProcessSample, RamReading, RamStick};
+use frameforge_core::model::{DiskReading, GpuReading, MediaType, NetworkKind, ProcessSample, RamReading, RamStick};
 use frameforge_core::parse;
 use serde::de::{self, Deserializer, Visitor};
 use serde::Deserialize;
@@ -185,6 +185,20 @@ struct PhysicalDisk {
     media_type: Option<u64>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct NetAdapter {
+    /// 14 = Ethernet (802.3), 9 = Wi-Fi (802.11).
+    #[serde(default, deserialize_with = "flex_u64")]
+    ndis_physical_medium: Option<u64>,
+    /// 1 = connected.
+    #[serde(default, deserialize_with = "flex_u64")]
+    media_connect_state: Option<u64>,
+    /// "Virtual" is a reserved word in Rust, hence the rename.
+    #[serde(default, rename = "Virtual")]
+    virtual_: Option<bool>,
+}
+
 fn query<T: serde::de::DeserializeOwned>(conn: &WMIConnection, wql: &str) -> Result<Vec<T>, String> {
     conn.raw_query(wql).map_err(|e| e.to_string())
 }
@@ -314,4 +328,26 @@ pub fn processes(conn: &WMIConnection, cores: u32) -> Result<Vec<ProcessSample>,
             }
         })
         .collect())
+}
+
+/// Cable or Wi-Fi. A bonus check, so any problem just gives Unknown.
+/// When both are connected, Windows prefers the cable, so we say Wired.
+pub fn network() -> NetworkKind {
+    let Ok(conn) = connect(Some("ROOT\\StandardCimv2")) else {
+        return NetworkKind::Unknown;
+    };
+    let rows: Vec<NetAdapter> =
+        query(&conn, "SELECT NdisPhysicalMedium, MediaConnectState, Virtual FROM MSFT_NetAdapter").unwrap_or_default();
+    let up = |medium: u64| {
+        rows.iter().any(|a| {
+            a.media_connect_state == Some(1) && a.ndis_physical_medium == Some(medium) && a.virtual_ != Some(true)
+        })
+    };
+    if up(14) {
+        NetworkKind::Wired
+    } else if up(9) {
+        NetworkKind::WiFi
+    } else {
+        NetworkKind::Unknown
+    }
 }

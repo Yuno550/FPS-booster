@@ -1,11 +1,16 @@
 //! Everything that talks to Windows. Only built on Windows (see platform/mod.rs).
 
+mod adlx;
+mod display;
 mod files;
 mod fixes;
 mod live;
+mod nvapi;
 mod power;
+mod presets;
 mod registry;
 mod scan;
+mod sys;
 mod wmi_reads;
 
 use frameforge_core::model::{ApplyReport, GameModeReport, LiveStats, ScanReport, UndoReport};
@@ -34,4 +39,14 @@ pub fn game_mode_is_on() -> bool {
 
 pub fn live() -> LiveStats {
     live::read()
+}
+
+/// Applies Max FPS, Balanced or Best Quality ("maxfps", "balanced", "quality").
+pub fn apply_preset(id: &str) -> Result<ApplyReport, String> {
+    presets::apply(id)
+}
+
+/// Puts back the GPU settings and refresh rate from before any preset.
+pub fn undo_preset() -> Result<UndoReport, String> {
+    presets::undo()
 }

@@ -66,6 +66,18 @@ fn game_mode_is_on() -> bool {
     platform::game_mode_is_on()
 }
 
+/// Applies a GPU preset: "maxfps", "balanced" or "quality".
+#[tauri::command]
+async fn apply_preset(id: String) -> Result<ApplyReport, String> {
+    in_background(move || platform::apply_preset(&id)).await
+}
+
+/// Puts back the GPU settings and refresh rate from before any preset.
+#[tauri::command]
+async fn undo_preset() -> Result<UndoReport, String> {
+    in_background(platform::undo_preset).await
+}
+
 /// CPU and memory right now. Quick, so no background thread needed.
 #[tauri::command]
 fn live_stats() -> LiveStats {
@@ -81,7 +93,9 @@ fn main() {
             undo_all,
             set_game_mode,
             game_mode_is_on,
-            live_stats
+            live_stats,
+            apply_preset,
+            undo_preset
         ])
         .run(tauri::generate_context!())
         .expect("FrameForge failed to start");

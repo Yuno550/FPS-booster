@@ -1,0 +1,52 @@
+# Builds FrameForge on a real Windows machine (GitHub's), runs every test,
+# and keeps the installer so it can be tried on a PC.
+# Nothing here changes the PC it runs on: the tests use fake NVIDIA and AMD
+# drivers, and the app itself is only built, never started.
+name: Windows build
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the UI tools
+        run: npm install --no-audit --no-fund
+
+      - name: Build the screens
+        run: npm run build
+
+      - name: Rules tests (frameforge-core)
+        run: cargo test --manifest-path src-tauri/core/Cargo.toml
+
+      - name: Windows code tests (fake drivers)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Lint the Rust code
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
+
+      - name: Build the installer
+        run: npx tauri build --bundles nsis
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FrameForge-setup
+          path: app/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

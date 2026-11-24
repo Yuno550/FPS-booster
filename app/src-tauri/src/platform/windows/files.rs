@@ -1,12 +1,14 @@
 //! The two small files FrameForge keeps, both in %LOCALAPPDATA%\FpsBooster:
 //! - backup.json   : every original value, for Undo. Same file the script uses.
 //! - gamemode.json : which power plan to go back to when Game mode turns off.
+//! - gpu-backup.json : old GPU driver settings and refresh rate, for Undo.
 
 use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use frameforge_core::backup::Backup;
+use frameforge_core::gpu_backup::GpuBackup;
 use frameforge_core::model::PowerPlan;
 use frameforge_core::parse;
 
@@ -92,4 +94,47 @@ pub fn take_game_mode_plan() -> Result<Option<PowerPlan>, String> {
 
 pub fn game_mode_saved() -> bool {
     game_mode_path().map(|p| p.exists()).unwrap_or(false)
+}
+
+fn gpu_backup_path() -> Result<PathBuf, String> {
+    Ok(folder()?.join("gpu-backup.json"))
+}
+
+/// Loads the GPU backup. No file = empty. A damaged file is an error, so we
+/// never write over someone's originals.
+pub fn load_gpu_backup() -> Result<GpuBackup, String> {
+    let path = gpu_backup_path()?;
+    if !path.exists() {
+        return Ok(GpuBackup::new());
+    }
+    let text = fs::read_to_string(&path).map_err(|e| format!("Could not open the GPU backup file: {e}"))?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| {
+        format!(
+            "The GPU backup file at {} can't be read, so nothing was changed. Move or rename it to start fresh.",
+            path.display()
+        )
+    })
+}
+
+/// Saves it the same safe way as backup.json. An empty backup removes the file.
+pub fn save_gpu_backup(backup: &mut GpuBackup) -> Result<(), String> {
+    let path = gpu_backup_path()?;
+    if backup.is_empty() {
+        if path.exists() {
+            fs::remove_file(&path).map_err(|e| format!("Could not tidy up the GPU backup: {e}"))?;
+        }
+        return Ok(());
+    }
+    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    backup.tool = "FrameForge".into();
+    backup.saved = parse::iso_utc(now_secs());
+    let json = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, json).map_err(|e| format!("Could not save the GPU backup: {e}"))?;
+    fs::rename(&tmp, &path).map_err(|e| format!("Could not save the GPU backup: {e}"))
+}
+
+/// The preset in the GPU backup, for the scan. Any problem reads as none.
+pub fn applied_preset() -> Option<String> {
+    load_gpu_backup().ok().and_then(|b| b.preset)
 }
