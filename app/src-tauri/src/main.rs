@@ -63,8 +63,9 @@ async fn undo_all() -> Result<UndoReport, String> {
 }
 
 #[tauri::command]
-async fn set_game_mode(on: bool) -> Result<GameModeReport, String> {
-    in_background(move || platform::game_mode(on)).await
+async fn set_game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<String>) -> Result<GameModeReport, String> {
+    let game = game.and_then(|g| frameforge_core::profiles::normalize_exe(&g));
+    in_background(move || platform::game_mode(on, power_plan, calm_apps, game.as_deref())).await
 }
 
 /// So the switch shows "on" if the app was closed while Game mode was on.

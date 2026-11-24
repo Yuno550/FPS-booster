@@ -12,7 +12,7 @@ let tickFn = null;
 globalThis.window = { setInterval(fn) { tickFn = fn; return 1; }, clearInterval() {} };
 
 // Pretend Windows.
-const win = { running: [], preset: null, gameMode: false, calls: [], failApply: false, failList: false, gpuSet: false, failGpu: false };
+const win = { running: [], preset: null, gameMode: false, calls: [], failApply: false, failList: false, gpuSet: false, failGpu: false, gameModeArgs: [] };
 globalThis.__TAURI__ = {
   core: {
     invoke: async (cmd, args = {}) => {
@@ -34,7 +34,7 @@ globalThis.__TAURI__ = {
         return { applied: ['GPU settings'], problems: [], notes: [] };
       }
       if (cmd === 'undo_preset') { win.preset = null; return { restored: 2, left: [], nothingToUndo: false }; }
-      if (cmd === 'set_game_mode') { win.gameMode = args.on; return { on: args.on, note: '' }; }
+      if (cmd === 'set_game_mode') { win.gameMode = args.on; win.gameModeArgs.push(args); return { on: args.on, note: '' }; }
       throw new Error(`unexpected ${cmd}`);
     },
   },
@@ -68,6 +68,7 @@ assert.deepEqual(calls(), []);
 win.running = ['cs2.exe'];
 await tick();
 assert.deepEqual(calls(), ['apply maxfps', 'gameMode true']);
+assert.deepEqual(win.gameModeArgs.splice(0), [{ on: true, powerPlan: true, calmApps: true, game: 'cs2.exe' }], 'the game itself is never calmed');
 assert.equal(getState().presets.applied, 'maxfps');
 assert.equal(getState().activeProfile, 'cs2.exe');
 assert.equal(getState().notice.tone, 'good');

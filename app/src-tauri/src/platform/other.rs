@@ -32,7 +32,7 @@ pub fn undo() -> Result<UndoReport, String> {
     Err(ONLY_WINDOWS.into())
 }
 
-pub fn game_mode(_on: bool) -> Result<GameModeReport, String> {
+pub fn game_mode(_on: bool, _power_plan: bool, _calm_apps: bool, _game: Option<&str>) -> Result<GameModeReport, String> {
     Err(ONLY_WINDOWS.into())
 }
 

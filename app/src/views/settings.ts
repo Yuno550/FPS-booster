@@ -103,7 +103,7 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
         <section class="group" aria-labelledby="set-gm">
           <h2 class="group-title" id="set-gm">${t('settings.gameMode')}</h2>
           <ul class="list">
-            ${row(s, 'gameModePausesApps', 'settings.pauseApps', 'settings.pauseApps.sub', true)}
+            ${row(s, 'gameModeCalmApps', 'settings.calmApps', 'settings.calmApps.sub')}
             ${row(s, 'gameModePowerPlan', 'settings.powerPlan', 'settings.powerPlan.sub')}
           </ul>
         </section>`;

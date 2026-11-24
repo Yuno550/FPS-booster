@@ -1,0 +1,299 @@
+//! Calms background apps while Game mode is on (see core/src/calm.rs for
+//! why and which). Each program's priority, memory priority and efficiency
+//! (EcoQoS) values are saved to calm.json BEFORE anything changes, every
+//! change is read back, and `stop` puts the old values back and checks them.
+//!
+//! A program is only ever touched while it is the same program: its id AND
+//! its start time must match, so one that closed and had its id reused is
+//! left alone. Values someone changed by hand while Game mode was on are
+//! kept: only the ones still set the way FrameForge set them go back.
+
+use std::ffi::c_void;
+
+use frameforge_core::calm::{self, CalmState, CalmedProcess};
+
+use super::sys::{self, PowerThrottling};
+use super::{files, live, processes};
+
+/// What calming did, for Game mode's note.
+pub struct Calmed {
+    pub count: usize,
+    pub freed: u64,
+}
+
+/// Calms every program on the calm list, except `game` (a game profile's
+/// program) and whatever owns the window in front (the game being played,
+/// even when it's a browser game).
+pub fn start(game: Option<&str>) -> Result<Calmed, String> {
+    start_with(calm::is_calm_app, game)
+}
+
+/// `pick` chooses the programs by file name. The live test uses its own.
+pub(super) fn start_with(pick: impl Fn(&str) -> bool, game: Option<&str>) -> Result<Calmed, String> {
+    let mut state = files::load_calm()?;
+    let front = foreground_pid();
+    let own = std::process::id();
+    let mut targets: Vec<u32> = Vec::new();
+    processes::each(|name, pid| {
+        let skip = pid == own || Some(pid) == front || game.is_some_and(|g| g.eq_ignore_ascii_case(&name));
+        if !skip && pick(&name) {
+            targets.push(pid);
+        }
+        false
+    });
+
+    // Read and save every original first, then change.
+    let mut fresh: Vec<CalmedProcess> = Vec::new();
+    for pid in targets {
+        if state.processes.iter().any(|p| p.pid == pid) {
+            continue; // Already calmed (Game mode turned on twice).
+        }
+        let Some(h) = Handle::open(pid) else { continue };
+        let Some(before) = h.read(pid) else { continue };
+        // Already in efficiency mode on its own (Edge does this to its tabs):
+        // nothing to gain, and leaving it keeps the put-back exact.
+        if before.throttle.is_some_and(|(c, s)| c & s & sys::PROCESS_POWER_THROTTLING_EXECUTION_SPEED != 0)
+            || before.priority != sys::NORMAL_PRIORITY_CLASS
+            || before.memory_priority == sys::MEMORY_PRIORITY_VERY_LOW
+        {
+            continue;
+        }
+        fresh.push(before);
+    }
+    if fresh.is_empty() {
+        return Ok(Calmed { count: 0, freed: 0 });
+    }
+    state.processes.extend(fresh.iter().cloned());
+    files::save_calm(&state)?;
+
+    let mut done: Vec<&CalmedProcess> = Vec::new();
+    for p in &fresh {
+        match Handle::same(p).map(|h| (h.calm(p), h)) {
+            Some((true, _)) => done.push(p),
+            Some((false, h)) => {
+                // Didn't take: put back what did, and forget it.
+                h.put_back(p);
+                state.processes.retain(|x| x.pid != p.pid);
+            }
+            None => state.processes.retain(|x| x.pid != p.pid),
+        }
+    }
+    files::save_calm(&state)?;
+
+    // RAM: only once, only when it's tight (see core/src/calm.rs).
+    let mut freed = 0;
+    if let Some((total, before)) = live::memory() {
+        if calm::should_trim(total, before) {
+            for p in &done {
+                if let Some(h) = Handle::same(p) {
+                    h.trim();
+                }
+            }
+            if let Some((_, after)) = live::memory() {
+                freed = after.saturating_sub(before);
+            }
+        }
+    }
+    Ok(Calmed { count: done.len(), freed })
+}
+
+/// Puts every calmed program back. Ok(()) once nothing is left to put back;
+/// what couldn't go back stays in calm.json for the next try.
+pub fn stop() -> Result<usize, String> {
+    let state = files::load_calm()?;
+    if state.processes.is_empty() {
+        files::clear_calm()?;
+        return Ok(0);
+    }
+    let mut restored = 0;
+    let mut left: Vec<CalmedProcess> = Vec::new();
+    let mut problems: Vec<String> = Vec::new();
+    for p in &state.processes {
+        match Handle::same(p) {
+            // Closed since: nothing of it is left to put back.
+            None => {}
+            Some(h) => {
+                if h.put_back(p) {
+                    restored += 1;
+                } else {
+                    problems.push(p.exe.clone());
+                    left.push(p.clone());
+                }
+            }
+        }
+    }
+    if left.is_empty() {
+        files::clear_calm()?;
+        Ok(restored)
+    } else {
+        files::save_calm(&CalmState { processes: left })?;
+        Err(format!("couldn't put these background apps back to normal: {}. Close and reopen them to reset them.", problems.join(", ")))
+    }
+}
+
+/// For the live test: a program's priority, memory priority and efficiency masks.
+#[cfg(test)]
+pub(super) fn values(pid: u32) -> Option<(u32, u32, Option<(u32, u32)>)> {
+    let h = Handle::open(pid)?;
+    Some((h.priority()?, h.memory_priority()?, h.throttle()))
+}
+
+/// For the live test: what a person changing a priority by hand does.
+#[cfg(test)]
+pub(super) fn set_priority(pid: u32, class: u32) -> bool {
+    Handle::open(pid).is_some_and(|h| h.set_priority(class))
+}
+
+/// For the live test: the one-time memory trim on one program.
+#[cfg(test)]
+pub(super) fn trim(pid: u32) -> bool {
+    Handle::open(pid).is_some_and(|h| h.trim())
+}
+
+pub fn is_on() -> bool {
+    files::calm_saved()
+}
+
+fn foreground_pid() -> Option<u32> {
+    // Safety: plain calls; a null window just gives no id.
+    let hwnd = unsafe { sys::GetForegroundWindow() };
+    if hwnd.is_null() {
+        return None;
+    }
+    let mut pid = 0u32;
+    unsafe { sys::GetWindowThreadProcessId(hwnd, &mut pid) };
+    (pid != 0).then_some(pid)
+}
+
+struct Handle(*mut c_void);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // Safety: a handle we opened and only close here.
+        unsafe { sys::CloseHandle(self.0) };
+    }
+}
+
+impl Handle {
+    fn open(pid: u32) -> Option<Handle> {
+        let rights = sys::PROCESS_QUERY_INFORMATION
+            | sys::PROCESS_QUERY_LIMITED_INFORMATION
+            | sys::PROCESS_SET_INFORMATION
+            | sys::PROCESS_SET_QUOTA;
+        // Safety: a handle (or null) that Drop closes.
+        let h = unsafe { sys::OpenProcess(rights, 0, pid) };
+        (!h.is_null()).then_some(Handle(h))
+    }
+
+    /// The program saved in `p`, only if it is still that same program.
+    fn same(p: &CalmedProcess) -> Option<Handle> {
+        let h = Handle::open(p.pid)?;
+        (h.started() == Some(p.started)).then_some(h)
+    }
+
+    fn started(&self) -> Option<u64> {
+        let (mut created, mut exit, mut kernel, mut user) = (0u64, 0u64, 0u64, 0u64);
+        // Safety: four places for Windows to write a FILETIME into.
+        let ok = unsafe { sys::GetProcessTimes(self.0, &mut created, &mut exit, &mut kernel, &mut user) } != 0;
+        (ok && created != 0).then_some(created)
+    }
+
+    fn priority(&self) -> Option<u32> {
+        // Safety: a live handle with query rights.
+        let p = unsafe { sys::GetPriorityClass(self.0) };
+        (p != 0).then_some(p)
+    }
+
+    fn memory_priority(&self) -> Option<u32> {
+        let mut m = 0u32;
+        // Safety: MEMORY_PRIORITY_INFORMATION is one u32, the size passed.
+        let ok = unsafe { sys::GetProcessInformation(self.0, sys::PROCESS_MEMORY_PRIORITY, (&mut m as *mut u32).cast(), 4) } != 0;
+        ok.then_some(m)
+    }
+
+    fn throttle(&self) -> Option<(u32, u32)> {
+        let mut t = PowerThrottling { version: sys::PROCESS_POWER_THROTTLING_CURRENT_VERSION, ..Default::default() };
+        // Safety: `t` is a local of the size passed.
+        let ok = unsafe {
+            sys::GetProcessInformation(self.0, sys::PROCESS_POWER_THROTTLING, (&mut t as *mut PowerThrottling).cast(), std::mem::size_of::<PowerThrottling>() as u32)
+        } != 0;
+        ok.then_some((t.control_mask, t.state_mask))
+    }
+
+    fn read(&self, pid: u32) -> Option<CalmedProcess> {
+        let exe = processes::image_path(pid)?.rsplit('\\').next()?.to_lowercase();
+        Some(CalmedProcess {
+            pid,
+            started: self.started()?,
+            exe,
+            priority: self.priority()?,
+            memory_priority: self.memory_priority()?,
+            throttle: self.throttle(),
+        })
+    }
+
+    fn set_priority(&self, class: u32) -> bool {
+        // Safety: a live handle with set rights.
+        unsafe { sys::SetPriorityClass(self.0, class) != 0 }
+    }
+
+    fn set_memory_priority(&self, m: u32) -> bool {
+        // Safety: as in memory_priority.
+        unsafe { sys::SetProcessInformation(self.0, sys::PROCESS_MEMORY_PRIORITY, (&m as *const u32).cast(), 4) != 0 }
+    }
+
+    fn set_throttle(&self, control: u32, state: u32) -> bool {
+        let t = PowerThrottling { version: sys::PROCESS_POWER_THROTTLING_CURRENT_VERSION, control_mask: control, state_mask: state };
+        // Safety: as in throttle.
+        unsafe { sys::SetProcessInformation(self.0, sys::PROCESS_POWER_THROTTLING, (&t as *const PowerThrottling).cast(), std::mem::size_of::<PowerThrottling>() as u32) != 0 }
+    }
+
+    /// Efficiency mode on, then read back. True only when Windows shows all
+    /// of it. Ignoring timer requests is extra: older Windows may refuse it.
+    fn calm(&self, before: &CalmedProcess) -> bool {
+        if !self.set_memory_priority(sys::MEMORY_PRIORITY_VERY_LOW) || !self.set_priority(sys::BELOW_NORMAL_PRIORITY_CLASS) {
+            return false;
+        }
+        if before.throttle.is_some() {
+            let speed = sys::PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+            let both = speed | sys::PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+            if !self.set_throttle(both, both) && !self.set_throttle(speed, speed) {
+                return false;
+            }
+        }
+        self.is_calmed(before.throttle.is_some())
+    }
+
+    fn is_calmed(&self, throttle: bool) -> bool {
+        let speed = sys::PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+        self.priority() == Some(sys::BELOW_NORMAL_PRIORITY_CLASS)
+            && self.memory_priority() == Some(sys::MEMORY_PRIORITY_VERY_LOW)
+            && (!throttle || self.throttle().is_some_and(|(c, s)| c & s & speed != 0))
+    }
+
+    /// Puts back each value that is still the way FrameForge set it, then
+    /// reads them back. True when nothing FrameForge set is left.
+    fn put_back(&self, p: &CalmedProcess) -> bool {
+        if self.priority() == Some(sys::BELOW_NORMAL_PRIORITY_CLASS) {
+            self.set_priority(p.priority);
+        }
+        if self.memory_priority() == Some(sys::MEMORY_PRIORITY_VERY_LOW) {
+            self.set_memory_priority(p.memory_priority);
+        }
+        let speed = sys::PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+        if let (Some((c, s)), Some((now_c, now_s))) = (p.throttle, self.throttle()) {
+            if now_c & now_s & speed != 0 {
+                self.set_throttle(c, s);
+            }
+        }
+        self.priority() != Some(sys::BELOW_NORMAL_PRIORITY_CLASS)
+            && self.memory_priority() != Some(sys::MEMORY_PRIORITY_VERY_LOW)
+            && (p.throttle.is_none() || self.throttle().is_some_and(|(c, s)| c & s & speed == 0))
+    }
+
+    /// Windows pages the program's memory out now; it pages back in as used.
+    fn trim(&self) -> bool {
+        // Safety: a live handle with PROCESS_SET_QUOTA and query rights.
+        unsafe { sys::K32EmptyWorkingSet(self.0) != 0 }
+    }
+}

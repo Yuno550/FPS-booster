@@ -11,11 +11,13 @@
 //! - `temp`   : the careful temp folder cleanup.
 //! - `profiles` : game profiles (which game is running).
 //! - `fps`    : reads Intel PresentMon's CSV for the real fps test.
+//! - `calm`   : calming background apps while Game mode is on.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
 
 pub mod backup;
+pub mod calm;
 pub mod device;
 pub mod fps;
 pub mod gpu;

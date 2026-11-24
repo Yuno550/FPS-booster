@@ -3,7 +3,7 @@
 // which of the listed games are running.
 import { backend, errorText } from './backend.js';
 import { getState, update } from './store.js';
-import type { GameProfile } from './types.js';
+import type { GameModeOptions, GameProfile } from './types.js';
 
 const ACTIVE_KEY = 'frameforge.activeProfile';
 const EVERY_MS = 5000;
@@ -26,6 +26,12 @@ export function normalizeExe(input: string): string | null {
   const name = (input.trim().replace(/^"+|"+$/g, '').split(/[\\/]/).pop() ?? '').trim().toLowerCase();
   if (!name.endsWith('.exe') || name.length <= 4 || name.length > 100) return null;
   return /^[\p{L}\p{N} ._\-+()[\]]+$/u.test(name) ? name : null;
+}
+
+/** What Game mode should do, from Settings. */
+export function gameModeOptions(game?: string): GameModeOptions {
+  const s = getState().settings;
+  return { powerPlan: s.gameModePowerPlan, calmApps: s.gameModeCalmApps, ...(game ? { game } : {}) };
 }
 
 /** Pure decision, tested on its own: start a profile, stop one, or wait. */
@@ -90,8 +96,8 @@ async function start(profile: GameProfile): Promise<void> {
         lines.push(`Graphics card: ${errorText(e)}`);
       }
     }
-    if (profile.gameMode && !getState().gameMode && s0.settings.gameModePowerPlan) {
-      const r = await backend.gameMode(true);
+    if (profile.gameMode && !getState().gameMode && (s0.settings.gameModePowerPlan || s0.settings.gameModeCalmApps)) {
+      const r = await backend.gameMode(true, gameModeOptions(profile.exe));
       active.turnedOnGameMode = r.on;
       saveActive(active);
       update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
@@ -142,7 +148,7 @@ async function putBack(active: ActiveProfile, lines: string[]): Promise<void> {
     }
   }
   if (active.turnedOnGameMode && getState().gameMode) {
-    const r = await backend.gameMode(false);
+    const r = await backend.gameMode(false, gameModeOptions());
     update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
     lines.push('Game mode is off.');
   }

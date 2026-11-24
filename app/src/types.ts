@@ -135,7 +135,8 @@ export interface Settings {
   startWithWindows: boolean;
   scanOnLaunch: boolean;
   restorePoint: boolean;
-  gameModePausesApps: boolean;
+  /** Game mode runs browsers, launchers and sync apps in efficiency mode. */
+  gameModeCalmApps: boolean;
   gameModePowerPlan: boolean;
   tempUnit: 'C' | 'F';
   reduceMotion: boolean;
@@ -216,6 +217,13 @@ export interface UndoReport {
   restored: number;
   left: string[];
   nothingToUndo: boolean;
+}
+
+/** What Game mode does, from Settings. `game` (a game profile's program) is never calmed. */
+export interface GameModeOptions {
+  powerPlan: boolean;
+  calmApps: boolean;
+  game?: string;
 }
 
 export interface GameModeReport {

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use frameforge_core::model::{Readings, StartupItem};
+use frameforge_core::model::{MediaType, Readings, StartupItem};
 use frameforge_core::temp;
 
 use wmi::WMIConnection;
@@ -167,6 +167,8 @@ pub fn read_all() -> Readings {
         .unwrap_or(0) as i64;
     let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4);
     let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    let media = wmi_reads::drive_media(&drive);
+    let admin = is_admin();
 
     let wmi = wmi_reads::connect(None);
     let gpus = with_wmi(&wmi, wmi_reads::gpus);
@@ -185,7 +187,7 @@ pub fn read_all() -> Readings {
             has_battery: wmi.as_ref().map(wmi_reads::has_battery).unwrap_or(false),
             power: power_source(),
         },
-        is_admin: is_admin(),
+        is_admin: admin,
         today_days,
         power: power::read(),
         game_mode: reg::read_u32(GAMEBAR, "AutoGameModeEnabled"),
@@ -200,7 +202,8 @@ pub fn read_all() -> Readings {
         startup: startup_items(),
         processes: with_wmi(&wmi, |c| wmi_reads::processes(c, cores)),
         disk: with_wmi(&wmi, |c| wmi_reads::disk(c, &drive)),
-        drive_media: wmi_reads::drive_media(&drive),
+        drive_media: media,
+        trim_on: if media == MediaType::Ssd && admin { trim_on() } else { None },
         temp_bytes: temp_bytes(),
         visual_fx: reg::read_u32(VISUAL_FX, "VisualFXSetting"),
         min_animate: reg::read_text(WINDOW_METRICS, "MinAnimate"),
@@ -214,4 +217,21 @@ pub fn read_all() -> Readings {
         gpu_api_found: presets::driver_found(&gpu_name),
         preset_applied: files::applied_preset(),
     }
+}
+
+/// Asks Windows' own fsutil whether TRIM is on (reading only; fsutil needs
+/// admin even for that). Any problem reads as "not read".
+fn trim_on() -> Option<bool> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let windir = std::env::var("SystemRoot").ok()?;
+    let out = std::process::Command::new(PathBuf::from(windir).join("System32").join("fsutil.exe"))
+        .args(["behavior", "query", "DisableDeleteNotify"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    frameforge_core::calm::trim_on(&String::from_utf8_lossy(&out.stdout))
 }

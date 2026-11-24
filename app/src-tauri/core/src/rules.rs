@@ -535,7 +535,23 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     5,
                     "An SSD is the best cheap upgrade for load times and stutter",
                 )),
-                MediaType::Ssd => checks.push(Check::new("Drive type", Status::Good, "Windows is on an SSD", 0, "")),
+                MediaType::Ssd => {
+                    checks.push(Check::new("Drive type", Status::Good, "Windows is on an SSD", 0, ""));
+                    // TRIM tells the SSD which blocks are free, so writes stay
+                    // fast as it fills. Windows has it on by default. Shown,
+                    // never changed: some drives are set this way on purpose.
+                    match r.trim_on {
+                        Some(false) => checks.push(Check::new(
+                            "SSD TRIM",
+                            Status::Warn,
+                            "TRIM is off, so the SSD slows down as it fills",
+                            3,
+                            "Unless you turned it off on purpose, run this in an admin terminal: fsutil behavior set DisableDeleteNotify 0",
+                        )),
+                        Some(true) => checks.push(Check::new("SSD TRIM", Status::Good, "TRIM is on", 0, "")),
+                        None => {}
+                    }
+                }
                 MediaType::Unknown => {} // a bonus check; skip quietly
             }
         }
@@ -1394,6 +1410,23 @@ mod tests {
             check(&rep, "Background CPU").tip.as_deref(),
             Some("Close miner before gaming if you don't need it")
         );
+    }
+
+    #[test]
+    fn ssd_trim_is_shown_only_when_read() {
+        let find = |rep: &ScanReport| rep.checks.iter().find(|c| c.area == "SSD TRIM").cloned();
+        let mut r = gaming_pc();
+        assert!(find(&build_report(&r)).is_none(), "not read: no check");
+        r.trim_on = Some(true);
+        assert_eq!(find(&build_report(&r)).unwrap().status, Status::Good);
+        r.trim_on = Some(false);
+        let off = find(&build_report(&r)).unwrap();
+        assert_eq!((off.status, off.penalty), (Status::Warn, 3));
+        assert!(off.tip.unwrap().contains("fsutil behavior set DisableDeleteNotify 0"));
+        // No fix: it's shown, never changed.
+        assert!(!build_report(&r).fixes.iter().any(|f| f.id.contains("trim")));
+        r.drive_media = MediaType::Hdd;
+        assert!(find(&build_report(&r)).is_none(), "hard drives have no TRIM");
     }
 
     #[test]
