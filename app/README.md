@@ -4,9 +4,7 @@ The desktop app for the FPS booster. The scan and fixes from `../fps-booster.ps1
 
 In a normal browser (`npm run preview`) there's no Rust side, so the app shows sample data and never changes anything. Inside the Windows app it reads and fixes the real PC.
 
-**Read "What was tested" below before trusting it on your PC.** The Windows part compiles and passes its tests on GitHub's Windows machines, but it has never been run on a real gaming PC.
-
-"FrameForge" is a placeholder name. Change it in `src/main.ts` (`APP_NAME`) and in `src-tauri/tauri.conf.json`.
+**Read "What was tested" below before trusting it on your PC.** The Windows part runs and passes live tests on GitHub's Windows machines, but it has never been run on a real gaming PC.
 
 ## Screens
 
@@ -160,10 +158,12 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 
 | Part | Status |
 | --- | --- |
-| `core` (rules, score, backup, Undo plan, temp safety, device type, presets, PresentMon reader, game profile matching) | Compiled and tested: 53 tests pass |
+| `core` (rules, score, backup, Undo plan, temp safety, device type, presets, PresentMon reader, game profile matching) | Compiled and tested: 55 tests pass |
 | Windows structs (display, power status, process list, NVIDIA and AMD) | Size and layout tested against Microsoft's and the vendors' headers |
-| Screens (TypeScript) | Built. Scripted checks pass for the preview and the app path |
+| Screens (TypeScript) | Built. `npm test` checks the screens, the report, and simulates the buttons and game profiles against a pretend Windows side |
 | The full Windows app | Compiled, linted and packaged into an installer by GitHub Actions on Windows (`.github/workflows`) |
+| Live on a Windows machine (GitHub's, every push) | Scan, every safe fix, Undo all (every value back exactly), Game mode, game profile process check, install, start and uninstall all pass |
+| NVIDIA and AMD settings, a real fps test, restore points | **Not tested yet.** GitHub's machine has no graphics card and no System Restore |
 | Running it on a real gaming PC | **Not done yet** |
 
 So test on a PC you don't mind fixing by hand, and run the scan before your first Apply.
