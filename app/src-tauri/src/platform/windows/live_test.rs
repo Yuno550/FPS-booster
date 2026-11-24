@@ -35,8 +35,10 @@ fn out_dir() -> Option<PathBuf> {
 fn save_json<T: serde::Serialize>(name: &str, value: &T) {
     if let Some(dir) = out_dir() {
         let text = serde_json::to_string_pretty(value).expect("report turns into JSON");
-        std::fs::write(dir.join(name), text).expect("write live test output");
+        std::fs::write(dir.join(name), &text).expect("write live test output");
     }
+    // Also in the log, so it can be read without downloading anything.
+    println!("==== {name} ====\n{}\n==== end {name} ====", serde_json::to_string(value).unwrap_or_default());
 }
 
 /// Every registry value the safe fixes touch.
