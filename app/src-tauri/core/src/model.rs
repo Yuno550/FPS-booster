@@ -279,6 +279,8 @@ pub struct Readings {
     pub processes: Result<Vec<ProcessSample>, String>,
     pub disk: Result<DiskReading, String>,
     pub drive_media: MediaType,
+    /// TRIM for NTFS, from fsutil (needs admin). None = not read.
+    pub trim_on: Option<bool>,
     /// Bytes of temp files older than a day. Ok(None) = temp folder failed
     /// the safety check, so we don't even count it.
     pub temp_bytes: Result<Option<u64>, String>,
@@ -326,6 +328,7 @@ impl Readings {
             processes: Ok(vec![]),
             disk: Err("not read".into()),
             drive_media: MediaType::Unknown,
+            trim_on: None,
             temp_bytes: Ok(None),
             visual_fx: None,
             min_animate: None,

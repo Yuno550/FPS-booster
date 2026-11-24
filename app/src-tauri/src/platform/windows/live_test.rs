@@ -18,7 +18,7 @@ use frameforge_core::backup::RegData;
 use frameforge_core::model::{PowerPlan, Status};
 
 use super::scan::*;
-use super::{apply_now, files, power, registry as reg};
+use super::{apply_now, calm, files, power, registry as reg, sys};
 
 const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 const RUN: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -106,6 +106,11 @@ fn live_scan_reads_this_pc() {
     assert!(started.elapsed() < Duration::from_secs(60), "the scan should take under a minute");
     // The scan only reads.
     assert!(!files::backup_path().unwrap().exists(), "scan must not write a backup");
+    // fsutil answers on an admin PC (this drive reads as neither SSD nor
+    // HDD, so the scan itself skips it). Windows has TRIM on by default.
+    let trim = trim_on();
+    println!("TRIM on: {trim:?}");
+    assert_eq!(trim, Some(true));
 }
 
 #[test]
@@ -267,22 +272,22 @@ fn live_game_mode_switches_and_comes_back() {
     let plan_before = start_on_balanced();
     assert!(!super::game_mode_is_on());
 
-    let on = super::game_mode(true).expect("game mode on");
+    let on = super::game_mode(true, true, false, None).expect("game mode on");
     println!("on: {on:?}");
     assert!(on.on);
     assert_ne!(active_guid(), BALANCED, "fast plan while playing");
     assert!(super::game_mode_is_on(), "remembered as on, even after a restart");
 
-    let again = super::game_mode(true).expect("game mode on twice");
+    let again = super::game_mode(true, true, false, None).expect("game mode on twice");
     assert!(again.on);
 
-    let off = super::game_mode(false).expect("game mode off");
+    let off = super::game_mode(false, true, false, None).expect("game mode off");
     println!("off: {off:?}");
     assert!(!off.on);
     assert_eq!(active_guid(), BALANCED, "back to Balanced");
     assert!(!super::game_mode_is_on());
 
-    let off_again = super::game_mode(false).expect("off when already off");
+    let off_again = super::game_mode(false, true, false, None).expect("off when already off");
     assert!(!off_again.on);
     power::set_active(&plan(&plan_before)).unwrap();
 }
@@ -325,6 +330,104 @@ impl Drop for Kill {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+fn ping(seconds: u32) -> (Kill, u32) {
+    let child = Command::new("ping").args(["-n", &seconds.to_string(), "127.0.0.1"]).spawn().expect("start ping");
+    let pid = child.id();
+    std::thread::sleep(Duration::from_millis(500));
+    (Kill(child), pid)
+}
+
+fn is_ping(name: &str) -> bool {
+    name.eq_ignore_ascii_case("ping.exe")
+}
+
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_calm_background_apps_and_put_them_back() {
+    assert!(!calm::is_on(), "nothing calmed before the test");
+    let speed = sys::PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
+    let (child, pid) = ping(60);
+    let started = calm::values(pid).expect("read ping's values");
+    println!("as started: {started:?}");
+    // Not normal priority to start with: left alone, nothing saved.
+    if started.0 != sys::NORMAL_PRIORITY_CLASS {
+        assert_eq!(calm::start_with(is_ping, None).unwrap().count, 0);
+        assert!(!calm::is_on());
+        assert_eq!(calm::values(pid), Some(started));
+    }
+    assert!(calm::make_normal(pid));
+    let before = calm::values(pid).unwrap();
+    println!("before: {before:?}");
+    assert_eq!(before.0, sys::NORMAL_PRIORITY_CLASS);
+
+    // The game is never calmed, by name.
+    let skipped = calm::start_with(is_ping, Some("PING.EXE")).expect("calm with ping as the game");
+    assert_eq!(skipped.count, 0);
+    assert_eq!(calm::values(pid), Some(before), "the game is left alone");
+
+    // Calmed, saved first, and read back.
+    let c = calm::start_with(is_ping, None).expect("calm ping");
+    assert_eq!(c.count, 1);
+    let saved = files::load_calm().expect("calm.json");
+    assert_eq!(saved.processes.len(), 1);
+    assert_eq!((saved.processes[0].pid, saved.processes[0].exe.as_str()), (pid, "ping.exe"));
+    let during = calm::values(pid).unwrap();
+    println!("calmed: {during:?}");
+    assert_eq!(during.0, sys::BELOW_NORMAL_PRIORITY_CLASS);
+    assert_eq!(during.1, sys::MEMORY_PRIORITY_VERY_LOW);
+    if before.2.is_some() {
+        let (c, s) = during.2.expect("efficiency masks readable");
+        assert_ne!(c & s & speed, 0, "efficiency mode on");
+    }
+    assert!(calm::is_on() && super::game_mode_is_on(), "Game mode reads as on after a restart");
+    assert!(calm::trim(pid), "the one-time memory trim works");
+
+    // Turning it on again doesn't save the calmed values as the originals.
+    assert_eq!(calm::start_with(is_ping, None).unwrap().count, 0);
+    assert_eq!(files::load_calm().unwrap().processes.len(), 1);
+
+    // Put back exactly.
+    assert_eq!(calm::stop().expect("put back"), 1);
+    assert_eq!(calm::values(pid), Some(before), "exactly as before");
+    assert!(!calm::is_on(), "calm.json is gone");
+
+    // A choice made by hand while calmed is kept.
+    calm::start_with(is_ping, None).unwrap();
+    assert!(calm::set_priority(pid, 0x80)); // HIGH_PRIORITY_CLASS
+    assert_eq!(calm::stop().unwrap(), 1);
+    let after = calm::values(pid).unwrap();
+    assert_eq!(after.0, 0x80, "your priority stays");
+    assert_eq!(after.1, before.1, "memory priority is back");
+    assert!(calm::set_priority(pid, sys::NORMAL_PRIORITY_CLASS));
+
+    // Undo all puts calmed apps back too.
+    calm::start_with(is_ping, None).unwrap();
+    let undo = super::undo().expect("undo all");
+    println!("undo: {undo:?}");
+    assert!(undo.left.is_empty(), "{:?}", undo.left);
+    assert_eq!(calm::values(pid), Some(before));
+    assert!(!calm::is_on());
+
+    // An app that closed while calmed: nothing to put back, no error.
+    calm::start_with(is_ping, None).unwrap();
+    drop(child);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(calm::stop().expect("closed app"), 0);
+    assert!(!calm::is_on());
+
+    // Through Game mode, with the power plan left alone.
+    let plan_before = active_guid();
+    let (_child, pid) = ping(30);
+    assert!(calm::make_normal(pid));
+    let on = super::game_mode(true, false, true, None).expect("game mode on");
+    println!("game mode: {on:?}");
+    assert_eq!(active_guid(), plan_before, "power plan switching was off");
+    let off = super::game_mode(false, false, true, None).expect("game mode off");
+    assert!(!off.on);
+    assert_eq!(calm::values(pid).map(|v| v.0), Some(sys::NORMAL_PRIORITY_CLASS));
+    assert!(!super::game_mode_is_on());
 }
 
 #[test]

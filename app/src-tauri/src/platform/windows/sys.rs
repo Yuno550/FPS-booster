@@ -126,6 +126,30 @@ pub const TH32CS_SNAPPROCESS: u32 = 0x2;
 /// Enough to ask where a program is installed, and nothing more.
 pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
+/// For efficiency mode: change and read a program's priority settings.
+pub const PROCESS_SET_INFORMATION: u32 = 0x0200;
+pub const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
+/// For trimming a program's memory (EmptyWorkingSet).
+pub const PROCESS_SET_QUOTA: u32 = 0x0100;
+pub const NORMAL_PRIORITY_CLASS: u32 = 0x20;
+pub const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
+/// PROCESS_INFORMATION_CLASS values.
+pub const PROCESS_MEMORY_PRIORITY: i32 = 0;
+pub const PROCESS_POWER_THROTTLING: i32 = 4;
+pub const MEMORY_PRIORITY_VERY_LOW: u32 = 1;
+pub const PROCESS_POWER_THROTTLING_CURRENT_VERSION: u32 = 1;
+pub const PROCESS_POWER_THROTTLING_EXECUTION_SPEED: u32 = 0x1;
+pub const PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION: u32 = 0x4;
+
+/// PROCESS_POWER_THROTTLING_STATE: EcoQoS on or off, or left to Windows.
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+pub struct PowerThrottling {
+    pub version: u32,
+    pub control_mask: u32,
+    pub state_mask: u32,
+}
+
 pub const CDS_TEST: u32 = 0x2;
 pub const DISP_CHANGE_SUCCESSFUL: i32 = 0;
 pub const DISP_CHANGE_RESTART: i32 = 1;
@@ -146,6 +170,12 @@ extern "system" {
     pub fn CloseHandle(handle: *mut c_void) -> i32;
     pub fn OpenProcess(access: u32, inherit: i32, process_id: u32) -> *mut c_void;
     pub fn QueryFullProcessImageNameW(process: *mut c_void, flags: u32, name: *mut u16, size: *mut u32) -> i32;
+    pub fn GetProcessTimes(process: *mut c_void, creation: *mut u64, exit: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
+    pub fn GetPriorityClass(process: *mut c_void) -> u32;
+    pub fn SetPriorityClass(process: *mut c_void, class: u32) -> i32;
+    pub fn GetProcessInformation(process: *mut c_void, class: i32, info: *mut c_void, size: u32) -> i32;
+    pub fn SetProcessInformation(process: *mut c_void, class: i32, info: *const c_void, size: u32) -> i32;
+    pub fn K32EmptyWorkingSet(process: *mut c_void) -> i32;
 }
 
 #[cfg(windows)]
@@ -154,6 +184,8 @@ extern "system" {
     pub fn EnumDisplayDevicesW(device: *const u16, index: u32, out: *mut DisplayDevice, flags: u32) -> i32;
     pub fn EnumDisplaySettingsW(device: *const u16, mode: u32, out: *mut DevMode) -> i32;
     pub fn ChangeDisplaySettingsExW(device: *const u16, mode: *mut DevMode, hwnd: *mut c_void, flags: u32, param: *mut c_void) -> i32;
+    pub fn GetForegroundWindow() -> *mut c_void;
+    pub fn GetWindowThreadProcessId(hwnd: *mut c_void, process_id: *mut u32) -> u32;
     pub fn SystemParametersInfoW(action: u32, param: u32, data: *mut c_void, flags: u32) -> i32;
     pub fn SendMessageTimeoutW(
         hwnd: isize,
@@ -229,6 +261,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<DevMode>(), 220);
         assert_eq!(std::mem::size_of::<PowerStatus>(), 12);
         assert_eq!(std::mem::size_of::<AnimationInfo>(), 8);
+        assert_eq!(std::mem::size_of::<PowerThrottling>(), 12);
         assert_eq!(std::mem::offset_of!(PowerStatus, battery_life_time), 4);
         #[cfg(target_pointer_width = "64")]
         {

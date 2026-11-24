@@ -2,6 +2,7 @@
 
 mod adlx;
 mod apply_now;
+mod calm;
 mod display;
 mod files;
 mod fixes;
@@ -43,8 +44,8 @@ pub fn undo() -> Result<UndoReport, String> {
     fixes::undo_all()
 }
 
-pub fn game_mode(on: bool) -> Result<GameModeReport, String> {
-    fixes::game_mode(on)
+pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>) -> Result<GameModeReport, String> {
+    fixes::game_mode(on, power_plan, calm_apps, game)
 }
 
 pub fn game_mode_is_on() -> bool {

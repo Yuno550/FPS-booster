@@ -194,14 +194,22 @@ function resultsCard(s: AppState): SafeHtml {
 function gameModeText(s: AppState): string {
   if (!s.real) {
     return s.gameMode
-      ? 'On. 4 background apps paused and High performance power plan in use (sample).'
-      : 'Turn on before you play. Pauses background apps and uses full CPU speed. Turn off to put it all back.';
+      ? 'On. Using High performance while you play. 4 background apps run in efficiency mode (sample).'
+      : 'Turn on before you play. Uses the fastest power plan and calms background apps. Turn off to put it all back.';
   }
   if (s.busy === 'gameMode') return 'Switching…';
   if (s.gameModeNote) return s.gameModeNote;
   return s.gameMode
-    ? 'On. Your PC is using its fastest power plan.'
-    : 'Turn on before you play. Switches to the fastest power plan, and back when you turn it off.';
+    ? 'On. FrameForge puts everything back when you turn it off.'
+    : offText(s);
+}
+
+function offText(s: AppState): string {
+  const { gameModePowerPlan: plan, gameModeCalmApps: calm } = s.settings;
+  if (plan && calm) return 'Turn on before you play. Uses the fastest power plan and calms background apps, and puts both back when you turn it off.';
+  if (plan) return 'Turn on before you play. Switches to the fastest power plan, and back when you turn it off.';
+  if (calm) return 'Turn on before you play. Calms background apps, and puts them back when you turn it off.';
+  return 'Both Game mode switches are off in Settings.';
 }
 
 export function renderHome(s: AppState): SafeHtml {

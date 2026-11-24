@@ -180,7 +180,7 @@ export function initialState(): AppState {
       startWithWindows: false,
       scanOnLaunch: true,
       restorePoint: false,
-      gameModePausesApps: false,
+      gameModeCalmApps: true,
       gameModePowerPlan: true,
       tempUnit: 'C',
       reduceMotion: false,

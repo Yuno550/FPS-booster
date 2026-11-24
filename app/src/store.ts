@@ -50,6 +50,9 @@ function loadSettings(): void {
         ).slice(0, 30)
       : [];
     if (typeof state.settings.language !== 'string') state.settings.language = 'en';
+    if (typeof state.settings.gameModeCalmApps !== 'boolean') state.settings.gameModeCalmApps = true;
+    // The old "Pause background apps" switch was never built.
+    delete (state.settings as Partial<Settings> & { gameModePausesApps?: unknown }).gameModePausesApps;
   } catch {
     /* keep the defaults */
   }

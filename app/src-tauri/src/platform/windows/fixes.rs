@@ -19,7 +19,7 @@ use frameforge_core::parse::{self, split_reg_path, Hive};
 use frameforge_core::{rules, temp};
 
 use super::scan::*;
-use super::{apply_now, files, power, presets, processes, registry as reg};
+use super::{apply_now, calm, files, power, presets, processes, registry as reg};
 
 /// The order fixes run in. Anything not on this list is refused.
 const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx", "transparency", "bgapps", "startup", "temp"];
@@ -256,6 +256,14 @@ pub fn undo_all() -> Result<UndoReport, String> {
             }
         }
     }
+    // Background apps Game mode calmed, if it is still on.
+    if calm::is_on() {
+        report.nothing_to_undo = false;
+        match calm::stop() {
+            Ok(n) => report.restored += n as u32,
+            Err(e) => report.left.push(format!("Background apps: {e}")),
+        }
+    }
     Ok(report)
 }
 
@@ -376,52 +384,66 @@ fn describe(step: &UndoStep) -> String {
 }
 
 /// FrameForge's own Game mode (not the Windows setting of the same name):
-/// on = switch to the fastest power plan, off = switch back.
-/// Pausing background apps isn't built yet, so it's not claimed.
-pub fn game_mode(on: bool) -> Result<GameModeReport, String> {
-    if on {
-        let now = power::read()?;
-        let was_on = files::game_mode_saved();
-        // Save the plan to go back to even when it is already the fastest,
-        // so the switch still reads as on after the app restarts.
-        files::save_game_mode_plan(&rules::active_plan(&now))?;
-        let Some(target) = rules::power_target(&now) else {
-            return Ok(GameModeReport {
-                on: true,
-                note: "Your power plan is already set for speed.".into(),
-            });
-        };
-        if let Err(e) = power::set_active(&target) {
-            if !was_on {
-                let _ = files::clear_game_mode_plan();
-            }
-            return Err(e);
-        }
-        Ok(GameModeReport {
-            on: true,
-            note: format!("Using {} while you play.", target.name),
-        })
-    } else {
-        match files::read_game_mode_plan()? {
+/// on = switch to the fastest power plan (`power_plan`) and run background
+/// apps in efficiency mode (`calm_apps`, see calm.rs); off = put both back.
+/// `game` is a game profile's program, never calmed.
+pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>) -> Result<GameModeReport, String> {
+    if !on {
+        // Background apps first: they never depend on the plan.
+        let calm_err = calm::stop().err();
+        let plan_note = match files::read_game_mode_plan()? {
             Some(plan) => {
                 // Switch first, then forget the plan, so a failed switch can be retried.
                 power::set_active(&plan)?;
                 files::clear_game_mode_plan()?;
-                Ok(GameModeReport {
-                    on: false,
-                    note: format!("Back to {}.", plan.name),
-                })
+                format!("Back to {}.", plan.name)
             }
-            None => Ok(GameModeReport {
-                on: false,
-                note: String::new(),
-            }),
+            None => String::new(),
+        };
+        if let Some(e) = calm_err {
+            return Err(format!("Game mode is off, but it {e}"));
+        }
+        return Ok(GameModeReport { on: false, note: plan_note });
+    }
+
+    let mut notes: Vec<String> = Vec::new();
+    if power_plan {
+        notes.push(plan_on()?);
+    }
+    if calm_apps {
+        match calm::start(game) {
+            Ok(c) => notes.push(frameforge_core::calm::note(c.count, c.freed)),
+            // The plan already switched: say so instead of failing it all.
+            Err(e) => notes.push(format!("Background apps weren't changed: {e}")),
         }
     }
+    let note = notes.into_iter().filter(|n| !n.is_empty()).collect::<Vec<_>>().join(" ");
+    Ok(GameModeReport {
+        on: true,
+        note: if note.is_empty() { "On. Nothing needed changing.".into() } else { note },
+    })
+}
+
+fn plan_on() -> Result<String, String> {
+    let now = power::read()?;
+    let was_on = files::game_mode_saved();
+    // Save the plan to go back to even when it is already the fastest,
+    // so the switch still reads as on after the app restarts.
+    files::save_game_mode_plan(&rules::active_plan(&now))?;
+    let Some(target) = rules::power_target(&now) else {
+        return Ok("Your power plan is already set for speed.".into());
+    };
+    if let Err(e) = power::set_active(&target) {
+        if !was_on {
+            let _ = files::clear_game_mode_plan();
+        }
+        return Err(e);
+    }
+    Ok(format!("Using {} while you play.", target.name))
 }
 
 /// True if Game mode switched the plan and hasn't switched it back yet
 /// (for example, the app was closed while it was on).
 pub fn game_mode_is_on() -> bool {
-    files::game_mode_saved()
+    files::game_mode_saved() || calm::is_on()
 }

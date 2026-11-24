@@ -14,7 +14,7 @@ const dist = process.argv[2];
 const { initialState } = await import(`${dist}/js/mock.js`);
 const sample = initialState();
 
-const win = { calls: [], score: 60, failRestore: false, fixed: false, gameMode: false, partly: false };
+const win = { calls: [], score: 60, failRestore: false, fixed: false, gameMode: false, partly: false, gameModeArgs: [] };
 const report = () => ({
   checks: sample.scan.found,
   score: win.score,
@@ -46,7 +46,7 @@ globalThis.__TAURI__ = {
         case 'undo_all':
           if (win.score === 60) return { restored: 0, left: [], nothingToUndo: true };
           win.score = 60; return { restored: 15, left: [], nothingToUndo: false };
-        case 'set_game_mode': win.gameMode = args.on; return { on: args.on, note: args.on ? 'Using High performance while you play.' : 'Back to Balanced.' };
+        case 'set_game_mode': win.gameMode = args.on; win.gameModeArgs.push(args); return { on: args.on, note: args.on ? 'Using High performance while you play.' : 'Back to Balanced.' };
         default: throw new Error(`unexpected ${cmd}`);
       }
     },
@@ -112,6 +112,27 @@ actions.toggleGameMode('');
 await settle();
 assert.equal(getState().gameMode, false);
 assert.deepEqual(calls(), ['set_game_mode', 'set_game_mode']);
+assert.deepEqual(win.gameModeArgs.splice(0), [
+  { on: true, powerPlan: true, calmApps: true, game: null },
+  { on: false, powerPlan: true, calmApps: true, game: null },
+]);
+// Only calming on: the power plan stays, background apps still calm.
+update((s) => { s.settings.gameModePowerPlan = false; });
+actions.toggleGameMode('');
+await settle();
+assert.deepEqual(win.gameModeArgs.splice(0), [{ on: true, powerPlan: false, calmApps: true, game: null }]);
+actions.toggleGameMode('');
+await settle();
+win.gameModeArgs.splice(0);
+// Both off: nothing to do, so nothing is called.
+update((s) => { s.settings.gameModeCalmApps = false; });
+actions.toggleGameMode('');
+await settle();
+assert.equal(getState().gameMode, true);
+assert.match(getState().gameModeNote, /nothing changed/);
+assert.deepEqual(win.gameModeArgs, []);
+update((s) => { s.gameMode = false; s.gameModeNote = ''; s.settings.gameModePowerPlan = true; s.settings.gameModeCalmApps = true; });
+calls();
 
 // 6. Copy my report, with and without a clipboard.
 let copied = '';

@@ -1,0 +1,162 @@
+//! "Calm background apps": while Game mode is on, browsers, launchers and
+//! cloud sync apps run in Windows' efficiency mode, so the game gets the CPU
+//! first. Ported from the way AltHarbor calms Roblox clients.
+//!
+//! Efficiency mode is what Task Manager's leaf button does: EcoQoS plus a
+//! lower priority. Microsoft measured 14% to 76% faster foreground response
+//! with it on a busy PC:
+//! https://devblogs.microsoft.com/performance-diagnostics/reduce-process-interference-with-task-manager-efficiency-mode/
+//!
+//! FrameForge also gives those apps a very low memory priority, so when RAM
+//! runs short Windows pages them out before the game. When RAM is already
+//! tight as Game mode turns on, it trims their memory once. Never on a timer:
+//! cleaners that empty memory every few seconds cause stutter.
+//!
+//! Every original value is saved before the change and put back when Game
+//! mode turns off. This file holds the parts that need no Windows.
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+/// The programs that get calmed, by file name. Chat, voice, music, capture
+/// and anti-cheat programs are never on it: they need to keep up in real
+/// time. Steam itself (steam.exe) isn't either, only its web pages.
+pub const CALM_APPS: &[&str] = &[
+    // Browsers
+    "chrome.exe",
+    "msedge.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+    "vivaldi.exe",
+    // Launchers when a game is already running
+    "steamwebhelper.exe",
+    "epicgameslauncher.exe",
+    "epicwebhelper.exe",
+    "battle.net.exe",
+    "eadesktop.exe",
+    "upc.exe",
+    "galaxyclient.exe",
+    // Cloud sync
+    "onedrive.exe",
+    "dropbox.exe",
+    "googledrivefs.exe",
+];
+
+pub fn is_calm_app(name: &str) -> bool {
+    CALM_APPS.iter().any(|a| a.eq_ignore_ascii_case(name))
+}
+
+/// One calmed program and its values from before, so they can be put back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct CalmedProcess {
+    pub pid: u32,
+    /// When it started (Windows FILETIME), so a new program that got the
+    /// same id later is never touched.
+    pub started: u64,
+    pub exe: String,
+    /// Priority class before (NORMAL_PRIORITY_CLASS is 0x20).
+    pub priority: u32,
+    /// Memory priority before (5 is normal).
+    pub memory_priority: u32,
+    /// Efficiency (EcoQoS) masks before: control and state. None when this
+    /// Windows can't read them, and then they aren't changed.
+    pub throttle: Option<(u32, u32)>,
+}
+
+/// What calm.json holds while Game mode is on.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct CalmState {
+    pub processes: Vec<CalmedProcess>,
+}
+
+/// Trim once only when RAM is tight: under a quarter free, or under 2 GB.
+/// With room to spare, trimming only makes those apps slow to come back.
+pub fn should_trim(total: u64, available: u64) -> bool {
+    const TWO_GB: u64 = 2 * 1024 * 1024 * 1024;
+    total > 0 && (available < total / 4 || available < TWO_GB)
+}
+
+/// Less than this freed isn't worth a mention.
+pub const FREED_WORTH_SAYING: u64 = 100 * 1024 * 1024;
+
+/// The sentence for Home, after the power plan's.
+pub fn note(calmed: usize, freed: u64) -> String {
+    if calmed == 0 {
+        return String::new();
+    }
+    let apps = if calmed == 1 { "1 background app runs".to_string() } else { format!("{calmed} background apps run") };
+    let mut s = format!("{apps} in efficiency mode.");
+    if freed >= FREED_WORTH_SAYING {
+        s.push_str(&format!(" Freed {:.1} GB of RAM.", freed as f64 / 1_073_741_824.0));
+    }
+    s
+}
+
+/// Reads `fsutil behavior query DisableDeleteNotify`. Some(true) means TRIM
+/// is on for NTFS. The NTFS line wins; older Windows prints one line with
+/// no file system name.
+pub fn trim_on(fsutil: &str) -> Option<bool> {
+    let value = |line: &str| -> Option<u32> {
+        let (_, rest) = line.split_once('=')?;
+        rest.split_whitespace().next()?.parse().ok()
+    };
+    let lines: Vec<&str> = fsutil.lines().filter(|l| l.to_ascii_lowercase().contains("disabledeletenotify")).collect();
+    let pick = lines
+        .iter()
+        .find(|l| l.trim_start().to_ascii_uppercase().starts_with("NTFS"))
+        .or_else(|| lines.iter().find(|l| !l.to_ascii_uppercase().contains("REFS")))?;
+    match value(pick)? {
+        0 => Some(true),
+        1 => Some(false),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_known_background_apps() {
+        assert!(is_calm_app("Chrome.exe"));
+        assert!(is_calm_app("ONEDRIVE.EXE"));
+        for never in ["discord.exe", "spotify.exe", "obs64.exe", "steam.exe", "explorer.exe", "dwm.exe", "svchost.exe", "frameforge.exe"] {
+            assert!(!is_calm_app(never), "{never}");
+        }
+        assert!(CALM_APPS.iter().all(|a| *a == a.to_lowercase()));
+    }
+
+    #[test]
+    fn trims_only_when_ram_is_tight() {
+        let gb = 1024 * 1024 * 1024u64;
+        assert!(!should_trim(16 * gb, 8 * gb));
+        assert!(should_trim(16 * gb, 3 * gb));
+        assert!(should_trim(8 * gb, gb));
+        assert!(!should_trim(64 * gb, 17 * gb));
+        assert!(should_trim(64 * gb, gb));
+        assert!(!should_trim(0, 0));
+    }
+
+    #[test]
+    fn notes() {
+        assert_eq!(note(0, 5_000_000_000), "");
+        assert_eq!(note(1, 0), "1 background app runs in efficiency mode.");
+        assert_eq!(note(4, 50 * 1024 * 1024), "4 background apps run in efficiency mode.");
+        assert_eq!(note(4, 1_288_490_189), "4 background apps run in efficiency mode. Freed 1.2 GB of RAM.");
+    }
+
+    #[test]
+    fn reads_fsutil() {
+        let on = "NTFS DisableDeleteNotify = 0  (Allows TRIM operations to be sent to the storage device)\r\nReFS DisableDeleteNotify = 1  (Disallows TRIM operations)\r\n";
+        assert_eq!(trim_on(on), Some(true));
+        let off = "NTFS DisableDeleteNotify = 1  (Disallows TRIM operations to be sent to the storage device)\nReFS DisableDeleteNotify = 0\n";
+        assert_eq!(trim_on(off), Some(false));
+        assert_eq!(trim_on("DisableDeleteNotify = 0\n"), Some(true));
+        assert_eq!(trim_on("ReFS DisableDeleteNotify = 0\n"), None);
+        assert_eq!(trim_on("NTFS DisableDeleteNotify is not currently set\n"), None);
+        assert_eq!(trim_on("Error: Access is denied."), None);
+    }
+}

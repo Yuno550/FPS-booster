@@ -8,7 +8,7 @@ import { backend, connect, errorText } from './backend.js';
 import { initialState, sampleChecks, scoreFrom } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
-import { normalizeExe } from './profiles.js';
+import { gameModeOptions, normalizeExe } from './profiles.js';
 import { languages } from './i18n/index.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Route, Settings } from './types.js';
@@ -250,14 +250,14 @@ export const actions: Record<string, (arg: string) => void> = {
     }
     if (s0.busy) return;
     const turnOn = !s0.gameMode;
-    if (turnOn && !s0.settings.gameModePowerPlan) {
-      // Nothing to switch: the one thing Game mode does is turned off in Settings.
-      update((s) => { s.gameMode = true; s.gameModeNote = 'On. Power plan switching is off in Settings, so nothing changed.'; });
+    if (turnOn && !s0.settings.gameModePowerPlan && !s0.settings.gameModeCalmApps) {
+      // Nothing to switch: both things Game mode does are turned off in Settings.
+      update((s) => { s.gameMode = true; s.gameModeNote = 'On. The power plan and background apps are both off in Settings, so nothing changed.'; });
       return;
     }
     update((s) => { s.busy = 'gameMode'; });
     backend
-      .gameMode(turnOn)
+      .gameMode(turnOn, gameModeOptions())
       .then((r) => update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; }))
       .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Game mode didn't switch", lines: [errorText(e)] }; }))
       .finally(() => update((s) => { s.busy = null; }));

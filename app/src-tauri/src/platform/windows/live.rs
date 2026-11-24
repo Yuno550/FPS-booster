@@ -69,7 +69,7 @@ fn cpu_percent() -> f64 {
     percent
 }
 
-pub fn read() -> LiveStats {
+fn memory_status() -> Option<MemoryStatus> {
     let mut mem = MemoryStatus {
         length: std::mem::size_of::<MemoryStatus>() as u32,
         memory_load: 0,
@@ -83,10 +83,20 @@ pub fn read() -> LiveStats {
     };
     // Safe: `length` tells Windows how big our box is, as the docs require.
     let ok = unsafe { GlobalMemoryStatusEx(&mut mem) } != 0;
+    ok.then_some(mem)
+}
+
+/// Total and available RAM in bytes.
+pub fn memory() -> Option<(u64, u64)> {
+    memory_status().map(|m| (m.total_phys, m.avail_phys))
+}
+
+pub fn read() -> LiveStats {
+    let mem = memory_status();
     let gb = |b: u64| b as f64 / 1_073_741_824.0;
     LiveStats {
         cpu: cpu_percent(),
-        ram_used_gb: if ok { gb(mem.total_phys - mem.avail_phys) } else { 0.0 },
-        ram_total_gb: if ok { gb(mem.total_phys) } else { 0.0 },
+        ram_used_gb: mem.as_ref().map_or(0.0, |m| gb(m.total_phys - m.avail_phys)),
+        ram_total_gb: mem.as_ref().map_or(0.0, |m| gb(m.total_phys)),
     }
 }

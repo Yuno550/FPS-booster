@@ -27,7 +27,7 @@ pub fn full_path(exe: &str) -> Option<String> {
     found
 }
 
-fn image_path(pid: u32) -> Option<String> {
+pub fn image_path(pid: u32) -> Option<String> {
     // Safety: a handle (or null) that we close below.
     let handle = unsafe { sys::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if handle.is_null() {
@@ -45,7 +45,7 @@ fn image_path(pid: u32) -> Option<String> {
 
 /// Walks the process list, giving each program's name and id, until `stop`
 /// returns true.
-fn each(mut stop: impl FnMut(String, u32) -> bool) {
+pub fn each(mut stop: impl FnMut(String, u32) -> bool) {
     // Safety: Windows gives back a handle (or -1 on failure) that we close below.
     let snap = unsafe { sys::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snap.is_null() || snap as isize == -1 {

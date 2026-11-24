@@ -2,6 +2,7 @@
 //! - backup.json   : every original value, for Undo. Same file the script uses.
 //! - gamemode.json : which power plan to go back to when Game mode turns off.
 //! - gpu-backup.json : old GPU driver settings and refresh rate, for Undo.
+//! - calm.json : background apps' values from before Game mode calmed them.
 //! - tools\ : where the person puts Intel's PresentMon for the fps test.
 
 use std::fs;
@@ -9,6 +10,7 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use frameforge_core::backup::Backup;
+use frameforge_core::calm::CalmState;
 use frameforge_core::gpu_backup::GpuBackup;
 use frameforge_core::model::PowerPlan;
 use frameforge_core::parse;
@@ -147,4 +149,42 @@ pub fn save_gpu_backup(backup: &mut GpuBackup) -> Result<(), String> {
 /// The preset in the GPU backup, for the scan. Any problem reads as none.
 pub fn applied_preset() -> Option<String> {
     load_gpu_backup().ok().and_then(|b| b.preset)
+}
+
+fn calm_path() -> Result<PathBuf, String> {
+    Ok(folder()?.join("calm.json"))
+}
+
+/// The calmed apps and their old values. No file = none. A damaged file is
+/// an error, so the old values are never written over.
+pub fn load_calm() -> Result<CalmState, String> {
+    let path = calm_path()?;
+    if !path.exists() {
+        return Ok(CalmState::default());
+    }
+    let text = fs::read_to_string(&path).map_err(|e| format!("Could not open the background apps file: {e}"))?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|_| format!("The background apps file at {} can't be read. Restart the apps listed in it, then delete it.", path.display()))
+}
+
+/// Saved the same safe way as backup.json.
+pub fn save_calm(state: &CalmState) -> Result<(), String> {
+    let path = calm_path()?;
+    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    let json = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, json).map_err(|e| format!("Could not save the background apps file: {e}"))?;
+    fs::rename(&tmp, &path).map_err(|e| format!("Could not save the background apps file: {e}"))
+}
+
+pub fn clear_calm() -> Result<(), String> {
+    match fs::remove_file(calm_path()?) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+pub fn calm_saved() -> bool {
+    calm_path().map(|p| p.exists()).unwrap_or(false)
 }
