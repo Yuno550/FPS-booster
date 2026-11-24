@@ -139,6 +139,15 @@ jobs:
 
       - uses: actions/upload-artifact@v5
         with:
+          name: lockfiles
+          path: |
+            app/package-lock.json
+            app/src-tauri/Cargo.lock
+            app/src-tauri/core/Cargo.lock
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v5
+        with:
           name: FrameForge-setup
           path: app/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error

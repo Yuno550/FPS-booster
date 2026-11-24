@@ -3,6 +3,7 @@
 //! supported way to change plans.
 
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::process::Command;
 
 use frameforge_core::model::{PowerPlan, PowerReading};
@@ -11,8 +12,15 @@ use frameforge_core::parse;
 /// Stops a black console window from flashing up each time we run powercfg.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+/// powercfg by full path, so a planted powercfg.exe elsewhere on PATH or in
+/// the app's folder is never run.
+fn powercfg_exe() -> PathBuf {
+    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join(r"System32\powercfg.exe")
+}
+
 fn powercfg(args: &[&str]) -> Result<String, String> {
-    let out = Command::new("powercfg")
+    let out = Command::new(powercfg_exe())
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
