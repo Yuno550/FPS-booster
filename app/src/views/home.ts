@@ -26,10 +26,14 @@ const last = (arr: number[]) => arr[arr.length - 1];
 function stats(s: AppState): Stat[] {
   const { live, settings } = s;
   if (s.real) {
-    // The real app reads CPU and memory. Graphics card use and heat aren't built yet.
+    // The real app reads CPU, memory and, where Windows counts it, the
+    // graphics card. Heat needs maker tools, so it isn't built yet.
     const total = live.ramTotal || 1;
     return [
       { key: 'cpu', label: 'CPU', value: live.cpu.length ? `${Math.round(last(live.cpu))}` : '–', unit: '%', series: live.cpu, min: 0, max: 100, tone: 'blue' },
+      ...(live.gpu.length
+        ? [{ key: 'gpu', label: 'Graphics card', value: `${Math.round(last(live.gpu))}`, unit: '%', series: live.gpu, min: 0, max: 100, tone: 'blue' } as Stat]
+        : []),
       { key: 'ram', label: 'Memory', value: live.ramUsed.length ? last(live.ramUsed).toFixed(1) : '–', unit: live.ramTotal ? ` of ${live.ramTotal} GB` : '', series: live.ramUsed, min: 0, max: total, tone: 'blue' },
     ];
   }

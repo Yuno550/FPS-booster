@@ -545,4 +545,16 @@ fn live_windows_folders_come_from_windows() {
     assert!(sys32.join("powercfg.exe").is_file(), "{}", sys32.display());
     assert!(sys32.join(r"WindowsPowerShell\v1.0\powershell.exe").is_file());
     assert!(super::sys::windows_folder().join("explorer.exe").is_file());
+
+#[ignore = "reads live counters; run on CI with --ignored"]
+fn live_gpu_use_reads_like_task_manager() {
+    let first = super::live::read();
+    assert_eq!(first.gpu, None, "the first second has nothing to compare with");
+    std::thread::sleep(Duration::from_millis(1500));
+    let second = super::live::read();
+    println!("gpu use: {:?}", second.gpu);
+    if let Some(g) = second.gpu {
+        assert!((0.0..=100.0).contains(&g), "{g}");
+    }
+    assert!(second.cpu >= 0.0 && second.ram_total_gb > 0.0);
 }
