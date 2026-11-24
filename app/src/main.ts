@@ -1,15 +1,13 @@
-// Starting point of the app. It draws the frame (sidebar + top bar), picks
+// Starting point of the app. It draws the frame (sidebar + page), picks
 // the screen for the current route, and listens for clicks.
 import { actions } from './actions.js';
 import { icon, IconName } from './icons.js';
 import { nextLive } from './mock.js';
 import { getState, subscribe } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
-import { renderBenchmark } from './views/benchmark.js';
-import { renderDashboard, tickDashboard } from './views/dashboard.js';
 import { renderFixes } from './views/fixes.js';
-import { renderHistory } from './views/history.js';
-import { renderScan } from './views/scan.js';
+import { renderHome, tickHome } from './views/home.js';
+import { renderResults } from './views/results.js';
 import { renderSettings } from './views/settings.js';
 import type { AppState, Route } from './types.js';
 
@@ -19,28 +17,25 @@ export const APP_NAME = 'FrameForge';
 interface Screen {
   label: string;
   icon: IconName;
-  title: string;
-  subtitle: string;
   render: (s: AppState) => SafeHtml;
 }
 
+// Four places only. Each screen puts its own big title at the top.
 const screens: Record<Route, Screen> = {
-  dashboard: { label: 'Dashboard', icon: 'dashboard', title: 'Dashboard', subtitle: 'How your PC is doing right now', render: renderDashboard },
-  scan: { label: 'Scan', icon: 'scan', title: 'Scan', subtitle: 'Find the settings that cost you fps', render: renderScan },
-  fixes: { label: 'Fixes', icon: 'fixes', title: 'Fixes', subtitle: 'Pick what to change. Each one can be undone unless it says otherwise', render: renderFixes },
-  benchmark: { label: 'Before & after', icon: 'benchmark', title: 'Before and after', subtitle: 'See what the fixes did to your fps', render: renderBenchmark },
-  history: { label: 'History', icon: 'history', title: 'History', subtitle: 'Every scan and how your score changed', render: renderHistory },
-  settings: { label: 'Settings', icon: 'settings', title: 'Settings', subtitle: 'How FrameForge behaves', render: renderSettings },
+  home: { label: 'Home', icon: 'home', render: renderHome },
+  fixes: { label: 'Fixes', icon: 'fixes', render: renderFixes },
+  results: { label: 'Results', icon: 'benchmark', render: renderResults },
+  settings: { label: 'Settings', icon: 'settings', render: renderSettings },
 };
 
 function shell(s: AppState): SafeHtml {
-  const screen = screens[s.route];
+  const picked = s.fixes.filter((f) => f.selected && !f.infoOnly).length;
   return html`
     <a class="skip-link" href="#content">Skip to content</a>
     <aside class="sidebar">
       <div class="brand">
-        <img src="assets/logo.svg" alt="" width="36" height="36"/>
-        <span class="brand-name">${APP_NAME}</span>
+        <img src="assets/logo.svg" alt="" width="24" height="24"/>
+        <span>${APP_NAME}</span>
       </div>
       <nav aria-label="Main">
         <ul class="nav">
@@ -49,28 +44,15 @@ function shell(s: AppState): SafeHtml {
               <button class="nav-item ${r === s.route ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
                 ${r === s.route ? html`aria-current="page"` : ''}>
                 ${icon(screens[r].icon)}<span>${screens[r].label}</span>
+                ${r === 'fixes' && picked > 0 ? html`<span class="nav-count" aria-label="${`${picked} selected`}">${picked}</span>` : ''}
               </button>
             </li>`)}
         </ul>
       </nav>
-      <div class="sidebar-foot">
-        <span class="chip chip-sample">${icon('info')}Sample data</span>
-        <p class="small muted">v0.1.0 preview</p>
-      </div>
+      <p class="sidebar-foot">Sample data · v0.1.0</p>
     </aside>
     <main class="main" id="content" tabindex="-1">
-      <header class="topbar">
-        <div>
-          <h1>${screen.title}</h1>
-          <p class="muted">${screen.subtitle}</p>
-        </div>
-        <div class="topbar-right">
-          <span class="chip">${icon('monitor')}${s.pc.name}</span>
-          <button class="chip chip-btn ${s.gameMode ? 'chip-on' : ''}" role="switch" aria-checked="${String(s.gameMode)}"
-            data-action="toggleGameMode" data-key="top-gm">${icon('bolt')}Game mode ${s.gameMode ? 'on' : 'off'}</button>
-        </div>
-      </header>
-      <div class="view">${screen.render(s)}</div>
+      <div class="page">${screens[s.route].render(s)}</div>
     </main>`;
 }
 
@@ -87,7 +69,7 @@ function render(): void {
   if (lastRoute === s.route) app.querySelector<HTMLElement>('.main')?.scrollTo(0, scrollTop);
   applyWidths(app);
   document.documentElement.classList.toggle('reduce-motion', s.settings.reduceMotion);
-  document.title = `${screens[s.route].title} · ${APP_NAME}`;
+  document.title = `${screens[s.route].label} · ${APP_NAME}`;
 
   if (focusedKey) {
     app.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)?.focus();
@@ -112,10 +94,10 @@ app.addEventListener('click', (event) => {
 subscribe(render);
 render();
 
-// Fake live sensors: new numbers every second. Only the dashboard cards update.
+// Fake live sensors: new numbers every second. Only the Home numbers update.
 window.setInterval(() => {
   const s = getState();
   nextLive(s.live, s.gameMode);
-  if (s.route === 'dashboard') tickDashboard(app, s);
+  if (s.route === 'home') tickHome(app, s);
 }, 1000);
 

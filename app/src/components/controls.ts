@@ -1,5 +1,4 @@
 // Reusable little pieces: on/off switches, risk badges, status icons.
-import { icon } from '../icons.js';
 import { riskText, statusText } from '../format.js';
 import { html, SafeHtml } from '../ui.js';
 import type { CheckStatus, Risk } from '../types.js';
@@ -21,9 +20,10 @@ export function riskBadge(risk: Risk): SafeHtml {
   return html`<span class="badge badge-${risk}">${riskText[risk]}</span>`;
 }
 
-const statusIcon = { good: 'check', warn: 'warn', bad: 'bad', info: 'info' } as const;
-
+/**
+ * A small colored dot plus words. The words carry the meaning, so people who
+ * can't tell the colors apart still get it.
+ */
 export function statusMark(status: CheckStatus): SafeHtml {
-  // The icon has a text label next to it, so color is never the only signal.
-  return html`<span class="status status-${status}">${icon(statusIcon[status])}<span>${statusText[status]}</span></span>`;
+  return html`<span class="status status-${status}"><span class="dot" aria-hidden="true"></span>${statusText[status]}</span>`;
 }

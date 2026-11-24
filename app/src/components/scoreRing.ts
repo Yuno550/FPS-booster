@@ -1,34 +1,25 @@
-// The big round PC score. It's two circles: a faint track and a colored arc.
+// The round PC score. Two circles: a faint track and a solid arc on top.
 // The arc length comes from stroke-dasharray: "how much line, then how much gap".
+// One flat color, picked by how good the score is (see scoreTone).
+import { scoreTone } from '../format.js';
 import { html, SafeHtml } from '../ui.js';
 
-let ringCount = 0;
-
-export function scoreRing(score: number, size = 200, caption = 'out of 100'): SafeHtml {
-  const id = `ring-grad-${ringCount++}`; // each SVG gradient needs its own id
-  const stroke = 14;
+export function scoreRing(score: number, size = 168): SafeHtml {
+  const stroke = 10;
   const r = (size - stroke) / 2;
   const circumference = 2 * Math.PI * r;
   const filled = (Math.max(0, Math.min(100, score)) / 100) * circumference;
+  const c = size / 2;
   return html`
-    <div class="score-ring" role="img" aria-label="${`PC score ${score} out of 100`}">
+    <div class="score-ring tone-${scoreTone(score)}" role="img" aria-label="${`PC score ${score} out of 100`}">
       <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
-        <defs>
-          <linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#0297DE"/>
-            <stop offset="0.6" stop-color="#D83995"/>
-            <stop offset="1" stop-color="#FC734D"/>
-          </linearGradient>
-        </defs>
-        <circle class="ring-track" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}" fill="none"/>
-        <circle class="ring-arc" cx="${size / 2}" cy="${size / 2}" r="${r}" stroke-width="${stroke}" fill="none"
-          stroke="url(#${id})" stroke-linecap="round"
-          stroke-dasharray="${filled} ${circumference}"
-          transform="rotate(-90 ${size / 2} ${size / 2})"/>
+        <circle class="ring-track" cx="${c}" cy="${c}" r="${r}" stroke-width="${stroke}" fill="none"/>
+        <circle class="ring-arc" cx="${c}" cy="${c}" r="${r}" stroke-width="${stroke}" fill="none"
+          stroke-linecap="round" stroke-dasharray="${filled} ${circumference}" transform="rotate(-90 ${c} ${c})"/>
       </svg>
       <div class="score-center">
         <span class="score-number">${score}</span>
-        <span class="score-caption">${caption}</span>
+        <span class="score-caption">of 100</span>
       </div>
     </div>`;
 }

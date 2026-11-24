@@ -3,7 +3,7 @@
 import { html, SafeHtml } from '../ui.js';
 
 export type Tone = 'blue' | 'orange' | 'pink';
-const toneColor: Record<Tone, string> = { blue: '#0297DE', orange: '#FC734D', pink: '#D83995' };
+const toneColor: Record<Tone, string> = { blue: '#3FB8F2', orange: '#FC734D', pink: '#F27DBE' };
 
 /** Maps a list of numbers to "x,y x,y ..." points inside a width x height box. */
 function toPoints(values: number[], width: number, height: number, min: number, max: number): string {
@@ -24,12 +24,12 @@ export function sparkline(values: number[], min: number, max: number, tone: Tone
     <svg class="sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="${color}" stop-opacity="0.35"/>
+          <stop offset="0" stop-color="${color}" stop-opacity="0.18"/>
           <stop offset="1" stop-color="${color}" stop-opacity="0"/>
         </linearGradient>
       </defs>
       <polygon points="${`0,${h} ${pts} ${w},${h}`}" fill="url(#${id})"/>
-      <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"
+      <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"
         stroke-linejoin="round" stroke-linecap="round"/>
     </svg>`;
 }
@@ -68,20 +68,13 @@ export function trendChart(scores: number[], labels: string[]): SafeHtml {
   return html`
     <svg class="trend-chart" viewBox="0 0 ${w} ${h}" role="img"
       aria-label="${`Score history: ${scores.join(', ')}`}">
-      <defs>
-        <linearGradient id="trend-line" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stop-color="#0297DE"/>
-          <stop offset="0.6" stop-color="#D83995"/>
-          <stop offset="1" stop-color="#FC734D"/>
-        </linearGradient>
-      </defs>
       ${[0, 50, 100].map((v) => {
         const y = pad + innerH - (v / 100) * innerH;
         return html`<line x1="${pad}" x2="${w - pad}" y1="${y}" y2="${y}" class="chart-grid"/>`;
       })}
-      <polyline points="${line}" fill="none" stroke="url(#trend-line)" stroke-width="3" stroke-linejoin="round"/>
+      <polyline points="${line}" fill="none" stroke="#3FB8F2" stroke-width="2" stroke-linejoin="round"/>
       ${pts.map((p, i) => html`
-        <circle cx="${p.x}" cy="${p.y}" r="5" class="trend-dot"/>
+        <circle cx="${p.x}" cy="${p.y}" r="4" class="trend-dot"/>
         <text x="${p.x}" y="${p.y - 12}" text-anchor="middle" class="chart-value">${scores[i]}</text>
         <text x="${p.x}" y="${h - 6}" text-anchor="middle" class="chart-label">${labels[i]}</text>`)}
     </svg>`;

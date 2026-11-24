@@ -2,9 +2,9 @@
 // calls the function with the same name here.
 import { sampleChecks, scoreFrom } from './mock.js';
 import { saveSettings, update } from './store.js';
-import type { Risk, Route, Settings } from './types.js';
+import type { Route, Settings } from './types.js';
 
-const routes: Route[] = ['dashboard', 'scan', 'fixes', 'benchmark', 'history', 'settings'];
+const routes: Route[] = ['home', 'fixes', 'results', 'settings'];
 let scanTimer: number | undefined;
 let benchTimer: number | undefined;
 
@@ -46,8 +46,8 @@ export const actions: Record<string, (arg: string) => void> = {
     });
   },
 
-  setFixFilter(arg) {
-    if (['all', 'safe', 'moderate', 'risky'].includes(arg)) update((s) => { s.fixFilter = arg as 'all' | Risk; });
+  toggleAllChecks() {
+    update((s) => { s.showAllChecks = !s.showAllChecks; });
   },
 
   pickGame(arg) {

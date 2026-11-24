@@ -2,7 +2,8 @@
 // "type" and "interface" only exist while coding. TypeScript checks them,
 // then removes them, so they cost nothing when the app runs.
 
-export type Route = 'dashboard' | 'scan' | 'fixes' | 'benchmark' | 'history' | 'settings';
+/** The four screens. Fewer places to look means the app is easier to learn. */
+export type Route = 'home' | 'fixes' | 'results' | 'settings';
 
 /** How risky a fix is. Risky fixes are shown as info only and never applied by the app. */
 export type Risk = 'safe' | 'moderate' | 'risky';
@@ -88,8 +89,9 @@ export interface AppState {
   pc: PcInfo;
   lastScan: { date: string; score: number };
   scan: { phase: Phase; found: Check[] };
+  /** Home shows the problems first. This opens the checks that passed too. */
+  showAllChecks: boolean;
   fixes: Fix[];
-  fixFilter: 'all' | Risk;
   bench: { phase: Phase; progress: number; game: number };
   games: GameResult[];
   history: HistoryEntry[];

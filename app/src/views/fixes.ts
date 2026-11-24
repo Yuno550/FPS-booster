@@ -1,62 +1,62 @@
-// Fixes screen: every fix with its risk level. Safe and Moderate fixes get a
-// switch. Risky ones are info only: the app explains them, you decide.
-import { riskBadge, toggle } from '../components/controls.js';
-import { riskText } from '../format.js';
-import { icon } from '../icons.js';
+// Fixes: three plain groups instead of a filter.
+//   Recommended    = safe, and you can undo them. Picked for you.
+//   Optional       = read first. You decide.
+//   Do it yourself = the app explains, you make the change (BIOS, drivers).
+// Risky changes are never applied by the app.
+import { toggle } from '../components/controls.js';
 import { html, SafeHtml } from '../ui.js';
-import type { AppState, Fix, Risk } from '../types.js';
+import type { AppState, Fix } from '../types.js';
+
+function meta(f: Fix): SafeHtml {
+  const bits: string[] = [];
+  bits.push(f.gain > 0 ? `About +${f.gain} points` : 'Frees disk space');
+  bits.push(f.undoable ? 'Can undo' : "Can't undo");
+  if (f.needsAdmin) bits.push('Needs admin');
+  return html`<p class="row-meta">${bits.join(' · ')}${f.risk === 'risky' ? html` · <span class="text-orange">Risky</span>` : ''}</p>`;
+}
 
 function fixRow(f: Fix): SafeHtml {
   return html`
-    <li class="card fix-row ${f.selected ? 'is-selected' : ''}">
-      <div class="fix-main">
-        <div class="fix-title-row">
-          <h3 class="fix-title">${f.title}</h3>
-          ${riskBadge(f.risk)}
-        </div>
-        <p class="muted small">${f.why}</p>
-        <div class="fix-tags">
-          ${f.gain > 0 ? html`<span class="tag tag-gain">${icon('arrowUp')}About +${f.gain} points</span>` : html`<span class="tag">Frees disk space</span>`}
-          ${f.undoable ? html`<span class="tag">${icon('undo')}Can undo</span>` : html`<span class="tag tag-warn">${icon('warn')}Can't undo</span>`}
-          ${f.needsAdmin ? html`<span class="tag">${icon('lock')}Needs admin</span>` : ''}
-        </div>
-        ${f.howTo ? html`<p class="how-to small">${icon('info')}<span>${f.howTo}</span></p>` : ''}
+    <li class="row row-top">
+      <div class="row-text">
+        <p class="row-title">${f.title}</p>
+        <p class="row-sub">${f.why}</p>
+        ${f.howTo ? html`<p class="row-how"><strong>How:</strong> ${f.howTo}</p>` : ''}
+        ${meta(f)}
       </div>
-      <div class="fix-side">
-        ${f.infoOnly
-          ? html`<span class="info-only">You do this one</span>`
-          : toggle({ on: f.selected, label: `Select: ${f.title}`, action: 'toggleFix', arg: f.id, key: `fix-${f.id}` })}
-      </div>
+      ${f.infoOnly ? '' : toggle({ on: f.selected, label: f.title, action: 'toggleFix', arg: f.id, key: `fix-${f.id}` })}
     </li>`;
 }
 
+function group(id: string, title: string, note: string, fixes: Fix[]): SafeHtml {
+  if (fixes.length === 0) return html``;
+  return html`
+    <section class="group" aria-labelledby="${id}">
+      <h2 class="group-title" id="${id}">${title}</h2>
+      <p class="group-note">${note}</p>
+      <ul class="list">${fixes.map(fixRow)}</ul>
+    </section>`;
+}
+
 export function renderFixes(s: AppState): SafeHtml {
-  const filters: Array<'all' | Risk> = ['all', 'safe', 'moderate', 'risky'];
-  const shown = s.fixes.filter((f) => s.fixFilter === 'all' || f.risk === s.fixFilter);
   const picked = s.fixes.filter((f) => f.selected && !f.infoOnly);
   const gain = Math.min(100 - s.lastScan.score, picked.reduce((sum, f) => sum + f.gain, 0));
 
   return html`
-    <div class="fixes">
-      <div class="notice">${icon('shield')}<p><strong>Preview mode.</strong> These switches only pick fixes. Nothing changes on your PC yet.</p></div>
+    <header class="page-head">
+      <h1>Fixes</h1>
+      <p class="lead">Turn on the ones you want. We picked the safe ones for you.</p>
+    </header>
 
-      <div class="segmented" role="group" aria-label="Filter by risk">
-        ${filters.map((f) => html`
-          <button class="seg ${s.fixFilter === f ? 'is-active' : ''}" aria-pressed="${String(s.fixFilter === f)}"
-            data-action="setFixFilter" data-arg="${f}" data-key="filter-${f}">
-            ${f === 'all' ? 'All' : riskText[f]}
-            <span class="seg-count">${f === 'all' ? s.fixes.length : s.fixes.filter((x) => x.risk === f).length}</span>
-          </button>`)}
+    ${group('g-rec', 'Recommended', 'Safe, and each one can be undone.', s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly))}
+    ${group('g-opt', 'Optional', 'Worth a look. Read what each one does first.', s.fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly))}
+    ${group('g-diy', 'Do it yourself', 'We explain these. You make the change, so nothing happens without you.', s.fixes.filter((f) => f.infoOnly))}
+
+    <div class="apply-bar">
+      <div>
+        <p class="apply-count">${picked.length} ${picked.length === 1 ? 'fix' : 'fixes'} selected</p>
+        <p class="hint" id="apply-note">About +${gain} points. Preview only: nothing changes yet.</p>
       </div>
-
-      <ul class="fix-list">${shown.map(fixRow)}</ul>
-
-      <div class="apply-bar card">
-        <p><strong>${picked.length} fixes picked</strong><span class="muted"> · about +${gain} points</span></p>
-        <div class="row gap">
-          <p class="small muted" id="apply-note">Applying fixes comes in the next step of the build.</p>
-          <button class="btn btn-primary" aria-disabled="true" aria-describedby="apply-note" data-key="apply">${icon('bolt')}Apply ${picked.length} fixes</button>
-        </div>
-      </div>
+      <button class="btn btn-primary" aria-disabled="true" aria-describedby="apply-note" data-key="apply">Apply ${picked.length} ${picked.length === 1 ? 'fix' : 'fixes'}</button>
     </div>`;
 }

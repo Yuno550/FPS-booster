@@ -123,7 +123,7 @@ export function nextLive(live: LiveStats, gameMode: boolean): void {
 
 export function initialState(): AppState {
   return {
-    route: 'dashboard',
+    route: 'home',
     gameMode: false,
     pc: {
       name: 'DESKTOP-SAMPLE',
@@ -134,9 +134,9 @@ export function initialState(): AppState {
       storage: '1 TB NVMe SSD',
     },
     lastScan: { date: hoursAgo(2), score: scoreFrom(sampleChecks) },
-    scan: { phase: 'idle', found: [] },
+    scan: { phase: 'done', found: sampleChecks.map((c) => ({ ...c })) },
+    showAllChecks: false,
     fixes: sampleFixes.map((f) => ({ ...f })),
-    fixFilter: 'all',
     bench: { phase: 'done', progress: 100, game: 0 },
     games: sampleGames,
     history: sampleHistory(),

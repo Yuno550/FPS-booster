@@ -6,18 +6,23 @@ The desktop app for the FPS booster. **This version is the look and layout only.
 
 ## Screens
 
+Four screens, so there's never much to hunt for.
+
 | Screen | What it shows |
 | --- | --- |
-| Dashboard | PC score ring, one-click Game mode, live CPU/GPU/RAM/temperature cards, before-and-after summary, biggest fixes, PC specs |
-| Scan | Start button, animated scan, then every check with Good / Could be better / Costing fps |
-| Fixes | Each fix with a Safe / Moderate / Risky label. Safe and Moderate get a switch. Risky ones (like XMP in BIOS) are info only |
-| Before & after | Average fps, 1% lows and frame time per game, before vs after |
-| History | Score over time and a table of past scans |
-| Settings | Scan on launch, restore point, Game mode options, °C/°F, reduce motion |
+| Home | Your score with one plain sentence about it, a **See fixes** button, Game mode switch, live CPU/GPU/memory/heat, the problems found (passed checks hidden until you ask), and a before-and-after line |
+| Fixes | Three groups: **Recommended** (safe, picked for you), **Optional** (read first), **Do it yourself** (BIOS and drivers, explained but never applied by the app) |
+| Results | Before and after fps for each game, a frame time chart, and your score over time |
+| Settings | Grouped switches like Windows and macOS settings, plus the specs of this PC |
 
-## Colors
+## Look
 
-From the two palettes you picked: Midnight Black `#02070A` background, Electric Blue `#0297DE` main color, Cantaloupe Orange `#FC734D` accent, Hot Pink `#D83995` second accent, White `#FCFFFF` text. Buttons use darker versions of the blue and pink so white text on them stays readable (4.5:1 contrast or better).
+Based on three references:
+
+- **Apple System Settings and Apple's design guide:** big page titles, grouped lists with the label on the left and the control on the right, one main button per screen, plain words.
+- **Linear and Raycast:** near-black neutral background, thin hairline borders, gray secondary text, no glow or gradients.
+
+Your colors only appear where they mean something: blue (`#3FB8F2`, a lighter shade of Electric Blue `#0297DE` so it's readable on dark) for the main button, switches and good news; Cantaloupe Orange `#FC734D` for "could be better"; Hot Pink for "slowing games". The score ring turns blue, orange or pink depending on the score.
 
 ## Run it
 
@@ -80,7 +85,7 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 ## Not tested yet
 
 - Not run on Windows. The web UI was built and checked on Linux. The Rust/Tauri side was written but not compiled, because the build machine couldn't download Rust packages.
-- No screenshot was taken, because no browser was available on the build machine.
+- No screenshot was taken, because no browser was available on the build machine. Check the look yourself with `npm run preview`.
 
 ## Next steps
 
@@ -88,4 +93,4 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 2. Add a `run_scan` command in `src-tauri/src/main.rs` that runs the script with `-ScanOnly -Json`.
 3. Swap the sample scan in `src/actions.ts` for `invoke('run_scan')`.
 4. Same for fixes, Undo, Game mode and live stats.
-5. Real fps capture for Before & after (for example Intel PresentMon).
+5. Real fps capture for Results (for example Intel PresentMon).

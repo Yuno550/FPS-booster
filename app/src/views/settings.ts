@@ -1,7 +1,8 @@
-// Settings. These are saved on this PC (local storage) but most don't do
-// anything yet, since the real features come in the next phase.
+// Settings, laid out like Apple's System Settings: plain groups of rows,
+// a label on the left and the control on the right.
+// They're saved on this PC (local storage). Most don't do anything yet,
+// since the real features come in the next phase.
 import { toggle } from '../components/controls.js';
-import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Settings } from '../types.js';
 
@@ -9,60 +10,71 @@ type BoolSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : ne
 
 function row(s: AppState, key: BoolSetting, title: string, desc: string): SafeHtml {
   return html`
-    <li class="setting">
-      <div><p class="setting-title" id="set-${key}">${title}</p><p class="small muted">${desc}</p></div>
+    <li class="row">
+      <div class="row-text"><p class="row-title">${title}</p><p class="row-sub">${desc}</p></div>
       ${toggle({ on: s.settings[key], label: title, action: 'toggleSetting', arg: key, key: `set-${key}` })}
     </li>`;
 }
 
+function info(label: string, value: string): SafeHtml {
+  return html`<li class="row"><div class="row-text"><p class="row-title">${label}</p></div><p class="row-value muted">${value}</p></li>`;
+}
+
 export function renderSettings(s: AppState): SafeHtml {
   return html`
-    <div class="settings">
-      <article class="card">
-        <div class="card-head"><h3>General</h3></div>
-        <ul class="setting-list">
-          ${row(s, 'scanOnLaunch', 'Scan when the app opens', 'Runs the read-only scan each time you open FrameForge.')}
-          ${row(s, 'startWithWindows', 'Start with Windows', 'Off by default. One fewer app slowing down your startup.')}
-        </ul>
-      </article>
+    <header class="page-head">
+      <h1>Settings</h1>
+    </header>
 
-      <article class="card">
-        <div class="card-head"><h3>Safety</h3></div>
-        <ul class="setting-list">
-          ${row(s, 'restorePoint', 'Make a restore point before fixes', 'A Windows restore point lets you roll back even if something goes wrong.')}
-        </ul>
-        <p class="small muted note-line">${icon('shield')}FrameForge never touches BIOS, Windows Defender, Windows Update or services, and never downloads anything.</p>
-      </article>
+    <section class="group" aria-labelledby="set-general">
+      <h2 class="group-title" id="set-general">General</h2>
+      <ul class="list">
+        ${row(s, 'scanOnLaunch', 'Check my PC when the app opens', 'Only reads settings. Changes nothing.')}
+        ${row(s, 'startWithWindows', 'Start with Windows', 'Off by default, so your PC starts faster.')}
+      </ul>
+    </section>
 
-      <article class="card">
-        <div class="card-head"><h3>Game mode button</h3></div>
-        <ul class="setting-list">
-          ${row(s, 'gameModePausesApps', 'Pause background apps', 'Closes launchers and chat apps you picked while Game mode is on.')}
-          ${row(s, 'gameModePowerPlan', 'Switch to High performance', 'Uses the faster power plan while Game mode is on, then switches back.')}
-        </ul>
-      </article>
+    <section class="group" aria-labelledby="set-safety">
+      <h2 class="group-title" id="set-safety">Safety</h2>
+      <ul class="list">
+        ${row(s, 'restorePoint', 'Make a restore point first', 'Lets Windows roll back if something goes wrong.')}
+      </ul>
+      <p class="group-note">FrameForge never touches BIOS, Windows Defender, Windows Update or services, and never downloads anything.</p>
+    </section>
 
-      <article class="card">
-        <div class="card-head"><h3>Display</h3></div>
-        <ul class="setting-list">
-          <li class="setting">
-            <div><p class="setting-title">Temperature unit</p><p class="small muted">Used on the dashboard.</p></div>
-            <div class="segmented small-seg" role="group" aria-label="Temperature unit">
-              ${(['C', 'F'] as const).map((u) => html`
-                <button class="seg ${s.settings.tempUnit === u ? 'is-active' : ''}" aria-pressed="${String(s.settings.tempUnit === u)}"
-                  data-action="setTempUnit" data-arg="${u}" data-key="unit-${u}">°${u}</button>`)}
-            </div>
-          </li>
-          ${row(s, 'reduceMotion', 'Reduce motion', 'Turns off the glow pulse and scan animations.')}
-        </ul>
-      </article>
+    <section class="group" aria-labelledby="set-gm">
+      <h2 class="group-title" id="set-gm">Game mode</h2>
+      <ul class="list">
+        ${row(s, 'gameModePausesApps', 'Pause background apps', 'Launchers and chat apps you pick.')}
+        ${row(s, 'gameModePowerPlan', 'Use High performance', 'Switches back when Game mode is off.')}
+      </ul>
+    </section>
 
-      <article class="card about">
-        <img src="assets/logo.svg" alt="" width="48" height="48"/>
-        <div>
-          <p class="setting-title">FrameForge 0.1.0 (preview)</p>
-          <p class="small muted">All numbers are sample data. The real scan comes from fps-booster.ps1 in a later version.</p>
-        </div>
-      </article>
-    </div>`;
+    <section class="group" aria-labelledby="set-display">
+      <h2 class="group-title" id="set-display">Display</h2>
+      <ul class="list">
+        <li class="row">
+          <div class="row-text"><p class="row-title">Temperature</p></div>
+          <div class="segmented" role="group" aria-label="Temperature unit">
+            ${(['C', 'F'] as const).map((u) => html`
+              <button class="seg ${s.settings.tempUnit === u ? 'is-active' : ''}" aria-pressed="${String(s.settings.tempUnit === u)}"
+                data-action="setTempUnit" data-arg="${u}" data-key="unit-${u}">°${u}</button>`)}
+          </div>
+        </li>
+        ${row(s, 'reduceMotion', 'Reduce motion', 'Turns off animations.')}
+      </ul>
+    </section>
+
+    <section class="group" aria-labelledby="set-pc">
+      <h2 class="group-title" id="set-pc">This PC</h2>
+      <ul class="list">
+        ${info('Name', s.pc.name)}
+        ${info('Windows', s.pc.os)}
+        ${info('Processor', s.pc.cpu)}
+        ${info('Graphics', s.pc.gpu)}
+        ${info('Memory', s.pc.ram)}
+        ${info('Storage', s.pc.storage)}
+      </ul>
+      <p class="group-note">FrameForge 0.1.0 preview. All numbers are sample data for now.</p>
+    </section>`;
 }

@@ -1,11 +1,19 @@
 // Turning numbers and dates into friendly text.
 import type { CheckStatus, Risk, Settings } from './types.js';
 
+/** One plain sentence about the score, the way a person would say it. */
 export function scoreLabel(score: number): string {
-  if (score >= 90) return 'Tuned up';
-  if (score >= 75) return 'Running well';
-  if (score >= 55) return 'Room to boost';
-  return 'Needs work';
+  if (score >= 90) return 'Your PC is tuned up';
+  if (score >= 75) return 'Your PC is running well';
+  if (score >= 55) return 'Your PC can go faster';
+  return 'Your PC needs some fixes';
+}
+
+/** The score's color: blue is good, orange is so-so, pink needs work. */
+export function scoreTone(score: number): 'blue' | 'orange' | 'pink' {
+  if (score >= 75) return 'blue';
+  if (score >= 55) return 'orange';
+  return 'pink';
 }
 
 export function temp(celsius: number, unit: Settings['tempUnit']): string {
@@ -40,4 +48,4 @@ export function dateTime(iso: string): string {
 }
 
 export const riskText: Record<Risk, string> = { safe: 'Safe', moderate: 'Moderate', risky: 'Risky' };
-export const statusText: Record<CheckStatus, string> = { good: 'Good', warn: 'Could be better', bad: 'Costing fps', info: 'Info' };
+export const statusText: Record<CheckStatus, string> = { good: 'Good', warn: 'Could be better', bad: 'Slowing games', info: 'Note' };
