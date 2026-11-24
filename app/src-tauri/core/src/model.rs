@@ -391,4 +391,8 @@ pub struct LiveStats {
     /// Percent of the graphics card in use, as Task Manager counts it. None
     /// for the first second and on a PC whose Windows doesn't count it.
     pub gpu: Option<f64>,
+    /// Graphics card heat in degrees Celsius, when its driver reports it to
+    /// Windows (as Task Manager shows). None otherwise. CPU heat has no safe
+    /// source in Windows, so it isn't read.
+    pub gpu_temp: Option<f64>,
 }

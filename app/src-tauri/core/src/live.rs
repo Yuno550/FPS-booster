@@ -1,6 +1,6 @@
-//! Graphics card use for Home, from Windows' own "GPU Engine" counters.
+//! Graphics card use and heat for Home, from what Windows itself reports.
 //!
-//! Those counters are the same ones Task Manager reads, so they work for
+//! Use comes from the "GPU Engine" counters, the same ones Task Manager reads, so it works for
 //! NVIDIA, AMD and Intel alike, with no maker tool. Windows gives one number
 //! per program per engine, with instance names like
 //! `pid_1234_luid_0x00000000_0x0000C3B5_phys_0_eng_3_engtype_3D`.
@@ -36,9 +36,26 @@ pub fn gpu_busy(items: &[(String, f64)]) -> Option<f64> {
     groups.iter().map(|(_, v)| *v).reduce(f64::max).map(|v| v.clamp(0.0, 100.0))
 }
 
+/// Graphics card heat from Windows' adapter performance data, which the
+/// driver fills in tenths of a degree Celsius (Microsoft: "1 = 0.1C").
+/// Task Manager shows the same number. Zero means the driver doesn't report
+/// it, and anything past 150 C is a bad reading, so both give None.
+pub fn gpu_celsius(tenths: u32) -> Option<f64> {
+    let c = f64::from(tenths) / 10.0;
+    (1.0..=150.0).contains(&c).then_some(c)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpu_heat_in_tenths() {
+        assert_eq!(gpu_celsius(653), Some(65.3));
+        assert_eq!(gpu_celsius(0), None, "not reported");
+        assert_eq!(gpu_celsius(1501), None, "not a real reading");
+        assert_eq!(gpu_celsius(u32::MAX), None);
+    }
 
     fn item(name: &str, v: f64) -> (String, f64) {
         (name.to_string(), v)

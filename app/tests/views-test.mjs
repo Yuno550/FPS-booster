@@ -67,12 +67,16 @@ s.real = false;
 {
   const h = initialState();
   h.real = true;
-  h.live.cpu = [12]; h.live.ramUsed = [6.1]; h.live.ramTotal = 16; h.live.gpu = [];
+  h.live.cpu = [12]; h.live.ramUsed = [6.1]; h.live.ramTotal = 16; h.live.gpu = []; h.live.gpuTemp = [];
   let home = renderHome(h).value;
   assert.ok(home.includes('data-live="cpu"') && !home.includes('data-live="gpu"'), 'no GPU box before a reading');
   h.live.gpu = [57.6];
   home = renderHome(h).value;
   assert.ok(home.includes('data-live="gpu"') && home.includes('>58<'), 'real GPU use on Home');
-  assert.ok(!home.includes('data-live="temp"'), 'no made-up heat in the real app');
+  assert.ok(!home.includes('data-live="temp"'), 'no made-up CPU heat in the real app');
+  assert.ok(!home.includes('data-live="gputemp"'), 'no GPU heat before the driver reports it');
+  h.live.gpuTemp = [64.6];
+  home = renderHome(h).value;
+  assert.ok(home.includes('data-live="gputemp"') && home.includes('Graphics card heat'), 'real GPU heat on Home');
 }
 console.log('view tests pass');

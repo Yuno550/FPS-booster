@@ -526,3 +526,30 @@ fn live_gpu_use_reads_like_task_manager() {
     }
     assert!(second.cpu >= 0.0 && second.ram_total_gb > 0.0);
 }
+
+#[test]
+#[ignore = "reads live counters; run on CI with --ignored"]
+fn live_gpu_heat_reads_or_says_none() {
+    let t = super::live::read().gpu_temp;
+    println!("gpu heat: {t:?}");
+    if let Some(c) = t {
+        assert!((1.0..=150.0).contains(&c), "{c}");
+    }
+    // Which number the SDK on this machine gives the query type, if it has the header.
+    let kits = std::path::Path::new(r"C:\Program Files (x86)\Windows Kits\10\Include");
+    if let Ok(versions) = std::fs::read_dir(kits) {
+        for v in versions.flatten() {
+            for sub in ["um", "km", "shared"] {
+                let h = v.path().join(sub).join("d3dkmthk.h");
+                if let Ok(text) = std::fs::read_to_string(&h) {
+                    let start = text.find("_KMTQUERYADAPTERINFOTYPE").unwrap_or(0);
+                    let body: Vec<&str> = text[start..].lines().take(220).filter(|l| l.contains("KMTQAITYPE_") || l.contains("#if") || l.contains("#endif")).collect();
+                    let at = body.iter().position(|l| l.contains("ADAPTERPERFDATA")).unwrap_or(0);
+                    println!("{}: {:?}", h.display(), &body[at.saturating_sub(6)..(at + 3).min(body.len())]);
+                    let n = body.iter().filter(|l| l.trim_start().starts_with("KMTQAITYPE_") || l.trim_start().starts_with("KMTQUITYPE_")).take_while(|l| !l.contains("KMTQAITYPE_ADAPTERPERFDATA,") && !l.contains("KMTQAITYPE_ADAPTERPERFDATA ")).count();
+                    println!("members before ADAPTERPERFDATA: {n}");
+                }
+            }
+        }
+    }
+}
