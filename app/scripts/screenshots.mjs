@@ -12,7 +12,6 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const out = process.argv[2] ?? 'screenshots';
-const jpeg = process.argv.includes('--jpeg');
 const port = 5199;
 const { chromium } = await import('playwright-core');
 
@@ -52,8 +51,8 @@ for (const size of sizes) {
     await page.click(`[data-key="nav-${route}"]`);
     if (press) await page.click(`[data-key="${press}"]`);
     await page.waitForTimeout(500); // the page fades in and the score counts up
-    const file = join(out, `${size.name}-${route}${press ? `-${press}` : ''}.${jpeg ? 'jpg' : 'png'}`);
-    await page.screenshot(jpeg ? { path: file, type: 'jpeg', quality: 70 } : { path: file });
+    const file = join(out, `${size.name}-${route}${press ? `-${press}` : ''}.png`);
+    await page.screenshot({ path: file });
     console.log(`saved ${file}`);
   }
   await page.close();

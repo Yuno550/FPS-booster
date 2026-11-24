@@ -160,6 +160,8 @@ button { font: inherit; color: inherit; }
 
 .main { overflow-y: auto; outline: none; }
 .page { max-width: 1080px; margin: 0 auto; padding: var(--s-6) var(--s-8) var(--s-12); display: grid; gap: var(--s-6); align-content: start; }
+/* The charts scale with their width, so Results stays narrower to keep their labels small. */
+.page-results { max-width: 900px; }
 .page.enter { animation: page-in 0.28s var(--ease); }
 @keyframes page-in {
   from { opacity: 0; transform: translateY(6px); }
