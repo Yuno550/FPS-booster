@@ -178,12 +178,26 @@ fn fix_temp() -> FixResult {
 
 /// Puts back everything: the script-style backup.json, then GPU settings and
 /// the refresh rate from gpu-backup.json.
+/// Undoes the fixes and the GPU preset. One part failing never stops the
+/// other: each error goes into `left`, so the person sees what stayed.
 pub fn undo_all() -> Result<UndoReport, String> {
-    let mut report = undo_backup_file()?;
-    let gpu = presets::undo()?;
-    report.restored += gpu.restored;
-    report.left.extend(gpu.left);
-    report.nothing_to_undo = report.nothing_to_undo && gpu.nothing_to_undo;
+    let mut report = UndoReport {
+        nothing_to_undo: true,
+        ..UndoReport::default()
+    };
+    for (part, result) in [("Fixes", undo_backup_file()), ("GPU preset", presets::undo())] {
+        match result {
+            Ok(r) => {
+                report.restored += r.restored;
+                report.left.extend(r.left);
+                report.nothing_to_undo = report.nothing_to_undo && r.nothing_to_undo;
+            }
+            Err(e) => {
+                report.left.push(format!("{part}: {e}"));
+                report.nothing_to_undo = false;
+            }
+        }
+    }
     Ok(report)
 }
 
@@ -250,22 +264,32 @@ fn describe(step: &UndoStep) -> String {
 pub fn game_mode(on: bool) -> Result<GameModeReport, String> {
     if on {
         let now = power::read()?;
+        let was_on = files::game_mode_saved();
+        // Save the plan to go back to even when it is already the fastest,
+        // so the switch still reads as on after the app restarts.
+        files::save_game_mode_plan(&rules::active_plan(&now))?;
         let Some(target) = rules::power_target(&now) else {
             return Ok(GameModeReport {
                 on: true,
                 note: "Your power plan is already set for speed.".into(),
             });
         };
-        files::save_game_mode_plan(&rules::active_plan(&now))?;
-        power::set_active(&target)?;
+        if let Err(e) = power::set_active(&target) {
+            if !was_on {
+                let _ = files::clear_game_mode_plan();
+            }
+            return Err(e);
+        }
         Ok(GameModeReport {
             on: true,
             note: format!("Using {} while you play.", target.name),
         })
     } else {
-        match files::take_game_mode_plan()? {
+        match files::read_game_mode_plan()? {
             Some(plan) => {
+                // Switch first, then forget the plan, so a failed switch can be retried.
                 power::set_active(&plan)?;
+                files::clear_game_mode_plan()?;
                 Ok(GameModeReport {
                     on: false,
                     note: format!("Back to {}.", plan.name),

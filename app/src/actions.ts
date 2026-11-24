@@ -104,6 +104,9 @@ export const actions: Record<string, (arg: string) => void> = {
   },
 
   startScan() {
+    // Never check halfway through a change: the result would be wrong, and
+    // the check that the change runs afterwards would be skipped.
+    if (getState().busy) return;
     // Wait until we know whether this is the real app, so a click during
     // start-up never runs the pretend scan inside the real app.
     void connect().then((real) => {

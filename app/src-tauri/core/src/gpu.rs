@@ -548,6 +548,16 @@ fn amd_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
     use Preset::*;
     let preset = p.preset;
 
+    // Chill goes first: while it is on, the driver keeps Anti-Lag and Boost off.
+    amd(
+        p,
+        AmdSetting::Chill,
+        false,
+        None,
+        "Off",
+        "Chill lowers fps to save power and turns Anti-Lag and Boost off.",
+        Source::AmdSoftwareHelp,
+    );
     if gpu.anti_lag {
         amd(
             p,
@@ -559,15 +569,6 @@ fn amd_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
             Source::AmdAntiLag,
         );
     }
-    amd(
-        p,
-        AmdSetting::Chill,
-        false,
-        None,
-        "Off",
-        "Chill lowers fps to save power and turns Anti-Lag and Boost off.",
-        Source::AmdSoftwareHelp,
-    );
     let boost = preset == MaxFps;
     amd(
         p,
@@ -927,6 +928,8 @@ mod tests {
         assert!(bal.in_game.iter().any(|i| i.label == "AMD Anti-Lag 2"));
         for p in [&max, &bal] {
             assert_eq!(p.auto.len(), p.changes.len());
+            let at = |s: AmdSetting| p.changes.iter().position(|c| matches!(c, Change::Amd { setting, .. } if *setting == s));
+            assert!(at(AmdSetting::Chill) < at(AmdSetting::AntiLag), "Chill must go off before Anti-Lag goes on");
         }
     }
 

@@ -45,7 +45,7 @@ export function renderSettings(s: AppState): SafeHtml {
       <h2 class="group-title" id="set-general">General</h2>
       <ul class="list">
         ${row(s, 'scanOnLaunch', 'Check my PC when the app opens', 'Only reads settings. Changes nothing.')}
-        ${row(s, 'startWithWindows', 'Start with Windows', 'Off by default, so your PC starts faster.')}
+        ${row(s, 'startWithWindows', 'Start with Windows', 'Off by default, so your PC starts faster.', true)}
       </ul>
     </section>
 
@@ -62,7 +62,7 @@ export function renderSettings(s: AppState): SafeHtml {
       <h2 class="group-title" id="set-gm">Game mode</h2>
       <ul class="list">
         ${row(s, 'gameModePausesApps', 'Pause background apps', 'Launchers and chat apps you pick.', true)}
-        ${row(s, 'gameModePowerPlan', 'Use High performance', 'Switches back when Game mode is off.')}
+        ${row(s, 'gameModePowerPlan', 'Use the fastest power plan', 'Switches back when Game mode is off.')}
       </ul>
     </section>
 

@@ -89,7 +89,7 @@ function welcome(): SafeHtml {
         <ul class="welcome-points">
           <li>${icon('scan')}<span>Checking only reads settings. Nothing changes.</span></li>
           <li>${icon('undo')}<span>Every fix can be undone, unless it clearly says otherwise.</span></li>
-          <li>${icon('shield')}<span>Never touches BIOS, drivers or Windows security.</span></li>
+          <li>${icon('shield')}<span>Never touches BIOS, Windows security or updates.</span></li>
         </ul>
         <button class="btn btn-primary btn-large" data-action="dismissWelcome" data-arg="scan" data-key="welcome-start">Check my PC</button>
         <button class="link" data-action="dismissWelcome" data-key="welcome-skip">Skip for now</button>

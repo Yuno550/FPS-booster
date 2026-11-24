@@ -127,6 +127,11 @@ pub fn restore(path: &str, name: &str, data: &RegData) -> Result<(), String> {
 /// backup file to disk, and only then make the change.
 pub fn set_with_backup(backup: &mut Backup, path: &str, name: &str, data: RegData) -> Result<(), String> {
     let current = read(path, name);
+    // A value of a type we can't store would be saved as "wasn't there", and
+    // Undo would then delete it. Leave such a value alone instead.
+    if current.is_none() && open(path).is_some_and(|k| k.get_raw_value(name).is_ok()) {
+        return Err(format!("{path}\\{name} holds a kind of value FrameForge can't back up, so it was left alone."));
+    }
     if backup.record_registry(path, name, current.as_ref()) {
         files::save_backup(backup)?;
     }

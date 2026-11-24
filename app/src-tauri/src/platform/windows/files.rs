@@ -78,18 +78,27 @@ pub fn save_game_mode_plan(plan: &PowerPlan) -> Result<(), String> {
     fs::write(&path, serde_json::to_string(plan).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
-/// The saved plan, and removes the file. None if Game mode never switched plans.
-pub fn take_game_mode_plan() -> Result<Option<PowerPlan>, String> {
+/// The saved plan, or None if Game mode never switched plans. The file stays
+/// until `clear_game_mode_plan`, so a failed switch back can be retried.
+pub fn read_game_mode_plan() -> Result<Option<PowerPlan>, String> {
     let path = game_mode_path()?;
     if !path.exists() {
         return Ok(None);
     }
     let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    let plan: PowerPlan =
-        serde_json::from_str(&text).map_err(|_| format!("The Game mode file at {} can't be read. Delete it to reset.", path.display()))?;
-    // Only remove the file after we've read it, so a failed read can be retried.
-    fs::remove_file(&path).map_err(|e| e.to_string())?;
+    let plan: PowerPlan = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|_| format!("The Game mode file at {} can't be read. Delete it to reset.", path.display()))?;
     Ok(Some(plan))
+}
+
+/// Forgets the saved plan, once Game mode has switched back.
+pub fn clear_game_mode_plan() -> Result<(), String> {
+    let path = game_mode_path()?;
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 pub fn game_mode_saved() -> bool {

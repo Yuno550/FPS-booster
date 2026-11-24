@@ -34,8 +34,10 @@ pub const NVIDIA_DEVICE_NOT_FOUND: i32 = -6;
 pub const INVALID_USER_PRIVILEGE: i32 = -137;
 pub const SETTING_NOT_FOUND: i32 = -160;
 
-/// Where a setting's value came from. DEFAULT means "nobody set it".
-const LOCATION_DEFAULT: u32 = 3;
+/// Where a setting's value came from (NVDRS_SETTING_LOCATION). Only CURRENT
+/// and GLOBAL mean the value sits on the profile we change. BASE (2) and
+/// DEFAULT (3) are inherited, so Undo deletes our value to get them back.
+const LOCATION_GLOBAL: u32 = 1;
 const DWORD_TYPE: u32 = 0;
 
 /// NVDRS_SETTING_V1 from nvapi.h, byte for byte. The two unions are 4100
@@ -174,7 +176,7 @@ impl Drs {
         let status = unsafe { (self.get)(self.session, self.profile, id, &mut *s) };
         match status {
             OK => Ok(Current {
-                existed: s.location != LOCATION_DEFAULT,
+                existed: s.location <= LOCATION_GLOBAL,
                 value: s.value(),
             }),
             SETTING_NOT_FOUND => Ok(Current { existed: false, value: 0 }),
@@ -230,6 +232,9 @@ mod tests {
     use std::cell::RefCell;
     use std::collections::HashMap;
 
+    /// The fake driver reports this id as inherited from the base profile.
+    const INHERITED_ID: u32 = 0x1057_EB71;
+
     thread_local! {
         static STORE: RefCell<HashMap<u32, u32>> = RefCell::new(HashMap::new());
         static SAVED: RefCell<u32> = const { RefCell::new(0) };
@@ -270,7 +275,7 @@ mod tests {
         match STORE.with(|s| s.borrow().get(&id).copied()) {
             Some(v) => {
                 (*out).id = id;
-                (*out).location = 0;
+                (*out).location = if id == INHERITED_ID { 2 } else { 0 };
                 (*out).current[0] = v;
                 OK
             }
@@ -319,6 +324,16 @@ mod tests {
         assert_eq!(std::mem::offset_of!(Setting, id), 4100);
         assert_eq!(std::mem::offset_of!(Setting, location), 4108);
         assert_eq!(std::mem::offset_of!(Setting, current), 8220);
+    }
+
+    #[test]
+    fn base_profile_value_counts_as_inherited() {
+        STORE.with(|s| s.borrow_mut().insert(INHERITED_ID, 1));
+        let drs = unsafe { Drs::open(query) }.expect("opens");
+        let old = drs.read(INHERITED_ID).unwrap();
+        assert!(!old.existed, "a base-profile value is not on the global profile");
+        drop(drs);
+        STORE.with(|s| s.borrow_mut().remove(&INHERITED_ID));
     }
 
     #[test]
