@@ -5,3 +5,6 @@ src-tauri/gen/
 
 # Screen pictures made by scripts/screenshots.mjs
 screenshots/
+
+# A link to a shared node_modules folder
+node_modules

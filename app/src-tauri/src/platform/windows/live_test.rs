@@ -545,7 +545,9 @@ fn live_windows_folders_come_from_windows() {
     assert!(sys32.join("powercfg.exe").is_file(), "{}", sys32.display());
     assert!(sys32.join(r"WindowsPowerShell\v1.0\powershell.exe").is_file());
     assert!(super::sys::windows_folder().join("explorer.exe").is_file());
+}
 
+#[test]
 #[ignore = "reads live counters; run on CI with --ignored"]
 fn live_gpu_use_reads_like_task_manager() {
     let first = super::live::read();
