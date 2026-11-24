@@ -64,8 +64,12 @@ pub fn startup_offer(items: &[StartupItem]) -> Vec<&StartupItem> {
 
 /// A graphics card made for games, not one built into the CPU.
 /// Picks the main GPU: a separate graphics card if there is one, else the first.
+/// Virtual adapters (a VM's or a streaming app's) only count when there's
+/// nothing else.
 pub fn main_gpu(gpus: &[GpuReading]) -> Option<&GpuReading> {
-    device::dedicated_gpu(gpus).or(gpus.first())
+    device::dedicated_gpu(gpus)
+        .or_else(|| gpus.iter().find(|g| !device::is_virtual(&g.name)))
+        .or(gpus.first())
 }
 
 fn ram_total_gb(ram: &RamReading) -> u64 {
@@ -239,6 +243,14 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     "Install the driver from your GPU maker's website",
                 ));
                 driver_old_days = Some(i64::MAX);
+            } else if device::is_virtual(&main.name) {
+                checks.push(Check::new(
+                    "GPU driver",
+                    Status::Info,
+                    format!("{}: a virtual screen, like a virtual machine's. Games need a real graphics card or built-in graphics.", main.name),
+                    0,
+                    "",
+                ));
             } else if let Some((y, m, d)) = main.driver_date {
                 let age = r.today_days - parse::days_from_civil(y, m, d);
                 let (version, place) = driver_place(main);
@@ -1251,6 +1263,24 @@ mod tests {
         let rep = build_report(&r);
         assert_eq!(check(&rep, "GPU driver").penalty, 25);
         assert!(rep.looks_low_end, "no gaming card");
+
+        // A virtual machine's adapter, with Windows' 2006 date: not "20 years old".
+        let vm = |name: &str| GpuReading { name: name.into(), driver_version: "10.0.26100.1150".into(), driver_date: Some((2006, 6, 21)) };
+        r.gpus = Ok(vec![vm("Microsoft Hyper-V Video")]);
+        let rep = build_report(&r);
+        let c = check(&rep, "GPU driver");
+        assert_eq!((c.status, c.penalty), (Status::Info, 0), "{}", c.detail);
+        assert!(c.detail.contains("virtual"));
+        assert!(!rep.fixes.iter().any(|f| f.id == "driver" && f.selected));
+
+        // A remote desktop's adapter listed first doesn't hide the real one.
+        r.gpus = Ok(vec![
+            vm("Microsoft Remote Display Adapter"),
+            GpuReading { name: "Intel(R) UHD Graphics 620".into(), driver_version: "31.0.101.2111".into(), driver_date: Some((2026, 6, 1)) },
+        ]);
+        let rep = build_report(&r);
+        assert!(check(&rep, "GPU driver").detail.starts_with("Intel(R) UHD Graphics 620"));
+        assert_eq!(rep.pc.gpu, "Intel(R) UHD Graphics 620");
     }
 
     #[test]

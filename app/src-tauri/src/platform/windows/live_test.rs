@@ -94,6 +94,11 @@ fn live_scan_reads_this_pc() {
     assert!(report.checks.len() >= 8, "every area gets a check");
     assert!(!report.fixes.is_empty(), "there's a fix list");
     assert!(report.is_admin, "GitHub's runner is admin, the scan should see that");
+    // The runner's screen is a Hyper-V one: not a "20 year old driver".
+    if report.pc.gpu.contains("Hyper-V") {
+        let c = report.checks.iter().find(|c| c.area == "GPU driver").expect("GPU driver check");
+        assert_eq!(c.status, Status::Info, "{}", c.detail);
+    }
     assert!(started.elapsed() < Duration::from_secs(60), "the scan should take under a minute");
     // The scan only reads.
     assert!(!files::backup_path().unwrap().exists(), "scan must not write a backup");
@@ -256,10 +261,25 @@ fn live_fps_test() {
     // A game that isn't running gets a plain answer.
     let e = super::fps_test("not-running-game.exe", 10).unwrap_err();
     assert!(e.contains("isn't running"), "{e}");
-    // dwm.exe draws the desktop, so it presents frames like a game does.
-    let r = super::fps_test("dwm.exe", 10);
-    println!("dwm.exe: {r:?}");
-    if let Ok(r) = &r {
-        save_json("fps-test.json", r);
+    // A spinning square in Edge presents frames like a game does.
+    let edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe";
+    let page = "data:text/html,<style>@keyframes s{to{transform:rotate(1turn)}}div{width:300px;height:300px;margin:80px;background:%23D83995;animation:s 1s linear infinite}</style><div></div>";
+    let browser = Command::new(edge)
+        .args(["--no-first-run", "--no-default-browser-check", "--user-data-dir=C:\\ff-edge", &format!("--app={page}")])
+        .spawn()
+        .map(Kill);
+    std::thread::sleep(Duration::from_secs(5));
+    let r = super::fps_test("msedge.exe", 10);
+    println!("msedge.exe: {r:?}");
+    drop(browser);
+    let _ = Command::new("taskkill").args(["/IM", "msedge.exe", "/F"]).output();
+    match r {
+        Ok(r) => {
+            save_json("fps-test.json", &r);
+            assert!(r.frames >= 30 && r.avg_fps > 1.0, "real frames counted: {r:?}");
+            assert!(r.low1_fps <= r.avg_fps, "1% low isn't above the average");
+        }
+        // No screen to draw on can happen on a test machine; say so in the log.
+        Err(e) => println!("fps test couldn't record here: {e}"),
     }
 }

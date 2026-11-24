@@ -100,6 +100,16 @@ pub fn only_built_in(gpus: &[GpuReading]) -> bool {
         && !gpus.iter().any(|g| g.name.contains("Basic Display") || g.name.contains("Basic Render"))
 }
 
+/// A pretend graphics adapter: a virtual machine's (Hyper-V, VMware,
+/// VirtualBox), a remote desktop's, or a streaming app's virtual screen.
+/// Games can't run on it, so it's never picked as the main GPU.
+pub fn is_virtual(name: &str) -> bool {
+    let l = name.to_lowercase();
+    ["hyper-v", "virtual", "vmware", "vbox", "virtualbox", "parallels", "qxl", "red hat", "remote display", "citrix", "spacedesk"]
+        .iter()
+        .any(|w| l.contains(w))
+}
+
 /// An all-in-one PC: the screen is built in, so there's no cable to move.
 pub fn is_all_in_one(reading: &DeviceReading) -> bool {
     reading.chassis_types.contains(&13)
@@ -183,6 +193,12 @@ mod tests {
         assert!(!only_built_in(&[gpu("Intel(R) UHD Graphics"), gpu("NVIDIA GeForce RTX 4060")]));
         assert!(!only_built_in(&[]));
         assert!(!is_built_in("Parsec Virtual Display Adapter"));
+        for v in ["Microsoft Hyper-V Video", "VMware SVGA 3D", "VirtualBox Graphics Adapter (WDDM)", "Microsoft Remote Display Adapter", "Red Hat QXL controller"] {
+            assert!(is_virtual(v), "{v}");
+        }
+        for real in ["NVIDIA GeForce RTX 4070", "Intel(R) UHD Graphics 620", "AMD Radeon(TM) Graphics", "Microsoft Basic Display Adapter"] {
+            assert!(!is_virtual(real), "{real}");
+        }
     }
 
     #[test]

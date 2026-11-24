@@ -46,6 +46,9 @@ pub fn make() -> Result<String, String> {
         .find(|l| !l.is_empty())
         .unwrap_or("no reason given")
         .to_string();
+    if why.contains("not supported") {
+        return Err("This version of Windows can't make restore points (Windows Server can't, for example). Turn off \"Make a restore point first\" in Settings. FrameForge's own backup and Undo still cover every fix.".into());
+    }
     Err(format!(
         "Windows couldn't make a restore point ({why}). System Protection may be off for your Windows drive: turn it on in Control Panel > System > System Protection, or turn off \"Make a restore point first\" in Settings."
     ))
