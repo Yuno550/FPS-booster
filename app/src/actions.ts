@@ -51,6 +51,7 @@ async function realScan(note: string, fixesApplied = 0): Promise<number | null> 
       s.pc = report.pc;
       s.isAdmin = report.isAdmin;
       s.presets = report.presets;
+      s.twoGpus = report.twoGpus;
       if (!report.presets.presets.some((p) => p.id === s.openPreset)) s.openPreset = '';
       s.lastScan = { date, score: report.score };
       s.history.push({ date, score: report.score, fixesApplied, note });
@@ -141,6 +142,14 @@ export const actions: Record<string, (arg: string) => void> = {
     saveSettings();
   },
 
+  toggleProfileGpu(exe) {
+    update((s) => {
+      const p = s.settings.profiles.find((x) => x.exe === exe);
+      if (p) p.graphicsCard = !p.graphicsCard;
+    });
+    saveSettings();
+  },
+
   toggleProfileGameMode(exe) {
     update((s) => {
       const p = s.settings.profiles.find((x) => x.exe === exe);
@@ -209,11 +218,13 @@ export const actions: Record<string, (arg: string) => void> = {
         s.scan = { phase: 'done', found: pc.checks.map((c) => ({ ...c })) };
         s.fixes = pc.fixes.map((f) => ({ ...f }));
         s.presets = structuredClone(pc.presets);
+        s.twoGpus = pc.twoGpus;
         s.pc = { ...base.pc, name: 'LAPTOP-SAMPLE', kind: pc.kind, cpu: pc.cpu, gpu: pc.gpu, ram: pc.ram, storage: '512 GB NVMe SSD' };
       } else {
         s.scan = base.scan;
         s.fixes = base.fixes;
         s.presets = base.presets;
+        s.twoGpus = base.twoGpus;
         s.pc = base.pc;
       }
       s.lastScan = { date: new Date().toISOString(), score: scoreFrom(s.scan.found) };

@@ -20,7 +20,7 @@ mod sys;
 mod wmi_reads;
 
 use frameforge_core::fps::FpsResult;
-use frameforge_core::model::{ApplyReport, GameModeReport, LiveStats, ScanReport, UndoReport};
+use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
 
 pub use fps_test::PresentMonStatus;
 
@@ -68,6 +68,11 @@ pub fn undo_preset() -> Result<UndoReport, String> {
 /// Which of the given game programs are running now (for game profiles).
 pub fn running_games(exes: &[String]) -> Vec<String> {
     frameforge_core::profiles::running_games(&processes::running(), exes)
+}
+
+/// Makes a running game use the graphics card from its next start.
+pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
+    fixes::use_graphics_card(exe)
 }
 
 pub fn presentmon_status() -> Result<PresentMonStatus, String> {

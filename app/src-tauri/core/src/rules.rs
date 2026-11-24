@@ -788,6 +788,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         presets,
         device: kind,
         built_in_graphics: built_in,
+        two_gpus: device::has_two_gpus(gpu_list),
     }
 }
 
@@ -1226,7 +1227,8 @@ mod tests {
         let lost: u32 = rep.checks.iter().map(|c| c.penalty).sum();
         assert_eq!(rep.score, 100 - lost);
         // Power 15 + Game Mode 10 + capture 4 + driver 8 + RAM below rated speed 10 + visual effects 2
-        assert_eq!(lost, 49);
+        // + windowed games 2
+        assert_eq!(lost, 51);
         assert!(!rep.looks_low_end);
     }
 
@@ -1425,6 +1427,7 @@ mod tests {
         let rep = build_report(&r);
         assert_eq!(check(&rep, "Windowed games").status, Status::Warn);
         assert!(fix_of(&rep).unwrap().selected);
+        assert!(rep.two_gpus, "Intel UHD 770 and an RTX 3060");
         // Switched off on purpose: offered, not picked.
         r.directx_settings = Some("AutoHDREnable=0;SwapEffectUpgradeEnable=0;".into());
         assert!(!fix_of(&build_report(&r)).unwrap().selected);
@@ -1639,6 +1642,7 @@ mod tests {
         let rep = build_report(&r);
         assert_eq!(rep.device, DeviceKind::Laptop);
         assert!(rep.built_in_graphics);
+        assert!(!rep.two_gpus, "built-in graphics alone is one GPU");
         assert!(rep.looks_low_end);
         assert_eq!(check(&rep, "PC type").detail, "Laptop with built-in graphics (Intel(R) Iris(R) Xe Graphics)");
         assert_eq!(check(&rep, "RAM channels").penalty, 5, "laptops may list soldered RAM as one stick");

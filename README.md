@@ -11,7 +11,7 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 - **Fixes with your OK:** pick the fixes you want. Old values are saved first, and Undo restores them. You can also make a Windows restore point first.
 - **Checked, not assumed:** after each change, FrameForge reads the setting back from Windows (or the NVIDIA or AMD driver). A fix only counts as applied when Windows shows the new value. If it didn't take, the app says so. Undo is checked the same way.
 - **GPU presets:** Max FPS, Balanced and Best Quality for NVIDIA and AMD cards, applied for you and undoable.
-- **Game profiles:** turn a preset on when a game starts and back off when it closes.
+- **Game profiles:** turn a preset on when a game starts and back off when it closes. On laptops with built-in graphics and a graphics card, a profile can also make Windows run that game on the card.
 - **Real fps test:** average fps and worst 1%, measured with Intel's free PresentMon tool, so you can compare before and after.
 - **Game guides** from the community, each with sources.
 

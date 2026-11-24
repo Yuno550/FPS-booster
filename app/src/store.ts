@@ -45,7 +45,8 @@ function loadSettings(): void {
       ? profiles.filter(
           (p): p is GameProfile =>
             typeof p === 'object' && p !== null && typeof p.exe === 'string' && p.exe === p.exe.toLowerCase() && /^[^\\/:*?"<>|]+\.exe$/.test(p.exe) &&
-            ['maxfps', 'balanced', 'quality'].includes(p.preset) && typeof p.gameMode === 'boolean',
+            ['maxfps', 'balanced', 'quality'].includes(p.preset) && typeof p.gameMode === 'boolean' &&
+            (p.graphicsCard === undefined || typeof p.graphicsCard === 'boolean'),
         ).slice(0, 30)
       : [];
     if (typeof state.settings.language !== 'string') state.settings.language = 'en';

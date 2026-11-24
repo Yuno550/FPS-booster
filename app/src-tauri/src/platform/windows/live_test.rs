@@ -233,6 +233,36 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
 
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
+fn live_use_graphics_card_for_a_running_program() {
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    // This test program is running and isn't part of Windows, like a game.
+    let me = std::env::current_exe().expect("own path");
+    let exe = me.file_name().unwrap().to_string_lossy().to_string();
+    let before = reg::read(DIRECTX_USER, &me.to_string_lossy());
+    println!("{exe} at {}, before: {before:?}", me.display());
+
+    let first = super::use_graphics_card(&exe).expect("use the graphics card");
+    println!("first: {first:?}");
+    assert!(first.changed);
+    assert!(first.path.eq_ignore_ascii_case(&me.to_string_lossy()), "Windows' path for it: {}", first.path);
+    assert_eq!(reg::read_text(DIRECTX_USER, &first.path).as_deref(), Some("GpuPreference=2;"));
+    assert!(files::backup_path().unwrap().exists(), "backed up first");
+
+    let again = super::use_graphics_card(&exe).expect("second time");
+    assert!(!again.changed, "already set, nothing new");
+
+    assert!(super::use_graphics_card("not-running-frameforge.exe").is_err(), "needs the game running");
+    assert!(super::use_graphics_card("svchost.exe").is_err(), "never for Windows' own programs");
+
+    let undo = super::undo().expect("undo runs");
+    println!("undo: {undo:?}");
+    assert!(undo.left.is_empty(), "nothing left: {:?}", undo.left);
+    assert_eq!(reg::read(DIRECTX_USER, &first.path), before, "Windows' own choice is back");
+    assert!(!files::backup_path().unwrap().exists(), "backup retired");
+}
+
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
 fn live_game_mode_switches_and_comes_back() {
     let plan_before = start_on_balanced();
     assert!(!super::game_mode_is_on());

@@ -14,12 +14,12 @@
 //! "problems" with what didn't take. Undo checks the same way.
 
 use frameforge_core::backup::{Backup, RegData, UndoStep};
-use frameforge_core::model::{ApplyReport, GameModeReport, PowerPlan, UndoReport};
+use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, PowerPlan, UndoReport};
 use frameforge_core::parse::{self, split_reg_path, Hive};
 use frameforge_core::{rules, temp};
 
 use super::scan::*;
-use super::{apply_now, files, power, presets, registry as reg};
+use super::{apply_now, files, power, presets, processes, registry as reg};
 
 /// The order fixes run in. Anything not on this list is refused.
 const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx", "transparency", "bgapps", "startup", "temp"];
@@ -257,6 +257,28 @@ pub fn undo_all() -> Result<UndoReport, String> {
         }
     }
     Ok(report)
+}
+
+/// Settings > Display > Graphics > (game) > "High performance": Windows runs
+/// that game on the graphics card instead of the built-in graphics. The game
+/// has to be running, so Windows can say where it's installed. It takes
+/// effect the next time the game starts. Backed up like any fix, so Undo
+/// puts Windows' own choice back.
+pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
+    let exe = frameforge_core::profiles::normalize_exe(exe).ok_or("that isn't a program name like game.exe")?;
+    let path = processes::full_path(&exe).ok_or_else(|| format!("{exe} isn't running, or Windows won't say where it's installed"))?;
+    let windows_dir = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into()).to_lowercase();
+    if path.to_lowercase().starts_with(&format!("{windows_dir}\\")) {
+        return Err(format!("{exe} is part of Windows, so FrameForge leaves it alone"));
+    }
+    let now = reg::read_text(DIRECTX_USER, &path);
+    if parse::directx_setting(now.as_deref(), "GpuPreference") == Some("2") {
+        return Ok(GpuChoice { path, changed: false });
+    }
+    let mut backup = files::load_backup()?;
+    let new = parse::with_directx_setting(now.as_deref(), "GpuPreference", "2");
+    reg::set_with_backup(&mut backup, DIRECTX_USER, &path, RegData::Str(new))?;
+    Ok(GpuChoice { path, changed: true })
 }
 
 /// Puts back everything in backup.json.

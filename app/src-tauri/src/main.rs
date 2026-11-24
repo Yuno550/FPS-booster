@@ -98,6 +98,12 @@ async fn running_games(exes: Vec<String>) -> Result<Vec<String>, String> {
     in_background(move || Ok(platform::running_games(&exes))).await
 }
 
+/// "Use the graphics card" for a game profile's game, while it runs.
+#[tauri::command]
+async fn use_graphics_card(exe: String) -> Result<frameforge_core::model::GpuChoice, String> {
+    in_background(move || platform::use_graphics_card(&exe)).await
+}
+
 /// Is PresentMon in the tools folder, and where is that folder?
 #[tauri::command]
 fn presentmon_status() -> Result<platform::PresentMonStatus, String> {
@@ -129,6 +135,7 @@ fn main() {
             apply_preset,
             undo_preset,
             running_games,
+            use_graphics_card,
             presentmon_status,
             open_tools_folder,
             fps_test

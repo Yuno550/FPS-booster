@@ -10,6 +10,7 @@ export interface SamplePc {
   fixes: Fix[];
   kind: string;
   device: 'desktop' | 'laptop' | 'gamingLaptop';
+  twoGpus: boolean;
   builtIn: boolean;
   cpu: string;
   gpu: string;
@@ -50,7 +51,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { id: "laptop-gpu", title: "Make games use your graphics card", why: "Gaming laptops have two graphics chips. Windows sometimes runs a game on the slower built-in one.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "Open Settings > System > Display > Graphics, pick your game (or add it with Browse), choose Options > High performance, then Save. If your laptop's own app (like Armoury Crate, Legion Space, OMEN Gaming Hub or Alienware Command Center) has a dGPU, Ultimate or Discrete mode, turning it on sends every frame straight to the screen for a few more fps and less lag. It needs a restart and uses more battery.", selected: false },
       { id: "laptop-mode", title: "Turn on your laptop's performance mode", why: "Most gaming laptops ship in a quiet mode that holds the CPU and graphics back.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "Open your laptop's own app (like Armoury Crate, Legion Space, OMEN Gaming Hub, MSI Center or Alienware Command Center), plug in, and pick Performance or Turbo. Keep the vents clear: a hot laptop slows itself down.", selected: false },
     ],
-    kind: "Gaming laptop", device: 'gamingLaptop', builtIn: false,
+    kind: "Gaming laptop", device: 'gamingLaptop', builtIn: false, twoGpus: true,
     presets: {
       gpu: "NVIDIA GeForce RTX 4060 Laptop GPU", vendor: 'nvidia', features: ["Reflex", "DLSS", "Frame Generation"], refreshHz: 60, maxRefreshHz: 144, canApply: true, builtIn: false, cannotApply: "", recommended: "balanced", reason: "Low latency, with a cap just under your 144 Hz screen so it stays smooth and cooler.",
       presets: [
@@ -131,7 +132,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { id: "laptop-cool", title: "Keep your laptop cool and plugged in", why: "Laptops slow themselves down when they get hot, and most of all with built-in graphics.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "Play on a hard, flat surface (not a bed or lap) so the vents can breathe, and keep the charger in. If your laptop has its own app with a power mode, pick Performance.", selected: false },
       { id: "built-in-games", title: "Game settings for built-in graphics", why: "With no graphics card, the biggest fps gains come from the game's own settings.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the GPU presets screen.", selected: false },
     ],
-    kind: "Laptop", device: 'laptop', builtIn: true,
+    kind: "Laptop", device: 'laptop', builtIn: true, twoGpus: false,
     presets: {
       gpu: "Intel(R) Iris(R) Xe Graphics", vendor: 'intel', features: [], refreshHz: 60, maxRefreshHz: 60, canApply: false, builtIn: true, cannotApply: "Intel's built-in graphics has no driver settings that add fps, so FrameForge doesn't change any. Most of the fps comes from the game settings below and the fixes on the Fixes screen.", recommended: "maxfps", reason: "Built-in graphics shares power and memory with the CPU, so every frame counts more than extra sharpness.",
       presets: [

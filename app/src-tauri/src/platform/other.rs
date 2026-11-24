@@ -3,7 +3,7 @@
 //! screens fall back to sample data.
 
 use frameforge_core::fps::FpsResult;
-use frameforge_core::model::{ApplyReport, GameModeReport, LiveStats, ScanReport, UndoReport};
+use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -54,6 +54,10 @@ pub fn undo_preset() -> Result<UndoReport, String> {
 
 pub fn running_games(_exes: &[String]) -> Vec<String> {
     Vec::new()
+}
+
+pub fn use_graphics_card(_exe: &str) -> Result<GpuChoice, String> {
+    Err(ONLY_WINDOWS.into())
 }
 
 pub fn presentmon_status() -> Result<PresentMonStatus, String> {

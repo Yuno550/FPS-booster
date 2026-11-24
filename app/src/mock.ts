@@ -143,6 +143,7 @@ export function initialState(): AppState {
     route: 'home',
     real: false,
     isAdmin: false,
+    twoGpus: false,
     busy: null,
     notice: null,
     gameModeNote: '',

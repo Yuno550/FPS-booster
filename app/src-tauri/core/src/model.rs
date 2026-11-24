@@ -131,6 +131,19 @@ pub struct ScanReport {
     pub device: crate::device::DeviceKind,
     /// No NVIDIA, AMD Radeon RX or Intel Arc card: games run on built-in graphics.
     pub built_in_graphics: bool,
+    /// Built-in graphics and a graphics card, so game profiles can offer
+    /// "use the graphics card".
+    pub two_gpus: bool,
+}
+
+/// What "use the graphics card" did for one game.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct GpuChoice {
+    /// Where the game is installed, like "C:\Games\cs2.exe".
+    pub path: String,
+    /// False when Windows was already set to use the graphics card for it.
+    pub changed: bool,
 }
 
 // ---------------------------------------------------------------------------

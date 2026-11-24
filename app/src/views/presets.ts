@@ -206,15 +206,17 @@ function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
     <section class="group" aria-labelledby="profiles-title">
       <h2 class="group-title" id="profiles-title">Game profiles</h2>
       <p class="group-note">Turns a preset on when the game starts and puts your settings back when it closes. FrameForge has to be open, and it checks every 5 seconds.</p>
+      ${s.twoGpus ? html`<p class="group-note">This PC has built-in graphics and a graphics card. Windows sometimes runs a game on the slower built-in one. Turn on the second switch and FrameForge tells Windows to use the card for that game, from its next start. Undo all changes puts it back.</p>` : ''}
       ${s.settings.profiles.length > 0 ? html`
         <ul class="list">${s.settings.profiles.map((g) => html`
           <li class="row">
             ${icon('play', 'row-icon')}
             <div class="row-text">
               <p class="row-title">${g.exe}${s.activeProfile === g.exe ? html` <span class="tag tag-on">Running</span>` : ''}</p>
-              <p class="row-sub">${name(g.preset)}${g.gameMode ? ' and Game mode' : ''}</p>
+              <p class="row-sub">${name(g.preset)}${g.gameMode ? ' and Game mode' : ''}${s.twoGpus && g.graphicsCard ? ', on the graphics card' : ''}</p>
             </div>
             ${toggle({ on: g.gameMode, label: `Also turn on Game mode for ${g.exe}`, action: 'toggleProfileGameMode', arg: g.exe, key: `profile-gm-${g.exe}` })}
+            ${s.twoGpus ? toggle({ on: g.graphicsCard === true, label: `Make ${g.exe} use the graphics card`, action: 'toggleProfileGpu', arg: g.exe, key: `profile-gpu-${g.exe}` }) : ''}
             <button class="link" data-action="removeProfile" data-arg="${g.exe}" data-key="profile-rm-${g.exe}" aria-label="Remove ${g.exe}">Remove</button>
           </li>`)}
         </ul>` : ''}

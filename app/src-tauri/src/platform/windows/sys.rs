@@ -123,6 +123,8 @@ impl ProcessEntry {
 }
 
 pub const TH32CS_SNAPPROCESS: u32 = 0x2;
+/// Enough to ask where a program is installed, and nothing more.
+pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
 
 pub const CDS_TEST: u32 = 0x2;
 pub const DISP_CHANGE_SUCCESSFUL: i32 = 0;
@@ -142,6 +144,8 @@ extern "system" {
     pub fn Process32FirstW(snapshot: *mut c_void, entry: *mut ProcessEntry) -> i32;
     pub fn Process32NextW(snapshot: *mut c_void, entry: *mut ProcessEntry) -> i32;
     pub fn CloseHandle(handle: *mut c_void) -> i32;
+    pub fn OpenProcess(access: u32, inherit: i32, process_id: u32) -> *mut c_void;
+    pub fn QueryFullProcessImageNameW(process: *mut c_void, flags: u32, name: *mut u16, size: *mut u32) -> i32;
 }
 
 #[cfg(windows)]
