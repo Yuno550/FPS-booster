@@ -2,6 +2,7 @@
 //! - backup.json   : every original value, for Undo. Same file the script uses.
 //! - gamemode.json : which power plan to go back to when Game mode turns off.
 //! - gpu-backup.json : old GPU driver settings and refresh rate, for Undo.
+//! - tools\ : where the person puts Intel's PresentMon for the fps test.
 
 use std::fs;
 use std::path::PathBuf;
@@ -12,7 +13,7 @@ use frameforge_core::gpu_backup::GpuBackup;
 use frameforge_core::model::PowerPlan;
 use frameforge_core::parse;
 
-fn folder() -> Result<PathBuf, String> {
+pub fn folder() -> Result<PathBuf, String> {
     let local = std::env::var("LOCALAPPDATA").map_err(|_| "Windows didn't say where your app data folder is.".to_string())?;
     Ok(PathBuf::from(local).join("FpsBooster"))
 }

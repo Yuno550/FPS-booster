@@ -9,6 +9,7 @@
 //! decides by itself, from RAM, CPU cores and graphics card, and you still
 //! switch every fix on yourself.
 
+use crate::device::{self, DeviceKind};
 use crate::model::*;
 use crate::parse::{self, gb, mb, thousands, HIGH_PERF_GUID, ULTIMATE_GUID};
 
@@ -62,16 +63,9 @@ pub fn startup_offer(items: &[StartupItem]) -> Vec<&StartupItem> {
 }
 
 /// A graphics card made for games, not one built into the CPU.
-fn is_dedicated_gpu(name: &str) -> bool {
-    ["NVIDIA", "Radeon RX", "Radeon Pro", "Arc A", "Arc B"]
-        .iter()
-        .any(|w| name.contains(w))
-}
-
-/// Picks the main GPU: a gaming card if there is one, else the first.
+/// Picks the main GPU: a separate graphics card if there is one, else the first.
 pub fn main_gpu(gpus: &[GpuReading]) -> Option<&GpuReading> {
-    let gaming = ["NVIDIA", "Radeon RX", "Radeon Pro", "Arc"];
-    gpus.iter().find(|g| gaming.iter().any(|w| g.name.contains(w))).or(gpus.first())
+    device::dedicated_gpu(gpus).or(gpus.first())
 }
 
 fn ram_total_gb(ram: &RamReading) -> u64 {
@@ -87,6 +81,13 @@ fn ram_total_gb(ram: &RamReading) -> u64 {
 struct Facts {
     power_target: Option<PowerPlan>,
     is_laptop: bool,
+    device: DeviceKind,
+    built_in: bool,
+    on_battery: bool,
+    saver_on: bool,
+    /// Desktop with a graphics card, but the main screen is plugged into
+    /// the motherboard: the built-in graphics chip's name.
+    screen_on_built_in: Option<String>,
     game_mode_off: bool,
     dvr_on: bool,
     anim_on: bool,
@@ -126,7 +127,12 @@ pub fn build_report(r: &Readings) -> ScanReport {
         .and_then(|g| main_gpu(g))
         .map(|g| g.name.clone())
         .unwrap_or_default();
-    let low_end = (ram_gb > 0 && ram_gb < 12) || r.cores <= 4 || !is_dedicated_gpu(&gpu_name);
+    let gpu_list: &[GpuReading] = r.gpus.as_deref().unwrap_or(&[]);
+    let kind = device::kind(&r.device, gpu_list);
+    let is_laptop = kind.is_portable();
+    // Only "built-in" when we could read the GPUs and none is a card.
+    let built_in = !gpu_list.is_empty() && device::dedicated_gpu(gpu_list).is_none();
+    let low_end = (ram_gb > 0 && ram_gb < 12) || r.cores <= 4 || !device::is_dedicated(&gpu_name);
 
     // --- Power plan -----------------------------------------------------
     let mut target = None;
@@ -333,7 +339,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                         xmp,
                     ));
                     ram_slow = true;
-                } else if default_speed && r.is_laptop {
+                } else if default_speed && is_laptop {
                     checks.push(Check::new(
                         "RAM speed",
                         Status::Info,
@@ -361,7 +367,21 @@ pub fn build_report(r: &Readings) -> ScanReport {
                 }
             }
 
-            if ram.sticks.len() == 1 && !r.is_laptop {
+            if ram.sticks.len() == 1 && built_in {
+                // Built-in graphics uses system RAM as video memory, so one
+                // stick (half the bandwidth) hurts it most.
+                checks.push(Check::new(
+                    "RAM channels",
+                    Status::Warn,
+                    "One stick = single channel",
+                    10,
+                    if is_laptop {
+                        "Built-in graphics uses your RAM as video memory. If your laptop has a free slot, a second matching stick (dual channel) adds the most fps of any upgrade."
+                    } else {
+                        "Built-in graphics uses your RAM as video memory, so a second matching stick (dual channel) adds the most fps of any upgrade."
+                    },
+                ));
+            } else if ram.sticks.len() == 1 && !is_laptop {
                 checks.push(Check::new(
                     "RAM channels",
                     Status::Warn,
@@ -563,6 +583,67 @@ pub fn build_report(r: &Readings) -> ScanReport {
         ));
     }
 
+    // --- PC type, charger and screen cable ---------------------------------
+    let card = device::dedicated_gpu(gpu_list).map(|g| g.name.clone());
+    let type_detail = match (&card, built_in, gpu_name.is_empty()) {
+        (Some(c), _, _) => format!("{} with {c}", kind.label()),
+        (None, true, false) => format!("{} with built-in graphics ({gpu_name})", kind.label()),
+        _ => kind.label().to_string(),
+    };
+    let type_tip = match kind {
+        DeviceKind::Desktop if built_in => "No graphics card, so the fixes focus on freeing up CPU and RAM. GPU presets has game settings for built-in graphics",
+        DeviceKind::Laptop => "Laptop advice is on: plug in to play, and the fixes focus on freeing up CPU and RAM",
+        DeviceKind::GamingLaptop => "Gaming laptop advice is on: plug in to play, and make games use the graphics card",
+        DeviceKind::Desktop => "",
+    };
+    checks.push(Check::new("PC type", Status::Info, type_detail, 0, type_tip));
+
+    let power_now = r.device.power.filter(|_| is_laptop);
+    let on_battery = power_now.is_some_and(|p| p.on_battery);
+    let saver_on = power_now.is_some_and(|p| p.saver_on);
+    if on_battery {
+        let left = power_now.and_then(|p| p.percent).map(|p| format!(" ({p}% left)")).unwrap_or_default();
+        let (penalty, tip) = if kind == DeviceKind::GamingLaptop {
+            (15, "On battery the graphics chip gets much less power, and NVIDIA's Battery Boost can cap games at 30 fps. Plug in the charger to play")
+        } else {
+            (10, "Windows slows the CPU and graphics on battery to make it last. Plug in the charger to play")
+        };
+        checks.push(Check::new("Charger", Status::Bad, format!("Running on battery{left}"), penalty, tip));
+    } else if power_now.is_some() {
+        checks.push(Check::new("Charger", Status::Good, "Plugged in", 0, ""));
+    }
+    if saver_on {
+        checks.push(Check::new(
+            "Battery saver",
+            Status::Warn,
+            "Battery saver is on",
+            8,
+            "It lowers CPU speed and pauses background work. Turn it off while you play (steps in Fixes)",
+        ));
+    }
+
+    // A desktop with a graphics card whose screen is plugged into the
+    // motherboard: games either run on the built-in graphics or copy every
+    // frame across, which costs a lot of fps.
+    let screen_on_built_in = match (&card, kind, &r.displays) {
+        (Some(_), DeviceKind::Desktop, Ok(displays)) => displays
+            .iter()
+            .find(|d| d.primary)
+            .or(displays.first())
+            .filter(|d| !d.adapter.is_empty() && !device::is_dedicated(&d.adapter))
+            .map(|d| d.adapter.clone()),
+        _ => None,
+    };
+    if let Some(chip) = &screen_on_built_in {
+        checks.push(Check::new(
+            "Screen cable",
+            Status::Bad,
+            format!("Your main screen runs on {chip}, not your graphics card"),
+            20,
+            "The cable is probably in the motherboard's port. Move it to a port on the graphics card (steps in Fixes)",
+        ));
+    }
+
     // --- Network --------------------------------------------------------------
     match r.network {
         NetworkKind::WiFi => checks.push(Check::new(
@@ -621,7 +702,12 @@ pub fn build_report(r: &Readings) -> ScanReport {
 
     let facts = Facts {
         power_target: target,
-        is_laptop: r.is_laptop,
+        is_laptop,
+        device: kind,
+        built_in,
+        on_battery,
+        saver_on,
+        screen_on_built_in,
         game_mode_off,
         dvr_on,
         anim_on,
@@ -643,6 +729,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
     let windows = if is_win11 { "Windows 11" } else { "Windows 10" };
     let pc = PcInfo {
         name: r.computer_name.clone(),
+        kind: kind.label().into(),
         os: format!("{windows} (build {})", r.windows_build),
         cpu: format!("{} ({} threads)", r.cpu_name, r.cores),
         gpu: if gpu_name.is_empty() { "Unknown".into() } else { gpu_name },
@@ -658,6 +745,8 @@ pub fn build_report(r: &Readings) -> ScanReport {
         looks_low_end: low_end,
         is_admin: r.is_admin,
         presets,
+        device: kind,
+        built_in_graphics: built_in,
     }
 }
 
@@ -860,6 +949,79 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             selected: false,
             apps: None,
         });
+    }
+    let diy = |id: &str, title: String, why: String, gain: u32, how_to: &str| Fix {
+        id: id.into(),
+        title,
+        why,
+        risk: Risk::Safe,
+        undoable: true,
+        needs_admin: false,
+        info_only: true,
+        gain,
+        how_to: Some(how_to.into()),
+        selected: false,
+        apps: None,
+    };
+    if let Some(chip) = &f.screen_on_built_in {
+        fixes.push(diy(
+            "screen-cable",
+            "Plug your screen into the graphics card".into(),
+            format!("Your main screen runs on {chip}, so games can't use your graphics card properly."),
+            f.penalty("Screen cable"),
+            "Turn the PC off. Move the screen's cable (HDMI or DisplayPort) from the ports near the USB ports to the ports lower down, on the graphics card. Turn the PC on.",
+        ));
+    }
+    if f.on_battery {
+        fixes.push(diy(
+            "charger",
+            "Plug in the charger to play".into(),
+            "Laptops slow down on battery to make it last, so games run worse until you plug in.".into(),
+            f.penalty("Charger"),
+            "Plug in the charger, then check again. If fps is still low, look for a power mode in your laptop's own app and pick Performance.",
+        ));
+    }
+    if f.saver_on {
+        fixes.push(diy(
+            "battery-saver",
+            "Turn off battery saver while you play".into(),
+            "It lowers CPU speed and pauses background work.".into(),
+            f.penalty("Battery saver"),
+            "Click the battery icon on the taskbar and turn off Battery saver (Energy saver on Windows 11). Or open Settings > System > Power & battery.",
+        ));
+    }
+    if f.device == DeviceKind::GamingLaptop {
+        fixes.push(diy(
+            "laptop-gpu",
+            "Make games use your graphics card".into(),
+            "Gaming laptops have two graphics chips. Windows sometimes runs a game on the slower built-in one.".into(),
+            0,
+            "Open Settings > System > Display > Graphics, pick your game (or add it with Browse), choose Options > High performance, then Save. If your laptop's own app (like Armoury Crate, Legion Space, OMEN Gaming Hub or Alienware Command Center) has a dGPU, Ultimate or Discrete mode, turning it on sends every frame straight to the screen for a few more fps and less lag. It needs a restart and uses more battery.",
+        ));
+        fixes.push(diy(
+            "laptop-mode",
+            "Turn on your laptop's performance mode".into(),
+            "Most gaming laptops ship in a quiet mode that holds the CPU and graphics back.".into(),
+            0,
+            "Open your laptop's own app (like Armoury Crate, Legion Space, OMEN Gaming Hub, MSI Center or Alienware Command Center), plug in, and pick Performance or Turbo. Keep the vents clear: a hot laptop slows itself down.",
+        ));
+    } else if f.device == DeviceKind::Laptop {
+        fixes.push(diy(
+            "laptop-cool",
+            "Keep your laptop cool and plugged in".into(),
+            "Laptops slow themselves down when they get hot, and most of all with built-in graphics.".into(),
+            0,
+            "Play on a hard, flat surface (not a bed or lap) so the vents can breathe, and keep the charger in. If your laptop has its own app with a power mode, pick Performance.",
+        ));
+    }
+    if f.built_in {
+        fixes.push(diy(
+            "built-in-games",
+            "Game settings for built-in graphics".into(),
+            "With no graphics card, the biggest fps gains come from the game's own settings.".into(),
+            0,
+            "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the GPU presets screen.",
+        ));
     }
     if f.memory_integrity_on {
         fixes.push(Fix {
@@ -1112,7 +1274,7 @@ mod tests {
         assert_eq!(check(&rep, "RAM channels").penalty, 5);
         assert!(rep.looks_low_end, "8 GB counts as low-end");
 
-        r.is_laptop = true;
+        r.device.chassis_types = vec![10];
         let rep = build_report(&r);
         assert_eq!(check(&rep, "RAM speed").status, Status::Info);
         assert!(rep.checks.iter().all(|c| c.area != "RAM channels"));
@@ -1232,8 +1394,8 @@ mod tests {
     fn refresh_rate_memory_integrity_and_network() {
         let mut r = gaming_pc();
         r.displays = Ok(vec![
-            DisplayReading { device: "D2".into(), name: "Side".into(), current_hz: 60, max_hz: 75, primary: false },
-            DisplayReading { device: "D1".into(), name: "Main".into(), current_hz: 60, max_hz: 144, primary: true },
+            DisplayReading { device: "D2".into(), name: "Side".into(), current_hz: 60, max_hz: 75, primary: false, adapter: String::new() },
+            DisplayReading { device: "D1".into(), name: "Main".into(), current_hz: 60, max_hz: 144, primary: true, adapter: String::new() },
         ]);
         r.memory_integrity = Some(1);
         r.network = NetworkKind::WiFi;
@@ -1248,7 +1410,7 @@ mod tests {
         assert_eq!(check(&rep, "Connection").status, Status::Info);
         assert_eq!(rep.presets.max_refresh_hz, 144);
 
-        r.displays = Ok(vec![DisplayReading { device: "D1".into(), name: "Main".into(), current_hz: 144, max_hz: 144, primary: true }]);
+        r.displays = Ok(vec![DisplayReading { device: "D1".into(), name: "Main".into(), current_hz: 144, max_hz: 144, primary: true, adapter: String::new() }]);
         r.memory_integrity = Some(0);
         let rep = build_report(&r);
         assert_eq!(check(&rep, "Refresh rate").status, Status::Good);
@@ -1289,5 +1451,106 @@ mod tests {
         r.windows_build = 19045;
         let rep = build_report(&r);
         assert_eq!(rep.score, 0);
+    }
+
+    fn has_fix(rep: &ScanReport, id: &str) -> bool {
+        rep.fixes.iter().any(|f| f.id == id)
+    }
+
+    #[test]
+    fn desktop_screen_on_motherboard() {
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        let screen = |adapter: &str| DisplayReading {
+            device: "D1".into(),
+            name: "Main".into(),
+            current_hz: 144,
+            max_hz: 144,
+            primary: true,
+            adapter: adapter.into(),
+        };
+        r.displays = Ok(vec![screen("Intel(R) UHD Graphics 770")]);
+        let rep = build_report(&r);
+        assert_eq!(rep.device, DeviceKind::Desktop);
+        assert_eq!(check(&rep, "PC type").detail, "Desktop PC with NVIDIA GeForce RTX 3060");
+        assert_eq!(check(&rep, "Screen cable").penalty, 20);
+        assert!(has_fix(&rep, "screen-cable"));
+
+        r.displays = Ok(vec![screen("NVIDIA GeForce RTX 3060")]);
+        let rep = build_report(&r);
+        assert!(rep.checks.iter().all(|c| c.area != "Screen cable"));
+
+        // Laptops always route the screen through the built-in chip: no warning.
+        r.device.chassis_types = vec![10];
+        r.displays = Ok(vec![screen("Intel(R) UHD Graphics 770")]);
+        let rep = build_report(&r);
+        assert!(rep.checks.iter().all(|c| c.area != "Screen cable"));
+    }
+
+    #[test]
+    fn gaming_laptop_on_battery() {
+        let mut r = gaming_pc();
+        r.device = device::DeviceReading {
+            chassis_types: vec![10],
+            has_battery: true,
+            power: Some(device::PowerSource {
+                on_battery: true,
+                percent: Some(62),
+                saver_on: true,
+            }),
+        };
+        let rep = build_report(&r);
+        assert_eq!(rep.device, DeviceKind::GamingLaptop);
+        let charger = check(&rep, "Charger");
+        assert_eq!((charger.status, charger.penalty), (Status::Bad, 15));
+        assert_eq!(charger.detail, "Running on battery (62% left)");
+        assert_eq!(check(&rep, "Battery saver").penalty, 8);
+        for id in ["charger", "battery-saver", "laptop-gpu", "laptop-mode"] {
+            assert!(has_fix(&rep, id), "{id}");
+        }
+        assert!(rep.fixes.iter().filter(|f| f.id.starts_with("laptop")).all(|f| f.info_only && !f.selected));
+
+        r.device.power = Some(device::PowerSource::default());
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Charger").status, Status::Good);
+        assert!(!has_fix(&rep, "charger"));
+    }
+
+    #[test]
+    fn laptop_with_built_in_graphics() {
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![9];
+        r.gpus = Ok(vec![GpuReading {
+            name: "Intel(R) Iris(R) Xe Graphics".into(),
+            driver_version: "31.0.101.4502".into(),
+            driver_date: Some((2026, 6, 1)),
+        }]);
+        r.ram = Ok(RamReading {
+            sticks: vec![RamStick {
+                capacity_bytes: 8 << 30,
+                speed: Some(3200),
+                configured: Some(3200),
+                smbios_type: 26,
+            }],
+            total_bytes_fallback: 0,
+        });
+        let rep = build_report(&r);
+        assert_eq!(rep.device, DeviceKind::Laptop);
+        assert!(rep.built_in_graphics);
+        assert!(rep.looks_low_end);
+        assert_eq!(check(&rep, "PC type").detail, "Laptop with built-in graphics (Intel(R) Iris(R) Xe Graphics)");
+        assert_eq!(check(&rep, "RAM channels").penalty, 10, "one stick hurts built-in graphics most, laptops too");
+        assert!(has_fix(&rep, "built-in-games"));
+        assert!(has_fix(&rep, "laptop-cool"));
+        assert!(!has_fix(&rep, "laptop-gpu"));
+    }
+
+    #[test]
+    fn unread_gpus_are_not_built_in() {
+        let mut r = gaming_pc();
+        r.gpus = Err("WMI failed".into());
+        let rep = build_report(&r);
+        assert!(!rep.built_in_graphics);
+        assert!(!has_fix(&rep, "built-in-games"));
     }
 }

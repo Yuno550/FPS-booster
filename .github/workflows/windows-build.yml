@@ -4,11 +4,12 @@
 # drivers, and the app itself is only built, never started.
 name: Windows build
 
-# Pushes only: a pull request from this repo's own branch already runs on
-# push, and a second copy of the same build would only use up time.
+# Pushes to this repo, and pull requests from forks (a pull request from this
+# repo's own branch already runs on push, so it isn't built twice).
 on:
   push:
     branches: [main, "claude/**"]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -16,6 +17,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:

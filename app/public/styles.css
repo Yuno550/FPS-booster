@@ -446,3 +446,27 @@ h1 { font: 600 var(--t-xl)/1.2 var(--font-display); letter-spacing: -0.01em; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; }
+
+/* Copy my report (Settings) */
+.report-row { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; margin-top: var(--s-4); }
+.report-box { display: grid; gap: var(--s-2); margin-top: var(--s-3); }
+.report-box textarea {
+  width: 100%; resize: vertical; font: var(--t-xs)/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color: var(--text); background: var(--bg);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-small); padding: var(--s-2) var(--s-3);
+}
+
+/* Text boxes (game profiles, fps test) */
+.field-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); }
+.field {
+  flex: 1 1 200px; min-width: 0; height: 36px; padding: 0 var(--s-3);
+  color: var(--text); background: var(--bg); font: inherit; font-size: var(--t-md);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-small);
+}
+.field::placeholder { color: var(--text-3); }
+.field:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.steps { margin: var(--s-2) 0 0; padding-left: var(--s-5); color: var(--text-2); display: grid; gap: var(--s-1); }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: var(--t-xs); word-break: break-all; }
+.pills-gap { margin-top: var(--s-3); }
+.row-inset { padding-left: var(--s-8); }
+.chev-open, .row-link:hover .chev-open { transform: rotate(90deg); }

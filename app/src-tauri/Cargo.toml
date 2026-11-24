@@ -5,6 +5,7 @@ name = "frameforge"
 version = "0.1.0"
 description = "FrameForge: FPS booster for Windows"
 edition = "2021"
+license = "MIT"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

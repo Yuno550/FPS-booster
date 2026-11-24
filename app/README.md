@@ -4,20 +4,32 @@ The desktop app for the FPS booster. The scan and fixes from `../fps-booster.ps1
 
 In a normal browser (`npm run preview`) there's no Rust side, so the app shows sample data and never changes anything. Inside the Windows app it reads and fixes the real PC.
 
-**Read "What was tested" below before trusting it on your PC.** The Windows part has never been compiled or run.
+**Read "What was tested" below before trusting it on your PC.** The Windows part compiles and passes its tests on GitHub's Windows machines, but it has never been run on a real gaming PC.
 
 "FrameForge" is a placeholder name. Change it in `src/main.ts` (`APP_NAME`) and in `src-tauri/tauri.conf.json`.
 
 ## Screens
 
-Four screens, so there's never much to hunt for. The first time the app opens, a welcome card explains it in one sentence with a single **Check my PC** button.
+Five screens, so there's never much to hunt for. The first time the app opens, a welcome card explains it in one sentence with a single **Check my PC** button.
 
 | Screen | What it shows |
 | --- | --- |
-| Home | Your score with one plain sentence about it, a **See fixes** button, Game mode switch, live CPU and memory (the preview also shows sample GPU and heat), the problems found (passed checks hidden until you ask), and a before-and-after line |
-| Fixes | Three groups: **Recommended** (safe, picked for you), **Optional** (read first), **Do it yourself** (BIOS and drivers, explained but never applied by the app) |
-| Results | Before and after fps for each game, a frame time chart, and your score over time |
-| Settings | Grouped switches like Windows and macOS settings, **Undo all changes**, and the specs of this PC |
+| Home | Your score with one plain sentence about it, a **See fixes** button, Game mode switch, live CPU and memory, the problems found (passed checks hidden until you ask) |
+| Fixes | Three groups: **Recommended** (safe, picked for you), **Optional** (read first), **Do it yourself** (BIOS, drivers and laptop settings, explained but never applied by the app) |
+| GPU presets | Max FPS, Balanced and Best Quality for NVIDIA and AMD, in-game settings (with extra advice for built-in graphics), **Game profiles**, and community **Game guides** |
+| Results | The real fps test (Intel PresentMon), your past tests, and your score over time |
+| Settings | Switches, **Undo all changes**, restore point, this PC's specs and **Copy my report** |
+
+## Desktop, laptop or gaming laptop
+
+The scan reads the case type Windows reports (SMBIOS chassis type), whether there's a battery, and the graphics chips. That gives three kinds of PC, and the advice changes with each:
+
+- **Desktop PC:** warns when the screen cable is in the motherboard instead of the graphics card.
+- **Laptop:** warns when it's on battery or battery saver, and gives cooling and power mode tips.
+- **Gaming laptop:** the same, plus making sure games use the graphics card (Windows Graphics settings, and the maker's MUX or "dGPU only" mode).
+- **No graphics card (built-in graphics):** treats one RAM stick as a big problem, since built-in graphics uses system RAM, and gives in-game advice: 720p or 900p, XeSS or FSR, low presets, a frame cap.
+
+Settings has **Preview another PC** in the browser preview, to see each one with sample data.
 
 ## Look
 
@@ -77,6 +89,10 @@ The screens stay in TypeScript and HTML. Tauri draws them with the WebView that'
 | `undo_all` | Puts every saved setting back from the backup. |
 | `set_game_mode` | Switches to the fastest power plan, and back when you turn it off. |
 | `live_stats` | CPU and memory use right now. |
+| `make_restore_point` | Makes a Windows restore point before fixes, when that setting is on. Needs administrator. |
+| `apply_preset`, `undo_preset` | GPU presets, with the old driver settings saved first. |
+| `running_games` | Which of your game profile programs are running (for game profiles). |
+| `presentmon_status`, `open_tools_folder`, `fps_test` | The real fps test with Intel PresentMon. |
 
 Same safety rules as the script:
 
@@ -89,10 +105,19 @@ Same safety rules as the script:
 
 ### Not built yet
 
-- Making a restore point first (the switch in Settings is locked off).
 - Game mode pausing background apps (it only switches the power plan).
 - Real GPU use and temperatures on Home.
-- Real fps tests on Results (still sample numbers).
+- Start with Windows.
+- Translations beyond English. The setup is in `src/i18n/`; the frame, welcome card and Settings use it so far, and the other screens still need moving over.
+- Signed installer and auto-update. These need the project's own code-signing certificate and update key. See the root README.
+
+### Game profiles
+
+On GPU presets, add a game's program name (like `cs2.exe`) and pick a preset. While FrameForge is open it checks every 5 seconds. When the game starts it turns the preset on (and Game mode, if you switched that on for the game). When the game closes it puts back the preset you had before, or undoes it if you had none.
+
+### Real fps test
+
+FrameForge doesn't download anything, so the test uses [Intel PresentMon](https://github.com/GameTechDev/PresentMon/releases) (MIT license) that you put in the tools folder yourself (`%LOCALAPPDATA%\FpsBooster\tools`, Results has a button that opens it). It records the game for 30, 60 or 120 seconds and shows the average fps and the worst 1%. PresentMon needs FrameForge to run as administrator, or your account in the Performance Log Users group.
 
 ## How the code is laid out
 
@@ -106,6 +131,10 @@ app/
     store.ts         the app's data in one place
     mock.ts          SAMPLE data for the browser preview
     ui.ts            html`` helper that escapes text (stops XSS)
+    profiles.ts      game profiles (watches for a game, turns a preset on and back)
+    report.ts        Copy my report (no PC name in it)
+    i18n/            the app's text, per language
+    communityGuides.ts  made at build time from ../presets/community/
     views/           one file per screen
     components/      score ring, charts, switches, badges
   src-tauri/
@@ -115,7 +144,7 @@ app/
     src/platform/
       windows/       reads the registry, WMI and powercfg, and makes the changes
       other.rs       stand-in for Mac and Linux (the app shows sample data)
-  scripts/           build copy step and the local preview server
+  scripts/           build steps (community guide check, copy) and the local preview server
 ```
 
 There's no framework (React, Vue). The UI is plain TypeScript that builds HTML strings, so you can follow every step from click to screen.
@@ -129,16 +158,15 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 
 ## What was tested
 
-The build machine is Linux and couldn't download Rust packages (crates.io was blocked), so:
-
 | Part | Status |
 | --- | --- |
-| `core` (rules, score, backup, Undo plan, temp safety) | Compiled and tested: 25 tests pass |
-| Screens (TypeScript) | Built. Scripted checks pass for the preview and for the app path, using a fake Rust side |
-| `src/platform/windows` (registry, WMI, powercfg, fixes) | **Never compiled against the real libraries and never run.** It was only type-checked against small stand-ins written to match the `winreg`, `wmi` and `tauri` APIs |
-| The full Tauri app | Never built |
+| `core` (rules, score, backup, Undo plan, temp safety, device type, presets, PresentMon reader, game profile matching) | Compiled and tested: 53 tests pass |
+| Windows structs (display, power status, process list, NVIDIA and AMD) | Size and layout tested against Microsoft's and the vendors' headers |
+| Screens (TypeScript) | Built. Scripted checks pass for the preview and the app path |
+| The full Windows app | Compiled, linted and packaged into an installer by GitHub Actions on Windows (`.github/workflows`) |
+| Running it on a real gaming PC | **Not done yet** |
 
-So expect a few compile errors on the first Windows build, and test on a PC you don't mind fixing by hand. Before your first real Apply, run the script's scan and compare the results.
+So test on a PC you don't mind fixing by hand, and run the scan before your first Apply.
 
 To run the core tests on your PC:
 
@@ -149,7 +177,7 @@ cargo test
 
 ## Next steps
 
-1. Build on Windows (`npm run tauri dev`) and fix whatever the compiler finds.
-2. Compare the app's scan with `fps-booster.ps1 -ScanOnly` on the same PC.
-3. Restore point before fixes, and pausing apps in Game mode.
-4. Real GPU use, temperatures and fps tests.
+1. Run the installer from a pull request's build on a real PC and compare the scan with `fps-booster.ps1 -ScanOnly`.
+2. Try game profiles and the fps test with a real game.
+3. Pausing apps in Game mode, real GPU use and temperatures.
+4. Move the other screens to `src/i18n/` and add languages.

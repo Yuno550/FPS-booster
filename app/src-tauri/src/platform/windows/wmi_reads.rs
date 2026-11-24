@@ -128,6 +128,13 @@ struct PhysicalMemory {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
+struct Enclosure {
+    #[serde(default)]
+    chassis_types: Option<Vec<u32>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
 struct ComputerSystem {
     #[serde(default, deserialize_with = "flex_u64")]
     total_physical_memory: Option<u64>,
@@ -205,10 +212,17 @@ fn query<T: serde::de::DeserializeOwned>(conn: &WMIConnection, wql: &str) -> Res
 
 // --- the readings ------------------------------------------------------------
 
-pub fn is_laptop(conn: &WMIConnection) -> bool {
+pub fn has_battery(conn: &WMIConnection) -> bool {
     query::<Battery>(conn, "SELECT Name FROM Win32_Battery")
         .map(|rows| !rows.is_empty())
         .unwrap_or(false)
+}
+
+/// SMBIOS case types, like 3 (desktop) or 10 (notebook). Empty if unknown.
+pub fn chassis_types(conn: &WMIConnection) -> Vec<u32> {
+    query::<Enclosure>(conn, "SELECT ChassisTypes FROM Win32_SystemEnclosure")
+        .map(|rows| rows.into_iter().flat_map(|e| e.chassis_types.unwrap_or_default()).collect())
+        .unwrap_or_default()
 }
 
 pub fn gpus(conn: &WMIConnection) -> Result<Vec<GpuReading>, String> {

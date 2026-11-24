@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in FrameForge went wrong, looked wrong, or changed something it shouldn't have.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If a change made your PC worse, open FrameForge and press **Undo all changes** in Settings first.
+        Please don't paste passwords, keys or anything personal.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open FrameForge
+        2. Go to GPU presets
+        3. Apply Max FPS
+  - type: textarea
+    id: report
+    attributes:
+      label: Your FrameForge report
+      description: In FrameForge, open Settings and press **Copy my report**, then paste it here. It holds your PC type, Windows version, CPU, GPU, RAM and the check results. It has no user name, file paths or PC name.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: What kind of computer?
+      options:
+        - Desktop PC
+        - Laptop
+        - Gaming laptop
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: undo
+    attributes:
+      label: Did Undo put things back?
+      options:
+        - I didn't need Undo
+        - Yes, Undo fixed it
+        - No, something is still changed
+        - I haven't tried Undo
+  - type: input
+    id: version
+    attributes:
+      label: FrameForge version
+      description: Shown at the bottom of Settings.
+      placeholder: "0.1.0"

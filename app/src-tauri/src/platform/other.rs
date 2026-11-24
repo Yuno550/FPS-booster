@@ -2,7 +2,16 @@
 //! on the screens. Every command says it only works on Windows, and the
 //! screens fall back to sample data.
 
+use frameforge_core::fps::FpsResult;
 use frameforge_core::model::{ApplyReport, GameModeReport, LiveStats, ScanReport, UndoReport};
+use serde::Serialize;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentMonStatus {
+    pub found: Option<String>,
+    pub folder: String,
+}
 
 pub const SUPPORTED: bool = false;
 const ONLY_WINDOWS: &str = "FrameForge can only check and fix Windows PCs.";
@@ -12,6 +21,10 @@ pub fn scan() -> Result<ScanReport, String> {
 }
 
 pub fn apply(_ids: &[String], _startup: &[String]) -> Result<ApplyReport, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn restore_point() -> Result<String, String> {
     Err(ONLY_WINDOWS.into())
 }
 
@@ -36,5 +49,21 @@ pub fn apply_preset(_id: &str) -> Result<ApplyReport, String> {
 }
 
 pub fn undo_preset() -> Result<UndoReport, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn running_games(_exes: &[String]) -> Vec<String> {
+    Vec::new()
+}
+
+pub fn presentmon_status() -> Result<PresentMonStatus, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn open_tools_folder() -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn fps_test(_game: &str, _seconds: u32) -> Result<FpsResult, String> {
     Err(ONLY_WINDOWS.into())
 }

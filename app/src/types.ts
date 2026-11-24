@@ -51,6 +51,8 @@ export interface Fix {
 
 export interface PcInfo {
   name: string;
+  /** Desktop PC, Laptop or Gaming laptop. */
+  kind: string;
   os: string;
   cpu: string;
   gpu: string;
@@ -85,6 +87,41 @@ export interface GameResult {
   after: FpsNumbers;
 }
 
+/** "When this game runs, turn on this preset." */
+export interface GameProfile {
+  /** The program's file name, lower case, like "cs2.exe". */
+  exe: string;
+  preset: string;
+  /** Also turn on Game mode while the game runs. */
+  gameMode: boolean;
+}
+
+/** One real fps test, from Intel's PresentMon. */
+export interface FpsRun {
+  date: string;
+  game: string;
+  frames: number;
+  seconds: number;
+  avgFps: number;
+  low1Fps: number;
+  low01Fps: number;
+}
+
+export interface PresentMonStatus {
+  found: string | null;
+  folder: string;
+}
+
+/** A community game guide from presets/community/. Advice only. */
+export interface GameGuide {
+  game: string;
+  exe: string;
+  author: string;
+  updated: string;
+  sources: string[];
+  settings: { setting: string; value: string; why: string }[];
+}
+
 export interface Settings {
   startWithWindows: boolean;
   scanOnLaunch: boolean;
@@ -93,6 +130,9 @@ export interface Settings {
   gameModePowerPlan: boolean;
   tempUnit: 'C' | 'F';
   reduceMotion: boolean;
+  profiles: GameProfile[];
+  /** "en", "es"... */
+  language: string;
 }
 
 export type Phase = 'idle' | 'running' | 'done';
@@ -132,6 +172,8 @@ export interface PresetsInfo {
   refreshHz: number;
   maxRefreshHz: number;
   canApply: boolean;
+  /** Built-in graphics, no separate card. */
+  builtIn: boolean;
   cannotApply: string;
   recommended: string;
   reason: string;
@@ -149,6 +191,8 @@ export interface ScanReport {
   looksLowEnd: boolean;
   isAdmin: boolean;
   presets: PresetsInfo;
+  device: 'desktop' | 'laptop' | 'gamingLaptop';
+  builtInGraphics: boolean;
 }
 
 export interface ApplyReport {
@@ -186,6 +230,19 @@ export interface AppState {
   presets: PresetsInfo | null;
   /** Which preset card is open, so its full list shows. */
   openPreset: string;
+  /** Browser preview only: which sample PC is shown ('desktop', 'gaming', 'builtin'). */
+  samplePc: string;
+  /** Shown in Settings when copying the report to the clipboard failed. */
+  reportText: string;
+  /** Text typed into boxes, kept here so a redraw doesn't wipe it. */
+  drafts: { profileExe: string; profilePreset: string; fpsGame: string; fpsSeconds: number };
+  /** The game whose profile is on right now, or ''. */
+  activeProfile: string;
+  /** Which community guide is open on the Presets screen. */
+  openGuide: string;
+  presentMon: PresentMonStatus | null;
+  fpsRuns: FpsRun[];
+  fpsTest: 'idle' | 'running';
   notice: Notice | null;
   /** One sentence under the Game mode switch, from the Rust side. */
   gameModeNote: string;

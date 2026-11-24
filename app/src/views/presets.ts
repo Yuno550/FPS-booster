@@ -4,6 +4,8 @@
 //   Best Quality = sharper and no tearing
 // The check picks one for your PC. FrameForge saves your old settings before
 // it changes anything, and Undo puts them back.
+import { toggle } from '../components/controls.js';
+import { communityGuides } from '../communityGuides.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, PlanItem, PresetCard, PresetsInfo } from '../types.js';
@@ -29,7 +31,9 @@ function summaryRow(p: PresetsInfo): SafeHtml {
         ${icon('gpu', 'row-icon')}
         <div class="row-text">
           <p class="row-title">${p.gpu}</p>
-          <p class="row-sub">${p.features.length > 0 ? `Has ${p.features.join(', ')}` : 'No latency features found for this card'}</p>
+          <p class="row-sub">${p.builtIn
+            ? (p.features.length > 0 ? `Built-in graphics with ${p.features.join(', ')}` : 'Built-in graphics, no separate card')
+            : p.features.length > 0 ? `Has ${p.features.join(', ')}` : 'No latency features found for this card'}</p>
         </div>
       </li>
       <li class="row">
@@ -124,7 +128,8 @@ export function renderPresets(s: AppState): SafeHtml {
     ${p.canApply ? '' : html`
       <div class="callout" role="note">
         ${icon('info')}
-        <p>${p.cannotApply} You can still set the in-game options below.</p>
+        <p>${p.cannotApply}${p.vendor === 'nvidia' || p.vendor === 'amd' ? ' You can still set the in-game options below.' : ''}</p>
+        ${p.builtIn ? html`<button class="btn" data-action="go" data-arg="fixes" data-key="presets-fixes">See fixes</button>` : ''}
       </div>`}
 
     <section class="group" aria-label="Your graphics card and screen">${summaryRow(p)}</section>
@@ -146,9 +151,77 @@ export function renderPresets(s: AppState): SafeHtml {
     ${shown.inGame.length > 0 ? html`
       <section class="group" aria-labelledby="game-title">
         <h2 class="group-title" id="game-title">Set these in each game</h2>
-        <p class="group-note">Only the game can change these, so they're up to you. They make the biggest difference to latency.</p>
+        <p class="group-note">${p.builtIn
+          ? "Only the game can change these. On built-in graphics they make the biggest difference to fps."
+          : "Only the game can change these, so they're up to you. They make the biggest difference to latency."}</p>
         <ul class="list">${shown.inGame.map(itemRow)}</ul>
       </section>` : ''}
 
+    ${p.canApply || !s.real ? profilesGroup(s, p) : ''}
+
+    ${guidesGroup(s)}
+
     ${actionBar(s, p, shown)}`;
+}
+
+/** In-game settings written by the community (presets/community/). Advice only. */
+function guidesGroup(s: AppState): SafeHtml {
+  if (communityGuides.length === 0) return html``;
+  return html`
+    <section class="group" aria-labelledby="guides-title">
+      <h2 class="group-title" id="guides-title">Game guides</h2>
+      <p class="group-note">In-game settings written by FrameForge users, each with its sources. Set them in the game yourself.</p>
+      <ul class="list">${communityGuides.map((g) => {
+        const open = s.openGuide === g.exe;
+        return html`
+          <li>
+            <button class="row row-link" data-action="openGuide" data-arg="${g.exe}" data-key="guide-${g.exe}" aria-expanded="${String(open)}">
+              <span class="row-text">
+                <span class="row-title">${g.game}</span>
+                <span class="row-sub">${g.settings.length} settings · checked ${g.updated} by ${g.author}</span>
+              </span>
+              ${icon('chevron', open ? 'chev chev-open' : 'chev')}
+            </button>
+          </li>
+          ${open ? html`
+            ${g.settings.map((x) => html`
+              <li class="row row-inset">
+                <div class="row-text"><p class="row-title">${x.setting}: ${x.value}</p><p class="row-sub">${x.why}</p></div>
+              </li>`)}
+            <li class="row row-inset"><div class="row-text"><p class="row-sub">Sources: <span class="mono">${g.sources.join('  ')}</span></p></div></li>` : ''}`;
+      })}</ul>
+    </section>`;
+}
+
+/** Game profiles: a preset that turns on by itself while a game runs. */
+function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
+  const name = (id: string): string => p.presets.find((c) => c.id === id)?.name ?? id;
+  return html`
+    <section class="group" aria-labelledby="profiles-title">
+      <h2 class="group-title" id="profiles-title">Game profiles</h2>
+      <p class="group-note">Turns a preset on when the game starts and puts your settings back when it closes. FrameForge has to be open, and it checks every 5 seconds.</p>
+      ${s.settings.profiles.length > 0 ? html`
+        <ul class="list">${s.settings.profiles.map((g) => html`
+          <li class="row">
+            ${icon('play', 'row-icon')}
+            <div class="row-text">
+              <p class="row-title">${g.exe}${s.activeProfile === g.exe ? html` <span class="tag tag-on">Running</span>` : ''}</p>
+              <p class="row-sub">${name(g.preset)}${g.gameMode ? ' and Game mode' : ''}</p>
+            </div>
+            ${toggle({ on: g.gameMode, label: `Also turn on Game mode for ${g.exe}`, action: 'toggleProfileGameMode', arg: g.exe, key: `profile-gm-${g.exe}` })}
+            <button class="link" data-action="removeProfile" data-arg="${g.exe}" data-key="profile-rm-${g.exe}" aria-label="Remove ${g.exe}">Remove</button>
+          </li>`)}
+        </ul>` : ''}
+      <div class="pills pills-gap" role="group" aria-label="Preset for the new profile">
+        ${p.presets.map((c) => html`
+          <button class="pill ${s.drafts.profilePreset === c.id ? 'is-active' : ''}" aria-pressed="${String(s.drafts.profilePreset === c.id)}"
+            data-action="setProfilePreset" data-arg="${c.id}" data-key="profile-preset-${c.id}">${c.name}</button>`)}
+      </div>
+      <div class="field-row">
+        <input class="field" type="text" placeholder="Game file name, like cs2.exe" aria-label="Game file name"
+          value="${s.drafts.profileExe}" data-model="profileExe" data-enter="addProfile" data-key="profile-exe" spellcheck="false" autocomplete="off">
+        <button class="btn" data-action="addProfile" data-key="profile-add">Add profile</button>
+      </div>
+      ${s.real ? '' : html`<p class="group-note">In this preview no games are watched.</p>`}
+    </section>`;
 }

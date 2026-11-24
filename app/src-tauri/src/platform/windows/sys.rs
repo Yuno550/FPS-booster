@@ -82,6 +82,48 @@ pub const DM_PELSHEIGHT: u32 = 0x0010_0000;
 pub const DM_DISPLAYFREQUENCY: u32 = 0x0040_0000;
 pub const DM_INTERLACED: u32 = 0x2;
 pub const CDS_UPDATEREGISTRY: u32 = 0x1;
+/// SYSTEM_POWER_STATUS. 12 bytes.
+#[repr(C)]
+#[derive(Default)]
+pub struct PowerStatus {
+    /// 0 = on battery, 1 = plugged in, 255 = unknown.
+    pub ac_line_status: u8,
+    /// 128 = no battery.
+    pub battery_flag: u8,
+    /// 0 to 100, 255 = unknown.
+    pub battery_life_percent: u8,
+    /// 1 = battery saver is on.
+    pub system_status_flag: u8,
+    pub battery_life_time: u32,
+    pub battery_full_life_time: u32,
+}
+
+/// PROCESSENTRY32W, for listing running programs. 568 bytes on 64-bit Windows.
+#[repr(C)]
+pub struct ProcessEntry {
+    pub size: u32,
+    pub usage: u32,
+    pub process_id: u32,
+    pub default_heap_id: usize,
+    pub module_id: u32,
+    pub threads: u32,
+    pub parent_process_id: u32,
+    pub pri_class_base: i32,
+    pub flags: u32,
+    pub exe_file: [u16; 260],
+}
+
+impl ProcessEntry {
+    pub fn new() -> ProcessEntry {
+        // Safety: all numbers, so all zeros is valid.
+        let mut p: ProcessEntry = unsafe { std::mem::zeroed() };
+        p.size = std::mem::size_of::<ProcessEntry>() as u32;
+        p
+    }
+}
+
+pub const TH32CS_SNAPPROCESS: u32 = 0x2;
+
 pub const CDS_TEST: u32 = 0x2;
 pub const DISP_CHANGE_SUCCESSFUL: i32 = 0;
 pub const DISP_CHANGE_RESTART: i32 = 1;
@@ -95,6 +137,11 @@ extern "system" {
     pub fn LoadLibraryExW(name: *const u16, file: *mut c_void, flags: u32) -> *mut c_void;
     pub fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
     pub fn FreeLibrary(module: *mut c_void) -> i32;
+    pub fn GetSystemPowerStatus(out: *mut PowerStatus) -> i32;
+    pub fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> *mut c_void;
+    pub fn Process32FirstW(snapshot: *mut c_void, entry: *mut ProcessEntry) -> i32;
+    pub fn Process32NextW(snapshot: *mut c_void, entry: *mut ProcessEntry) -> i32;
+    pub fn CloseHandle(handle: *mut c_void) -> i32;
 }
 
 #[cfg(windows)]
@@ -143,6 +190,13 @@ mod tests {
     fn sizes_match_windows() {
         assert_eq!(std::mem::size_of::<DisplayDevice>(), 840);
         assert_eq!(std::mem::size_of::<DevMode>(), 220);
+        assert_eq!(std::mem::size_of::<PowerStatus>(), 12);
+        assert_eq!(std::mem::offset_of!(PowerStatus, battery_life_time), 4);
+        #[cfg(target_pointer_width = "64")]
+        {
+            assert_eq!(std::mem::size_of::<ProcessEntry>(), 568);
+            assert_eq!(std::mem::offset_of!(ProcessEntry, exe_file), 44);
+        }
         assert_eq!(std::mem::offset_of!(DevMode, fields), 72);
         assert_eq!(std::mem::offset_of!(DevMode, bits_per_pel), 168);
         assert_eq!(std::mem::offset_of!(DevMode, pels_width), 172);

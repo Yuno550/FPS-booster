@@ -4,16 +4,22 @@ mod adlx;
 mod display;
 mod files;
 mod fixes;
+mod fps_test;
 mod live;
 mod nvapi;
 mod power;
 mod presets;
+mod processes;
 mod registry;
+mod restore;
 mod scan;
 mod sys;
 mod wmi_reads;
 
+use frameforge_core::fps::FpsResult;
 use frameforge_core::model::{ApplyReport, GameModeReport, LiveStats, ScanReport, UndoReport};
+
+pub use fps_test::PresentMonStatus;
 
 pub const SUPPORTED: bool = true;
 
@@ -23,6 +29,11 @@ pub fn scan() -> Result<ScanReport, String> {
 
 pub fn apply(ids: &[String], startup: &[String]) -> Result<ApplyReport, String> {
     fixes::apply(ids, startup)
+}
+
+/// A Windows restore point, made before fixes when the setting is on.
+pub fn restore_point() -> Result<String, String> {
+    restore::make()
 }
 
 pub fn undo() -> Result<UndoReport, String> {
@@ -49,4 +60,22 @@ pub fn apply_preset(id: &str) -> Result<ApplyReport, String> {
 /// Puts back the GPU settings and refresh rate from before any preset.
 pub fn undo_preset() -> Result<UndoReport, String> {
     presets::undo()
+}
+
+/// Which of the given game programs are running now (for game profiles).
+pub fn running_games(exes: &[String]) -> Vec<String> {
+    frameforge_core::profiles::running_games(&processes::running(), exes)
+}
+
+pub fn presentmon_status() -> Result<PresentMonStatus, String> {
+    fps_test::status()
+}
+
+pub fn open_tools_folder() -> Result<(), String> {
+    fps_test::open_folder()
+}
+
+/// Records `seconds` of the game with PresentMon and works out the fps.
+pub fn fps_test(game: &str, seconds: u32) -> Result<FpsResult, String> {
+    fps_test::run(game, seconds)
 }

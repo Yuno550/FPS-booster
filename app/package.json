@@ -1,13 +1,14 @@
 {
   "name": "frameforge",
   "private": true,
+  "license": "MIT",
   "version": "0.1.0",
   "description": "Desktop app UI for the FPS booster (preview build with sample data).",
   "type": "module",
   "scripts": {
-    "build": "tsc -p . && node scripts/copy-static.mjs",
+    "build": "node scripts/community.mjs && tsc -p . && node scripts/copy-static.mjs",
     "preview": "npm run build && node scripts/serve.mjs",
-    "typecheck": "tsc -p . --noEmit",
+    "typecheck": "node scripts/community.mjs && tsc -p . --noEmit",
     "tauri": "tauri"
   },
   "devDependencies": {

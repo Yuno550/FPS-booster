@@ -2,9 +2,12 @@
 // the screen for the current route, and listens for clicks.
 import { actions } from './actions.js';
 import { backend, connect } from './backend.js';
+import { t, setLanguage } from './i18n/index.js';
+import type { TextKey } from './i18n/en.js';
 import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
-import { getState, loadHistory, subscribe, update } from './store.js';
+import { watchGames } from './profiles.js';
+import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
@@ -12,23 +15,24 @@ import { renderPresets } from './views/presets.js';
 import { renderResults } from './views/results.js';
 import { renderSettings } from './views/settings.js';
 import type { AppState, Notice, Route } from './types.js';
+import { APP_VERSION } from './version.js';
 
 /** Placeholder name. Change it here and in src-tauri/tauri.conf.json. */
 export const APP_NAME = 'FrameForge';
 
 interface Screen {
-  label: string;
+  label: TextKey;
   icon: IconName;
   render: (s: AppState) => SafeHtml;
 }
 
 // Five places only. Each screen puts its own big title at the top.
 const screens: Record<Route, Screen> = {
-  home: { label: 'Home', icon: 'home', render: renderHome },
-  fixes: { label: 'Fixes', icon: 'fixes', render: renderFixes },
-  presets: { label: 'GPU presets', icon: 'gpu', render: renderPresets },
-  results: { label: 'Results', icon: 'benchmark', render: renderResults },
-  settings: { label: 'Settings', icon: 'settings', render: renderSettings },
+  home: { label: 'nav.home', icon: 'home', render: renderHome },
+  fixes: { label: 'nav.fixes', icon: 'fixes', render: renderFixes },
+  presets: { label: 'nav.presets', icon: 'gpu', render: renderPresets },
+  results: { label: 'nav.results', icon: 'benchmark', render: renderResults },
+  settings: { label: 'nav.settings', icon: 'settings', render: renderSettings },
 };
 
 /** The result of Apply, Undo or Game mode, shown above the screen until dismissed. */
@@ -40,14 +44,14 @@ function notice(n: Notice | null): SafeHtml {
         <p class="notice-title">${n.title}</p>
         ${n.lines.length > 0 ? html`<ul>${n.lines.map((l) => html`<li>${l}</li>`)}</ul>` : ''}
       </div>
-      <button class="link" data-action="dismissNotice" data-key="notice-close">Dismiss</button>
+      <button class="link" data-action="dismissNotice" data-key="notice-close">${t('notice.dismiss')}</button>
     </div>`;
 }
 
 function shell(s: AppState): SafeHtml {
   const picked = s.fixes.filter((f) => f.selected && !f.infoOnly).length;
   return html`
-    <a class="skip-link" href="#content">Skip to content</a>
+    <a class="skip-link" href="#content">${t('shell.skip')}</a>
     <aside class="sidebar">
       <div class="brand">
         <img src="assets/logo.svg" alt="" width="24" height="24"/>
@@ -59,15 +63,15 @@ function shell(s: AppState): SafeHtml {
             <li>
               <button class="nav-item ${r === s.route ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
                 ${r === s.route ? html`aria-current="page"` : ''}>
-                ${icon(screens[r].icon)}<span>${screens[r].label}</span>
-                ${r === 'fixes' && picked > 0 ? html`<span class="nav-count">${picked}<span class="sr-only"> selected</span></span>` : ''}
+                ${icon(screens[r].icon)}<span>${t(screens[r].label)}</span>
+                ${r === 'fixes' && picked > 0 ? html`<span class="nav-count">${picked}<span class="sr-only">${t('nav.selected')}</span></span>` : ''}
               </button>
             </li>`)}
         </ul>
       </nav>
       <div class="sidebar-foot">
-        ${s.gameMode ? html`<p class="gm-on"><span class="dot" aria-hidden="true"></span>Game mode on</p>` : ''}
-        <p>${s.real ? 'v0.1.0' : 'Sample data · v0.1.0'}</p>
+        ${s.gameMode ? html`<p class="gm-on"><span class="dot" aria-hidden="true"></span>${t('shell.gameModeOn')}</p>` : ''}
+        <p>${s.real ? `v${APP_VERSION}` : `${t('shell.sample')} · v${APP_VERSION}`}</p>
       </div>
     </aside>
     <main class="main" id="content" tabindex="-1">
@@ -84,15 +88,15 @@ function welcome(): SafeHtml {
     <div class="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-text">
       <div class="welcome-card">
         <img src="assets/logo.svg" alt="" width="56" height="56"/>
-        <h1 id="welcome-title">Welcome to ${APP_NAME}</h1>
-        <p class="lead" id="welcome-text">It finds the Windows settings that slow down your games and fixes them, only with your OK.</p>
+        <h1 id="welcome-title">${t('welcome.title', { name: APP_NAME })}</h1>
+        <p class="lead" id="welcome-text">${t('welcome.lead')}</p>
         <ul class="welcome-points">
-          <li>${icon('scan')}<span>Checking only reads settings. Nothing changes.</span></li>
-          <li>${icon('undo')}<span>Every fix can be undone, unless it clearly says otherwise.</span></li>
-          <li>${icon('shield')}<span>Never touches BIOS, Windows security or updates.</span></li>
+          <li>${icon('scan')}<span>${t('welcome.reads')}</span></li>
+          <li>${icon('undo')}<span>${t('welcome.undo')}</span></li>
+          <li>${icon('shield')}<span>${t('welcome.safe')}</span></li>
         </ul>
-        <button class="btn btn-primary btn-large" data-action="dismissWelcome" data-arg="scan" data-key="welcome-start">Check my PC</button>
-        <button class="link" data-action="dismissWelcome" data-key="welcome-skip">Skip for now</button>
+        <button class="btn btn-primary btn-large" data-action="dismissWelcome" data-arg="scan" data-key="welcome-start">${t('welcome.start')}</button>
+        <button class="link" data-action="dismissWelcome" data-key="welcome-skip">${t('welcome.skip')}</button>
       </div>
     </div>`;
 }
@@ -138,6 +142,8 @@ let lastWelcome = true;
 
 function render(): void {
   const s = getState();
+  setLanguage(s.settings.language);
+  document.documentElement.lang = s.settings.language;
   // Remember which control had keyboard focus, so it keeps focus after redraw.
   const focusedKey = (document.activeElement as HTMLElement | null)?.dataset?.key;
   // Redrawing replaces the scroll area too, so remember how far down you were.
@@ -146,7 +152,7 @@ function render(): void {
   if (lastRoute === s.route) app.querySelector<HTMLElement>('.main')?.scrollTo(0, scrollTop);
   applyWidths(app);
   document.documentElement.classList.toggle('reduce-motion', s.settings.reduceMotion);
-  document.title = `${screens[s.route].label} · ${APP_NAME}`;
+  document.title = `${t(screens[s.route].label)} · ${APP_NAME}`;
 
   if (focusedKey) {
     app.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)?.focus();
@@ -178,6 +184,22 @@ app.addEventListener('click', (event) => {
   if (fn) fn(target.dataset.arg ?? '');
 });
 
+// Text boxes with data-model="fpsGame" keep what you type in the state,
+// without a redraw, so a redraw later doesn't wipe it.
+app.addEventListener('input', (event) => {
+  const box = event.target as HTMLInputElement;
+  const key = box.dataset?.model;
+  if (key === 'fpsGame' || key === 'profileExe') getState().drafts[key] = box.value.slice(0, 120);
+});
+
+// Enter in a text box presses its button.
+app.addEventListener('keydown', (event) => {
+  const box = event.target as HTMLInputElement;
+  if (event.key !== 'Enter' || !box.dataset?.enter) return;
+  event.preventDefault();
+  actions[box.dataset.enter]?.('');
+});
+
 // Esc closes the welcome, like most dialogs.
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && getState().welcome) actions.dismissWelcome('');
@@ -193,8 +215,9 @@ function blankState(s: AppState): void {
   s.presets = null;
   s.openPreset = '';
   s.lastScan = { date: '', score: 0 };
-  s.pc = { name: '…', os: '…', cpu: '…', gpu: '…', ram: '…', storage: '…' };
+  s.pc = { name: '…', kind: '…', os: '…', cpu: '…', gpu: '…', ram: '…', storage: '…' };
   s.history = loadHistory();
+  s.fpsRuns = loadFpsRuns();
   const last = s.history[s.history.length - 1];
   if (last) s.lastScan = { date: last.date, score: last.score };
   s.live.cpu = [];
@@ -216,6 +239,8 @@ void connect().then((real) => {
   }
   update(blankState);
   backend.gameModeIsOn().then((on) => update((s) => { s.gameMode = on; })).catch(() => { /* leave it off */ });
+  watchGames();
+  actions.checkPresentMon('');
   const s = getState();
   if (!s.welcome && s.settings.scanOnLaunch) actions.startScan('');
 });

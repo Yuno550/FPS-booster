@@ -15,6 +15,7 @@
 
 mod platform;
 
+use frameforge_core::fps::FpsResult;
 use frameforge_core::model::{ApplyReport, GameModeReport, LiveStats, ScanReport, UndoReport};
 
 /// Runs slow work on a background thread, so the window never freezes.
@@ -47,6 +48,12 @@ async fn run_scan() -> Result<ScanReport, String> {
 #[tauri::command]
 async fn apply_fixes(ids: Vec<String>, startup: Vec<String>) -> Result<ApplyReport, String> {
     in_background(move || platform::apply(&ids, &startup)).await
+}
+
+/// Makes a Windows restore point. Returns a note to show.
+#[tauri::command]
+async fn make_restore_point() -> Result<String, String> {
+    in_background(platform::restore_point).await
 }
 
 /// Puts back every setting from the backup file.
@@ -84,18 +91,46 @@ fn live_stats() -> LiveStats {
     platform::live()
 }
 
+/// Game profiles: which of these game programs are running now.
+#[tauri::command]
+fn running_games(exes: Vec<String>) -> Vec<String> {
+    platform::running_games(&exes)
+}
+
+/// Is PresentMon in the tools folder, and where is that folder?
+#[tauri::command]
+fn presentmon_status() -> Result<platform::PresentMonStatus, String> {
+    platform::presentmon_status()
+}
+
+#[tauri::command]
+fn open_tools_folder() -> Result<(), String> {
+    platform::open_tools_folder()
+}
+
+/// The real fps test: records `seconds` of `game` (like "cs2.exe") with PresentMon.
+#[tauri::command]
+async fn fps_test(game: String, seconds: u32) -> Result<FpsResult, String> {
+    in_background(move || platform::fps_test(&game, seconds)).await
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             app_mode,
             run_scan,
             apply_fixes,
+            make_restore_point,
             undo_all,
             set_game_mode,
             game_mode_is_on,
             live_stats,
             apply_preset,
-            undo_preset
+            undo_preset,
+            running_games,
+            presentmon_status,
+            open_tools_folder,
+            fps_test
         ])
         .run(tauri::generate_context!())
         .expect("FrameForge failed to start");

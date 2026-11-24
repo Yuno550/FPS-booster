@@ -1,0 +1,52 @@
+//! A Windows restore point before fixes, through Windows PowerShell's own
+//! Checkpoint-Computer. It's the supported way to make one, and it needs admin.
+//!
+//! Windows makes at most one restore point a day by default. When one already
+//! exists, that's fine: the fixes still have FrameForge's own backup and Undo.
+
+use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
+use std::process::Command;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// The fixed script. Nothing from the screens or the scan goes into it.
+const SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
+    Checkpoint-Computer -Description 'FrameForge: before fixes' -RestorePointType MODIFY_SETTINGS \
+    -WarningVariable w -WarningAction SilentlyContinue; \
+    if ($w) { 'SKIPPED' } else { 'MADE' }";
+
+/// Windows PowerShell by full path, so a planted powershell.exe elsewhere on
+/// PATH is never run.
+fn powershell() -> PathBuf {
+    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+}
+
+/// Makes the restore point. Ok holds a note for the person.
+pub fn make() -> Result<String, String> {
+    if !super::scan::is_admin() {
+        return Err("A restore point needs FrameForge to run as administrator. Right-click FrameForge and pick Run as administrator, or turn off \"Make a restore point first\" in Settings.".into());
+    }
+    let out = Command::new(powershell())
+        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Windows PowerShell didn't start: {e}"))?;
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    if out.status.success() && stdout.contains("MADE") {
+        return Ok("Made a Windows restore point first.".into());
+    }
+    if out.status.success() && stdout.contains("SKIPPED") {
+        return Ok("Windows already made a restore point in the last day, so it didn't make another. FrameForge's own backup still covers these fixes.".into());
+    }
+    let why = String::from_utf8_lossy(&out.stderr)
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("no reason given")
+        .to_string();
+    Err(format!(
+        "Windows couldn't make a restore point ({why}). System Protection may be off for your Windows drive: turn it on in Control Panel > System > System Protection, or turn off \"Make a restore point first\" in Settings."
+    ))
+}

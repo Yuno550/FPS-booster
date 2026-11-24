@@ -22,6 +22,7 @@ export function seededRandom(seed: number): () => number {
 const hoursAgo = (h: number): string => new Date(Date.now() - h * 3600_000).toISOString();
 
 export const sampleChecks: Check[] = [
+  { area: 'PC type', status: 'info', detail: 'Desktop PC with NVIDIA GeForce RTX 3060 12 GB', penalty: 0 },
   { area: 'Power plan', status: 'warn', detail: 'Balanced is active', penalty: 8, tip: 'Switch to High performance (fix available)' },
   { area: 'Game Mode', status: 'bad', detail: 'Off', penalty: 10, tip: 'Turn it on so Windows puts your game first (fix available)' },
   { area: 'Game Bar capture', status: 'warn', detail: 'Capture is enabled', penalty: 4, tip: 'Turn it off if you record with something else (fix available)' },
@@ -147,6 +148,7 @@ export function initialState(): AppState {
     gameMode: false,
     pc: {
       name: 'DESKTOP-SAMPLE',
+      kind: 'Desktop PC',
       os: 'Windows 11 Home 24H2',
       cpu: 'Intel Core i5-12400F',
       gpu: 'NVIDIA GeForce RTX 3060 12 GB',
@@ -159,6 +161,14 @@ export function initialState(): AppState {
     fixes: sampleFixes.map((f) => ({ ...f })),
     presets: structuredClone(samplePresets),
     openPreset: '',
+    samplePc: 'desktop',
+    reportText: '',
+    drafts: { profileExe: '', profilePreset: 'maxfps', fpsGame: '', fpsSeconds: 60 },
+    activeProfile: '',
+    openGuide: '',
+    presentMon: null,
+    fpsRuns: [],
+    fpsTest: 'idle',
     bench: { phase: 'done', progress: 100, game: 0 },
     games: sampleGames,
     history: sampleHistory(),
@@ -170,6 +180,8 @@ export function initialState(): AppState {
       gameModePowerPlan: true,
       tempUnit: 'C',
       reduceMotion: false,
+      profiles: [],
+      language: 'en',
     },
     live: makeLive(),
   };

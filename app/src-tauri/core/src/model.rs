@@ -106,6 +106,8 @@ pub struct Fix {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct PcInfo {
     pub name: String,
+    /// "Desktop PC", "Laptop" or "Gaming laptop".
+    pub kind: String,
     pub os: String,
     pub cpu: String,
     pub gpu: String,
@@ -125,6 +127,10 @@ pub struct ScanReport {
     pub is_admin: bool,
     /// Max FPS / Balanced / Best Quality for this GPU (see gpu.rs).
     pub presets: crate::gpu::PresetsInfo,
+    /// Desktop, laptop or gaming laptop.
+    pub device: crate::device::DeviceKind,
+    /// No NVIDIA, AMD Radeon RX or Intel Arc card: games run on built-in graphics.
+    pub built_in_graphics: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +220,8 @@ pub struct DisplayReading {
     /// Highest refresh rate Windows offers at the current resolution.
     pub max_hz: u32,
     pub primary: bool,
+    /// The graphics chip the screen is plugged into, like "NVIDIA GeForce RTX 3060".
+    pub adapter: String,
 }
 
 /// How the PC reaches the internet.
@@ -238,7 +246,8 @@ pub enum MediaType {
 pub struct Readings {
     pub computer_name: String,
     pub windows_build: u32,
-    pub is_laptop: bool,
+    /// Case type, battery and charger (see device.rs).
+    pub device: crate::device::DeviceReading,
     pub is_admin: bool,
     /// Today as days since 1970-01-01, for driver age.
     pub today_days: i64,
@@ -284,7 +293,7 @@ impl Readings {
         Readings {
             computer_name: String::new(),
             windows_build: 22631,
-            is_laptop: false,
+            device: crate::device::DeviceReading::default(),
             is_admin: false,
             today_days: 0,
             power: Err("not read".into()),

@@ -10,6 +10,7 @@ export const samplePresets: PresetsInfo = {
   refreshHz: 60,
   maxRefreshHz: 144,
   canApply: true,
+  builtIn: false,
   cannotApply: '',
   recommended: 'balanced',
   reason: 'Low latency, with a cap just under your 144 Hz screen so it stays smooth and cooler.',

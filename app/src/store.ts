@@ -3,11 +3,12 @@
 // everyone listening to draw again. Keeping data in one place makes bugs
 // easier to find than having little copies spread around the page.
 import { initialState } from './mock.js';
-import type { AppState, HistoryEntry, Settings } from './types.js';
+import type { AppState, FpsRun, GameProfile, HistoryEntry, Settings } from './types.js';
 
 const SETTINGS_KEY = 'frameforge.settings';
 const WELCOME_KEY = 'frameforge.welcomed';
 const HISTORY_KEY = 'frameforge.history';
+const FPS_KEY = 'frameforge.fpsRuns';
 const state: AppState = initialState();
 loadSettings();
 try {
@@ -38,6 +39,16 @@ function loadSettings(): void {
   try {
     const saved = localStorage.getItem(SETTINGS_KEY);
     if (saved) Object.assign(state.settings, JSON.parse(saved) as Partial<Settings>);
+    // The file can be edited by hand, so keep only profiles with the right shape.
+    const profiles: unknown = state.settings.profiles;
+    state.settings.profiles = Array.isArray(profiles)
+      ? profiles.filter(
+          (p): p is GameProfile =>
+            typeof p === 'object' && p !== null && typeof p.exe === 'string' && p.exe === p.exe.toLowerCase() && /^[^\\/:*?"<>|]+\.exe$/.test(p.exe) &&
+            ['maxfps', 'balanced', 'quality'].includes(p.preset) && typeof p.gameMode === 'boolean',
+        ).slice(0, 30)
+      : [];
+    if (typeof state.settings.language !== 'string') state.settings.language = 'en';
   } catch {
     /* keep the defaults */
   }
@@ -76,6 +87,29 @@ export function loadHistory(): HistoryEntry[] {
     return saved.filter(
       (h): h is HistoryEntry =>
         typeof h === 'object' && h !== null && typeof h.date === 'string' && typeof h.score === 'number' && Number.isFinite(h.score),
+    );
+  } catch {
+    return [];
+  }
+}
+
+// Real fps test results, newest last.
+export function saveFpsRuns(): void {
+  try {
+    localStorage.setItem(FPS_KEY, JSON.stringify(state.fpsRuns.slice(-40)));
+  } catch {
+    /* not fatal */
+  }
+}
+
+export function loadFpsRuns(): FpsRun[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(FPS_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(saved)) return [];
+    return saved.filter(
+      (r): r is FpsRun =>
+        typeof r === 'object' && r !== null && typeof r.date === 'string' && typeof r.game === 'string' &&
+        [r.avgFps, r.low1Fps, r.low01Fps, r.seconds, r.frames].every((n) => typeof n === 'number' && Number.isFinite(n)),
     );
   } catch {
     return [];

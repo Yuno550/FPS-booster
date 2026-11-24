@@ -69,6 +69,8 @@ pub fn read() -> Result<Vec<DisplayReading>, String> {
             current_hz: now.hz,
             max_hz: top_refresh_rate(&modes(&device_w), &now),
             primary: dev.state_flags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0,
+            // At this level DeviceString is the graphics chip, like "NVIDIA GeForce RTX 3060".
+            adapter: from_wide(&dev.device_string),
         });
     }
     if list.is_empty() {

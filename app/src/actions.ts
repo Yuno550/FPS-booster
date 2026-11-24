@@ -5,8 +5,12 @@
 //   real   = inside the Windows app. Calls the Rust side through backend.ts.
 //   sample = the browser preview. Plays pretend with sample data.
 import { backend, connect, errorText } from './backend.js';
-import { sampleChecks, scoreFrom } from './mock.js';
-import { getState, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
+import { initialState, sampleChecks, scoreFrom } from './mock.js';
+import { samplePcs } from './samplePcs.js';
+import { buildReport } from './report.js';
+import { normalizeExe } from './profiles.js';
+import { languages } from './i18n/index.js';
+import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'results', 'settings'];
@@ -46,14 +50,20 @@ async function realScan(note: string, fixesApplied = 0): Promise<number | null> 
   }
 }
 
+/** The checks of the sample PC on show in the preview. */
+function sampleChecksNow(): typeof sampleChecks {
+  return samplePcs[getState().samplePc]?.checks ?? sampleChecks;
+}
+
 function sampleScan(): void {
   // Sample: we "find" one check every 300 ms so you can see the animation.
   window.clearInterval(scanTimer);
+  const checks = sampleChecksNow();
   update((s) => { s.scan = { phase: 'running', found: [] }; });
   scanTimer = window.setInterval(() => {
     update((s) => {
-      s.scan.found.push(sampleChecks[s.scan.found.length]);
-      if (s.scan.found.length >= sampleChecks.length) {
+      s.scan.found.push({ ...checks[s.scan.found.length] });
+      if (s.scan.found.length >= checks.length) {
         window.clearInterval(scanTimer);
         s.scan.phase = 'done';
         const score = scoreFrom(s.scan.found);
@@ -69,6 +79,123 @@ export const actions: Record<string, (arg: string) => void> = {
   go(arg) {
     // Only accept routes we know, so a bad value can't break the page.
     if (routes.includes(arg as Route)) update((s) => { s.route = arg as Route; });
+  },
+
+  /** Copies the scan as text for a bug report. */
+  copyReport() {
+    const s0 = getState();
+    if (s0.scan.found.length === 0) return;
+    const text = buildReport(s0);
+    const done = (): void => update((s) => {
+      s.reportText = '';
+      s.notice = { tone: 'good', title: 'Report copied', lines: ['Paste it into the bug form on GitHub.'] };
+    });
+    const failed = (): void => update((s) => { s.reportText = text; });
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, failed);
+    else failed();
+  },
+
+  /** Game profiles: adds the game typed in the box, with the picked preset. */
+  addProfile() {
+    const s0 = getState();
+    const exe = normalizeExe(s0.drafts.profileExe);
+    if (!exe) {
+      update((s) => { s.notice = { tone: 'bad', title: 'That needs to be a program name', lines: ['Type the game\'s .exe file name, like cs2.exe. Task Manager shows it: right-click the game > Open file location.'] }; });
+      return;
+    }
+    update((s) => {
+      s.settings.profiles = [...s.settings.profiles.filter((p) => p.exe !== exe), { exe, preset: s.drafts.profilePreset, gameMode: false }];
+      s.drafts.profileExe = '';
+    });
+    saveSettings();
+  },
+
+  openGuide(exe) {
+    update((s) => { s.openGuide = s.openGuide === exe ? '' : exe; });
+  },
+
+  removeProfile(exe) {
+    update((s) => { s.settings.profiles = s.settings.profiles.filter((p) => p.exe !== exe); });
+    saveSettings();
+  },
+
+  toggleProfileGameMode(exe) {
+    update((s) => {
+      const p = s.settings.profiles.find((x) => x.exe === exe);
+      if (p) p.gameMode = !p.gameMode;
+    });
+    saveSettings();
+  },
+
+  setProfilePreset(arg) {
+    if (['maxfps', 'balanced', 'quality'].includes(arg)) update((s) => { s.drafts.profilePreset = arg; });
+  },
+
+  /** Real fps test: is PresentMon in the tools folder? */
+  checkPresentMon() {
+    if (!getState().real) return;
+    backend
+      .presentMonStatus()
+      .then((p) => update((s) => { s.presentMon = p; }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Couldn't look for PresentMon", lines: [errorText(e)] }; }));
+  },
+
+  openToolsFolder() {
+    if (!getState().real) return;
+    backend.openToolsFolder().catch((e) => update((s) => { s.notice = { tone: 'bad', title: "The folder didn't open", lines: [errorText(e)] }; }));
+  },
+
+  setFpsSeconds(arg) {
+    const n = Number(arg);
+    if ([30, 60, 120].includes(n)) update((s) => { s.drafts.fpsSeconds = n; });
+  },
+
+  runFpsTest() {
+    const s0 = getState();
+    if (!s0.real || s0.fpsTest === 'running') return;
+    const game = normalizeExe(s0.drafts.fpsGame);
+    if (!game) {
+      update((s) => { s.notice = { tone: 'bad', title: 'Which game?', lines: ["Type the game's .exe file name, like cs2.exe."] }; });
+      return;
+    }
+    update((s) => { s.fpsTest = 'running'; s.notice = null; });
+    backend
+      .fpsTest(game, s0.drafts.fpsSeconds)
+      .then((r) => {
+        update((s) => {
+          s.fpsRuns = [...s.fpsRuns, { ...r, date: new Date().toISOString() }];
+          s.notice = { tone: 'good', title: `${r.game}: ${Math.round(r.avgFps)} fps average`, lines: [`Worst 1%: ${Math.round(r.low1Fps)} fps, from ${r.frames} frames.`] };
+        });
+        saveFpsRuns();
+      })
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "The fps test didn't finish", lines: [errorText(e)] }; }))
+      .finally(() => update((s) => { s.fpsTest = 'idle'; }));
+  },
+
+  /** Browser preview only: shows what the scan says on another kind of PC. */
+  previewPc(arg) {
+    const s0 = getState();
+    if (s0.real || s0.busy || s0.scan.phase === 'running') return;
+    const base = initialState();
+    const pc = samplePcs[arg];
+    if (arg !== 'desktop' && !pc) return;
+    update((s) => {
+      s.samplePc = arg;
+      s.openPreset = '';
+      s.notice = null;
+      if (pc) {
+        s.scan = { phase: 'done', found: pc.checks.map((c) => ({ ...c })) };
+        s.fixes = pc.fixes.map((f) => ({ ...f }));
+        s.presets = structuredClone(pc.presets);
+        s.pc = { ...base.pc, name: 'LAPTOP-SAMPLE', kind: pc.kind, cpu: pc.cpu, gpu: pc.gpu, ram: pc.ram, storage: '512 GB NVMe SSD' };
+      } else {
+        s.scan = base.scan;
+        s.fixes = base.fixes;
+        s.presets = base.presets;
+        s.pc = base.pc;
+      }
+      s.lastScan = { date: new Date().toISOString(), score: scoreFrom(s.scan.found) };
+    });
   },
 
   /** Closes the first-run welcome. "scan" also starts the first check. */
@@ -140,16 +267,21 @@ export const actions: Record<string, (arg: string) => void> = {
     const before = s0.lastScan.score;
 
     update((s) => { s.busy = 'apply'; s.notice = null; });
-    backend
-      .apply(picked.map((f) => f.id), startup)
-      .then(async (r) => {
+    // The restore point comes first. If it fails, nothing changes, so the
+    // person decides whether to go on without one.
+    const restore: Promise<string[]> = s0.settings.restorePoint
+      ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(`No fixes were applied. ${errorText(e)}`)))
+      : Promise.resolve([]);
+    restore
+      .then(async (restoreNotes) => {
+        const r = await backend.apply(picked.map((f) => f.id), startup);
         const n = r.applied.length;
         update((s) => {
           s.busy = null;
           s.notice = {
             tone: n > 0 ? 'good' : 'bad',
             title: n > 0 ? `${n} ${n === 1 ? 'fix' : 'fixes'} applied` : 'No fixes were applied',
-            lines: [...r.problems, ...r.notes],
+            lines: [...restoreNotes, ...r.problems, ...r.notes],
           };
         });
         // Check again so the score shows what changed.
@@ -300,6 +432,12 @@ export const actions: Record<string, (arg: string) => void> = {
       const k = key as keyof Settings;
       if (typeof s.settings[k] === 'boolean') (s.settings as unknown as Record<string, boolean>)[k] = !s.settings[k];
     });
+    saveSettings();
+  },
+
+  setLanguage(code) {
+    if (!languages.some((l) => l.code === code)) return;
+    update((s) => { s.settings.language = code; });
     saveSettings();
   },
 

@@ -54,6 +54,31 @@ pub struct GpuCaps {
     pub hypr_rx: bool,
 }
 
+/// True for Intel Arc cards (A380, A770, B580, Arc Pro). Core Ultra chips
+/// call their built-in graphics "Arc Graphics" or "Arc 140V" too.
+fn intel_arc_card(upper: &str) -> bool {
+    let Some(at) = upper.find("ARC") else { return false };
+    let rest = upper[at + 3..].trim_start_matches("(TM)").trim_start();
+    let mut chars = rest.chars();
+    match (chars.next(), chars.next()) {
+        (Some('A' | 'B'), Some(d)) if d.is_ascii_digit() => true,
+        _ => rest.starts_with("PRO"),
+    }
+}
+
+/// Radeon 7x0M, 8x0M or 80x0S built-in graphics, as Windows names them.
+fn amd_new_apu(upper: &str) -> bool {
+    let b = upper.as_bytes();
+    b.windows(4).any(|w| {
+        w[0].is_ascii_digit()
+            && w[1].is_ascii_digit()
+            && w[2].is_ascii_digit()
+            && w[3] == b'M'
+            && matches!(w[0], b'7' | b'8')
+            && w[2] == b'0'
+    }) || b.windows(5).any(|w| w[0] == b'8' && w[1..4].iter().all(u8::is_ascii_digit) && w[4] == b'S')
+}
+
 /// First run of digits right after `word` in `name`, like 4070 after "RTX ".
 fn number_after(name: &str, word: &str) -> Option<u32> {
     let at = name.find(word)? + word.len();
@@ -109,17 +134,20 @@ pub fn detect(name: &str) -> GpuCaps {
             caps.generation = 500; // Same feature level as RX 500 for our purposes.
         }
         caps.integrated = model.is_none() && !upper.contains("RX ") && !upper.contains("PRO");
+        // Radeon 700M and 800M (RDNA 3 and newer) and the 8000S chips are
+        // built-in but get AFMF and HYPR-RX (AMD's AFMF and HYPR-RX pages).
+        let new_apu = caps.integrated && amd_new_apu(&upper);
         let g = caps.generation;
         // Anti-Lag: RX 400 and newer, and Ryzen APUs (AMD Anti-Lag page).
         caps.anti_lag = g >= 400 || caps.integrated;
         // Anti-Lag 2: RX 5000 (RDNA 1) and newer, only in games that build it in.
         caps.anti_lag_2 = g >= 5000;
         // AFMF: RX 6000 and newer. HYPR-RX: RX 7000 and newer.
-        caps.afmf = g >= 6000;
-        caps.hypr_rx = g >= 7000;
+        caps.afmf = g >= 6000 || new_apu;
+        caps.hypr_rx = g >= 7000 || new_apu;
     } else if upper.contains("INTEL") {
         caps.vendor = Vendor::Intel;
-        caps.integrated = !upper.contains("ARC");
+        caps.integrated = !intel_arc_card(&upper);
     }
     caps
 }
@@ -192,6 +220,8 @@ pub enum Source {
     BlurBusters,
     AmdAntiLag,
     AmdSoftwareHelp,
+    AmdFluidMotionFrames,
+    IntelGraphicsHelp,
     Microsoft,
 }
 
@@ -203,6 +233,8 @@ impl Source {
             Source::BlurBusters => "Blur Busters G-SYNC 101",
             Source::AmdAntiLag => "AMD Anti-Lag pages",
             Source::AmdSoftwareHelp => "AMD Software: Adrenalin help",
+            Source::AmdFluidMotionFrames => "AMD Fluid Motion Frames page",
+            Source::IntelGraphicsHelp => "Intel graphics gaming support",
             Source::Microsoft => "Microsoft support",
         }
     }
@@ -662,7 +694,56 @@ fn amd_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
     }
 }
 
+/// Game settings for built-in graphics. With no card, the game's own
+/// settings decide most of the fps, so this list comes first.
+fn built_in_in_game(p: &mut Plan, gpu: &GpuCaps) {
+    let source = if gpu.vendor == Vendor::Amd { Source::AmdSoftwareHelp } else { Source::IntelGraphicsHelp };
+    let upscaler = match gpu.vendor {
+        Vendor::Intel => "XeSS or FSR",
+        _ => "FSR",
+    };
+    let (res, preset, cap) = match p.preset {
+        Preset::MaxFps => (
+            format!("1280x720, or your screen's resolution with {upscaler} on Performance"),
+            "Low",
+            "30 or 60 fps, whichever it holds without dips",
+        ),
+        Preset::Balanced => (
+            format!("1600x900, or your screen's resolution with {upscaler} on Balanced"),
+            "Low, with textures on Medium if you have 16 GB of RAM",
+            "A steady 40 to 60 fps",
+        ),
+        Preset::Quality => (
+            format!("Your screen's resolution with {upscaler} on Quality"),
+            "Medium",
+            "30 fps, so it never drops",
+        ),
+    };
+    p.in_game.push(item(
+        "Resolution",
+        res,
+        "Fewer pixels is the biggest fps gain on built-in graphics. Upscaling keeps text sharp.",
+        source,
+    ));
+    p.in_game.push(item("Graphics preset", preset, "Then turn off shadows and anti-aliasing first, they cost the most.", source));
+    p.in_game.push(item(
+        "Frame cap",
+        cap,
+        "A cap the PC always holds feels smoother than a higher number that keeps dropping, and keeps it cooler.",
+        Source::BlurBusters,
+    ));
+    p.in_game.push(item(
+        "Other apps",
+        "Close the browser and game launchers",
+        "Built-in graphics shares RAM with every open app.",
+        Source::IntelGraphicsHelp,
+    ));
+}
+
 fn common_in_game(p: &mut Plan, gpu: &GpuCaps) {
+    if gpu.integrated || gpu.vendor == Vendor::Other {
+        built_in_in_game(p, gpu);
+    }
     let vsync = match (p.preset, gpu.vendor) {
         (Preset::Quality, Vendor::Nvidia) => "Off (the driver does it now)",
         (Preset::Quality, _) => "On",
@@ -717,6 +798,8 @@ pub struct PresetsInfo {
     pub max_refresh_hz: u32,
     /// True when FrameForge can change this GPU's driver settings itself.
     pub can_apply: bool,
+    /// Built-in graphics, no separate card (Intel UHD or Iris, AMD Radeon Graphics).
+    pub built_in: bool,
     /// Why not, when it can't. Empty otherwise.
     pub cannot_apply: String,
     pub recommended: String,
@@ -730,7 +813,13 @@ pub struct PresetsInfo {
 /// The preset the scan suggests, and one sentence why.
 pub fn recommend(gpu: &GpuCaps, low_end: bool, display: Option<&DisplayReading>) -> (Preset, String) {
     let hz = display.map(|d| d.max_hz.max(d.current_hz)).unwrap_or(0);
-    if low_end || gpu.integrated {
+    if gpu.integrated || gpu.vendor == Vendor::Other {
+        return (
+            Preset::MaxFps,
+            "Built-in graphics shares power and memory with the CPU, so every frame counts more than extra sharpness.".into(),
+        );
+    }
+    if low_end {
         return (
             Preset::MaxFps,
             "Your PC is on the slower side, so every frame counts more than extra sharpness.".into(),
@@ -760,9 +849,11 @@ pub fn presets_info(r: &Readings, gpu_name: &str, low_end: bool) -> PresetsInfo 
         Vendor::Nvidia | Vendor::Amd if r.gpu_api_found => String::new(),
         Vendor::Nvidia => "FrameForge couldn't reach the NVIDIA driver. Update or reinstall it, then check again.".into(),
         Vendor::Amd => "FrameForge couldn't reach AMD Software. Update or reinstall the AMD driver, then check again.".into(),
-        Vendor::Intel => "FrameForge can't change Intel graphics settings yet. The in-game list still helps.".into(),
-        Vendor::Other => "FrameForge didn't find an NVIDIA or AMD graphics card.".into(),
+        Vendor::Intel if caps.integrated => "Intel's built-in graphics has no driver settings that add fps, so FrameForge doesn't change any. Most of the fps comes from the game settings below and the fixes on the Fixes screen.".into(),
+        Vendor::Intel => "FrameForge can't change Intel Arc settings yet. The game settings below still help.".into(),
+        Vendor::Other => "FrameForge didn't find a graphics card it can set up. The game settings below still help.".into(),
     };
+    let built_in = caps.integrated || caps.vendor == Vendor::Other;
 
     PresetsInfo {
         gpu: if gpu_name.is_empty() { "Unknown".into() } else { gpu_name.into() },
@@ -771,6 +862,7 @@ pub fn presets_info(r: &Readings, gpu_name: &str, low_end: bool) -> PresetsInfo 
         refresh_hz: display.map(|d| d.current_hz).unwrap_or(0),
         max_refresh_hz: display.map(|d| d.max_hz).unwrap_or(0),
         can_apply: cannot_apply.is_empty(),
+        built_in,
         cannot_apply,
         recommended: rec.id().into(),
         reason,
@@ -802,6 +894,7 @@ mod tests {
             current_hz: current,
             max_hz: max,
             primary: true,
+            adapter: String::new(),
         }
     }
 
@@ -949,6 +1042,34 @@ mod tests {
         assert_eq!(recommend(&detect("AMD Radeon(TM) Graphics"), false, None).0, Preset::MaxFps);
         assert_eq!(Preset::from_id("quality"), Some(Preset::Quality));
         assert_eq!(Preset::from_id("nope"), None);
+    }
+
+    #[test]
+    fn built_in_graphics() {
+        let apu = detect("AMD Radeon 780M Graphics");
+        assert!(apu.integrated && apu.afmf && apu.hypr_rx, "700M gets AFMF and HYPR-RX");
+        let big = detect("AMD Radeon(TM) 8060S Graphics");
+        assert!(big.integrated && big.afmf);
+        let old = detect("AMD Radeon 680M");
+        assert!(old.integrated && !old.afmf, "RDNA 2 680M has no AFMF");
+        assert!(!detect("AMD Radeon(TM) Graphics").afmf);
+
+        let intel = detect("Intel(R) Iris(R) Xe Graphics");
+        let p = plan(Preset::MaxFps, &intel, None);
+        assert!(p.changes.is_empty());
+        assert_eq!(p.in_game[0].label, "Resolution");
+        assert!(p.in_game[0].value.contains("XeSS"));
+        assert_eq!(recommend(&intel, false, None).0, Preset::MaxFps);
+
+        let mut r = Readings::blank();
+        r.displays = Ok(vec![screen(60, 60)]);
+        let info = presets_info(&r, "Intel(R) UHD Graphics 620", true);
+        assert!(info.built_in && !info.can_apply);
+        assert!(info.cannot_apply.contains("built-in"));
+        let card = presets_info(&r, "NVIDIA GeForce RTX 3060", false);
+        assert!(!card.built_in);
+        assert!(card.presets[0].in_game.iter().all(|i| i.label != "Resolution"));
+        assert!(!detect("Intel(R) Arc(TM) A770 Graphics").integrated);
     }
 
     #[test]

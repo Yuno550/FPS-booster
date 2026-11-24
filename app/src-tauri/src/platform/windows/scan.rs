@@ -131,6 +131,20 @@ fn temp_bytes() -> Result<Option<u64>, String> {
 }
 
 /// Runs one WMI reading, or passes on the error if WMI didn't open.
+/// Plugged in or on battery, and whether battery saver is on.
+/// None on a PC with no battery, or when Windows doesn't know.
+pub fn power_source() -> Option<frameforge_core::device::PowerSource> {
+    let mut st = super::sys::PowerStatus::default();
+    if unsafe { super::sys::GetSystemPowerStatus(&mut st) } == 0 || st.battery_flag == 128 || st.ac_line_status == 255 {
+        return None;
+    }
+    Some(frameforge_core::device::PowerSource {
+        on_battery: st.ac_line_status == 0,
+        percent: (st.battery_life_percent <= 100).then_some(st.battery_life_percent),
+        saver_on: st.system_status_flag & 1 != 0,
+    })
+}
+
 fn with_wmi<T>(wmi: &Result<WMIConnection, String>, read: impl FnOnce(&WMIConnection) -> Result<T, String>) -> Result<T, String> {
     match wmi {
         Ok(conn) => read(conn),
@@ -159,7 +173,11 @@ pub fn read_all() -> Readings {
     Readings {
         computer_name: std::env::var("COMPUTERNAME").unwrap_or_default(),
         windows_build: windows_build(),
-        is_laptop: wmi.as_ref().map(wmi_reads::is_laptop).unwrap_or(false),
+        device: frameforge_core::device::DeviceReading {
+            chassis_types: wmi.as_ref().map(wmi_reads::chassis_types).unwrap_or_default(),
+            has_battery: wmi.as_ref().map(wmi_reads::has_battery).unwrap_or(false),
+            power: power_source(),
+        },
         is_admin: is_admin(),
         today_days,
         power: power::read(),

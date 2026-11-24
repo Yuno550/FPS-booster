@@ -1,0 +1,28 @@
+name: Idea or new fix
+description: Suggest a new check, fix, preset or screen.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should FrameForge do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does it help?
+      description: Which games or PCs it helps, and by how much if you know.
+  - type: textarea
+    id: source
+    attributes:
+      label: Source
+      description: Every fix and preset in FrameForge links to a source that shows it works (NVIDIA, AMD, Intel, Microsoft, Blur Busters, a benchmark). Please add one if you have it. Fixes without a source can't be merged.
+  - type: dropdown
+    id: undo
+    attributes:
+      label: Can it be undone?
+      options:
+        - Yes, it's a setting that can be put back
+        - No, it can't be undone
+        - Not sure
