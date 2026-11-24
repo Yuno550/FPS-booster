@@ -138,7 +138,9 @@ fn fix_transparency(backup: &mut Backup) -> FixResult {
     Ok(None)
 }
 
-/// Both copies of Settings' "Let apps run in the background" switch.
+/// Both copies of Settings' "Let apps run in the background" switch, the
+/// same two values as the "turn off" file at
+/// https://www.elevenforum.com/t/enable-or-disable-background-apps-in-windows-11.923/
 fn fix_background_apps(backup: &mut Backup) -> FixResult {
     reg::set_with_backup(backup, BACKGROUND_APPS, "GlobalUserDisabled", RegData::Dword(1))?;
     reg::set_with_backup(backup, SEARCH, "BackgroundAppGlobalToggle", RegData::Dword(0))?;
