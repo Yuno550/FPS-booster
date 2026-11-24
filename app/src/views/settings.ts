@@ -49,7 +49,7 @@ export function renderSettings(s: AppState): SafeHtml {
             <div><p class="setting-title">Temperature unit</p><p class="small muted">Used on the dashboard.</p></div>
             <div class="segmented small-seg" role="group" aria-label="Temperature unit">
               ${(['C', 'F'] as const).map((u) => html`
-                <button class="seg ${s.settings.tempUnit === u ? 'is-active' : ''}" aria-pressed="${s.settings.tempUnit === u}"
+                <button class="seg ${s.settings.tempUnit === u ? 'is-active' : ''}" aria-pressed="${String(s.settings.tempUnit === u)}"
                   data-action="setTempUnit" data-arg="${u}" data-key="unit-${u}">°${u}</button>`)}
             </div>
           </li>

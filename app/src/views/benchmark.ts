@@ -35,7 +35,7 @@ export function renderBenchmark(s: AppState): SafeHtml {
       <div class="bench-top">
         <div class="segmented wrap" role="group" aria-label="Pick a game">
           ${s.games.map((g, i) => html`
-            <button class="seg ${i === s.bench.game ? 'is-active' : ''}" aria-pressed="${i === s.bench.game}"
+            <button class="seg ${i === s.bench.game ? 'is-active' : ''}" aria-pressed="${String(i === s.bench.game)}"
               data-action="pickGame" data-arg="${i}" data-key="game-${i}">${g.game}</button>`)}
         </div>
         <button class="btn btn-primary" data-action="runBench" data-key="bench-run" ${s.bench.phase === 'running' ? html`aria-disabled="true"` : ''}>

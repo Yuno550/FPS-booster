@@ -10,7 +10,7 @@ import type { CheckStatus, Risk } from '../types.js';
  */
 export function toggle(opts: { on: boolean; label: string; action: string; arg?: string; key: string; disabled?: boolean }): SafeHtml {
   return html`
-    <button class="switch" role="switch" aria-checked="${opts.on}" aria-label="${opts.label}"
+    <button class="switch" role="switch" aria-checked="${String(opts.on)}" aria-label="${opts.label}"
       data-action="${opts.action}" data-arg="${opts.arg ?? ''}" data-key="${opts.key}"
       ${opts.disabled ? html`disabled` : ''}>
       <span class="switch-thumb"></span>

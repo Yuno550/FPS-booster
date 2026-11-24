@@ -42,7 +42,7 @@ export function renderFixes(s: AppState): SafeHtml {
 
       <div class="segmented" role="group" aria-label="Filter by risk">
         ${filters.map((f) => html`
-          <button class="seg ${s.fixFilter === f ? 'is-active' : ''}" aria-pressed="${s.fixFilter === f}"
+          <button class="seg ${s.fixFilter === f ? 'is-active' : ''}" aria-pressed="${String(s.fixFilter === f)}"
             data-action="setFixFilter" data-arg="${f}" data-key="filter-${f}">
             ${f === 'all' ? 'All' : riskText[f]}
             <span class="seg-count">${f === 'all' ? s.fixes.length : s.fixes.filter((x) => x.risk === f).length}</span>

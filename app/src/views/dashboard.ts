@@ -73,7 +73,7 @@ export function renderDashboard(s: AppState): SafeHtml {
 
       <article class="card gamemode ${s.gameMode ? 'is-on' : ''}" aria-labelledby="gm-title">
         <p class="eyebrow" id="gm-title">One click boost</p>
-        <button class="gm-button" role="switch" aria-checked="${s.gameMode}" aria-describedby="gm-desc"
+        <button class="gm-button" role="switch" aria-checked="${String(s.gameMode)}" aria-describedby="gm-desc"
           data-action="toggleGameMode" data-key="gm">
           <span class="gm-orb">${icon('bolt')}</span>
           <span class="gm-text"><span class="gm-label">Game mode</span><span class="gm-state">${s.gameMode ? 'On' : 'Off'}</span></span>

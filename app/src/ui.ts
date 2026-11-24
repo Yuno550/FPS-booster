@@ -26,6 +26,8 @@ export function esc(value: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+// null, undefined and false print nothing, so ${cond && html`...`} works.
+// For ARIA states write ${String(on)}, because aria-checked="" is not "false".
 function piece(value: unknown): string {
   if (value === null || value === undefined || value === false) return '';
   if (value instanceof SafeHtml) return value.value;

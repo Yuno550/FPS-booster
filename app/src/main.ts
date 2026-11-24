@@ -66,7 +66,7 @@ function shell(s: AppState): SafeHtml {
         </div>
         <div class="topbar-right">
           <span class="chip">${icon('monitor')}${s.pc.name}</span>
-          <button class="chip chip-btn ${s.gameMode ? 'chip-on' : ''}" role="switch" aria-checked="${s.gameMode}"
+          <button class="chip chip-btn ${s.gameMode ? 'chip-on' : ''}" role="switch" aria-checked="${String(s.gameMode)}"
             data-action="toggleGameMode" data-key="top-gm">${icon('bolt')}Game mode ${s.gameMode ? 'on' : 'off'}</button>
         </div>
       </header>
