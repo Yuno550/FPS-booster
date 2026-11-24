@@ -16,7 +16,7 @@ export function renderHistory(s: AppState): SafeHtml {
 
       <article class="card">
         <div class="card-head"><h3>Past scans</h3></div>
-        <table class="table">
+        <div class="table-wrap"><table class="table">
           <thead><tr><th scope="col">When</th><th scope="col">Score</th><th scope="col">Change</th><th scope="col">Fixes applied</th><th scope="col">Note</th></tr></thead>
           <tbody>
             ${rows.map((h, i) => {
@@ -34,7 +34,7 @@ export function renderHistory(s: AppState): SafeHtml {
                 </tr>`;
             })}
           </tbody>
-        </table>
+        </table></div>
       </article>
     </div>`;
 }
