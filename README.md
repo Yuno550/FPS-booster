@@ -6,6 +6,10 @@ Making the best fps booster for your PC.
 
 > **Not tested on Windows yet.** The script was written and syntax-checked on Linux. Run `-ScanOnly` first and read the report before letting it change anything.
 
+## Desktop app (preview)
+
+The `app/` folder holds the desktop app UI (FrameForge, placeholder name). It uses sample data for now. See [app/README.md](app/README.md).
+
 ## What it does
 
 1. **Scan (read-only).** Checks things like your power plan, Game Mode, Xbox Game Bar capture, GPU driver age, startup apps, visual effects and temp files. Prints a score out of 100. Nothing is changed.

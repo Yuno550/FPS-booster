@@ -1,0 +1,45 @@
+// The "store" holds the one copy of the app's data (the state).
+// Views read from it. Actions change it through update(), which then tells
+// everyone listening to draw again. Keeping data in one place makes bugs
+// easier to find than having little copies spread around the page.
+import { initialState } from './mock.js';
+import type { AppState, Settings } from './types.js';
+
+const SETTINGS_KEY = 'frameforge.settings';
+const state: AppState = initialState();
+loadSettings();
+
+const listeners = new Set<() => void>();
+
+export function getState(): AppState {
+  return state;
+}
+
+/** Change the state, then redraw. Example: update(s => { s.gameMode = true }) */
+export function update(change: (s: AppState) => void): void {
+  change(state);
+  listeners.forEach((fn) => fn());
+}
+
+export function subscribe(fn: () => void): void {
+  listeners.add(fn);
+}
+
+// Settings are saved in the WebView's local storage so they survive a restart.
+// Storage can be blocked or full, so every read and write is inside try/catch.
+function loadSettings(): void {
+  try {
+    const saved = localStorage.getItem(SETTINGS_KEY);
+    if (saved) Object.assign(state.settings, JSON.parse(saved) as Partial<Settings>);
+  } catch {
+    /* keep the defaults */
+  }
+}
+
+export function saveSettings(): void {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+  } catch {
+    /* not fatal: settings just won't be remembered */
+  }
+}

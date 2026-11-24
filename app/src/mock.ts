@@ -1,0 +1,154 @@
+// SAMPLE DATA. Nothing here comes from your real PC yet.
+// The checks and fixes copy the ones in fps-booster.ps1, so when we wire the
+// real scan in, the UI already knows how to show them.
+import type { AppState, Check, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
+
+/**
+ * A "seeded" random number generator (mulberry32). Same seed = same numbers
+ * every time, so charts don't jump around between page loads.
+ */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const hoursAgo = (h: number): string => new Date(Date.now() - h * 3600_000).toISOString();
+
+export const sampleChecks: Check[] = [
+  { area: 'Power plan', status: 'warn', detail: 'Balanced is active', penalty: 8, tip: 'Switch to High performance (fix available)' },
+  { area: 'Game Mode', status: 'bad', detail: 'Off', penalty: 10, tip: 'Turn it on so Windows puts your game first (fix available)' },
+  { area: 'Game Bar capture', status: 'warn', detail: 'Capture is enabled', penalty: 4, tip: 'Turn it off if you record with something else (fix available)' },
+  { area: 'GPU scheduling', status: 'good', detail: 'Hardware-accelerated GPU scheduling is on', penalty: 0 },
+  { area: 'GPU driver', status: 'warn', detail: 'NVIDIA GeForce RTX 3060, driver is 7 months old', penalty: 8, tip: 'A newer driver is likely out. Get it from NVIDIA.' },
+  { area: 'RAM size', status: 'good', detail: '16 GB installed', penalty: 0 },
+  { area: 'RAM speed', status: 'warn', detail: 'DDR4 at 2133 MT/s, which is the default speed', penalty: 6, tip: 'If your RAM box says a higher speed, turn on XMP in BIOS' },
+  { area: 'RAM channels', status: 'good', detail: 'Two sticks, dual channel', penalty: 0 },
+  { area: 'Startup apps', status: 'warn', detail: '6 apps start with Windows: Discord, Steam, Spotify, Epic...', penalty: 4, tip: 'Disable the ones you can open yourself (fix available)' },
+  { area: 'Background CPU', status: 'good', detail: 'Quiet. Top: chrome 3%', penalty: 0 },
+  { area: 'Visual effects', status: 'warn', detail: 'Animations and shadows are on', penalty: 3, tip: 'Set to best performance (fix available)' },
+  { area: 'Disk space', status: 'good', detail: '212 GB free of 931 GB (23%)', penalty: 0 },
+  { area: 'Drive type', status: 'good', detail: 'Windows is on an SSD', penalty: 0 },
+  { area: 'Temp files', status: 'info', detail: '1,840 MB of old temp files', penalty: 0, tip: 'Cleanup frees disk space. It does not raise fps by itself.' },
+];
+
+/** Same rule as the script: start at 100 and take off each penalty. */
+export function scoreFrom(checks: Check[]): number {
+  const lost = checks.reduce((sum, c) => sum + c.penalty, 0);
+  return Math.max(0, Math.min(100, 100 - lost));
+}
+
+export const sampleFixes: Fix[] = [
+  { id: 'power', title: 'Switch power plan to High performance', why: 'Keeps your CPU at full speed instead of slowing down mid-game.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 8, selected: true },
+  { id: 'gamemode', title: 'Turn on Game Mode', why: 'Windows gives your game priority and pauses update installs while you play.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
+  { id: 'dvr', title: 'Turn off Xbox Game Bar capture', why: 'Stops background recording. Win+Alt+R recording stops working until you undo.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
+  { id: 'vfx', title: 'Visual effects: best performance', why: 'Turns off window animations and shadows. Sign out and back in to see it.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 3, selected: true },
+  { id: 'transparency', title: 'Turn off transparency effects', why: 'Makes the taskbar and menus solid. Saves a little GPU work.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
+  { id: 'startup', title: 'Choose startup apps to disable (6 found)', why: 'Fewer apps in the background means more CPU and RAM for games. You pick each one.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: false },
+  { id: 'bgapps', title: 'Stop Store apps running in the background', why: 'Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
+  { id: 'temp', title: 'Clean 1,840 MB of old temp files', why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
+  { id: 'driver', title: 'Update your GPU driver', why: 'Your driver is about 7 months old. New drivers often fix stutter in new games.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: true, gain: 8, howTo: 'Download it from your GPU maker (NVIDIA app, AMD Adrenalin or Intel Arc). FrameForge never downloads drivers for you.', selected: false },
+  { id: 'xmp', title: 'Turn on XMP in BIOS', why: 'Your RAM runs at its slow default speed. XMP runs it at the speed on the box.', risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 6, howTo: 'Restart, open BIOS (often the Del or F2 key), find XMP or EXPO, pick Profile 1, save and exit. If the PC won\'t start, clearing CMOS puts it back.', selected: false },
+];
+
+export const sampleGames: GameResult[] = [
+  { game: 'Fortnite', before: { avg: 112, low1: 64 }, after: { avg: 131, low1: 88 } },
+  { game: 'Valorant', before: { avg: 248, low1: 141 }, after: { avg: 281, low1: 176 } },
+  { game: 'Counter-Strike 2', before: { avg: 164, low1: 87 }, after: { avg: 189, low1: 112 } },
+  { game: 'Roblox', before: { avg: 138, low1: 72 }, after: { avg: 160, low1: 101 } },
+  { game: 'Apex Legends', before: { avg: 96, low1: 58 }, after: { avg: 109, low1: 74 } },
+];
+
+function sampleHistory(): HistoryEntry[] {
+  return [
+    { date: hoursAgo(24 * 22), score: 49, fixesApplied: 0, note: 'First scan' },
+    { date: hoursAgo(24 * 18), score: 58, fixesApplied: 2, note: 'Power plan, Game Mode' },
+    { date: hoursAgo(24 * 12), score: 63, fixesApplied: 1, note: 'Game Bar capture' },
+    { date: hoursAgo(24 * 6), score: 61, fixesApplied: 0, note: 'New startup apps found' },
+    { date: hoursAgo(2), score: 57, fixesApplied: 0, note: 'Windows update reset Game Mode' },
+  ];
+}
+
+/**
+ * Frame times in milliseconds for the before/after chart.
+ * 1000 / fps = how long one frame takes. Spikes are stutters.
+ */
+export function frameTimes(result: GameResult, which: 'before' | 'after', count = 120): number[] {
+  const nums = result[which];
+  const rand = seededRandom(result.game.length * 97 + (which === 'after' ? 7 : 3));
+  const base = 1000 / nums.avg;
+  const spike = 1000 / nums.low1;
+  return Array.from({ length: count }, () => {
+    const r = rand();
+    if (r > 0.93) return spike * (0.95 + rand() * 0.35);
+    return base * (0.88 + rand() * 0.24);
+  });
+}
+
+// ---- Live stats (fake sensor readings that wiggle once a second) ----
+
+const LIVE_POINTS = 40;
+const liveRand = seededRandom(42);
+
+function walk(prev: number, min: number, max: number, step: number): number {
+  const next = prev + (liveRand() - 0.5) * step;
+  return Math.max(min, Math.min(max, next));
+}
+
+export function makeLive(): LiveStats {
+  const live: LiveStats = { cpu: [24], gpu: [38], ramUsed: [7.4], ramTotal: 16, cpuTemp: [52], gpuTemp: [57] };
+  for (let i = 1; i < LIVE_POINTS; i++) nextLive(live, false);
+  return live;
+}
+
+/** Adds one new reading to every series and drops the oldest one. */
+export function nextLive(live: LiveStats, gameMode: boolean): void {
+  const push = (arr: number[], value: number) => {
+    arr.push(value);
+    if (arr.length > LIVE_POINTS) arr.shift();
+  };
+  const last = (arr: number[]) => arr[arr.length - 1];
+  // In game mode the sample pretends a game is running: GPU busy, CPU a bit busier.
+  push(live.cpu, walk(last(live.cpu), gameMode ? 35 : 8, gameMode ? 78 : 45, 14));
+  push(live.gpu, walk(last(live.gpu), gameMode ? 80 : 15, gameMode ? 99 : 60, 16));
+  push(live.ramUsed, walk(last(live.ramUsed), gameMode ? 6.2 : 6.8, gameMode ? 10.5 : 9.6, 0.5));
+  push(live.cpuTemp, walk(last(live.cpuTemp), 44, gameMode ? 79 : 66, 3));
+  push(live.gpuTemp, walk(last(live.gpuTemp), 46, gameMode ? 76 : 64, 3));
+}
+
+export function initialState(): AppState {
+  return {
+    route: 'dashboard',
+    gameMode: false,
+    pc: {
+      name: 'DESKTOP-SAMPLE',
+      os: 'Windows 11 Home 24H2',
+      cpu: 'Intel Core i5-12400F',
+      gpu: 'NVIDIA GeForce RTX 3060 12 GB',
+      ram: '16 GB DDR4 (2 × 8 GB)',
+      storage: '1 TB NVMe SSD',
+    },
+    lastScan: { date: hoursAgo(2), score: scoreFrom(sampleChecks) },
+    scan: { phase: 'idle', found: [] },
+    fixes: sampleFixes.map((f) => ({ ...f })),
+    fixFilter: 'all',
+    bench: { phase: 'done', progress: 100, game: 0 },
+    games: sampleGames,
+    history: sampleHistory(),
+    settings: {
+      startWithWindows: false,
+      scanOnLaunch: true,
+      restorePoint: true,
+      gameModePausesApps: true,
+      gameModePowerPlan: true,
+      tempUnit: 'C',
+      reduceMotion: false,
+    },
+    live: makeLive(),
+  };
+}
