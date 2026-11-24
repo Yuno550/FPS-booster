@@ -58,6 +58,15 @@ pub fn open_folder() -> Result<(), String> {
 /// is in your own profile, so any program you run could drop a file there,
 /// and the fps test often runs as administrator.
 pub(super) fn check_signed(exe: &Path) -> Result<(), String> {
+    if fps::signed_by_intel(&signature(exe)?) {
+        Ok(())
+    } else {
+        Err("This PresentMon file isn't signed by Intel, so FrameForge won't start it. Get PresentMon from Intel's GitHub page and put it in the tools folder again.".into())
+    }
+}
+
+/// What Windows says about the file's signature: the status, then the signer.
+pub(super) fn signature(exe: &Path) -> Result<String, String> {
     // The path goes in through a variable, so no file name can change the command.
     const CHECK: &str = "$s = Get-AuthenticodeSignature -LiteralPath $env:FRAMEFORGE_CHECK; \
         $s.Status.ToString(); $s.SignerCertificate.Subject";
@@ -67,11 +76,7 @@ pub(super) fn check_signed(exe: &Path) -> Result<(), String> {
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Windows PowerShell didn't start to check PresentMon: {e}"))?;
-    if fps::signed_by_intel(&String::from_utf8_lossy(&out.stdout)) {
-        Ok(())
-    } else {
-        Err("This PresentMon file isn't signed by Intel, so FrameForge won't start it. Get PresentMon from Intel's GitHub page and put it in the tools folder again.".into())
-    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {

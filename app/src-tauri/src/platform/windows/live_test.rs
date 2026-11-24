@@ -525,6 +525,7 @@ fn live_presentmon_signature_check() {
         return;
     };
     let exe = dir.join(&name);
+    println!("{name} signature: {:?}", super::fps_test::signature(&exe));
     super::fps_test::check_signed(&exe).expect("Intel's own PresentMon passes");
     // A copy with one byte of the program changed must fail.
     let fake = dir.join("PresentMon-0.0.0-x64-changed.exe");
