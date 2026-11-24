@@ -22,7 +22,7 @@ use super::scan::*;
 use super::{apply_now, files, power, presets, registry as reg};
 
 /// The order fixes run in. Anything not on this list is refused.
-const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "vfx", "transparency", "bgapps", "startup", "temp"];
+const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx", "transparency", "bgapps", "startup", "temp"];
 
 /// Runs the chosen fixes. `startup_names` are the startup apps the person
 /// switched on under "Choose startup apps to disable".
@@ -48,6 +48,7 @@ pub fn apply(ids: &[String], startup_names: &[String]) -> Result<ApplyReport, St
             "refresh" => presets::fix_refresh(),
             "gamemode" => fix_game_mode(&mut backup),
             "dvr" => fix_dvr(&mut backup),
+            "windowed" => fix_windowed_games(&mut backup),
             "vfx" => fix_visual_effects(&mut backup),
             "transparency" => fix_transparency(&mut backup),
             "bgapps" => fix_background_apps(&mut backup),
@@ -77,6 +78,7 @@ fn title(id: &str) -> &'static str {
         "refresh" => "Refresh rate",
         "gamemode" => "Game Mode",
         "dvr" => "Game Bar capture",
+        "windowed" => "Windowed games",
         "vfx" => "Visual effects",
         "transparency" => "Transparency",
         "bgapps" => "Background apps",
@@ -112,6 +114,23 @@ fn fix_dvr(backup: &mut Backup) -> FixResult {
     reg::set_with_backup(backup, GAMEDVR, "HistoricalCaptureEnabled", RegData::Dword(0))?;
     reg::set_with_backup(backup, GAMECONFIG, "GameDVR_Enabled", RegData::Dword(0))?;
     Ok(None)
+}
+
+/// Settings > Display > Graphics > "Optimizations for windowed games".
+/// Windows keeps it as one entry in a text value that can hold other
+/// graphics settings (like Auto HDR), so only that entry changes.
+/// https://support.microsoft.com/en-us/topic/3f006843-2c7e-4ed0-9a5e-f9389e535952
+fn fix_windowed_games(backup: &mut Backup) -> FixResult {
+    if windows_build() < 22621 {
+        return Err("this needs Windows 11 version 22H2 or newer".into());
+    }
+    let now = reg::read_text(DIRECTX_USER, DIRECTX_GLOBAL);
+    if parse::windowed_optimizations(now.as_deref()) == Some(true) {
+        return Ok(Some("Optimizations for windowed games were already on.".into()));
+    }
+    let new = parse::with_directx_setting(now.as_deref(), "SwapEffectUpgradeEnable", "1");
+    reg::set_with_backup(backup, DIRECTX_USER, DIRECTX_GLOBAL, RegData::Str(new))?;
+    Ok(Some("Windowed games: restart any game that's open to get the lower input lag.".into()))
 }
 
 fn fix_visual_effects(backup: &mut Backup) -> FixResult {

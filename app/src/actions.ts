@@ -32,7 +32,7 @@ export function fixTitle(applied: number, failed: number): string {
 /** Fixes that should be gone after a fresh check but aren't. Startup apps
  * and temp files can come back on their own, so they're left out. */
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
-  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'vfx', 'transparency', 'bgapps']);
+  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps']);
   return picked
     .filter((f) => settled.has(f.id) && fresh.some((x) => x.id === f.id && !x.infoOnly))
     .map((f) => f.title);

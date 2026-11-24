@@ -274,6 +274,9 @@ pub struct Readings {
     pub taskbar_animations: Option<u32>,
     pub transparency: Option<u32>,
     pub background_apps_disabled: Option<u32>,
+    /// DirectX's saved settings text ("SwapEffectUpgradeEnable=1;..."),
+    /// for "Optimizations for windowed games".
+    pub directx_settings: Option<String>,
 
     /// Screens and their refresh rates.
     pub displays: Result<Vec<DisplayReading>, String>,
@@ -316,6 +319,7 @@ impl Readings {
             taskbar_animations: None,
             transparency: None,
             background_apps_disabled: None,
+            directx_settings: None,
             displays: Err("not read".into()),
             memory_integrity: None,
             network: NetworkKind::Unknown,

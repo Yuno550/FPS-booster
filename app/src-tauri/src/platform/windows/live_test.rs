@@ -58,6 +58,7 @@ fn watched() -> Vec<(&'static str, &'static str)> {
         (PERSONALIZE, "EnableTransparency"),
         (BACKGROUND_APPS, "GlobalUserDisabled"),
         (SEARCH, "BackgroundAppGlobalToggle"),
+        (DIRECTX_USER, DIRECTX_GLOBAL),
         (APPROVED_RUN, TEST_APP),
     ]
 }
@@ -120,12 +121,18 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     let animations_runner = apply_now::animations_on();
     reg::restore(WINDOW_METRICS, "MinAnimate", &RegData::Str("1".into())).expect("animations on in the registry");
     apply_now::set_animations(true);
+    // DirectX settings with another entry already in them, so the test sees
+    // the windowed games fix keep it.
+    let directx_runner = reg::read(DIRECTX_USER, DIRECTX_GLOBAL);
+    reg::restore(DIRECTX_USER, DIRECTX_GLOBAL, &RegData::Str("VRROptimizeEnable=0;".into())).expect("seed DirectX settings");
+    let has_windowed = windows_build() >= 22621;
+    println!("windows build {}, windowed games fix offered: {has_windowed}", windows_build());
     let before = snapshot();
     // What Windows itself says about window animations, not the registry.
     let animations_before = apply_now::animations_on();
     println!("window animations before: {animations_before:?}");
 
-    let ids: Vec<String> = ["power", "refresh", "gamemode", "dvr", "vfx", "transparency", "bgapps", "startup", "temp", "xmp", "bios"]
+    let ids: Vec<String> = ["power", "refresh", "gamemode", "dvr", "windowed", "vfx", "transparency", "bgapps", "startup", "temp", "xmp", "bios"]
         .iter()
         .map(|s| s.to_string())
         .collect();
@@ -134,6 +141,16 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
 
     for want in ["Power plan", "Game Mode", "Game Bar capture", "Visual effects", "Transparency", "Background apps", "Startup apps", "Temp files"] {
         assert!(report.applied.iter().any(|a| a == want), "{want} should be applied");
+    }
+    if has_windowed {
+        assert!(report.applied.iter().any(|a| a == "Windowed games"), "Windowed games should be applied");
+        assert_eq!(
+            reg::read_text(DIRECTX_USER, DIRECTX_GLOBAL).as_deref(),
+            Some("VRROptimizeEnable=0;SwapEffectUpgradeEnable=1;"),
+            "windowed games on, the other DirectX setting kept"
+        );
+    } else {
+        assert!(report.problems.iter().any(|p| p.starts_with("Windowed games:")), "refused before 22H2");
     }
     assert!(report.problems.iter().any(|p| p.contains("\"xmp\"") && p.contains("yourself")), "XMP is never applied");
     assert!(report.problems.iter().any(|p| p.contains("\"bios\"")), "unknown ids are refused");
@@ -169,7 +186,7 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
         println!("  after: {:?} {}: {}", c.status, c.area, c.detail);
     }
     assert!(after.checks.iter().any(|c| c.area.contains("Power") && c.status == Status::Good), "power check is good now");
-    for area in ["Power plan", "Game Mode", "Game Bar capture", "Visual effects", "Transparency"] {
+    for area in ["Power plan", "Game Mode", "Game Bar capture", "Windowed games", "Visual effects", "Transparency"] {
         if let Some(c) = after.checks.iter().find(|c| c.area == area) {
             assert!(
                 c.status == Status::Good || c.status == Status::Info,
@@ -205,6 +222,10 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     }
     if let Some(on) = animations_runner {
         apply_now::set_animations(on);
+    }
+    match directx_runner {
+        Some(v) => reg::restore(DIRECTX_USER, DIRECTX_GLOBAL, &v).expect("put DirectX settings back"),
+        None => reg::delete(DIRECTX_USER, DIRECTX_GLOBAL).expect("remove DirectX settings"),
     }
     reg::delete(RUN, TEST_APP).expect("remove test startup app");
     power::set_active(&plan(&plan_before)).expect("put the runner's plan back");

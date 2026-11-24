@@ -24,6 +24,10 @@ pub const PERSONALIZE: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\
 pub const BACKGROUND_APPS: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications";
 /// The Settings app's own "Let apps run in the background" switch keeps a
 /// second copy here, so both are set together.
+/// DirectX's own settings, where Settings > Graphics keeps "Optimizations
+/// for windowed games".
+pub const DIRECTX_USER: &str = r"HKCU:\Software\Microsoft\DirectX\UserGpuPreferences";
+pub const DIRECTX_GLOBAL: &str = "DirectXUserGlobalSettings";
 pub const SEARCH: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Search";
 /// Memory Integrity's on/off switch. Only read, never written.
 pub const MEMORY_INTEGRITY: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
@@ -41,7 +45,7 @@ pub fn is_admin() -> bool {
     unsafe { IsUserAnAdmin() != 0 }
 }
 
-fn windows_build() -> u32 {
+pub fn windows_build() -> u32 {
     reg::read_text(r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber")
         .and_then(|b| b.trim().parse().ok())
         .unwrap_or(0)
@@ -203,6 +207,7 @@ pub fn read_all() -> Readings {
         taskbar_animations: reg::read_u32(EXPLORER_ADVANCED, "TaskbarAnimations"),
         transparency: reg::read_u32(PERSONALIZE, "EnableTransparency"),
         background_apps_disabled: reg::read_u32(BACKGROUND_APPS, "GlobalUserDisabled"),
+        directx_settings: reg::read_text(DIRECTX_USER, DIRECTX_GLOBAL),
         displays: display::read(),
         memory_integrity: reg::read_u32(MEMORY_INTEGRITY, "Enabled"),
         network: wmi_reads::network(),
