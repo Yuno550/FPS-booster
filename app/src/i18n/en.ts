@@ -44,7 +44,7 @@ export const en = {
   'settings.safety.note': 'FrameForge never touches BIOS, Windows Defender, Windows Update or services, and never downloads anything.',
   'settings.gameMode': 'Game mode',
   'settings.calmApps': 'Calm background apps',
-  'settings.calmApps.sub': 'Browsers, launchers and cloud sync run in Windows efficiency mode, so the game gets the CPU first. Chat, voice and music apps are left alone. Back to normal when Game mode is off.',
+  'settings.calmApps.sub': 'Launchers and cloud sync run in Windows efficiency mode, so the game gets the CPU first. Browsers too when a game profile turns Game mode on, since then the game isn\'t in a browser. Chat, voice and music apps are left alone. Back to normal when Game mode is off.',
   'settings.powerPlan': 'Use the fastest power plan',
   'settings.powerPlan.sub': 'Switches back when Game mode is off.',
   'settings.display': 'Display',

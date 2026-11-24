@@ -417,6 +417,39 @@ fn live_calm_background_apps_and_put_them_back() {
     assert_eq!(calm::stop().expect("closed app"), 0);
     assert!(!calm::is_on());
 
+    // Its id taken by another program later: that one is never touched.
+    let (_reuse, other) = ping(30);
+    let fake = |pid: u32, started: u64, exe: &str| frameforge_core::calm::CalmedProcess {
+        pid,
+        started,
+        exe: exe.into(),
+        priority: sys::NORMAL_PRIORITY_CLASS,
+        memory_priority: 5,
+        throttle: Some((0, 0)),
+    };
+    assert_eq!(calm::out_of_reach(&fake(other, 1, "ping.exe")), Some(false), "a reused id reads as gone");
+
+    // Running but out of reach (a protected Windows program here, like an
+    // app run as administrator when FrameForge isn't): kept for next time,
+    // never dropped as if it had closed.
+    let mut csrss = None;
+    super::processes::each(|name, pid| {
+        if name.eq_ignore_ascii_case("csrss.exe") {
+            csrss = Some(pid);
+        }
+        csrss.is_some()
+    });
+    let csrss = csrss.expect("csrss.exe runs on every Windows");
+    let started = calm::started_of(csrss).unwrap_or(1);
+    let locked = fake(csrss, started, "csrss.exe");
+    assert_eq!(calm::out_of_reach(&locked), Some(true), "csrss is running but can't be changed");
+    files::save_calm(&frameforge_core::calm::CalmState { processes: vec![locked] }).unwrap();
+    let e = calm::stop().expect_err("can't put it back");
+    assert!(e.contains("csrss.exe") && e.contains("administrator"), "{e}");
+    assert!(calm::is_on(), "kept in calm.json for another try");
+    files::clear_calm().unwrap();
+    assert!(!calm::is_on());
+
     // Through Game mode, with the power plan left alone.
     let plan_before = active_guid();
     let (_child, pid) = ping(30);

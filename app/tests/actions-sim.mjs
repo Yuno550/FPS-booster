@@ -44,8 +44,9 @@ globalThis.__TAURI__ = {
           if (win.partly) return { applied: ['Power plan'], problems: ["Game Bar capture: Windows didn't keep the new value for HKCU:\\System\\GameConfigStore\\GameDVR_Enabled"], notes: [] };
           return { applied: ['Power plan', 'Game Mode'], problems: [], notes: ['Restart or sign out so every change kicks in.'] };
         case 'undo_all':
-          if (win.score === 60) return { restored: 0, left: [], nothingToUndo: true };
-          win.score = 60; return { restored: 15, left: [], nothingToUndo: false };
+          if (win.score === 60 && !win.gameMode) return { restored: 0, left: [], nothingToUndo: true };
+          win.score = 60; win.gameMode = false; return { restored: 15, left: [], nothingToUndo: false };
+        case 'game_mode_is_on': return win.gameMode;
         case 'set_game_mode': win.gameMode = args.on; win.gameModeArgs.push(args); return { on: args.on, note: args.on ? 'Using High performance while you play.' : 'Back to Balanced.' };
         default: throw new Error(`unexpected ${cmd}`);
       }
@@ -96,13 +97,25 @@ assert.equal(getState().lastScan.score, 80);
 // 4. Undo all puts it back and checks again.
 actions.undoAll('');
 await settle();
-assert.deepEqual(calls(), ['undo_all', 'run_scan']);
+assert.deepEqual(calls(), ['undo_all', 'game_mode_is_on', 'run_scan']);
 assert.equal(getState().notice.title, 'Everything is back how it was');
 assert.equal(getState().lastScan.score, 60);
 actions.undoAll('');
 await settle();
 assert.deepEqual(calls(), ['undo_all'], 'nothing to undo: no extra check');
 assert.equal(getState().notice.title, 'Nothing to undo');
+
+// 4b. Undo all while Game mode is on turns it off on Home too.
+actions.toggleGameMode('');
+await settle();
+assert.equal(getState().gameMode, true);
+assert.ok(getState().gameModeNote);
+calls(); win.gameModeArgs.splice(0);
+actions.undoAll('');
+await settle();
+assert.deepEqual(calls(), ['undo_all', 'game_mode_is_on', 'run_scan']);
+assert.equal(getState().gameMode, false, 'Home shows Game mode off after Undo');
+assert.equal(getState().gameModeNote, '', 'the old note is gone');
 
 // 5. Game mode on and off.
 actions.toggleGameMode('');

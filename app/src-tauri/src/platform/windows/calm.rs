@@ -22,10 +22,10 @@ pub struct Calmed {
 }
 
 /// Calms every program on the calm list, except `game` (a game profile's
-/// program) and whatever owns the window in front (the game being played,
-/// even when it's a browser game).
+/// program) and every program named like the one in front. From the Home
+/// switch (no `game`), browsers are left alone too, in case the game is in one.
 pub fn start(game: Option<&str>) -> Result<Calmed, String> {
-    start_with(calm::is_calm_app, game)
+    start_with(|name| calm::should_calm(name, game), game)
 }
 
 /// `pick` chooses the programs by file name. The live test uses its own.
@@ -33,14 +33,24 @@ pub(super) fn start_with(pick: impl Fn(&str) -> bool, game: Option<&str>) -> Res
     let mut state = files::load_calm()?;
     let front = foreground_pid();
     let own = std::process::id();
-    let mut targets: Vec<u32> = Vec::new();
+    let mut all: Vec<(String, u32)> = Vec::new();
     processes::each(|name, pid| {
-        let skip = pid == own || Some(pid) == front || game.is_some_and(|g| g.eq_ignore_ascii_case(&name));
-        if !skip && pick(&name) {
-            targets.push(pid);
-        }
+        all.push((name, pid));
         false
     });
+    // A browser or launcher runs as many processes with one name: skip them
+    // all when one of them owns the window in front.
+    let front_name = all.iter().find(|(_, pid)| Some(*pid) == front).map(|(n, _)| n.clone());
+    let targets: Vec<u32> = all
+        .iter()
+        .filter(|(name, pid)| {
+            let skip = *pid == own
+                || front_name.as_ref().is_some_and(|f| f.eq_ignore_ascii_case(name))
+                || game.is_some_and(|g| g.eq_ignore_ascii_case(name));
+            !skip && pick(name)
+        })
+        .map(|(_, pid)| *pid)
+        .collect();
 
     // Read and save every original first, then change.
     let mut fresh: Vec<CalmedProcess> = Vec::new();
@@ -114,16 +124,15 @@ pub fn stop() -> Result<usize, String> {
     let mut left: Vec<CalmedProcess> = Vec::new();
     let mut problems: Vec<String> = Vec::new();
     for p in &state.processes {
-        match Handle::same(p) {
+        match find(p) {
             // Closed since: nothing of it is left to put back.
-            None => {}
-            Some(h) => {
-                if h.put_back(p) {
-                    restored += 1;
-                } else {
-                    problems.push(p.exe.clone());
-                    left.push(p.clone());
-                }
+            Found::Gone => {}
+            Found::Same(h) if h.put_back(p) => restored += 1,
+            // Couldn't change it back, or couldn't even open it (it may run as
+            // administrator while FrameForge doesn't): keep it for next time.
+            Found::Same(_) | Found::Unknown => {
+                problems.push(p.exe.clone());
+                left.push(p.clone());
             }
         }
     }
@@ -132,7 +141,10 @@ pub fn stop() -> Result<usize, String> {
         Ok(restored)
     } else {
         files::save_calm(&CalmState { processes: left })?;
-        Err(format!("couldn't put these background apps back to normal: {}. Close and reopen them to reset them.", problems.join(", ")))
+        Err(format!(
+            "couldn't put these background apps back to normal: {}. Open FrameForge as administrator and try again, or close and reopen them to reset them.",
+            problems.join(", ")
+        ))
     }
 }
 
@@ -166,6 +178,56 @@ pub fn is_on() -> bool {
     files::calm_saved()
 }
 
+/// Whether a saved program is still running, as far as Windows will say.
+enum Found {
+    Same(Handle),
+    /// Closed, or its id now belongs to another program.
+    Gone,
+    /// Still there (or Windows won't say), but FrameForge can't open it.
+    Unknown,
+}
+
+fn find(p: &CalmedProcess) -> Found {
+    if let Some(h) = Handle::open(p.pid) {
+        return match h.started() {
+            Some(t) if t == p.started => Found::Same(h),
+            Some(_) => Found::Gone,
+            None => Found::Unknown,
+        };
+    }
+    // Full rights refused. A look-only handle still tells its start time.
+    if let Some(t) = Handle::open_limited(p.pid).and_then(|h| h.started()) {
+        return if t == p.started { Found::Unknown } else { Found::Gone };
+    }
+    let mut running = false;
+    processes::each(|_, pid| {
+        running = pid == p.pid;
+        running
+    });
+    if running {
+        Found::Unknown
+    } else {
+        Found::Gone
+    }
+}
+
+/// For the live test: when a program started, read with look-only rights.
+#[cfg(test)]
+pub(super) fn started_of(pid: u32) -> Option<u64> {
+    Handle::open_limited(pid)?.started()
+}
+
+/// For the live test: whether `find` can tell this program is there but
+/// out of reach (true), gone (false) or open (None).
+#[cfg(test)]
+pub(super) fn out_of_reach(p: &CalmedProcess) -> Option<bool> {
+    match find(p) {
+        Found::Same(_) => None,
+        Found::Unknown => Some(true),
+        Found::Gone => Some(false),
+    }
+}
+
 fn foreground_pid() -> Option<u32> {
     // Safety: plain calls; a null window just gives no id.
     let hwnd = unsafe { sys::GetForegroundWindow() };
@@ -197,10 +259,18 @@ impl Handle {
         (!h.is_null()).then_some(Handle(h))
     }
 
+    fn open_limited(pid: u32) -> Option<Handle> {
+        // Safety: a handle (or null) that Drop closes.
+        let h = unsafe { sys::OpenProcess(sys::PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        (!h.is_null()).then_some(Handle(h))
+    }
+
     /// The program saved in `p`, only if it is still that same program.
     fn same(p: &CalmedProcess) -> Option<Handle> {
-        let h = Handle::open(p.pid)?;
-        (h.started() == Some(p.started)).then_some(h)
+        match find(p) {
+            Found::Same(h) => Some(h),
+            _ => None,
+        }
     }
 
     fn started(&self) -> Option<u64> {
