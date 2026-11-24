@@ -1,0 +1,220 @@
+//! The backup for GPU presets and the screen refresh rate.
+//!
+//! It lives in its own file, %LOCALAPPDATA%\FpsBooster\gpu-backup.json, next
+//! to the script's backup.json. The PowerShell script doesn't know about
+//! driver settings, so mixing them into its file could confuse it.
+//!
+//! Same rule as backup.json: the FIRST original is kept. Apply Max FPS, then
+//! Balanced, then Undo, and you get the values from before FrameForge, not the
+//! Max FPS ones.
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+use crate::gpu::{nv, AmdSetting, Change};
+
+/// One NVIDIA setting as it was before FrameForge changed it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct NvSaved {
+    pub id: u32,
+    /// False when the base profile didn't hold this setting at all. Undo then
+    /// deletes it again instead of writing a value.
+    pub existed: bool,
+    pub value: u32,
+}
+
+/// One AMD setting on one GPU.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct AmdSaved {
+    /// ADLX's id for the GPU, so a PC with two AMD GPUs restores the right one.
+    pub gpu: String,
+    pub setting: AmdSetting,
+    pub on: bool,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub value: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct DisplaySaved {
+    pub device: String,
+    pub hz: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct GpuBackup {
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tool: String,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub saved: String,
+    /// The preset applied last ("maxfps", "balanced", "quality").
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub preset: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub nvidia: Vec<NvSaved>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub amd: Vec<AmdSaved>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub display: Vec<DisplaySaved>,
+}
+
+/// One step of Undo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Restore {
+    Nvidia(NvSaved),
+    Amd(AmdSaved),
+    Display(DisplaySaved),
+}
+
+impl Restore {
+    /// Plain words for "couldn't restore X".
+    pub fn describe(&self) -> String {
+        match self {
+            Restore::Nvidia(s) => format!("NVIDIA {}", nv::name(s.id)),
+            Restore::Amd(s) => s.setting.name().to_string(),
+            Restore::Display(d) => format!("Refresh rate of {} ({} Hz)", d.device, d.hz),
+        }
+    }
+}
+
+impl GpuBackup {
+    pub fn new() -> GpuBackup {
+        GpuBackup::default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.nvidia.is_empty() && self.amd.is_empty() && self.display.is_empty()
+    }
+
+    /// Saves the original, unless we already have one. True when it was new.
+    pub fn record_nvidia(&mut self, id: u32, existed: bool, value: u32) -> bool {
+        if self.nvidia.iter().any(|s| s.id == id) {
+            return false;
+        }
+        self.nvidia.push(NvSaved { id, existed, value });
+        true
+    }
+
+    pub fn record_amd(&mut self, gpu: &str, setting: AmdSetting, on: bool, value: Option<i32>) -> bool {
+        if self.amd.iter().any(|s| s.gpu == gpu && s.setting == setting) {
+            return false;
+        }
+        self.amd.push(AmdSaved {
+            gpu: gpu.into(),
+            setting,
+            on,
+            value,
+        });
+        true
+    }
+
+    pub fn record_display(&mut self, device: &str, hz: u32) -> bool {
+        if self.display.iter().any(|d| d.device == device) {
+            return false;
+        }
+        self.display.push(DisplaySaved { device: device.into(), hz });
+        true
+    }
+
+    /// Everything Undo should put back, driver settings first, screen last.
+    pub fn restore_steps(&self) -> Vec<Restore> {
+        let mut steps: Vec<Restore> = self.nvidia.iter().cloned().map(Restore::Nvidia).collect();
+        steps.extend(self.amd.iter().cloned().map(Restore::Amd));
+        steps.extend(self.display.iter().cloned().map(Restore::Display));
+        steps
+    }
+
+    /// Driver settings the last preset changed that the next one won't.
+    /// They go back to their originals first, so switching from Max FPS to
+    /// Balanced doesn't leave Max FPS's power setting behind.
+    /// The refresh rate is never "stale": the top rate is right for every preset.
+    pub fn stale(&self, next: &[Change]) -> Vec<Restore> {
+        let mut steps = Vec::new();
+        for s in &self.nvidia {
+            let kept = next.iter().any(|c| matches!(c, Change::Nvidia { id, .. } if *id == s.id));
+            if !kept {
+                steps.push(Restore::Nvidia(s.clone()));
+            }
+        }
+        for s in &self.amd {
+            let kept = next.iter().any(|c| matches!(c, Change::Amd { setting, .. } if *setting == s.setting));
+            if !kept {
+                steps.push(Restore::Amd(s.clone()));
+            }
+        }
+        steps
+    }
+
+    /// Drops one entry after it was put back.
+    pub fn forget(&mut self, step: &Restore) {
+        match step {
+            Restore::Nvidia(s) => self.nvidia.retain(|x| x.id != s.id),
+            Restore::Amd(s) => self.amd.retain(|x| !(x.gpu == s.gpu && x.setting == s.setting)),
+            Restore::Display(d) => self.display.retain(|x| x.device != d.device),
+        }
+        if self.nvidia.is_empty() && self.amd.is_empty() {
+            self.preset = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gpu::{detect, plan, Preset};
+
+    #[test]
+    fn keeps_first_original() {
+        let mut b = GpuBackup::new();
+        assert!(b.record_nvidia(nv::VSYNC, true, nv::VSYNC_APP));
+        assert!(!b.record_nvidia(nv::VSYNC, true, nv::VSYNC_OFF));
+        assert_eq!(b.nvidia[0].value, nv::VSYNC_APP);
+        assert!(b.record_amd("1", AmdSetting::AntiLag, false, None));
+        assert!(b.record_amd("2", AmdSetting::AntiLag, true, None), "second GPU is its own entry");
+        assert!(!b.record_amd("1", AmdSetting::AntiLag, true, None));
+        assert!(b.record_display("\\\\.\\DISPLAY1", 60));
+        assert!(!b.record_display("\\\\.\\DISPLAY1", 144));
+        assert_eq!(b.restore_steps().len(), 4);
+    }
+
+    #[test]
+    fn switching_presets_restores_what_the_new_one_skips() {
+        let gpu = detect("NVIDIA GeForce RTX 3070");
+        let mut b = GpuBackup::new();
+        // Max FPS changed power, low latency, textures, vsync, cap, refresh.
+        for c in plan(Preset::MaxFps, &gpu, None).changes {
+            if let Change::Nvidia { id, .. } = c {
+                b.record_nvidia(id, false, 0);
+            }
+        }
+        b.record_display("\\\\.\\DISPLAY1", 60);
+        let quality = plan(Preset::Quality, &gpu, None).changes;
+        let stale: Vec<u32> = b
+            .stale(&quality)
+            .iter()
+            .map(|s| match s {
+                Restore::Nvidia(n) => n.id,
+                _ => panic!("display is never stale"),
+            })
+            .collect();
+        assert!(stale.contains(&nv::POWER_MODE));
+        assert!(stale.contains(&nv::FRAME_CAP), "Quality has no cap without a refresh rate");
+        assert!(!stale.contains(&nv::VSYNC));
+    }
+
+    #[test]
+    fn forget_clears_preset_when_drivers_are_back() {
+        let mut b = GpuBackup::new();
+        b.preset = Some("balanced".into());
+        b.record_nvidia(nv::VSYNC, true, 1);
+        b.record_display("D1", 60);
+        b.forget(&Restore::Nvidia(b.nvidia[0].clone()));
+        assert_eq!(b.preset, None);
+        assert!(!b.is_empty(), "the screen entry is still there");
+        b.forget(&Restore::Display(b.display[0].clone()));
+        assert!(b.is_empty());
+    }
+}

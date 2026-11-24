@@ -1,0 +1,456 @@
+// Everything a click can do. main.ts finds the button's data-action and
+// calls the function with the same name here.
+//
+// Most actions have two paths:
+//   real   = inside the Windows app. Calls the Rust side through backend.ts.
+//   sample = the browser preview. Plays pretend with sample data.
+import { backend, connect, errorText } from './backend.js';
+import { initialState, sampleChecks, scoreFrom } from './mock.js';
+import { samplePcs } from './samplePcs.js';
+import { buildReport } from './report.js';
+import { normalizeExe } from './profiles.js';
+import { languages } from './i18n/index.js';
+import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
+import type { Route, Settings } from './types.js';
+
+const routes: Route[] = ['home', 'fixes', 'presets', 'results', 'settings'];
+let scanTimer: number | undefined;
+let benchTimer: number | undefined;
+
+/**
+ * Real scan. `note` and `fixesApplied` go into the score history.
+ * Returns the new score, or null if the check failed.
+ */
+async function realScan(note: string, fixesApplied = 0): Promise<number | null> {
+  if (getState().scan.phase === 'running') return null;
+  const previous = getState().scan;
+  update((s) => { s.scan = { phase: 'running', found: [] }; });
+  try {
+    const report = await backend.scan();
+    const date = new Date().toISOString();
+    update((s) => {
+      s.scan = { phase: 'done', found: report.checks };
+      s.fixes = report.fixes;
+      s.pc = report.pc;
+      s.isAdmin = report.isAdmin;
+      s.presets = report.presets;
+      if (!report.presets.presets.some((p) => p.id === s.openPreset)) s.openPreset = '';
+      s.lastScan = { date, score: report.score };
+      s.history.push({ date, score: report.score, fixesApplied, note });
+    });
+    saveHistory();
+    return report.score;
+  } catch (e) {
+    // Put the last results back, so a failed check doesn't look like "all clear".
+    update((s) => {
+      s.scan = previous.phase === 'running' ? { phase: 'idle', found: [] } : previous;
+      s.notice = { tone: 'bad', title: "The check didn't finish", lines: [errorText(e)] };
+    });
+    return null;
+  }
+}
+
+/** The checks of the sample PC on show in the preview. */
+function sampleChecksNow(): typeof sampleChecks {
+  return samplePcs[getState().samplePc]?.checks ?? sampleChecks;
+}
+
+function sampleScan(): void {
+  // Sample: we "find" one check every 300 ms so you can see the animation.
+  window.clearInterval(scanTimer);
+  const checks = sampleChecksNow();
+  update((s) => { s.scan = { phase: 'running', found: [] }; });
+  scanTimer = window.setInterval(() => {
+    update((s) => {
+      s.scan.found.push({ ...checks[s.scan.found.length] });
+      if (s.scan.found.length >= checks.length) {
+        window.clearInterval(scanTimer);
+        s.scan.phase = 'done';
+        const score = scoreFrom(s.scan.found);
+        const date = new Date().toISOString();
+        s.lastScan = { date, score };
+        s.history.push({ date, score, fixesApplied: 0, note: 'Scan from this session' });
+      }
+    });
+  }, 300);
+}
+
+export const actions: Record<string, (arg: string) => void> = {
+  go(arg) {
+    // Only accept routes we know, so a bad value can't break the page.
+    if (routes.includes(arg as Route)) update((s) => { s.route = arg as Route; });
+  },
+
+  /** Copies the scan as text for a bug report. */
+  copyReport() {
+    const s0 = getState();
+    if (s0.scan.found.length === 0) return;
+    const text = buildReport(s0);
+    const done = (): void => update((s) => {
+      s.reportText = '';
+      s.notice = { tone: 'good', title: 'Report copied', lines: ['Paste it into the bug form on GitHub.'] };
+    });
+    const failed = (): void => update((s) => { s.reportText = text; });
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, failed);
+    else failed();
+  },
+
+  /** Game profiles: adds the game typed in the box, with the picked preset. */
+  addProfile() {
+    const s0 = getState();
+    const exe = normalizeExe(s0.drafts.profileExe);
+    if (!exe) {
+      update((s) => { s.notice = { tone: 'bad', title: 'That needs to be a program name', lines: ['Type the game\'s .exe file name, like cs2.exe. Task Manager shows it: right-click the game > Open file location.'] }; });
+      return;
+    }
+    // Settings keep 30 profiles at most, so a 31st would vanish on restart.
+    if (s0.settings.profiles.length >= 30 && !s0.settings.profiles.some((p) => p.exe === exe)) {
+      update((s) => { s.notice = { tone: 'bad', title: 'That makes too many game profiles', lines: ['FrameForge keeps up to 30. Remove one you no longer play, then add this one.'] }; });
+      return;
+    }
+    update((s) => {
+      s.settings.profiles = [...s.settings.profiles.filter((p) => p.exe !== exe), { exe, preset: s.drafts.profilePreset, gameMode: false }];
+      s.drafts.profileExe = '';
+    });
+    saveSettings();
+  },
+
+  openGuide(exe) {
+    update((s) => { s.openGuide = s.openGuide === exe ? '' : exe; });
+  },
+
+  removeProfile(exe) {
+    update((s) => { s.settings.profiles = s.settings.profiles.filter((p) => p.exe !== exe); });
+    saveSettings();
+  },
+
+  toggleProfileGameMode(exe) {
+    update((s) => {
+      const p = s.settings.profiles.find((x) => x.exe === exe);
+      if (p) p.gameMode = !p.gameMode;
+    });
+    saveSettings();
+  },
+
+  setProfilePreset(arg) {
+    if (['maxfps', 'balanced', 'quality'].includes(arg)) update((s) => { s.drafts.profilePreset = arg; });
+  },
+
+  /** Real fps test: is PresentMon in the tools folder? */
+  checkPresentMon() {
+    if (!getState().real) return;
+    backend
+      .presentMonStatus()
+      .then((p) => update((s) => { s.presentMon = p; }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Couldn't look for PresentMon", lines: [errorText(e)] }; }));
+  },
+
+  openToolsFolder() {
+    if (!getState().real) return;
+    backend.openToolsFolder().catch((e) => update((s) => { s.notice = { tone: 'bad', title: "The folder didn't open", lines: [errorText(e)] }; }));
+  },
+
+  setFpsSeconds(arg) {
+    const n = Number(arg);
+    if ([30, 60, 120].includes(n)) update((s) => { s.drafts.fpsSeconds = n; });
+  },
+
+  runFpsTest() {
+    const s0 = getState();
+    if (!s0.real || s0.fpsTest === 'running') return;
+    const game = normalizeExe(s0.drafts.fpsGame);
+    if (!game) {
+      update((s) => { s.notice = { tone: 'bad', title: 'Which game?', lines: ["Type the game's .exe file name, like cs2.exe."] }; });
+      return;
+    }
+    update((s) => { s.fpsTest = 'running'; s.notice = null; });
+    backend
+      .fpsTest(game, s0.drafts.fpsSeconds)
+      .then((r) => {
+        update((s) => {
+          s.fpsRuns = [...s.fpsRuns, { ...r, date: new Date().toISOString() }];
+          s.notice = { tone: 'good', title: `${r.game}: ${Math.round(r.avgFps)} fps average`, lines: [`Worst 1%: ${Math.round(r.low1Fps)} fps, from ${r.frames} frames.`] };
+        });
+        saveFpsRuns();
+      })
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "The fps test didn't finish", lines: [errorText(e)] }; }))
+      .finally(() => update((s) => { s.fpsTest = 'idle'; }));
+  },
+
+  /** Browser preview only: shows what the scan says on another kind of PC. */
+  previewPc(arg) {
+    const s0 = getState();
+    if (s0.real || s0.busy || s0.scan.phase === 'running') return;
+    const base = initialState();
+    const pc = samplePcs[arg];
+    if (arg !== 'desktop' && !pc) return;
+    update((s) => {
+      s.samplePc = arg;
+      s.openPreset = '';
+      s.notice = null;
+      if (pc) {
+        s.scan = { phase: 'done', found: pc.checks.map((c) => ({ ...c })) };
+        s.fixes = pc.fixes.map((f) => ({ ...f }));
+        s.presets = structuredClone(pc.presets);
+        s.pc = { ...base.pc, name: 'LAPTOP-SAMPLE', kind: pc.kind, cpu: pc.cpu, gpu: pc.gpu, ram: pc.ram, storage: '512 GB NVMe SSD' };
+      } else {
+        s.scan = base.scan;
+        s.fixes = base.fixes;
+        s.presets = base.presets;
+        s.pc = base.pc;
+      }
+      s.lastScan = { date: new Date().toISOString(), score: scoreFrom(s.scan.found) };
+    });
+  },
+
+  /** Closes the first-run welcome. "scan" also starts the first check. */
+  dismissWelcome(arg) {
+    update((s) => { s.welcome = false; s.route = 'home'; });
+    saveWelcomed();
+    if (arg === 'scan') actions.startScan('');
+  },
+
+  dismissNotice() {
+    update((s) => { s.notice = null; });
+  },
+
+  toggleGameMode() {
+    const s0 = getState();
+    if (!s0.real) {
+      update((s) => { s.gameMode = !s.gameMode; });
+      return;
+    }
+    if (s0.busy) return;
+    const turnOn = !s0.gameMode;
+    if (turnOn && !s0.settings.gameModePowerPlan) {
+      // Nothing to switch: the one thing Game mode does is turned off in Settings.
+      update((s) => { s.gameMode = true; s.gameModeNote = 'On. Power plan switching is off in Settings, so nothing changed.'; });
+      return;
+    }
+    update((s) => { s.busy = 'gameMode'; });
+    backend
+      .gameMode(turnOn)
+      .then((r) => update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Game mode didn't switch", lines: [errorText(e)] }; }))
+      .finally(() => update((s) => { s.busy = null; }));
+  },
+
+  startScan() {
+    // Never check halfway through a change: the result would be wrong, and
+    // the check that the change runs afterwards would be skipped.
+    if (getState().busy) return;
+    // Wait until we know whether this is the real app, so a click during
+    // start-up never runs the pretend scan inside the real app.
+    void connect().then((real) => {
+      if (real) void realScan('Check from this session');
+      else sampleScan();
+    });
+  },
+  toggleFix(id) {
+    update((s) => {
+      const fix = s.fixes.find((f) => f.id === id);
+      if (fix && !fix.infoOnly) fix.selected = !fix.selected;
+    });
+  },
+
+  /** One app under "Choose startup apps to disable". */
+  toggleStartupApp(name) {
+    update((s) => {
+      const app = s.fixes.find((f) => f.id === 'startup')?.apps?.find((a) => a.name === name);
+      // Apps installed for all users can't be changed without admin, so they stay off.
+      if (app && !(s.real && app.needsAdmin && !s.isAdmin)) app.selected = !app.selected;
+    });
+  },
+
+  /** Applies every fix that's switched on. Real app only. */
+  applyFixes() {
+    const s0 = getState();
+    if (!s0.real || s0.busy || s0.scan.phase === 'running') return;
+    const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.name) ?? [];
+    // "Startup apps" with every app unticked has nothing to do, so leave it out.
+    const picked = s0.fixes.filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0));
+    if (picked.length === 0) return;
+    const before = s0.lastScan.score;
+
+    update((s) => { s.busy = 'apply'; s.notice = null; });
+    // The restore point comes first. If it fails, nothing changes, so the
+    // person decides whether to go on without one.
+    const restore: Promise<string[]> = s0.settings.restorePoint
+      ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(`No fixes were applied. ${errorText(e)}`)))
+      : Promise.resolve([]);
+    restore
+      .then(async (restoreNotes) => {
+        const r = await backend.apply(picked.map((f) => f.id), startup);
+        const n = r.applied.length;
+        update((s) => {
+          s.busy = null;
+          s.notice = {
+            tone: n > 0 ? 'good' : 'bad',
+            title: n > 0 ? `${n} ${n === 1 ? 'fix' : 'fixes'} applied` : 'No fixes were applied',
+            lines: [...restoreNotes, ...r.problems, ...r.notes],
+          };
+        });
+        // Check again so the score shows what changed.
+        const after = await realScan(n > 0 ? r.applied.join(', ') : 'Check after fixes', n);
+        if (after !== null && n > 0) {
+          update((s) => { s.notice?.lines.unshift(`Your score went from ${before} to ${after}.`); });
+        }
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: "Fixes weren't applied", lines: [errorText(e)] };
+      }));
+  },
+
+  /** Puts back every setting FrameForge changed. Real app only. */
+  undoAll() {
+    const s0 = getState();
+    if (!s0.real || s0.busy) return;
+    update((s) => { s.busy = 'undo'; s.notice = null; });
+    backend
+      .undo()
+      .then(async (r) => {
+        update((s) => {
+          s.busy = null;
+          if (r.nothingToUndo) {
+            s.notice = { tone: 'good', title: 'Nothing to undo', lines: ["FrameForge hasn't changed any settings yet."] };
+          } else if (r.left.length === 0) {
+            s.notice = { tone: 'good', title: 'Everything is back how it was', lines: [`${r.restored} settings put back. Sign out and back in so visual changes show.`] };
+          } else {
+            s.notice = {
+              tone: 'bad',
+              title: `${r.left.length} settings still need putting back`,
+              lines: [`${r.restored} settings put back. These are kept in the backup, so Undo can try again:`, ...r.left],
+            };
+          }
+        });
+        if (!r.nothingToUndo) await realScan('Undo', 0);
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: "Undo didn't run", lines: [errorText(e)] };
+      }));
+  },
+
+  /** Picks which preset card is open on the GPU presets screen. */
+  openPreset(id) {
+    update((s) => {
+      if (s.presets?.presets.some((p) => p.id === id)) s.openPreset = id;
+    });
+  },
+
+  /** Applies Max FPS, Balanced or Best Quality. Saves the old settings first (Rust side). */
+  applyPreset(id) {
+    const s0 = getState();
+    const card = s0.presets?.presets.find((p) => p.id === id);
+    if (!card || s0.busy || s0.scan.phase === 'running') return;
+    if (!s0.real) {
+      // Preview: pretend, so you can see how Apply and Undo feel.
+      update((s) => {
+        if (s.presets) s.presets.applied = id;
+        s.notice = { tone: 'good', title: `${card.name} is on (preview)`, lines: [`In the app this changes ${card.auto.length} settings for you. Nothing changed on this computer.`] };
+      });
+      return;
+    }
+    if (!s0.presets?.canApply) return;
+    update((s) => { s.busy = 'preset'; s.notice = null; });
+    backend
+      .applyPreset(id)
+      .then(async (r) => {
+        const ok = r.problems.length === 0;
+        update((s) => {
+          s.busy = null;
+          s.notice = {
+            tone: ok ? 'good' : 'bad',
+            title: ok ? `${card.name} is on` : r.applied.length > 0 ? `${card.name} is partly on` : `${card.name} wasn't applied`,
+            lines: [...r.problems, ...r.notes],
+          };
+        });
+        await realScan(`${card.name} preset`, r.applied.length);
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: `${card.name} wasn't applied`, lines: [errorText(e)] };
+      }));
+  },
+
+  /** Puts back the GPU settings and refresh rate from before any preset. */
+  undoPreset() {
+    const s0 = getState();
+    if (s0.busy) return;
+    if (!s0.real) {
+      update((s) => {
+        if (s.presets) delete s.presets.applied;
+        s.notice = { tone: 'good', title: 'Preset undone (preview)', lines: ['In the app this puts back your old driver settings and refresh rate.'] };
+      });
+      return;
+    }
+    update((s) => { s.busy = 'undoPreset'; s.notice = null; });
+    backend
+      .undoPreset()
+      .then(async (r) => {
+        update((s) => {
+          s.busy = null;
+          if (r.nothingToUndo) {
+            s.notice = { tone: 'good', title: 'Nothing to undo', lines: ["FrameForge hasn't changed any graphics settings."] };
+          } else if (r.left.length === 0) {
+            s.notice = { tone: 'good', title: 'Graphics settings are back how they were', lines: ['Restart any open game so it picks them up.'] };
+          } else {
+            s.notice = { tone: 'bad', title: 'Some graphics settings still need putting back', lines: ['They stay in the backup, so Undo can try again:', ...r.left] };
+          }
+        });
+        if (!r.nothingToUndo) await realScan('Undo preset', 0);
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: "Undo didn't run", lines: [errorText(e)] };
+      }));
+  },
+
+  toggleAllChecks() {
+    update((s) => { s.showAllChecks = !s.showAllChecks; });
+  },
+
+  pickGame(arg) {
+    update((s) => {
+      const i = Number(arg);
+      if (Number.isInteger(i) && i >= 0 && i < s.games.length) s.bench.game = i;
+    });
+  },
+
+  runBench() {
+    // Still sample data: real fps capture (for example with Intel's PresentMon tool) comes later.
+    window.clearInterval(benchTimer);
+    update((s) => { s.bench.phase = 'running'; s.bench.progress = 0; });
+    benchTimer = window.setInterval(() => {
+      update((s) => {
+        s.bench.progress = Math.min(100, s.bench.progress + 5);
+        if (s.bench.progress >= 100) {
+          window.clearInterval(benchTimer);
+          s.bench.phase = 'done';
+        }
+      });
+    }, 250);
+  },
+
+  toggleSetting(key) {
+    update((s) => {
+      const k = key as keyof Settings;
+      if (typeof s.settings[k] === 'boolean') (s.settings as unknown as Record<string, boolean>)[k] = !s.settings[k];
+    });
+    saveSettings();
+  },
+
+  setLanguage(code) {
+    if (!languages.some((l) => l.code === code)) return;
+    update((s) => { s.settings.language = code; });
+    saveSettings();
+  },
+
+  setTempUnit(arg) {
+    if (arg === 'C' || arg === 'F') {
+      update((s) => { s.settings.tempUnit = arg; });
+      saveSettings();
+    }
+  },
+};

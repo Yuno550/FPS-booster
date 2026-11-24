@@ -1,0 +1,173 @@
+//! The real fps test. Intel's free PresentMon tool records every frame a game
+//! shows and writes them to a CSV file. This file reads that CSV and works out
+//! the average fps and the "1% low" (how bad the worst stutters are).
+
+/// One test's result, for the Results screen.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
+pub struct FpsResult {
+    pub game: String,
+    pub frames: usize,
+    pub seconds: f64,
+    pub avg_fps: f64,
+    /// Average fps of the slowest 1% of frames.
+    pub low1_fps: f64,
+    /// Same for the slowest 0.1%, the rare big hitches.
+    pub low01_fps: f64,
+}
+
+/// Columns that hold the time between frames, in milliseconds. PresentMon 2
+/// writes MsBetweenPresents by default (older 2.0 builds called it FrameTime).
+const FRAME_TIME_COLUMNS: [&str; 3] = ["MsBetweenPresents", "FrameTime", "MsBetweenAppStart"];
+
+fn split_row(line: &str) -> Vec<&str> {
+    line.split(',').map(|c| c.trim().trim_matches('"')).collect()
+}
+
+/// Reads PresentMon's CSV. Frames from other programs (like Discord's
+/// overlay) are skipped when `game` is given. A game can have more than one
+/// swap chain (a launcher window, a splash screen): only the one with the
+/// most frames counts, or the frame times would mix.
+pub fn parse_presentmon(csv: &str, game: &str) -> Result<FpsResult, String> {
+    let mut lines = csv.lines().filter(|l| !l.trim().is_empty());
+    let header = lines.next().ok_or("PresentMon wrote an empty file. Was the game open and showing frames?")?;
+    let cols = split_row(header);
+    let time_col = FRAME_TIME_COLUMNS
+        .iter()
+        .find_map(|name| cols.iter().position(|c| c.eq_ignore_ascii_case(name)))
+        .ok_or("PresentMon's file has no frame time column. FrameForge needs PresentMon 2.")?;
+    let app_col = cols.iter().position(|c| c.eq_ignore_ascii_case("Application"));
+    let chain_col = cols.iter().position(|c| c.eq_ignore_ascii_case("SwapChainAddress"));
+    let game = game.to_lowercase();
+
+    let mut chains: Vec<(String, Vec<f64>)> = Vec::new();
+    for line in lines {
+        let row = split_row(line);
+        if let (Some(i), false) = (app_col, game.is_empty()) {
+            if row.get(i).map(|a| a.to_lowercase()) != Some(game.clone()) {
+                continue;
+            }
+        }
+        // Skip "NA" and silly values (a frame over 10 seconds is a pause, not a frame).
+        if let Some(ms) = row.get(time_col).and_then(|v| v.parse::<f64>().ok()) {
+            if ms > 0.0 && ms < 10_000.0 {
+                let chain = chain_col.and_then(|i| row.get(i)).unwrap_or(&"").to_string();
+                match chains.iter_mut().find(|(c, _)| *c == chain) {
+                    Some((_, t)) => t.push(ms),
+                    None => chains.push((chain, vec![ms])),
+                }
+            }
+        }
+    }
+    let times = chains.into_iter().map(|(_, t)| t).max_by_key(|t| t.len()).unwrap_or_default();
+    summarize(&times, &game)
+}
+
+/// Average fps and the lows from a list of frame times in milliseconds.
+pub fn summarize(times: &[f64], game: &str) -> Result<FpsResult, String> {
+    if times.len() < 30 {
+        return Err("Too few frames were recorded. Keep the game open and in front while the test runs.".into());
+    }
+    let total_ms: f64 = times.iter().sum();
+    let mut slow = times.to_vec();
+    slow.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+    let low = |share: f64| {
+        let n = ((times.len() as f64 * share).ceil() as usize).max(1);
+        let avg_ms = slow[..n].iter().sum::<f64>() / n as f64;
+        1000.0 / avg_ms
+    };
+    Ok(FpsResult {
+        game: game.to_string(),
+        frames: times.len(),
+        seconds: total_ms / 1000.0,
+        avg_fps: times.len() as f64 * 1000.0 / total_ms,
+        low1_fps: low(0.01),
+        low01_fps: low(0.001),
+    })
+}
+
+/// PresentMon's file name has its version in it, like PresentMon-2.3.1-x64.exe.
+/// Picks the right file from a folder listing.
+pub fn pick_presentmon(names: &[String]) -> Option<String> {
+    let mut found: Vec<&String> = names
+        .iter()
+        .filter(|n| {
+            let l = n.to_lowercase();
+            l.starts_with("presentmon") && l.ends_with(".exe") && !l.contains("service") && !l.contains("x86")
+        })
+        .collect();
+    // Newest version sorts last.
+    found.sort();
+    found.last().map(|s| s.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn csv(rows: &[(&str, &str)]) -> String {
+        let mut s = String::from("Application,ProcessID,SwapChainAddress,PresentRuntime,MsBetweenPresents,MsBetweenDisplayChange\n");
+        for (app, ms) in rows {
+            s.push_str(&format!("{app},1234,0x1,DXGI,{ms},{ms}\n"));
+        }
+        s
+    }
+
+    #[test]
+    fn steady_60_fps() {
+        let rows: Vec<(&str, &str)> = (0..600).map(|_| ("cs2.exe", "16.667")).collect();
+        let r = parse_presentmon(&csv(&rows), "cs2.exe").unwrap();
+        assert_eq!(r.frames, 600);
+        assert!((r.avg_fps - 60.0).abs() < 0.1);
+        assert!((r.low1_fps - 60.0).abs() < 0.1);
+        assert!((r.seconds - 10.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn stutters_show_in_the_lows() {
+        // 990 frames at 10 ms (100 fps) and 10 hitches at 50 ms.
+        let mut rows: Vec<(&str, &str)> = (0..990).map(|_| ("game.exe", "10")).collect();
+        rows.extend((0..10).map(|_| ("game.exe", "50")));
+        rows.push(("discord.exe", "1"));
+        rows.push(("game.exe", "NA"));
+        let r = parse_presentmon(&csv(&rows), "GAME.exe").unwrap();
+        assert_eq!(r.frames, 1000);
+        assert!((r.avg_fps - 1000.0 * 1000.0 / 10_400.0).abs() < 0.01);
+        assert!((r.low1_fps - 20.0).abs() < 0.01, "{}", r.low1_fps);
+        assert!((r.low01_fps - 20.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn busiest_swap_chain_only() {
+        let mut s = String::from("Application,SwapChainAddress,MsBetweenPresents\n");
+        for _ in 0..300 {
+            s.push_str("game.exe,0xGAME,10\n");
+        }
+        for _ in 0..50 {
+            s.push_str("game.exe,0xMENU,100\n");
+        }
+        let r = parse_presentmon(&s, "game.exe").unwrap();
+        assert_eq!(r.frames, 300);
+        assert!((r.avg_fps - 100.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn old_column_name_and_bad_files() {
+        let mut s = String::from("Application,\"FrameTime\"\n");
+        for _ in 0..40 {
+            s.push_str("a.exe,20\n");
+        }
+        assert!((parse_presentmon(&s, "").unwrap().avg_fps - 50.0).abs() < 0.01);
+        assert!(parse_presentmon("", "a.exe").is_err());
+        assert!(parse_presentmon("Application,Other\na.exe,1\n", "a.exe").is_err());
+        assert!(parse_presentmon(&csv(&[("a.exe", "16")]), "a.exe").is_err(), "too few frames");
+    }
+
+    #[test]
+    fn finds_presentmon_exe() {
+        let names = ["readme.txt", "PresentMon-2.3.1-x64.exe", "PresentMon-2.6.0-x64.exe", "PresentMonService.exe"]
+            .map(String::from);
+        assert_eq!(pick_presentmon(&names).as_deref(), Some("PresentMon-2.6.0-x64.exe"));
+        assert_eq!(pick_presentmon(&["other.exe".to_string()]), None);
+    }
+}

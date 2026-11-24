@@ -1,0 +1,9 @@
+// Runs the UI tests against the built screens in dist/ (npm run build first).
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+// A file:// address, so import() works with Windows paths like D:\a\...
+const dist = pathToFileURL(resolve('dist')).href;
+for (const file of ['profiles-test.mjs', 'views-test.mjs', 'profiles-sim.mjs', 'actions-sim.mjs']) {
+  execFileSync(process.execPath, [resolve('tests', file), dist], { stdio: 'inherit' });
+}

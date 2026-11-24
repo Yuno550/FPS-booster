@@ -1,0 +1,367 @@
+//! Hardware facts from WMI, the same place the script's Get-CimInstance
+//! reads them. The `wmi` crate turns each row into a Rust struct.
+//!
+//! WMI quirk: big numbers (uint64, like RAM size) come back as TEXT, and
+//! small ones as numbers. The `flex_*` helpers accept either, so one odd
+//! value can't break the whole scan.
+
+use std::fmt;
+
+use frameforge_core::model::{DiskReading, GpuReading, MediaType, NetworkKind, ProcessSample, RamReading, RamStick};
+use frameforge_core::parse;
+use serde::de::{self, Deserializer, Visitor};
+use serde::Deserialize;
+use wmi::{COMLibrary, WMIConnection};
+
+/// Opens a WMI connection. COM is Windows' old plug-in system that WMI runs
+/// on; it has to be started on each thread before use.
+pub fn connect(namespace: Option<&str>) -> Result<WMIConnection, String> {
+    let com = COMLibrary::new().map_err(|e| format!("WMI isn't available: {e}"))?;
+    let conn = match namespace {
+        Some(ns) => WMIConnection::with_namespace_path(ns, com),
+        None => WMIConnection::new(com),
+    };
+    conn.map_err(|e| format!("WMI isn't available: {e}"))
+}
+
+// --- the "accept text or number" helpers -------------------------------------
+
+struct FlexU64;
+
+impl<'de> Visitor<'de> for FlexU64 {
+    type Value = Option<u64>;
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a number, or a number written as text")
+    }
+    fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(Some(v))
+    }
+    fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+        Ok(u64::try_from(v).ok())
+    }
+    fn visit_f64<E: de::Error>(self, v: f64) -> Result<Self::Value, E> {
+        Ok((v >= 0.0).then_some(v as u64))
+    }
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(v.trim().parse().ok())
+    }
+    fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+    fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+        d.deserialize_any(FlexU64)
+    }
+}
+
+fn flex_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+    d.deserialize_any(FlexU64)
+}
+
+struct FlexText;
+
+impl<'de> Visitor<'de> for FlexText {
+    type Value = Option<String>;
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("text or a number")
+    }
+    fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
+        Ok(Some(v.to_string()))
+    }
+    fn visit_u64<E: de::Error>(self, v: u64) -> Result<Self::Value, E> {
+        Ok(Some(v.to_string()))
+    }
+    fn visit_i64<E: de::Error>(self, v: i64) -> Result<Self::Value, E> {
+        Ok(Some(v.to_string()))
+    }
+    fn visit_none<E: de::Error>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+    fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+        d.deserialize_any(FlexText)
+    }
+}
+
+fn flex_text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    d.deserialize_any(FlexText)
+}
+
+// --- the rows we ask for -----------------------------------------------------
+// Field names must match WMI's property names, so serde renames them.
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Battery {
+    #[serde(default, deserialize_with = "flex_text")]
+    #[allow(dead_code)] // we only count the rows
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct VideoController {
+    #[serde(default, deserialize_with = "flex_text")]
+    name: Option<String>,
+    #[serde(default, deserialize_with = "flex_text")]
+    driver_version: Option<String>,
+    #[serde(default, deserialize_with = "flex_text")]
+    driver_date: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct PhysicalMemory {
+    #[serde(default, deserialize_with = "flex_u64")]
+    capacity: Option<u64>,
+    #[serde(default, deserialize_with = "flex_u64")]
+    speed: Option<u64>,
+    #[serde(default, deserialize_with = "flex_u64")]
+    configured_clock_speed: Option<u64>,
+    #[serde(default, rename = "SMBIOSMemoryType", deserialize_with = "flex_u64")]
+    smbios_memory_type: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Enclosure {
+    #[serde(default)]
+    chassis_types: Option<Vec<u32>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct ComputerSystem {
+    #[serde(default, deserialize_with = "flex_u64")]
+    total_physical_memory: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Processor {
+    #[serde(default, deserialize_with = "flex_text")]
+    name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct LogicalDisk {
+    #[serde(default, deserialize_with = "flex_u64")]
+    free_space: Option<u64>,
+    #[serde(default, deserialize_with = "flex_u64")]
+    size: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Process {
+    #[serde(default, deserialize_with = "flex_u64")]
+    process_id: Option<u64>,
+    #[serde(default, deserialize_with = "flex_text")]
+    name: Option<String>,
+    /// CPU time in 100-nanosecond steps.
+    #[serde(default, deserialize_with = "flex_u64")]
+    kernel_mode_time: Option<u64>,
+    #[serde(default, deserialize_with = "flex_u64")]
+    user_mode_time: Option<u64>,
+    #[serde(default, deserialize_with = "flex_u64")]
+    working_set_size: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Partition {
+    #[serde(default, deserialize_with = "flex_u64")]
+    disk_number: Option<u64>,
+    /// A single letter, which WMI may hand over as a character code (67 = C).
+    #[serde(default, deserialize_with = "flex_text")]
+    drive_letter: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct PhysicalDisk {
+    #[serde(default, deserialize_with = "flex_text")]
+    device_id: Option<String>,
+    /// 3 = HDD, 4 = SSD.
+    #[serde(default, deserialize_with = "flex_u64")]
+    media_type: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct NetAdapter {
+    /// 14 = Ethernet (802.3), 9 = Wi-Fi (802.11).
+    #[serde(default, deserialize_with = "flex_u64")]
+    ndis_physical_medium: Option<u64>,
+    /// 1 = connected.
+    #[serde(default, deserialize_with = "flex_u64")]
+    media_connect_state: Option<u64>,
+    /// "Virtual" is a reserved word in Rust, hence the rename.
+    #[serde(default, rename = "Virtual")]
+    virtual_: Option<bool>,
+}
+
+fn query<T: serde::de::DeserializeOwned>(conn: &WMIConnection, wql: &str) -> Result<Vec<T>, String> {
+    conn.raw_query(wql).map_err(|e| e.to_string())
+}
+
+// --- the readings ------------------------------------------------------------
+
+pub fn has_battery(conn: &WMIConnection) -> bool {
+    query::<Battery>(conn, "SELECT Name FROM Win32_Battery")
+        .map(|rows| !rows.is_empty())
+        .unwrap_or(false)
+}
+
+/// SMBIOS case types, like 3 (desktop) or 10 (notebook). Empty if unknown.
+pub fn chassis_types(conn: &WMIConnection) -> Vec<u32> {
+    query::<Enclosure>(conn, "SELECT ChassisTypes FROM Win32_SystemEnclosure")
+        .map(|rows| rows.into_iter().flat_map(|e| e.chassis_types.unwrap_or_default()).collect())
+        .unwrap_or_default()
+}
+
+pub fn gpus(conn: &WMIConnection) -> Result<Vec<GpuReading>, String> {
+    let rows: Vec<VideoController> = query(conn, "SELECT Name, DriverVersion, DriverDate FROM Win32_VideoController")?;
+    Ok(rows
+        .into_iter()
+        .map(|g| GpuReading {
+            name: g.name.unwrap_or_else(|| "Unknown graphics".into()).trim().to_string(),
+            driver_version: g.driver_version.unwrap_or_default(),
+            driver_date: g.driver_date.as_deref().and_then(parse::parse_cim_date),
+        })
+        .collect())
+}
+
+pub fn ram(conn: &WMIConnection) -> Result<RamReading, String> {
+    let rows: Vec<PhysicalMemory> = query(
+        conn,
+        "SELECT Capacity, Speed, ConfiguredClockSpeed, SMBIOSMemoryType FROM Win32_PhysicalMemory",
+    )?;
+    let sticks = rows
+        .into_iter()
+        .map(|m| RamStick {
+            capacity_bytes: m.capacity.unwrap_or(0),
+            speed: m.speed.map(|v| v as u32),
+            configured: m.configured_clock_speed.map(|v| v as u32),
+            smbios_type: m.smbios_memory_type.unwrap_or(0) as u32,
+        })
+        .collect();
+    let total = query::<ComputerSystem>(conn, "SELECT TotalPhysicalMemory FROM Win32_ComputerSystem")
+        .ok()
+        .and_then(|rows| rows.into_iter().next())
+        .and_then(|c| c.total_physical_memory)
+        .unwrap_or(0);
+    Ok(RamReading {
+        sticks,
+        total_bytes_fallback: total,
+    })
+}
+
+pub fn cpu_name(conn: &WMIConnection) -> String {
+    query::<Processor>(conn, "SELECT Name FROM Win32_Processor")
+        .ok()
+        .and_then(|rows| rows.into_iter().next())
+        .and_then(|p| p.name)
+        .map(|n| n.trim().to_string())
+        .unwrap_or_else(|| "Unknown CPU".into())
+}
+
+/// Free space on the Windows drive, like "C:".
+pub fn disk(conn: &WMIConnection, drive: &str) -> Result<DiskReading, String> {
+    // The drive comes from the SystemDrive setting, but we still only allow
+    // a plain "X:" so nothing odd can end up inside the query.
+    let ok = drive.len() == 2 && drive.as_bytes()[0].is_ascii_alphabetic() && drive.ends_with(':');
+    if !ok {
+        return Err(format!("unexpected system drive {drive}"));
+    }
+    let rows: Vec<LogicalDisk> = query(
+        conn,
+        &format!("SELECT FreeSpace, Size FROM Win32_LogicalDisk WHERE DeviceID='{drive}'"),
+    )?;
+    let d = rows.into_iter().next().ok_or("drive not found")?;
+    Ok(DiskReading {
+        drive: drive.into(),
+        free_bytes: d.free_space.unwrap_or(0),
+        size_bytes: d.size.unwrap_or(0),
+    })
+}
+
+/// HDD or SSD. A bonus check, so any problem just gives Unknown.
+pub fn drive_media(drive: &str) -> MediaType {
+    let Ok(conn) = connect(Some("ROOT\\Microsoft\\Windows\\Storage")) else {
+        return MediaType::Unknown;
+    };
+    let letter = drive.chars().next().unwrap_or('C').to_ascii_uppercase();
+    let parts: Vec<Partition> = query(&conn, "SELECT DiskNumber, DriveLetter FROM MSFT_Partition").unwrap_or_default();
+    let matches_letter = |text: &str| text.eq_ignore_ascii_case(&letter.to_string()) || text.parse::<u32>().ok() == Some(letter as u32);
+    let Some(disk_number) = parts
+        .iter()
+        .find(|p| p.drive_letter.as_deref().is_some_and(matches_letter))
+        .and_then(|p| p.disk_number)
+    else {
+        return MediaType::Unknown;
+    };
+    let disks: Vec<PhysicalDisk> = query(&conn, "SELECT DeviceId, MediaType FROM MSFT_PhysicalDisk").unwrap_or_default();
+    match disks
+        .iter()
+        .find(|d| d.device_id.as_deref() == Some(&disk_number.to_string()))
+        .and_then(|d| d.media_type)
+    {
+        Some(3) => MediaType::Hdd,
+        Some(4) => MediaType::Ssd,
+        _ => MediaType::Unknown,
+    }
+}
+
+/// CPU use per program, measured over 2 seconds like the script, plus RAM.
+pub fn processes(conn: &WMIConnection, cores: u32) -> Result<Vec<ProcessSample>, String> {
+    let wql = "SELECT ProcessId, Name, KernelModeTime, UserModeTime, WorkingSetSize FROM Win32_Process";
+    let first: Vec<Process> = query(conn, wql)?;
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let second: Vec<Process> = query(conn, wql)?;
+
+    let me = std::process::id() as u64;
+    let busy = |p: &Process| p.kernel_mode_time.unwrap_or(0) + p.user_mode_time.unwrap_or(0);
+    // 2 seconds = 20,000,000 steps of 100 ns, on every core.
+    let window = 2.0 * 10_000_000.0 * cores.max(1) as f64;
+    Ok(second
+        .iter()
+        .filter(|p| p.process_id.is_some_and(|id| id != 0 && id != me))
+        .map(|p| {
+            let before = first.iter().find(|f| f.process_id == p.process_id).map(busy);
+            let cpu = before.map(|b| busy(p).saturating_sub(b) as f64 / window * 100.0).unwrap_or(0.0);
+            ProcessSample {
+                name: p.name.clone().unwrap_or_default(),
+                cpu,
+                ram_mb: p.working_set_size.unwrap_or(0) as f64 / 1_048_576.0,
+            }
+        })
+        .collect())
+}
+
+/// Cable or Wi-Fi. A bonus check, so any problem just gives Unknown.
+/// When both are connected, Windows prefers the cable, so we say Wired.
+pub fn network() -> NetworkKind {
+    let Ok(conn) = connect(Some("ROOT\\StandardCimv2")) else {
+        return NetworkKind::Unknown;
+    };
+    let rows: Vec<NetAdapter> =
+        query(&conn, "SELECT NdisPhysicalMedium, MediaConnectState, Virtual FROM MSFT_NetAdapter").unwrap_or_default();
+    let up = |medium: u64| {
+        rows.iter().any(|a| {
+            a.media_connect_state == Some(1) && a.ndis_physical_medium == Some(medium) && a.virtual_ != Some(true)
+        })
+    };
+    if up(14) {
+        NetworkKind::Wired
+    } else if up(9) {
+        NetworkKind::WiFi
+    } else {
+        NetworkKind::Unknown
+    }
+}

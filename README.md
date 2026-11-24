@@ -1,44 +1,77 @@
-# FPS-booster
+# FrameForge (FPS-booster)
 
-Making the best fps booster for your PC.
+A free, open-source FPS booster for Windows. It checks your PC for the settings that cost fps, explains each one in plain words, and fixes them only with your OK. Every change is backed up first, and **Undo** puts it all back.
 
-`fps-booster.ps1` is a PowerShell script for Windows. It scans your PC for settings that cost fps, gives it a score out of 100, and then offers safe fixes one at a time.
-
-> **Not tested on Windows yet.** The script was written and syntax-checked on Linux. Run `-ScanOnly` first and read the report before letting it change anything.
+> **Early days.** The app builds and passes its tests on Windows in GitHub Actions, but it hasn't been tried on many real PCs yet. Run a check first and read it before you apply anything. Bug reports are very welcome.
 
 ## What it does
 
-1. **Scan (read-only).** Checks things like your power plan, Game Mode, Xbox Game Bar capture, GPU driver age, startup apps, visual effects and temp files. Prints a score out of 100. Nothing is changed.
-2. **Fixes (you approve each one).** Lists each fix and asks `y/n`. Before any change, the original value is saved to a backup file at `%LOCALAPPDATA%\FpsBooster\backup.json`, so `-Undo` can put it back.
+- **Checks your PC** (read only): power plan, Game Mode, Game Bar capture, GPU driver age, RAM speed and channels, startup apps, temp files, screen refresh rate and more. You get a score out of 100.
+- **Knows what kind of PC it is:** desktop, laptop or gaming laptop, and whether there's a graphics card at all. Laptops get battery, power mode and cooling advice. Gaming laptops get "make games use the graphics card". PCs with only built-in graphics get their own advice and in-game settings.
+- **Fixes with your OK:** pick the fixes you want. Old values are saved first, and Undo restores them. You can also make a Windows restore point first.
+- **GPU presets:** Max FPS, Balanced and Best Quality for NVIDIA and AMD cards, applied for you and undoable.
+- **Game profiles:** turn a preset on when a game starts and back off when it closes.
+- **Real fps test:** average fps and worst 1%, measured with Intel's free PresentMon tool, so you can compare before and after.
+- **Game guides** from the community, each with sources.
 
-## How to run it
+## What it never touches
 
-Open PowerShell in the folder with the script, then:
+- BIOS, overclocking or XMP (explained only)
+- Windows Defender, Memory Integrity or any other security feature (explained only)
+- Windows Update and Windows services
+- "Debloat" registry tweaks
+- The internet: the app downloads nothing
+
+## Install
+
+1. Open [Releases](../../releases) and download `FrameForge_x.y.z_x64-setup.exe`.
+2. Check the file against `SHA256SUMS.txt` on the same page if you like (`certutil -hashfile file.exe SHA256` in Command Prompt).
+3. Run it. The installer isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
+
+Some fixes and the fps test need administrator: right-click FrameForge and pick **Run as administrator**.
+
+The original PowerShell script, `fps-booster.ps1`, is still here and does the check and fixes without the app. See [the script section](#the-powershell-script).
+
+## Help make it better
+
+- **Found a bug?** Open an issue with the bug form and paste the text from **Settings → Copy my report**. It has your PC type, parts and check results, not your PC's name.
+- **Want to code, translate or add a game guide?** Read [CONTRIBUTING.md](CONTRIBUTING.md).
+- **Found a security problem?** Report it privately, see [SECURITY.md](SECURITY.md).
+
+How the app is built (Tauri 2, a Rust core and TypeScript screens) is in [app/README.md](app/README.md).
+
+## For maintainers: releases
+
+1. Set the same version in `app/package.json`, `app/src-tauri/tauri.conf.json`, both `Cargo.toml` files and `app/src/version.ts`.
+2. Push a tag like `v0.2.0`. The release workflow checks the version, runs the tests, builds the installer and makes a **draft** release with `SHA256SUMS.txt`.
+3. Read the draft, then publish it on GitHub.
+
+### Signing and auto-update (not set up yet)
+
+Both need secrets only the project owner should hold, so they aren't in the code:
+
+- **Code signing** stops the SmartScreen warning. It needs a code-signing certificate. Some services sign open-source projects for free. Once you have one, add it as repository secrets and set `bundle.windows` signing in `tauri.conf.json` as the Tauri docs describe.
+- **Auto-update** uses Tauri's updater plugin. Make a key pair with `npx tauri signer generate`, keep the private key as a repository secret, put the public key in `tauri.conf.json`, and have the release workflow upload the update files. The app then checks GitHub Releases for updates. Until then, people update by downloading the new installer.
+
+## The PowerShell script
+
+`fps-booster.ps1` does the check and fixes from the command line, with the same backup file as the app, so either one can undo the other's changes.
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\fps-booster.ps1 -ScanOnly
 ```
 
-The first line only allows scripts for this one PowerShell window. It resets when you close it.
-
-## Options
-
 | Option | What it does |
 | --- | --- |
-| `-ScanOnly` | Scan and show the report. No questions, no changes. |
-| (none) | Scan, then offer fixes with a `y/n` for each one. |
+| `-ScanOnly` | Check and show the report. No questions, no changes. |
+| (none) | Check, then offer fixes with a `y/n` for each one. |
 | `-LowEnd` | Also offers visual effects, transparency and background app fixes, and prints in-game tips for weaker hardware. |
 | `-Undo` | Restores every setting saved in the backup file. |
 | `-BackupPath <file>` | Use a different backup file. |
 
-## What it never touches
+Temp file cleanup is the one fix that can't be undone. It only removes files older than a day from your own temp folder, and it asks first.
 
-- BIOS or overclocking
-- Windows Defender or any other security feature
-- Windows Update
-- Windows services
-- "Debloat" registry scripts
-- The internet (it downloads nothing)
+## License
 
-The temp file cleanup is the one fix that can't be undone. It only removes files older than one day from your own temp folder, and it asks first.
+MIT. See [LICENSE](LICENSE).

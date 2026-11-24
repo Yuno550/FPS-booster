@@ -1,0 +1,101 @@
+// Fixes: three plain groups instead of a filter.
+//   Recommended    = safe, and you can undo them. Picked for you.
+//   Optional       = read first. You decide.
+//   Do it yourself = the app explains, you make the change (BIOS, drivers).
+// Risky changes are never applied by the app.
+import { toggle } from '../components/controls.js';
+import { html, SafeHtml } from '../ui.js';
+import type { AppState, Fix } from '../types.js';
+
+function meta(f: Fix): SafeHtml {
+  const bits: string[] = [];
+  bits.push(f.gain > 0 ? `About +${f.gain} points` : 'Frees disk space');
+  bits.push(f.undoable ? 'Can undo' : "Can't undo");
+  if (f.needsAdmin) bits.push('Needs admin');
+  return html`<p class="row-meta">${bits.join(' · ')}${f.risk === 'risky' ? html` · <span class="text-orange">Risky</span>` : ''}</p>`;
+}
+
+/** The startup apps under "Turn off startup apps", each with its own switch. */
+function appList(s: AppState, f: Fix): SafeHtml {
+  if (!f.apps || f.apps.length === 0 || !f.selected) return html``;
+  return html`
+    <ul class="sublist" aria-label="Startup apps to turn off">
+      ${f.apps.map((a) => {
+        const locked = s.real && a.needsAdmin && !s.isAdmin;
+        const note = locked ? 'Installed for all users. Open FrameForge as admin to change it.' : a.usuallySafe ? 'Usually safe to turn off' : 'Only turn off if you know what it is';
+        return html`
+          <li>
+            <div class="row-text"><p class="row-title">${a.name}</p><p class="row-sub">${note}</p></div>
+            ${toggle({ on: a.selected && !locked, label: `Turn off ${a.name} at startup`, action: 'toggleStartupApp', arg: a.name, key: `app-${a.name}`, disabled: locked })}
+          </li>`;
+      })}
+    </ul>`;
+}
+
+function fixRow(s: AppState, f: Fix): SafeHtml {
+  return html`
+    <li class="row row-top">
+      <div class="row-text">
+        <p class="row-title">${f.title}</p>
+        <p class="row-sub">${f.why}</p>
+        ${f.howTo ? html`<p class="row-how"><strong>How:</strong> ${f.howTo}</p>` : ''}
+        ${meta(f)}
+        ${appList(s, f)}
+      </div>
+      ${f.infoOnly ? '' : toggle({ on: f.selected, label: f.title, action: 'toggleFix', arg: f.id, key: `fix-${f.id}` })}
+    </li>`;
+}
+
+function group(s: AppState, id: string, title: string, note: string, fixes: Fix[]): SafeHtml {
+  if (fixes.length === 0) return html``;
+  return html`
+    <section class="group" aria-labelledby="${id}">
+      <h2 class="group-title" id="${id}">${title}</h2>
+      <p class="group-note">${note}</p>
+      <ul class="list">${fixes.map((f) => fixRow(s, f))}</ul>
+    </section>`;
+}
+
+export function renderFixes(s: AppState): SafeHtml {
+  // Same rule as applyFixes: "Startup apps" with no app ticked does nothing.
+  const noStartupApps = !s.fixes.find((f) => f.id === 'startup')?.apps?.some((a) => a.selected);
+  const picked = s.fixes.filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && noStartupApps));
+  const gain = Math.min(100 - s.lastScan.score, picked.reduce((sum, f) => sum + f.gain, 0));
+  const applying = s.busy === 'apply';
+  const blocked = s.busy !== null || s.scan.phase === 'running';
+
+  if (s.real && s.fixes.length === 0) {
+    return html`
+      <header class="page-head">
+        <h1>Fixes</h1>
+        <p class="lead">${s.scan.phase === 'running' ? 'Checking your PC. Fixes show up here when it finishes.' : 'Check your PC first. The fixes it needs show up here.'}</p>
+      </header>
+      ${s.scan.phase === 'running' ? '' : html`<button class="btn btn-primary" data-action="startScan" data-key="fixes-scan">Check my PC</button>`}`;
+  }
+
+  return html`
+    <header class="page-head">
+      <h1>Fixes</h1>
+      <p class="lead">Turn on the ones you want. We picked the safe ones for you.</p>
+    </header>
+
+    ${group(s, 'g-rec', 'Recommended', 'Safe, and each one can be undone.', s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly))}
+    ${group(s, 'g-opt', 'Optional', 'Worth a look. Read what each one does first.', s.fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly))}
+    ${group(s, 'g-diy', 'Do it yourself', 'We explain these. You make the change, so nothing happens without you.', s.fixes.filter((f) => f.infoOnly))}
+
+    <div class="apply-bar">
+      ${picked.length === 0
+        ? html`<p class="hint">Turn on a fix above to apply it.</p>`
+        : html`
+          <div>
+            <p class="apply-count">${picked.length} ${picked.length === 1 ? 'fix' : 'fixes'} selected · about +${gain} points</p>
+            <p class="hint" id="apply-note">${s.real
+              ? 'Your current settings are saved first, so Undo in Settings can put them back.'
+              : 'Preview only. Nothing changes on your PC yet.'}</p>
+          </div>
+          ${s.real
+            ? html`<button class="btn btn-primary" data-action="applyFixes" aria-describedby="apply-note" data-key="apply"
+                ${blocked ? html`aria-disabled="true"` : ''}>${applying ? 'Applying…' : `Apply ${picked.length === 1 ? 'fix' : 'fixes'}`}</button>`
+            : html`<button class="btn btn-primary" aria-disabled="true" aria-describedby="apply-note" data-key="apply">Apply ${picked.length === 1 ? 'fix' : 'fixes'}</button>`}`}
+    </div>`;
+}

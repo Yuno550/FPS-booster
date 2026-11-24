@@ -1,0 +1,74 @@
+// The bridge to the Rust side (src-tauri/src/main.rs).
+//
+// Inside the real app, Tauri puts an `invoke` function on the page. Calling
+// invoke('run_scan') runs the Rust function with the same name and gives
+// back its result as a Promise (a value that arrives later).
+//
+// In a normal browser (the preview page) there's no Tauri, so `real` stays
+// false and the app keeps using sample data. Same screens, both ways.
+import type { ApplyReport, FpsRun, GameModeReport, LiveReading, PresentMonStatus, ScanReport, UndoReport } from './types.js';
+
+type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
+
+interface TauriGlobal {
+  core?: { invoke?: Invoke };
+}
+
+/** Finds Tauri's invoke, if we're inside the app. */
+function findInvoke(): Invoke | null {
+  const tauri = (globalThis as { __TAURI__?: TauriGlobal }).__TAURI__;
+  return typeof tauri?.core?.invoke === 'function' ? tauri.core.invoke : null;
+}
+
+let invoke: Invoke | null = null;
+
+let ready: Promise<boolean> | null = null;
+
+/**
+ * Asks once, then remembers the answer. True only inside the Windows app.
+ * (On Mac or Linux the Rust side answers "preview", so we use samples there too.)
+ */
+export function connect(): Promise<boolean> {
+  ready ??= (async () => {
+    const found = findInvoke();
+    if (!found) return false;
+    try {
+      if ((await found<string>('app_mode')) !== 'windows') return false;
+    } catch {
+      return false;
+    }
+    invoke = found;
+    return true;
+  })();
+  return ready;
+}
+
+function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (!invoke) return Promise.reject(new Error('Not connected to the Windows app.'));
+  return invoke<T>(command, args);
+}
+
+// One small function per Rust command, so the rest of the app never types
+// a command name by hand.
+export const backend = {
+  scan: () => call<ScanReport>('run_scan'),
+  apply: (ids: string[], startup: string[]) => call<ApplyReport>('apply_fixes', { ids, startup }),
+  restorePoint: () => call<string>('make_restore_point'),
+  undo: () => call<UndoReport>('undo_all'),
+  gameMode: (on: boolean) => call<GameModeReport>('set_game_mode', { on }),
+  gameModeIsOn: () => call<boolean>('game_mode_is_on'),
+  live: () => call<LiveReading>('live_stats'),
+  applyPreset: (id: string) => call<ApplyReport>('apply_preset', { id }),
+  undoPreset: () => call<UndoReport>('undo_preset'),
+  runningGames: (exes: string[]) => call<string[]>('running_games', { exes }),
+  presentMonStatus: () => call<PresentMonStatus>('presentmon_status'),
+  openToolsFolder: () => call<void>('open_tools_folder'),
+  fpsTest: (game: string, seconds: number) => call<Omit<FpsRun, 'date'>>('fps_test', { game, seconds }),
+};
+
+/** Rust errors arrive as plain text. Anything else gets a general message. */
+export function errorText(e: unknown): string {
+  if (typeof e === 'string' && e.trim()) return e;
+  if (e instanceof Error && e.message) return e.message;
+  return 'Something went wrong.';
+}

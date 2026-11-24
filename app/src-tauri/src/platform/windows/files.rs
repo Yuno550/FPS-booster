@@ -1,0 +1,150 @@
+//! The two small files FrameForge keeps, both in %LOCALAPPDATA%\FpsBooster:
+//! - backup.json   : every original value, for Undo. Same file the script uses.
+//! - gamemode.json : which power plan to go back to when Game mode turns off.
+//! - gpu-backup.json : old GPU driver settings and refresh rate, for Undo.
+//! - tools\ : where the person puts Intel's PresentMon for the fps test.
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use frameforge_core::backup::Backup;
+use frameforge_core::gpu_backup::GpuBackup;
+use frameforge_core::model::PowerPlan;
+use frameforge_core::parse;
+
+pub fn folder() -> Result<PathBuf, String> {
+    let local = std::env::var("LOCALAPPDATA").map_err(|_| "Windows didn't say where your app data folder is.".to_string())?;
+    Ok(PathBuf::from(local).join("FpsBooster"))
+}
+
+pub fn backup_path() -> Result<PathBuf, String> {
+    Ok(folder()?.join("backup.json"))
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Loads the backup. No file yet = an empty backup.
+/// A damaged file is an error, so we never write over someone's originals.
+pub fn load_backup() -> Result<Backup, String> {
+    let path = backup_path()?;
+    if !path.exists() {
+        return Ok(Backup::new(&std::env::var("COMPUTERNAME").unwrap_or_default()));
+    }
+    let text = fs::read_to_string(&path).map_err(|e| format!("Could not open the backup file: {e}"))?;
+    // PowerShell's Set-Content -Encoding UTF8 adds an invisible "BOM" mark at the start.
+    let text = text.trim_start_matches('\u{feff}');
+    serde_json::from_str(text).map_err(|_| {
+        format!(
+            "The backup file at {} can't be read, so nothing was changed. Move or rename it to start fresh.",
+            path.display()
+        )
+    })
+}
+
+/// Saves the backup. Writes a new file next to it first, then swaps it in,
+/// so a crash halfway can't leave a half-written backup.
+pub fn save_backup(backup: &mut Backup) -> Result<(), String> {
+    let path = backup_path()?;
+    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    backup.tool = "FpsBooster".into();
+    backup.saved = parse::iso_utc(now_secs());
+    let json = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, json).map_err(|e| format!("Could not save the backup: {e}"))?;
+    fs::rename(&tmp, &path).map_err(|e| format!("Could not save the backup: {e}"))
+}
+
+/// After a full Undo, keep the old file with a time stamp instead of deleting it.
+pub fn retire_backup() -> Result<(), String> {
+    let path = backup_path()?;
+    let done = path.with_file_name(format!("backup.json.restored-{}", parse::file_stamp(now_secs())));
+    fs::rename(&path, done).map_err(|e| format!("Everything was restored, but the backup file couldn't be renamed: {e}"))
+}
+
+fn game_mode_path() -> Result<PathBuf, String> {
+    Ok(folder()?.join("gamemode.json"))
+}
+
+/// Remembers the plan to go back to. If Game mode is already on, the first
+/// saved plan is kept.
+pub fn save_game_mode_plan(plan: &PowerPlan) -> Result<(), String> {
+    let path = game_mode_path()?;
+    if path.exists() {
+        return Ok(());
+    }
+    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| e.to_string())?;
+    fs::write(&path, serde_json::to_string(plan).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+/// The saved plan, or None if Game mode never switched plans. The file stays
+/// until `clear_game_mode_plan`, so a failed switch back can be retried.
+pub fn read_game_mode_plan() -> Result<Option<PowerPlan>, String> {
+    let path = game_mode_path()?;
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let plan: PowerPlan = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        .map_err(|_| format!("The Game mode file at {} can't be read. Delete it to reset.", path.display()))?;
+    Ok(Some(plan))
+}
+
+/// Forgets the saved plan, once Game mode has switched back.
+pub fn clear_game_mode_plan() -> Result<(), String> {
+    let path = game_mode_path()?;
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+pub fn game_mode_saved() -> bool {
+    game_mode_path().map(|p| p.exists()).unwrap_or(false)
+}
+
+fn gpu_backup_path() -> Result<PathBuf, String> {
+    Ok(folder()?.join("gpu-backup.json"))
+}
+
+/// Loads the GPU backup. No file = empty. A damaged file is an error, so we
+/// never write over someone's originals.
+pub fn load_gpu_backup() -> Result<GpuBackup, String> {
+    let path = gpu_backup_path()?;
+    if !path.exists() {
+        return Ok(GpuBackup::new());
+    }
+    let text = fs::read_to_string(&path).map_err(|e| format!("Could not open the GPU backup file: {e}"))?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| {
+        format!(
+            "The GPU backup file at {} can't be read, so nothing was changed. Move or rename it to start fresh.",
+            path.display()
+        )
+    })
+}
+
+/// Saves it the same safe way as backup.json. An empty backup removes the file.
+pub fn save_gpu_backup(backup: &mut GpuBackup) -> Result<(), String> {
+    let path = gpu_backup_path()?;
+    if backup.is_empty() {
+        if path.exists() {
+            fs::remove_file(&path).map_err(|e| format!("Could not tidy up the GPU backup: {e}"))?;
+        }
+        return Ok(());
+    }
+    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    backup.tool = "FrameForge".into();
+    backup.saved = parse::iso_utc(now_secs());
+    let json = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, json).map_err(|e| format!("Could not save the GPU backup: {e}"))?;
+    fs::rename(&tmp, &path).map_err(|e| format!("Could not save the GPU backup: {e}"))
+}
+
+/// The preset in the GPU backup, for the scan. Any problem reads as none.
+pub fn applied_preset() -> Option<String> {
+    load_gpu_backup().ok().and_then(|b| b.preset)
+}

@@ -1,0 +1,11 @@
+{
+  "game": "Example Game",
+  "exe": "examplegame.exe",
+  "author": "your-github-name",
+  "updated": "2026-11-24",
+  "sources": ["https://example.com/page-that-shows-these-settings-help"],
+  "settings": [
+    { "setting": "Display mode", "value": "Fullscreen", "why": "Lets the game skip the Windows compositor, which cuts latency." },
+    { "setting": "V-Sync", "value": "Off", "why": "V-Sync adds input lag. Use the preset's frame cap instead." }
+  ]
+}

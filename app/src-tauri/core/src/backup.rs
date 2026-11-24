@@ -1,0 +1,464 @@
+//! Backup and Undo.
+//!
+//! Before any change, the ORIGINAL value goes into a backup list, and the
+//! list is saved to disk before the change happens. If a setting is changed
+//! twice (say you run the fixes again next week), the first original is
+//! kept, so Undo always goes back to how the PC was before FrameForge.
+//!
+//! The file layout matches the PowerShell script's backup.json exactly
+//! (same names, same `HKCU:\...` paths). So the script's `-Undo` can undo
+//! the app's changes, and the app's Undo can undo the script's.
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+/// Windows' numbers for registry value types (from winnt.h).
+pub const REG_SZ: u32 = 1;
+pub const REG_EXPAND_SZ: u32 = 2;
+pub const REG_BINARY: u32 = 3;
+pub const REG_DWORD: u32 = 4;
+pub const REG_MULTI_SZ: u32 = 7;
+pub const REG_QWORD: u32 = 11;
+
+/// A registry value with its type. Windows stores the type next to the data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegData {
+    /// 32-bit number. Most on/off settings are this.
+    Dword(u32),
+    /// 64-bit number.
+    Qword(u64),
+    Str(String),
+    /// Text that may hold %VARIABLES%. Saved as-is, not expanded.
+    ExpandStr(String),
+    Multi(Vec<String>),
+    Binary(Vec<u8>),
+}
+
+impl RegData {
+    /// Turns the raw bytes Windows hands back into a typed value.
+    /// `code` is Windows' own type number (REG_SZ = 1, REG_DWORD = 4...).
+    /// Text in the registry is UTF-16: two bytes per character.
+    /// Returns None for types FrameForge never needs.
+    pub fn from_raw(code: u32, bytes: &[u8]) -> Option<RegData> {
+        let utf16 = |b: &[u8]| -> String {
+            let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            // Text ends at the first 0 character.
+            let end = units.iter().position(|u| *u == 0).unwrap_or(units.len());
+            String::from_utf16_lossy(&units[..end])
+        };
+        match code {
+            REG_SZ => Some(RegData::Str(utf16(bytes))),
+            REG_EXPAND_SZ => Some(RegData::ExpandStr(utf16(bytes))),
+            REG_BINARY => Some(RegData::Binary(bytes.to_vec())),
+            REG_DWORD => Some(RegData::Dword(u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?))),
+            REG_QWORD => Some(RegData::Qword(u64::from_le_bytes(bytes.get(..8)?.try_into().ok()?))),
+            REG_MULTI_SZ => {
+                // Several texts, each ending in 0, then one more 0 at the end.
+                let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let list = units
+                    .split(|u| *u == 0)
+                    .filter(|part| !part.is_empty())
+                    .map(String::from_utf16_lossy)
+                    .collect();
+                Some(RegData::Multi(list))
+            }
+            _ => None,
+        }
+    }
+
+    /// The other way: (Windows type number, bytes) ready to write.
+    pub fn to_raw(&self) -> (u32, Vec<u8>) {
+        let utf16z = |s: &str| -> Vec<u8> { s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect() };
+        match self {
+            RegData::Dword(v) => (REG_DWORD, v.to_le_bytes().to_vec()),
+            RegData::Qword(v) => (REG_QWORD, v.to_le_bytes().to_vec()),
+            RegData::Str(s) => (REG_SZ, utf16z(s)),
+            RegData::ExpandStr(s) => (REG_EXPAND_SZ, utf16z(s)),
+            RegData::Binary(b) => (REG_BINARY, b.clone()),
+            RegData::Multi(list) => {
+                let mut out: Vec<u8> = list.iter().flat_map(|s| utf16z(s)).collect();
+                out.extend_from_slice(&[0, 0]);
+                (REG_MULTI_SZ, out)
+            }
+        }
+    }
+
+    /// The number, if this is a DWORD. Most settings we read are.
+    pub fn as_u32(&self) -> Option<u32> {
+        match self {
+            RegData::Dword(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// The text, if this is a string. (MinAnimate is stored as text "0".)
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            RegData::Str(s) | RegData::ExpandStr(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// The type name PowerShell uses, which is also what the backup file stores.
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            RegData::Dword(_) => "DWord",
+            RegData::Qword(_) => "QWord",
+            RegData::Str(_) => "String",
+            RegData::ExpandStr(_) => "ExpandString",
+            RegData::Multi(_) => "MultiString",
+            RegData::Binary(_) => "Binary",
+        }
+    }
+
+    fn to_backup_value(&self) -> BackupValue {
+        match self {
+            // PowerShell reads DWORDs as signed numbers, so we do the same:
+            // 0xFFFFFFFF is saved as -1. from_backup turns it back.
+            RegData::Dword(v) => BackupValue::Number(*v as i32 as i64),
+            RegData::Qword(v) => BackupValue::Number(*v as i64),
+            RegData::Str(s) | RegData::ExpandStr(s) => BackupValue::Text(s.clone()),
+            RegData::Multi(list) => BackupValue::Texts(list.clone()),
+            RegData::Binary(bytes) => BackupValue::Numbers(bytes.iter().map(|b| *b as i64).collect()),
+        }
+    }
+
+    /// Rebuilds a value from the backup file. The `kind` decides how to read it.
+    pub fn from_backup(kind: &str, value: &BackupValue) -> Result<RegData, String> {
+        let bad = || format!("a {kind} value in the backup file doesn't look right");
+        Ok(match (kind, value) {
+            ("DWord", BackupValue::Number(n)) => RegData::Dword(*n as i32 as u32),
+            ("QWord", BackupValue::Number(n)) => RegData::Qword(*n as u64),
+            ("String", BackupValue::Text(s)) => RegData::Str(s.clone()),
+            ("ExpandString", BackupValue::Text(s)) => RegData::ExpandStr(s.clone()),
+            ("MultiString", BackupValue::Texts(list)) => RegData::Multi(list.clone()),
+            // An empty list can't tell numbers from text, so accept both.
+            ("MultiString", BackupValue::Numbers(list)) if list.is_empty() => RegData::Multi(vec![]),
+            ("MultiString", BackupValue::Text(s)) => RegData::Multi(vec![s.clone()]),
+            ("Binary", BackupValue::Numbers(list)) => {
+                let bytes: Result<Vec<u8>, _> = list.iter().map(|n| u8::try_from(*n)).collect();
+                RegData::Binary(bytes.map_err(|_| bad())?)
+            }
+            ("Binary", BackupValue::Number(n)) => RegData::Binary(vec![u8::try_from(*n).map_err(|_| bad())?]),
+            _ => return Err(bad()),
+        })
+    }
+}
+
+/// How a value looks inside the JSON file: a number, text, or a list.
+/// `untagged` = serde tries each shape in order until one fits.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(untagged))]
+pub enum BackupValue {
+    Number(i64),
+    Text(String),
+    Numbers(Vec<i64>),
+    Texts(Vec<String>),
+}
+
+/// One saved original. Registry entries use path/name/existed/kind/value,
+/// the power plan entry uses guid/label.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "PascalCase"))]
+pub struct Entry {
+    pub id: String,
+    /// "Registry" or "PowerPlan".
+    #[cfg_attr(feature = "serde", serde(rename = "Type"))]
+    pub kind_of_entry: String,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub path: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub name: Option<String>,
+    /// Did the value exist before? If not, Undo deletes it again.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub existed: Option<bool>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub kind: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub value: Option<BackupValue>,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub guid: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub label: Option<String>,
+}
+
+/// The whole backup file.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "PascalCase"))]
+pub struct Backup {
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tool: String,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub computer: String,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub saved: String,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub entries: Vec<Entry>,
+}
+
+/// One step Undo will take, worked out from the backup.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UndoStep {
+    PowerPlan {
+        id: String,
+        guid: String,
+        label: String,
+    },
+    /// Put the old value back.
+    SetRegistry {
+        id: String,
+        path: String,
+        name: String,
+        data: RegData,
+    },
+    /// The value didn't exist before FrameForge, so remove it.
+    DeleteRegistry {
+        id: String,
+        path: String,
+        name: String,
+    },
+    /// The entry can't be used (a damaged file). Kept, never guessed at.
+    Broken {
+        id: String,
+        reason: String,
+    },
+}
+
+impl UndoStep {
+    pub fn id(&self) -> &str {
+        match self {
+            UndoStep::PowerPlan { id, .. }
+            | UndoStep::SetRegistry { id, .. }
+            | UndoStep::DeleteRegistry { id, .. }
+            | UndoStep::Broken { id, .. } => id,
+        }
+    }
+}
+
+pub const POWER_ID: &str = "powerplan";
+
+pub fn registry_id(path: &str, name: &str) -> String {
+    format!("reg|{path}|{name}")
+}
+
+impl Backup {
+    pub fn new(computer: &str) -> Backup {
+        Backup {
+            tool: "FpsBooster".into(),
+            computer: computer.into(),
+            saved: String::new(),
+            entries: vec![],
+        }
+    }
+
+    pub fn has(&self, id: &str) -> bool {
+        self.entries.iter().any(|e| e.id == id)
+    }
+
+    /// Remembers a registry value before it changes. `current` is what's
+    /// there now (None = the value doesn't exist). Returns true if this is
+    /// new, meaning the file must be saved before the change.
+    pub fn record_registry(&mut self, path: &str, name: &str, current: Option<&RegData>) -> bool {
+        let id = registry_id(path, name);
+        if self.has(&id) {
+            return false; // keep the very first original
+        }
+        self.entries.push(Entry {
+            id,
+            kind_of_entry: "Registry".into(),
+            path: Some(path.into()),
+            name: Some(name.into()),
+            existed: Some(current.is_some()),
+            kind: current.map(|d| d.kind_name().to_string()),
+            value: current.map(RegData::to_backup_value),
+            ..Entry::default()
+        });
+        true
+    }
+
+    /// Remembers the power plan before switching it. Same "first one wins" rule.
+    pub fn record_power(&mut self, guid: &str, label: &str) -> bool {
+        if self.has(POWER_ID) {
+            return false;
+        }
+        self.entries.push(Entry {
+            id: POWER_ID.into(),
+            kind_of_entry: "PowerPlan".into(),
+            guid: Some(guid.into()),
+            label: Some(label.into()),
+            ..Entry::default()
+        });
+        true
+    }
+
+    /// Everything Undo should do, in the order the changes were made.
+    pub fn undo_steps(&self) -> Vec<UndoStep> {
+        self.entries.iter().map(step_for).collect()
+    }
+
+    /// After Undo: keep only the entries that still need restoring.
+    pub fn keep_only(&mut self, ids: &[String]) {
+        self.entries.retain(|e| ids.contains(&e.id));
+    }
+}
+
+fn step_for(e: &Entry) -> UndoStep {
+    let id = e.id.clone();
+    let broken = |reason: &str| UndoStep::Broken {
+        id: e.id.clone(),
+        reason: reason.into(),
+    };
+    match e.kind_of_entry.as_str() {
+        "PowerPlan" => match &e.guid {
+            Some(guid) if crate::parse::find_guid(guid).is_some() => UndoStep::PowerPlan {
+                id,
+                guid: guid.clone(),
+                label: e.label.clone().unwrap_or_else(|| guid.clone()),
+            },
+            _ => broken("the saved power plan is missing"),
+        },
+        "Registry" => {
+            let (Some(path), Some(name)) = (&e.path, &e.name) else {
+                return broken("the saved registry path is missing");
+            };
+            // Only the two parts of the registry FrameForge ever changes.
+            if crate::parse::split_reg_path(path).is_none() {
+                return broken("the saved registry path isn't one FrameForge uses");
+            }
+            if e.existed == Some(true) {
+                match (&e.kind, &e.value) {
+                    (Some(kind), Some(value)) => match RegData::from_backup(kind, value) {
+                        Ok(data) => UndoStep::SetRegistry {
+                            id,
+                            path: path.clone(),
+                            name: name.clone(),
+                            data,
+                        },
+                        Err(reason) => UndoStep::Broken { id, reason },
+                    },
+                    _ => broken("the saved value is missing"),
+                }
+            } else {
+                UndoStep::DeleteRegistry {
+                    id,
+                    path: path.clone(),
+                    name: name.clone(),
+                }
+            }
+        }
+        _ => broken("unknown kind of entry"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GAMEBAR: &str = "HKCU:\\Software\\Microsoft\\GameBar";
+
+    #[test]
+    fn raw_bytes_round_trip() {
+        let values = [
+            RegData::Dword(0xDEAD_BEEF),
+            RegData::Qword(7),
+            RegData::Str("Hello, wörld".into()),
+            RegData::ExpandStr("%TEMP%".into()),
+            RegData::Multi(vec!["one".into(), "two".into()]),
+            RegData::Binary(vec![3, 0, 0, 0]),
+        ];
+        for v in values {
+            let (code, bytes) = v.to_raw();
+            assert_eq!(RegData::from_raw(code, &bytes), Some(v.clone()), "{v:?}");
+        }
+        // "0" as Windows stores it: '0' then the ending 0, two bytes each.
+        assert_eq!(RegData::from_raw(REG_SZ, &[0x30, 0, 0, 0]), Some(RegData::Str("0".into())));
+        assert_eq!(RegData::from_raw(REG_DWORD, &[1, 0]), None, "too short");
+        assert_eq!(RegData::from_raw(99, &[]), None);
+    }
+
+    #[test]
+    fn first_original_wins() {
+        let mut b = Backup::new("PC");
+        assert!(b.record_registry(GAMEBAR, "AutoGameModeEnabled", Some(&RegData::Dword(0))));
+        // Second run: the value is now 1, but we must keep the 0.
+        assert!(!b.record_registry(GAMEBAR, "AutoGameModeEnabled", Some(&RegData::Dword(1))));
+        assert_eq!(b.entries.len(), 1);
+        assert_eq!(b.entries[0].value, Some(BackupValue::Number(0)));
+
+        assert!(b.record_power("381b4222-f694-41f0-9685-ff5bb260df2e", "Balanced"));
+        assert!(!b.record_power("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", "High performance"));
+    }
+
+    #[test]
+    fn undo_puts_back_or_deletes() {
+        let mut b = Backup::new("PC");
+        b.record_registry(GAMEBAR, "AutoGameModeEnabled", Some(&RegData::Dword(0)));
+        b.record_registry(GAMEBAR, "AllowAutoGameMode", None);
+        b.record_power("381b4222-f694-41f0-9685-ff5bb260df2e", "Balanced");
+        let steps = b.undo_steps();
+        assert_eq!(
+            steps[0],
+            UndoStep::SetRegistry {
+                id: registry_id(GAMEBAR, "AutoGameModeEnabled"),
+                path: GAMEBAR.into(),
+                name: "AutoGameModeEnabled".into(),
+                data: RegData::Dword(0)
+            }
+        );
+        assert!(matches!(&steps[1], UndoStep::DeleteRegistry { name, .. } if name == "AllowAutoGameMode"));
+        assert!(matches!(&steps[2], UndoStep::PowerPlan { label, .. } if label == "Balanced"));
+    }
+
+    #[test]
+    fn every_type_round_trips() {
+        let values = [
+            RegData::Dword(0xFFFF_FFFF),
+            RegData::Dword(1),
+            RegData::Qword(1 << 40),
+            RegData::Str("0".into()),
+            RegData::ExpandStr("%TEMP%\\x".into()),
+            RegData::Multi(vec!["a".into(), "b".into()]),
+            RegData::Multi(vec![]),
+            RegData::Binary(vec![3, 0, 0, 0, 255]),
+        ];
+        for v in values {
+            let saved = v.to_backup_value();
+            assert_eq!(RegData::from_backup(v.kind_name(), &saved), Ok(v.clone()), "{v:?}");
+        }
+        // PowerShell saves DWORD 0xFFFFFFFF as -1.
+        assert_eq!(RegData::Dword(0xFFFF_FFFF).to_backup_value(), BackupValue::Number(-1));
+    }
+
+    #[test]
+    fn damaged_entries_are_kept_not_guessed() {
+        let mut b = Backup::new("PC");
+        b.entries.push(Entry {
+            id: "reg|HKCU:\\X|Y".into(),
+            kind_of_entry: "Registry".into(),
+            path: Some("HKCU:\\X".into()),
+            name: Some("Y".into()),
+            existed: Some(true),
+            kind: Some("Binary".into()),
+            value: Some(BackupValue::Numbers(vec![999])),
+            ..Entry::default()
+        });
+        b.entries.push(Entry {
+            id: "reg|HKCR:\\X|Y".into(),
+            kind_of_entry: "Registry".into(),
+            path: Some("HKCR:\\X".into()),
+            name: Some("Y".into()),
+            existed: Some(false),
+            ..Entry::default()
+        });
+        b.entries.push(Entry {
+            id: "powerplan".into(),
+            kind_of_entry: "PowerPlan".into(),
+            ..Entry::default()
+        });
+        let steps = b.undo_steps();
+        assert!(steps.iter().all(|s| matches!(s, UndoStep::Broken { .. })), "{steps:?}");
+
+        b.keep_only(&["powerplan".to_string()]);
+        assert_eq!(b.entries.len(), 1);
+    }
+}

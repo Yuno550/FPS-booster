@@ -1,0 +1,138 @@
+// Hides the extra black console window on Windows in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! FrameForge's Rust side.
+//!
+//! How it fits together:
+//! - `frameforge-core` (the `core` folder) holds the rules: what counts as a
+//!   problem, the score, the fix list, and how Undo works. Plain Rust, tested.
+//! - `platform` reads the PC and makes changes. Real code on Windows, a
+//!   stand-in elsewhere.
+//! - This file turns those into "commands" the screens can call with
+//!   `invoke("run_scan")`. Commands only run what's written here, so the web
+//!   page can't run any program it wants. That limit is a big part of what
+//!   keeps Tauri apps safe.
+
+mod platform;
+
+use frameforge_core::fps::FpsResult;
+use frameforge_core::model::{ApplyReport, GameModeReport, LiveStats, ScanReport, UndoReport};
+
+/// Runs slow work on a background thread, so the window never freezes.
+/// `async` lets the screen keep animating while we wait.
+async fn in_background<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|e| format!("The check stopped unexpectedly: {e}"))?
+}
+
+/// "windows" when the real scan works here, "preview" otherwise.
+/// The screens use sample data in preview.
+#[tauri::command]
+fn app_mode() -> &'static str {
+    if platform::SUPPORTED {
+        "windows"
+    } else {
+        "preview"
+    }
+}
+
+/// Reads the PC and returns checks, score and fixes. Changes nothing.
+#[tauri::command]
+async fn run_scan() -> Result<ScanReport, String> {
+    in_background(platform::scan).await
+}
+
+/// Applies the fixes the person switched on. `ids` are fix ids like "power";
+/// `startup` holds the names of the startup apps they picked.
+#[tauri::command]
+async fn apply_fixes(ids: Vec<String>, startup: Vec<String>) -> Result<ApplyReport, String> {
+    in_background(move || platform::apply(&ids, &startup)).await
+}
+
+/// Makes a Windows restore point. Returns a note to show.
+#[tauri::command]
+async fn make_restore_point() -> Result<String, String> {
+    in_background(platform::restore_point).await
+}
+
+/// Puts back every setting from the backup file.
+#[tauri::command]
+async fn undo_all() -> Result<UndoReport, String> {
+    in_background(platform::undo).await
+}
+
+#[tauri::command]
+async fn set_game_mode(on: bool) -> Result<GameModeReport, String> {
+    in_background(move || platform::game_mode(on)).await
+}
+
+/// So the switch shows "on" if the app was closed while Game mode was on.
+#[tauri::command]
+fn game_mode_is_on() -> bool {
+    platform::game_mode_is_on()
+}
+
+/// Applies a GPU preset: "maxfps", "balanced" or "quality".
+#[tauri::command]
+async fn apply_preset(id: String) -> Result<ApplyReport, String> {
+    in_background(move || platform::apply_preset(&id)).await
+}
+
+/// Puts back the GPU settings and refresh rate from before any preset.
+#[tauri::command]
+async fn undo_preset() -> Result<UndoReport, String> {
+    in_background(platform::undo_preset).await
+}
+
+/// CPU and memory right now. Quick, so no background thread needed.
+#[tauri::command]
+fn live_stats() -> LiveStats {
+    platform::live()
+}
+
+/// Game profiles: which of these game programs are running now.
+/// On a background thread like the others, so the window never waits on it.
+#[tauri::command]
+async fn running_games(exes: Vec<String>) -> Result<Vec<String>, String> {
+    in_background(move || Ok(platform::running_games(&exes))).await
+}
+
+/// Is PresentMon in the tools folder, and where is that folder?
+#[tauri::command]
+fn presentmon_status() -> Result<platform::PresentMonStatus, String> {
+    platform::presentmon_status()
+}
+
+#[tauri::command]
+fn open_tools_folder() -> Result<(), String> {
+    platform::open_tools_folder()
+}
+
+/// The real fps test: records `seconds` of `game` (like "cs2.exe") with PresentMon.
+#[tauri::command]
+async fn fps_test(game: String, seconds: u32) -> Result<FpsResult, String> {
+    in_background(move || platform::fps_test(&game, seconds)).await
+}
+
+fn main() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            app_mode,
+            run_scan,
+            apply_fixes,
+            make_restore_point,
+            undo_all,
+            set_game_mode,
+            game_mode_is_on,
+            live_stats,
+            apply_preset,
+            undo_preset,
+            running_games,
+            presentmon_status,
+            open_tools_folder,
+            fps_test
+        ])
+        .run(tauri::generate_context!())
+        .expect("FrameForge failed to start");
+}

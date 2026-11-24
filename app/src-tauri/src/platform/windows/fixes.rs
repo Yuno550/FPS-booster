@@ -1,0 +1,310 @@
+//! Applying fixes, Undo, and Game mode.
+//!
+//! The rules, same as the script:
+//! - Only fixes the person switched on, one by one.
+//! - The original value is saved to the backup file BEFORE each change.
+//! - Never BIOS, Defender, Windows Update, services, or downloads.
+//! - "Do it yourself" fixes (driver, XMP) are never applied here.
+//!
+//! Each fix reads the PC again right before changing it, instead of trusting
+//! an old scan. Things can change between the scan and the click.
+
+use frameforge_core::backup::{Backup, RegData, UndoStep};
+use frameforge_core::model::{ApplyReport, GameModeReport, PowerPlan, UndoReport};
+use frameforge_core::parse::{self, split_reg_path, Hive};
+use frameforge_core::{rules, temp};
+
+use super::scan::*;
+use super::{files, power, presets, registry as reg};
+
+/// The order fixes run in. Anything not on this list is refused.
+const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "vfx", "transparency", "bgapps", "startup", "temp"];
+
+/// Runs the chosen fixes. `startup_names` are the startup apps the person
+/// switched on under "Choose startup apps to disable".
+pub fn apply(ids: &[String], startup_names: &[String]) -> Result<ApplyReport, String> {
+    // A damaged backup file stops everything, like the script.
+    let mut backup = files::load_backup()?;
+    let admin = is_admin();
+    let mut report = ApplyReport::default();
+
+    for id in ids {
+        if !ORDER.contains(&id.as_str()) {
+            let why = match id.as_str() {
+                "driver" | "xmp" | "vbs" => "is one you do yourself, so FrameForge didn't touch it",
+                _ => "isn't a fix FrameForge knows",
+            };
+            report.problems.push(format!("\"{id}\" {why}."));
+        }
+    }
+
+    for id in ORDER.iter().filter(|id| ids.iter().any(|x| x == *id)) {
+        let result = match *id {
+            "power" => fix_power(&mut backup),
+            "refresh" => presets::fix_refresh(),
+            "gamemode" => fix_game_mode(&mut backup),
+            "dvr" => fix_dvr(&mut backup),
+            "vfx" => fix_visual_effects(&mut backup),
+            "transparency" => reg::set_with_backup(&mut backup, PERSONALIZE, "EnableTransparency", RegData::Dword(0)).map(|_| None),
+            "bgapps" => reg::set_with_backup(&mut backup, BACKGROUND_APPS, "GlobalUserDisabled", RegData::Dword(1)).map(|_| None),
+            "startup" => fix_startup(&mut backup, startup_names, admin, &mut report),
+            "temp" => fix_temp(),
+            _ => unreachable!("ORDER only holds known ids"),
+        };
+        match result {
+            Ok(note) => {
+                report.applied.push(title(id).to_string());
+                if let Some(note) = note {
+                    report.notes.push(note);
+                }
+            }
+            Err(e) => report.problems.push(format!("{}: {e}", title(id))),
+        }
+    }
+    if !report.applied.is_empty() {
+        report.notes.push("Restart or sign out so every change kicks in.".into());
+    }
+    Ok(report)
+}
+
+fn title(id: &str) -> &'static str {
+    match id {
+        "power" => "Power plan",
+        "refresh" => "Refresh rate",
+        "gamemode" => "Game Mode",
+        "dvr" => "Game Bar capture",
+        "vfx" => "Visual effects",
+        "transparency" => "Transparency",
+        "bgapps" => "Background apps",
+        "startup" => "Startup apps",
+        "temp" => "Temp files",
+        _ => "Fix",
+    }
+}
+
+type FixResult = Result<Option<String>, String>;
+
+fn fix_power(backup: &mut Backup) -> FixResult {
+    let now = power::read()?;
+    let Some(target) = rules::power_target(&now) else {
+        return Ok(Some("Power plan was already set for speed.".into()));
+    };
+    let active = rules::active_plan(&now);
+    if backup.record_power(&active.guid, &active.name) {
+        files::save_backup(backup)?;
+    }
+    power::set_active(&target)?;
+    Ok(None)
+}
+
+fn fix_game_mode(backup: &mut Backup) -> FixResult {
+    reg::set_with_backup(backup, GAMEBAR, "AutoGameModeEnabled", RegData::Dword(1))?;
+    reg::set_with_backup(backup, GAMEBAR, "AllowAutoGameMode", RegData::Dword(1))?;
+    Ok(None)
+}
+
+fn fix_dvr(backup: &mut Backup) -> FixResult {
+    reg::set_with_backup(backup, GAMEDVR, "AppCaptureEnabled", RegData::Dword(0))?;
+    reg::set_with_backup(backup, GAMEDVR, "HistoricalCaptureEnabled", RegData::Dword(0))?;
+    reg::set_with_backup(backup, GAMECONFIG, "GameDVR_Enabled", RegData::Dword(0))?;
+    Ok(None)
+}
+
+fn fix_visual_effects(backup: &mut Backup) -> FixResult {
+    reg::set_with_backup(backup, VISUAL_FX, "VisualFXSetting", RegData::Dword(3))?; // 3 = custom
+    reg::set_with_backup(backup, WINDOW_METRICS, "MinAnimate", RegData::Str("0".into()))?;
+    reg::set_with_backup(backup, EXPLORER_ADVANCED, "TaskbarAnimations", RegData::Dword(0))?;
+    reg::set_with_backup(backup, EXPLORER_ADVANCED, "ListviewAlphaSelect", RegData::Dword(0))?;
+    reg::set_with_backup(backup, EXPLORER_ADVANCED, "ListviewShadow", RegData::Dword(0))?;
+    reg::set_with_backup(backup, DWM, "EnableAeroPeek", RegData::Dword(0))?;
+    Ok(None)
+}
+
+/// Turns off only the startup apps the person picked, the same way Task
+/// Manager does. Protected apps (security, audio, drivers) are refused even
+/// if their name is sent.
+fn fix_startup(backup: &mut Backup, names: &[String], admin: bool, report: &mut ApplyReport) -> FixResult {
+    if names.is_empty() {
+        return Err("no apps were picked".into());
+    }
+    let items = startup_items()?;
+    let offer = rules::startup_offer(&items);
+    let filetime = parse::filetime_from_unix(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+    );
+    let mut done = 0;
+    for name in names {
+        let Some(item) = offer.iter().find(|i| &i.name == name) else {
+            report
+                .problems
+                .push(format!("{name}: not found, already off, or protected, so it was left alone."));
+            continue;
+        };
+        if item.machine && !admin {
+            report.problems.push(format!(
+                "{name}: installed for all users, so it needs FrameForge running as administrator."
+            ));
+            continue;
+        }
+        reg::set_with_backup(
+            backup,
+            &item.approved_key,
+            &item.name,
+            RegData::Binary(parse::startup_disabled_bytes(filetime)),
+        )?;
+        done += 1;
+    }
+    if done == 0 {
+        return Err("none of the picked apps could be turned off".into());
+    }
+    Ok(Some(format!(
+        "Turned off {done} startup app{}. You can turn any back on in Task Manager > Startup.",
+        if done == 1 { "" } else { "s" }
+    )))
+}
+
+/// Deleting can't be undone, so the folder is checked again right before.
+fn fix_temp() -> FixResult {
+    let root = safe_temp_root().ok_or("the temp folder didn't pass the safety check, so nothing was deleted")?;
+    let (count, bytes) = temp::clean(&root, temp::default_cutoff());
+    Ok(Some(format!(
+        "Deleted {} old temp files and freed {} MB.",
+        parse::thousands(count),
+        parse::thousands(parse::mb(bytes))
+    )))
+}
+
+/// Puts back everything: the script-style backup.json, then GPU settings and
+/// the refresh rate from gpu-backup.json.
+/// Undoes the fixes and the GPU preset. One part failing never stops the
+/// other: each error goes into `left`, so the person sees what stayed.
+pub fn undo_all() -> Result<UndoReport, String> {
+    let mut report = UndoReport {
+        nothing_to_undo: true,
+        ..UndoReport::default()
+    };
+    for (part, result) in [("Fixes", undo_backup_file()), ("GPU preset", presets::undo())] {
+        match result {
+            Ok(r) => {
+                report.restored += r.restored;
+                report.left.extend(r.left);
+                report.nothing_to_undo = report.nothing_to_undo && r.nothing_to_undo;
+            }
+            Err(e) => {
+                report.left.push(format!("{part}: {e}"));
+                report.nothing_to_undo = false;
+            }
+        }
+    }
+    Ok(report)
+}
+
+/// Puts back everything in backup.json.
+fn undo_backup_file() -> Result<UndoReport, String> {
+    if !files::backup_path()?.exists() {
+        return Ok(UndoReport {
+            nothing_to_undo: true,
+            ..UndoReport::default()
+        });
+    }
+    let mut backup = files::load_backup()?;
+    let admin = is_admin();
+    let mut report = UndoReport::default();
+    let mut keep: Vec<String> = Vec::new();
+
+    for step in backup.undo_steps() {
+        let result = match &step {
+            UndoStep::PowerPlan { guid, label, .. } => power::set_active(&PowerPlan {
+                guid: guid.clone(),
+                name: label.clone(),
+            }),
+            UndoStep::SetRegistry { path, name, data, .. } => needs_admin_check(path, admin).and_then(|_| reg::restore(path, name, data)),
+            UndoStep::DeleteRegistry { path, name, .. } => needs_admin_check(path, admin).and_then(|_| reg::delete(path, name)),
+            UndoStep::Broken { reason, .. } => Err(reason.clone()),
+        };
+        match result {
+            Ok(()) => report.restored += 1,
+            Err(e) => {
+                report.left.push(format!("{}: {e}", describe(&step)));
+                keep.push(step.id().to_string());
+            }
+        }
+    }
+
+    if keep.is_empty() {
+        files::retire_backup()?;
+    } else {
+        // Keep only what still needs restoring, so the next Undo tries again.
+        backup.keep_only(&keep);
+        files::save_backup(&mut backup)?;
+    }
+    Ok(report)
+}
+
+fn needs_admin_check(path: &str, admin: bool) -> Result<(), String> {
+    match split_reg_path(path) {
+        Some((Hive::LocalMachine, _)) if !admin => Err("needs FrameForge running as administrator".into()),
+        _ => Ok(()),
+    }
+}
+
+fn describe(step: &UndoStep) -> String {
+    match step {
+        UndoStep::PowerPlan { label, .. } => format!("Power plan ({label})"),
+        UndoStep::SetRegistry { path, name, .. } | UndoStep::DeleteRegistry { path, name, .. } => format!("{path}\\{name}"),
+        UndoStep::Broken { id, .. } => id.clone(),
+    }
+}
+
+/// FrameForge's own Game mode (not the Windows setting of the same name):
+/// on = switch to the fastest power plan, off = switch back.
+/// Pausing background apps isn't built yet, so it's not claimed.
+pub fn game_mode(on: bool) -> Result<GameModeReport, String> {
+    if on {
+        let now = power::read()?;
+        let was_on = files::game_mode_saved();
+        // Save the plan to go back to even when it is already the fastest,
+        // so the switch still reads as on after the app restarts.
+        files::save_game_mode_plan(&rules::active_plan(&now))?;
+        let Some(target) = rules::power_target(&now) else {
+            return Ok(GameModeReport {
+                on: true,
+                note: "Your power plan is already set for speed.".into(),
+            });
+        };
+        if let Err(e) = power::set_active(&target) {
+            if !was_on {
+                let _ = files::clear_game_mode_plan();
+            }
+            return Err(e);
+        }
+        Ok(GameModeReport {
+            on: true,
+            note: format!("Using {} while you play.", target.name),
+        })
+    } else {
+        match files::read_game_mode_plan()? {
+            Some(plan) => {
+                // Switch first, then forget the plan, so a failed switch can be retried.
+                power::set_active(&plan)?;
+                files::clear_game_mode_plan()?;
+                Ok(GameModeReport {
+                    on: false,
+                    note: format!("Back to {}.", plan.name),
+                })
+            }
+            None => Ok(GameModeReport {
+                on: false,
+                note: String::new(),
+            }),
+        }
+    }
+}
+
+/// True if Game mode switched the plan and hasn't switched it back yet
+/// (for example, the app was closed while it was on).
+pub fn game_mode_is_on() -> bool {
+    files::game_mode_saved()
+}

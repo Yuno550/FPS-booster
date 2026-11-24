@@ -1,0 +1,274 @@
+// Starting point of the app. It draws the frame (sidebar + page), picks
+// the screen for the current route, and listens for clicks.
+import { actions } from './actions.js';
+import { backend, connect } from './backend.js';
+import { t, setLanguage } from './i18n/index.js';
+import type { TextKey } from './i18n/en.js';
+import { icon, IconName } from './icons.js';
+import { initialState, LIVE_POINTS, nextLive } from './mock.js';
+import { watchGames } from './profiles.js';
+import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
+import { applyWidths, html, SafeHtml } from './ui.js';
+import { renderFixes } from './views/fixes.js';
+import { renderHome, tickHome } from './views/home.js';
+import { renderPresets } from './views/presets.js';
+import { renderResults } from './views/results.js';
+import { renderSettings } from './views/settings.js';
+import type { AppState, Notice, Route } from './types.js';
+import { APP_VERSION } from './version.js';
+
+/** Placeholder name. Change it here and in src-tauri/tauri.conf.json. */
+export const APP_NAME = 'FrameForge';
+
+interface Screen {
+  label: TextKey;
+  icon: IconName;
+  render: (s: AppState) => SafeHtml;
+}
+
+// Five places only. Each screen puts its own big title at the top.
+const screens: Record<Route, Screen> = {
+  home: { label: 'nav.home', icon: 'home', render: renderHome },
+  fixes: { label: 'nav.fixes', icon: 'fixes', render: renderFixes },
+  presets: { label: 'nav.presets', icon: 'gpu', render: renderPresets },
+  results: { label: 'nav.results', icon: 'benchmark', render: renderResults },
+  settings: { label: 'nav.settings', icon: 'settings', render: renderSettings },
+};
+
+/** The result of Apply, Undo or Game mode, shown above the screen until dismissed. */
+function notice(n: Notice | null): SafeHtml {
+  if (!n) return html``;
+  return html`
+    <div class="notice notice-${n.tone}" role="status">
+      <div class="notice-text">
+        <p class="notice-title">${n.title}</p>
+        ${n.lines.length > 0 ? html`<ul>${n.lines.map((l) => html`<li>${l}</li>`)}</ul>` : ''}
+      </div>
+      <button class="link" data-action="dismissNotice" data-key="notice-close">${t('notice.dismiss')}</button>
+    </div>`;
+}
+
+function shell(s: AppState): SafeHtml {
+  const picked = s.fixes.filter((f) => f.selected && !f.infoOnly).length;
+  return html`
+    <a class="skip-link" href="#content">${t('shell.skip')}</a>
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="assets/logo.svg" alt="" width="24" height="24"/>
+        <span>${APP_NAME}</span>
+      </div>
+      <nav aria-label="Main">
+        <ul class="nav">
+          ${(Object.keys(screens) as Route[]).map((r) => html`
+            <li>
+              <button class="nav-item ${r === s.route ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
+                ${r === s.route ? html`aria-current="page"` : ''}>
+                ${icon(screens[r].icon)}<span>${t(screens[r].label)}</span>
+                ${r === 'fixes' && picked > 0 ? html`<span class="nav-count">${picked}<span class="sr-only">${t('nav.selected')}</span></span>` : ''}
+              </button>
+            </li>`)}
+        </ul>
+      </nav>
+      <div class="sidebar-foot">
+        ${s.gameMode ? html`<p class="gm-on"><span class="dot" aria-hidden="true"></span>${t('shell.gameModeOn')}</p>` : ''}
+        <p>${s.real ? `v${APP_VERSION}` : `${t('shell.sample')} · v${APP_VERSION}`}</p>
+      </div>
+    </aside>
+    <main class="main" id="content" tabindex="-1">
+      <div class="page">${notice(s.notice)}${screens[s.route].render(s)}</div>
+    </main>`;
+}
+
+/**
+ * First-run screen: one sentence about what the app does and one button.
+ * The rest of the app is "inert" behind it, so Tab can't wander off.
+ */
+function welcome(): SafeHtml {
+  return html`
+    <div class="welcome" role="dialog" aria-modal="true" aria-labelledby="welcome-title" aria-describedby="welcome-text">
+      <div class="welcome-card">
+        <img src="assets/logo.svg" alt="" width="56" height="56"/>
+        <h1 id="welcome-title">${t('welcome.title', { name: APP_NAME })}</h1>
+        <p class="lead" id="welcome-text">${t('welcome.lead')}</p>
+        <ul class="welcome-points">
+          <li>${icon('scan')}<span>${t('welcome.reads')}</span></li>
+          <li>${icon('undo')}<span>${t('welcome.undo')}</span></li>
+          <li>${icon('shield')}<span>${t('welcome.safe')}</span></li>
+        </ul>
+        <button class="btn btn-primary btn-large" data-action="dismissWelcome" data-arg="scan" data-key="welcome-start">${t('welcome.start')}</button>
+        <button class="link" data-action="dismissWelcome" data-key="welcome-skip">${t('welcome.skip')}</button>
+      </div>
+    </div>`;
+}
+
+function frame(s: AppState): SafeHtml {
+  if (!s.welcome) return shell(s);
+  return html`<div class="frame-behind" inert>${shell(s)}</div>${welcome()}`;
+}
+
+const reducedMotion = () =>
+  getState().settings.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Fills the score ring and counts the number up from 0, about 0.8 seconds. */
+function animateScore(root: HTMLElement): void {
+  if (reducedMotion()) return;
+  const ring = root.querySelector<HTMLElement>('.hero .score-ring');
+  const arc = ring?.querySelector<SVGCircleElement>('.ring-arc');
+  const num = ring?.querySelector<HTMLElement>('.score-number');
+  if (!ring || !arc || !num) return;
+  const target = Number(num.textContent);
+  if (!Number.isFinite(target)) return; // "–" before the first check: nothing to count
+  const dash = arc.getAttribute('stroke-dasharray') ?? '';
+  const total = dash.split(' ')[1] ?? '0';
+  arc.style.transition = 'none';
+  arc.setAttribute('stroke-dasharray', `0 ${total}`);
+  arc.getBoundingClientRect(); // make the browser draw the empty ring first
+  arc.style.transition = '';
+  arc.setAttribute('stroke-dasharray', dash);
+  const start = performance.now();
+  const step = (now: number) => {
+    const t = Math.min(1, (now - start) / 800);
+    const eased = 1 - Math.pow(1 - t, 3); // fast at first, gentle at the end
+    num.textContent = String(Math.round(target * eased));
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+const app = document.getElementById('app') as HTMLElement;
+let lastRoute: Route | null = null;
+let lastPhase = '';
+let lastWelcome = true;
+
+function render(): void {
+  const s = getState();
+  setLanguage(s.settings.language);
+  document.documentElement.lang = s.settings.language;
+  // Remember which control had keyboard focus, so it keeps focus after redraw.
+  const focusedKey = (document.activeElement as HTMLElement | null)?.dataset?.key;
+  // Redrawing replaces the scroll area too, so remember how far down you were.
+  const scrollTop = app.querySelector<HTMLElement>('.main')?.scrollTop ?? 0;
+  app.innerHTML = frame(s).value;
+  if (lastRoute === s.route) app.querySelector<HTMLElement>('.main')?.scrollTo(0, scrollTop);
+  applyWidths(app);
+  document.documentElement.classList.toggle('reduce-motion', s.settings.reduceMotion);
+  document.title = `${t(screens[s.route].label)} · ${APP_NAME}`;
+
+  if (focusedKey) {
+    app.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)?.focus();
+  }
+  const newScreen = lastRoute !== s.route;
+  if (lastRoute !== null && newScreen) {
+    // New screen: scroll to top and move focus to the content for screen readers.
+    app.querySelector<HTMLElement>('.main')?.scrollTo(0, 0);
+    if (!focusedKey?.startsWith('nav-')) app.querySelector<HTMLElement>('#content')?.focus();
+  }
+  // Fade the page in only when the screen changes, not on every redraw.
+  if (newScreen && !reducedMotion()) app.querySelector('.page')?.classList.add('enter');
+  if (s.welcome && !focusedKey?.startsWith('welcome')) app.querySelector<HTMLElement>('[data-key="welcome-start"]')?.focus();
+
+  // Count the score up when Home appears, the welcome closes, or a check finishes.
+  const scanFinished = lastPhase === 'running' && s.scan.phase === 'done';
+  if (s.route === 'home' && !s.welcome && s.scan.phase !== 'running' && (newScreen || scanFinished || lastWelcome)) animateScore(app);
+  lastRoute = s.route;
+  lastPhase = s.scan.phase;
+  lastWelcome = s.welcome;
+}
+
+// One click listener for the whole app ("event delegation").
+// Any element with data-action="name" runs actions.name(data-arg).
+app.addEventListener('click', (event) => {
+  const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
+  if (!target || target.getAttribute('aria-disabled') === 'true') return;
+  const fn = actions[target.dataset.action ?? ''];
+  if (fn) fn(target.dataset.arg ?? '');
+});
+
+// Text boxes with data-model="fpsGame" keep what you type in the state,
+// without a redraw, so a redraw later doesn't wipe it.
+app.addEventListener('input', (event) => {
+  const box = event.target as HTMLInputElement;
+  const key = box.dataset?.model;
+  if (key === 'fpsGame' || key === 'profileExe') getState().drafts[key] = box.value.slice(0, 120);
+});
+
+// Enter in a text box presses its button.
+app.addEventListener('keydown', (event) => {
+  const box = event.target as HTMLInputElement;
+  if (event.key !== 'Enter' || !box.dataset?.enter) return;
+  event.preventDefault();
+  actions[box.dataset.enter]?.('');
+});
+
+// Esc closes the welcome, like most dialogs.
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && getState().welcome) actions.dismissWelcome('');
+});
+
+subscribe(render);
+
+/** Clears the sample numbers, for the real app. */
+function blankState(s: AppState): void {
+  s.real = true;
+  s.scan = { phase: 'idle', found: [] };
+  s.fixes = [];
+  s.presets = null;
+  s.openPreset = '';
+  s.lastScan = { date: '', score: 0 };
+  s.pc = { name: '…', kind: '…', os: '…', cpu: '…', gpu: '…', ram: '…', storage: '…' };
+  s.history = loadHistory();
+  s.fpsRuns = loadFpsRuns();
+  const last = s.history[s.history.length - 1];
+  if (last) s.lastScan = { date: last.date, score: last.score };
+  s.live.cpu = [];
+  s.live.ramUsed = [];
+  s.live.ramTotal = 0;
+}
+
+// Inside the app, hide the sample numbers straight away so they never flash
+// up as if they were your PC. connect() then decides for sure.
+const insideApp = '__TAURI__' in globalThis;
+if (insideApp) blankState(getState());
+render();
+
+void connect().then((real) => {
+  if (!real) {
+    // Browser preview, or the app on Mac or Linux: put the samples back.
+    if (insideApp) update((s) => Object.assign(s, { ...initialState(), welcome: s.welcome, settings: s.settings, route: s.route }));
+    return;
+  }
+  update(blankState);
+  backend.gameModeIsOn().then((on) => update((s) => { s.gameMode = on; })).catch(() => { /* leave it off */ });
+  watchGames();
+  actions.checkPresentMon('');
+  const s = getState();
+  // Game profiles need the GPU presets that a check reads, so they also
+  // start one (a check only reads, it never changes anything).
+  if (!s.welcome && (s.settings.scanOnLaunch || s.settings.profiles.length > 0)) actions.startScan('');
+});
+
+/** Adds one reading to a series and keeps the last LIVE_POINTS. */
+function push(series: number[], value: number): void {
+  series.push(value);
+  if (series.length > LIVE_POINTS) series.shift();
+}
+
+// Live numbers once a second. Real CPU and memory in the app, samples in the
+// preview. Only the Home numbers update, without redrawing the page.
+window.setInterval(() => {
+  const s = getState();
+  if (!s.real) {
+    nextLive(s.live, s.gameMode);
+    if (s.route === 'home') tickHome(app, s);
+    return;
+  }
+  backend
+    .live()
+    .then((r) => {
+      push(s.live.cpu, r.cpu);
+      push(s.live.ramUsed, r.ramUsedGb);
+      s.live.ramTotal = Math.round(r.ramTotalGb);
+      if (s.route === 'home') tickHome(app, s);
+    })
+    .catch(() => { /* skip this second */ });
+}, 1000);

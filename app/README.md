@@ -1,0 +1,183 @@
+# FrameForge
+
+The desktop app for the FPS booster. The scan and fixes from `../fps-booster.ps1` now live in Rust, inside the app. The screens stay in TypeScript and call the Rust side.
+
+In a normal browser (`npm run preview`) there's no Rust side, so the app shows sample data and never changes anything. Inside the Windows app it reads and fixes the real PC.
+
+**Read "What was tested" below before trusting it on your PC.** The Windows part runs and passes live tests on GitHub's Windows machines, but it has never been run on a real gaming PC.
+
+## Screens
+
+Five screens, so there's never much to hunt for. The first time the app opens, a welcome card explains it in one sentence with a single **Check my PC** button.
+
+| Screen | What it shows |
+| --- | --- |
+| Home | Your score with one plain sentence about it, a **See fixes** button, Game mode switch, live CPU and memory, the problems found (passed checks hidden until you ask) |
+| Fixes | Three groups: **Recommended** (safe, picked for you), **Optional** (read first), **Do it yourself** (BIOS, drivers and laptop settings, explained but never applied by the app) |
+| GPU presets | Max FPS, Balanced and Best Quality for NVIDIA and AMD, in-game settings (with extra advice for built-in graphics), **Game profiles**, and community **Game guides** |
+| Results | The real fps test (Intel PresentMon), your past tests, and your score over time |
+| Settings | Switches, **Undo all changes**, restore point, this PC's specs and **Copy my report** |
+
+## Desktop, laptop or gaming laptop
+
+The scan reads the case type Windows reports (SMBIOS chassis type), whether there's a battery, and the graphics chips. That gives three kinds of PC, and the advice changes with each:
+
+- **Desktop PC:** warns when the screen cable is in the motherboard instead of the graphics card.
+- **Laptop:** warns when it's on battery or battery saver, and gives cooling and power mode tips.
+- **Gaming laptop:** the same, plus making sure games use the graphics card (Windows Graphics settings, and the maker's MUX or "dGPU only" mode).
+- **No graphics card (built-in graphics):** treats one RAM stick as a big problem, since built-in graphics uses system RAM, and gives in-game advice: 720p or 900p, XeSS or FSR, low presets, a frame cap.
+
+Settings has **Preview another PC** in the browser preview, to see each one with sample data.
+
+## Look
+
+Based on three references:
+
+- **Apple System Settings and Apple's design guide:** big page titles, grouped lists with the label on the left and the control on the right, one main button per screen, plain words.
+- **Linear and Raycast:** near-black neutral background, thin hairline borders, gray secondary text, no glow or gradients.
+
+Your colors only appear where they mean something: blue (`#3FB8F2`, a lighter shade of Electric Blue `#0297DE` so it's readable on dark) for the main button, switches and good news; Cantaloupe Orange `#FC734D` for "could be better"; Hot Pink for "slowing games". The score ring turns blue, orange or pink depending on the score.
+
+Spacing uses a 4px grid and text uses six sizes (12, 13, 15, 20, 30, 48), all set as variables at the top of `public/styles.css`. Motion is small and quick: the score counts up, screens fade in, buttons and switches react to presses. All of it turns off with **Reduce motion** or the Windows animation setting.
+
+## Run it
+
+### Quick look in a browser (needs only Node.js)
+
+```powershell
+cd app
+npm install
+npm run preview
+```
+
+Then open http://127.0.0.1:5173. Stop it with Ctrl+C.
+
+### As a real Windows app
+
+You need these once:
+
+1. [Node.js](https://nodejs.org) (LTS)
+2. Rust: install from https://rustup.rs
+3. Microsoft C++ Build Tools ("Desktop development with C++")
+4. WebView2 is already on Windows 10 and 11
+
+Then:
+
+```powershell
+cd app
+npm install
+npm run tauri dev      # opens the app window, rebuilds when you save
+npm run tauri build    # makes the installer .exe
+```
+
+The installer lands in `src-tauri\target\release\bundle\nsis\`.
+
+## Why Rust for the logic, TypeScript for the screens
+
+Rust now does everything that touches your PC: reading settings, scoring, applying fixes, saving the backup, Undo, Game mode and live CPU and memory. That's where Rust's checks pay off, since a mistake there changes real settings.
+
+The screens stay in TypeScript and HTML. Tauri draws them with the WebView that's already in Windows. Rewriting them in a Rust UI library would mean redoing the whole look from scratch, for no speed gain you'd notice. The screens only draw what Rust sends back.
+
+### What the Rust side does
+
+| Command (called from the screens) | What it does |
+| --- | --- |
+| `run_scan` | Reads the PC and returns checks, score and fixes. Changes nothing. |
+| `apply_fixes` | Applies only the fixes you switched on, and only the startup apps you picked. Saves the old value of every setting first. |
+| `undo_all` | Puts every saved setting back from the backup. |
+| `set_game_mode` | Switches to the fastest power plan, and back when you turn it off. |
+| `live_stats` | CPU and memory use right now. |
+| `make_restore_point` | Makes a Windows restore point before fixes, when that setting is on. Needs administrator. |
+| `apply_preset`, `undo_preset` | GPU presets, with the old driver settings saved first. |
+| `running_games` | Which of your game profile programs are running (for game profiles). |
+| `presentmon_status`, `open_tools_folder`, `fps_test` | The real fps test with Intel PresentMon. |
+
+Same safety rules as the script:
+
+- Scanning only reads. Each fix asks first (you switch it on).
+- The backup goes in `%LOCALAPPDATA%\FpsBooster\backup.json` before anything changes. It's the same file the script uses, so the script's `-Undo` and the app's Undo can each undo the other's changes.
+- If the backup file is damaged, no fix runs.
+- Driver updates and XMP are explained only. The app never applies them.
+- Never touches BIOS, Windows Defender, Windows Update or services, and downloads nothing.
+- Temp cleanup only deletes files older than a day, only inside your own temp folder, and never follows links out of it.
+
+### Not built yet
+
+- Game mode pausing background apps (it only switches the power plan).
+- Real GPU use and temperatures on Home.
+- Start with Windows.
+- Translations beyond English. The setup is in `src/i18n/`; the frame, welcome card and Settings use it so far, and the other screens still need moving over.
+- Signed installer and auto-update. These need the project's own code-signing certificate and update key. See the root README.
+
+### Game profiles
+
+On GPU presets, add a game's program name (like `cs2.exe`) and pick a preset. While FrameForge is open it checks every 5 seconds. When the game starts it turns the preset on (and Game mode, if you switched that on for the game). When the game closes it puts back the preset you had before, or undoes it if you had none.
+
+### Real fps test
+
+FrameForge doesn't download anything, so the test uses [Intel PresentMon](https://github.com/GameTechDev/PresentMon/releases) (MIT license) that you put in the tools folder yourself (`%LOCALAPPDATA%\FpsBooster\tools`, Results has a button that opens it). It records the game for 30, 60 or 120 seconds and shows the average fps and the worst 1%. PresentMon needs FrameForge to run as administrator, or your account in the Performance Log Users group.
+
+## How the code is laid out
+
+```
+app/
+  public/            index.html, styles.css, logo (copied as-is)
+  src/               TypeScript for the UI
+    main.ts          draws the sidebar + current screen, handles clicks
+    actions.ts       what each button does (real path and sample path)
+    backend.ts       the bridge to the Rust commands
+    store.ts         the app's data in one place
+    mock.ts          SAMPLE data for the browser preview
+    ui.ts            html`` helper that escapes text (stops XSS)
+    profiles.ts      game profiles (watches for a game, turns a preset on and back)
+    report.ts        Copy my report (no PC name in it)
+    i18n/            the app's text, per language
+    communityGuides.ts  made at build time from ../presets/community/
+    views/           one file per screen
+    components/      score ring, charts, switches, badges
+  src-tauri/
+    core/            frameforge-core: the rules (checks, score, fixes, backup
+                     format, Undo plan, safe temp cleanup). Plain Rust, tested.
+    src/main.rs      the commands the screens can call
+    src/platform/
+      windows/       reads the registry, WMI and powercfg, and makes the changes
+      other.rs       stand-in for Mac and Linux (the app shows sample data)
+  scripts/           build steps (community guide check, copy) and the local preview server
+```
+
+There's no framework (React, Vue). The UI is plain TypeScript that builds HTML strings, so you can follow every step from click to screen.
+
+## Security choices worth knowing
+
+- **Content Security Policy.** The app only loads scripts, styles and images that ship with it. Injected code from anywhere else is blocked.
+- **Escaping by default.** The `html` helper in `src/ui.ts` turns `<` into `&lt;` and so on for every value, so text from a scan can't become code.
+- **Tauri commands.** The web page can only call Rust functions we list in `src-tauri/src/main.rs`. It can't run any program it wants.
+- **Preview server** only listens on 127.0.0.1 and blocks path traversal (`/../../file`).
+
+## What was tested
+
+| Part | Status |
+| --- | --- |
+| `core` (rules, score, backup, Undo plan, temp safety, device type, presets, PresentMon reader, game profile matching) | Compiled and tested: 55 tests pass |
+| Windows structs (display, power status, process list, NVIDIA and AMD) | Size and layout tested against Microsoft's and the vendors' headers |
+| Screens (TypeScript) | Built. `npm test` checks the screens, the report, and simulates the buttons and game profiles against a pretend Windows side |
+| The full Windows app | Compiled, linted and packaged into an installer by GitHub Actions on Windows (`.github/workflows`) |
+| Live on a Windows machine (GitHub's, every push) | Scan, every safe fix, Undo all (every value back exactly), Game mode, game profile process check, install, start and uninstall all pass |
+| NVIDIA and AMD settings, a real fps test, restore points | **Not tested yet.** GitHub's machine has no graphics card and no System Restore |
+| Running it on a real gaming PC | **Not done yet** |
+
+So test on a PC you don't mind fixing by hand, and run the scan before your first Apply.
+
+To run the core tests on your PC:
+
+```powershell
+cd app\src-tauri\core
+cargo test
+```
+
+## Next steps
+
+1. Run the installer from a pull request's build on a real PC and compare the scan with `fps-booster.ps1 -ScanOnly`.
+2. Try game profiles and the fps test with a real game.
+3. Pausing apps in Game mode, real GPU use and temperatures.
+4. Move the other screens to `src/i18n/` and add languages.
