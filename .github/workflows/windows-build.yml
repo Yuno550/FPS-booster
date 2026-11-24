@@ -137,6 +137,21 @@ jobs:
           path: ${{ runner.temp }}/live-results
           if-no-files-found: warn
 
+      - name: Print the lockfiles (temporary, so they can be committed)
+        shell: pwsh
+        run: |
+          foreach ($f in 'package-lock.json', 'src-tauri/Cargo.lock', 'src-tauri/core/Cargo.lock') {
+            if (Test-Path $f) {
+              $ms = New-Object IO.MemoryStream
+              $gz = New-Object IO.Compression.GZipStream($ms, [IO.Compression.CompressionMode]::Compress)
+              $bytes = [IO.File]::ReadAllBytes((Resolve-Path $f))
+              $gz.Write($bytes, 0, $bytes.Length); $gz.Close()
+              "==== lock $f ===="
+              [Convert]::ToBase64String($ms.ToArray())
+              "==== end lock ===="
+            }
+          }
+
       - uses: actions/upload-artifact@v5
         with:
           name: lockfiles
