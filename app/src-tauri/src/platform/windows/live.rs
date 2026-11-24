@@ -9,7 +9,9 @@
 //! CPU heat isn't read: Windows has no safe way to ask for it. The apps that
 //! show it load a kernel driver (often WinRing0), which Microsoft Defender
 //! now flags as a known vulnerability (CVE-2020-14979). FrameForge installs
-//! no drivers.
+//! no drivers. Windows' ACPI thermal zone (MSAcpi_ThermalZoneTemperature) is
+//! not used either: it is usually a motherboard sensor, often missing or
+//! stuck at one value, so it would show a wrong CPU number.
 
 use std::sync::Mutex;
 

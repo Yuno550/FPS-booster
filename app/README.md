@@ -103,7 +103,7 @@ Same safety rules as the script:
 
 ### Not built yet
 
-- CPU heat on Home. Windows has no safe way to read it: the apps that show it load a kernel driver (often WinRing0), which Microsoft Defender flags as a known vulnerability. Graphics card heat shows when the card's driver reports it to Windows, the same as Task Manager.
+- CPU heat on Home. Windows has no safe way to read it: the apps that show it load a kernel driver (often WinRing0), which Microsoft Defender flags as a known vulnerability. Windows' own thermal zone reading (MSAcpi_ThermalZoneTemperature) was checked too, but it is usually a motherboard sensor, often missing or stuck at one value, so it isn't shown as CPU heat. Graphics card heat shows when the card's driver reports it to Windows, the same as Task Manager.
 - Start with Windows.
 - Translations beyond English. The setup is in `src/i18n/`; the frame, welcome card and Settings use it so far, and the other screens still need moving over.
 - Signed installer and auto-update. These need the project's own code-signing certificate and update key. See the root README.
