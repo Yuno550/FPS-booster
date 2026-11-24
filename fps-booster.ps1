@@ -1,0 +1,904 @@
+<#
+.SYNOPSIS
+    FPS Booster: scans your Windows PC for settings that cost fps, gives it a
+    score out of 100, and applies only safe, reversible fixes that you approve.
+
+.DESCRIPTION
+    Phase 1 (scan) is read-only. It never changes anything.
+    Phase 2 (fixes) lists each fix and asks y/n for every one. Before any
+    change, the original value is saved to a backup file, so -Undo can put
+    everything back.
+
+    What this script will NEVER do:
+      - overclock anything or touch the BIOS
+      - run "debloat" registry scripts
+      - turn off Defender, Windows Update, services or any security feature
+      - download anything from the internet
+
+    NOTE: written on Linux and syntax-checked only. It has not been run on a
+    real Windows machine yet, so run -ScanOnly first.
+
+.PARAMETER ScanOnly
+    Only scan and show the report. No questions, no changes.
+
+.PARAMETER LowEnd
+    Low-end PC mode: also offers visual effects, transparency and background
+    app fixes, and prints in-game tips for weaker hardware.
+
+.PARAMETER Undo
+    Restores every setting saved in the backup file.
+
+.PARAMETER BackupPath
+    Where the backup JSON lives. Default: %LOCALAPPDATA%\FpsBooster\backup.json
+
+.EXAMPLE
+    Set-ExecutionPolicy -Scope Process Bypass
+    .\fps-booster.ps1 -ScanOnly
+    .\fps-booster.ps1
+    .\fps-booster.ps1 -LowEnd
+    .\fps-booster.ps1 -Undo
+#>
+
+[CmdletBinding()]
+param(
+    [switch]$ScanOnly,
+    [switch]$LowEnd,
+    [switch]$Undo,
+    [string]$BackupPath = ''
+)
+
+# Stop on real errors inside try blocks, but let us decide what to do with them.
+$ErrorActionPreference = 'Stop'
+
+# ---------------------------------------------------------------------------
+# 0. Sanity checks: Windows only, PowerShell 5.1 or newer.
+# ---------------------------------------------------------------------------
+if ($env:OS -ne 'Windows_NT') {
+    Write-Host 'This script only works on Windows.' -ForegroundColor Red
+    return
+}
+if ($PSVersionTable.PSVersion.Major -lt 5) {
+    Write-Host 'Please use Windows PowerShell 5.1 or newer.' -ForegroundColor Red
+    return
+}
+if ([string]::IsNullOrEmpty($BackupPath)) {
+    $BackupPath = Join-Path $env:LOCALAPPDATA 'FpsBooster\backup.json'
+}
+
+# ===========================================================================
+# 1. SMALL HELPERS
+# ===========================================================================
+
+# Are we running as Administrator? Needed only for machine-wide startup apps.
+# Tip: run it from your own account. If you type a DIFFERENT admin account's
+# password to elevate, HKCU settings would change for that account instead.
+function Test-IsAdmin {
+    $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = New-Object Security.Principal.WindowsPrincipal($id)
+    return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Read one registry value. Returns $null if the key or value does not exist.
+# The leading comma stops PowerShell from "unrolling" byte arrays into
+# separate bytes when they leave the function.
+function Get-RegValue([string]$Path, [string]$Name) {
+    try { $key = Get-Item -LiteralPath $Path -ErrorAction Stop } catch { return $null }
+    return , $key.GetValue($Name, $null)
+}
+
+# Ask a yes/no question. Pressing Enter counts as "no", so nothing happens
+# by accident.
+function Read-YesNo([string]$Question) {
+    while ($true) {
+        $answer = Read-Host "$Question [y/N]"
+        if ($answer -match '^\s*(y|yes)\s*$') { return $true }
+        if ($answer -match '^\s*(n|no)?\s*$') { return $false }
+        Write-Host '  Please type y or n.' -ForegroundColor DarkGray
+    }
+}
+
+# One line of the report. Status is Good, Warn, Bad or Info.
+function New-Check([string]$Area, [string]$Status, [string]$Detail, [int]$Penalty, [string]$Tip) {
+    return [pscustomobject]@{
+        Area    = $Area
+        Status  = $Status
+        Detail  = $Detail
+        Penalty = $Penalty   # points taken off the score of 100
+        Tip     = $Tip
+    }
+}
+
+# ===========================================================================
+# 2. BACKUP AND UNDO
+#    Every change goes through Set-RegValue or Set-PowerPlan, which save the
+#    ORIGINAL value first. If you run the script twice, the first original
+#    is kept, so -Undo always goes back to how the PC was before.
+# ===========================================================================
+
+$script:BackupEntries = New-Object System.Collections.ArrayList
+$script:BackupIds = @{}
+
+function Import-Backup {
+    if (-not (Test-Path -LiteralPath $BackupPath)) { return }
+    $data = Get-Content -LiteralPath $BackupPath -Raw | ConvertFrom-Json
+    foreach ($entry in @($data.Entries)) {
+        if ($null -eq $entry) { continue }
+        [void]$script:BackupEntries.Add($entry)
+        $script:BackupIds[$entry.Id] = $true
+    }
+}
+
+function Save-Backup {
+    $folder = Split-Path -Parent $BackupPath
+    if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+    $data = [pscustomobject]@{
+        Tool     = 'FpsBooster'
+        Computer = $env:COMPUTERNAME
+        Saved    = (Get-Date).ToString('s')
+        Entries  = $script:BackupEntries.ToArray()
+    }
+    $data | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $BackupPath -Encoding UTF8
+}
+
+# Remember the current value of a registry setting before we change it.
+function Backup-RegValue([string]$Path, [string]$Name) {
+    $id = "reg|$Path|$Name"
+    if ($script:BackupIds.ContainsKey($id)) { return }   # keep the very first original
+
+    $entry = [ordered]@{ Id = $id; Type = 'Registry'; Path = $Path; Name = $Name; Existed = $false; Kind = $null; Value = $null }
+    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if ($key -and ($key.GetValueNames() -contains $Name)) {
+        $entry.Existed = $true
+        $entry.Kind = $key.GetValueKind($Name).ToString()     # DWord, String, Binary...
+        $value = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($value -is [byte[]]) { $value = [int[]]$value }     # JSON-friendly
+        $entry.Value = $value
+    }
+    [void]$script:BackupEntries.Add([pscustomobject]$entry)
+    $script:BackupIds[$id] = $true
+    Save-Backup   # write the backup to disk BEFORE the change happens
+}
+
+# Change a registry value, with a backup first.
+function Set-RegValue([string]$Path, [string]$Name, $Value, [string]$Kind) {
+    Backup-RegValue -Path $Path -Name $Name
+    # Only create the key if it is missing. (New-Item -Force on an existing
+    # registry key would wipe it, so we never do that.)
+    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
+    New-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -PropertyType $Kind -Force | Out-Null
+}
+
+# Switch power plan, remembering the old one first.
+function Set-PowerPlan([string]$Guid, [string]$OldGuid, [string]$OldName) {
+    if (-not $script:BackupIds.ContainsKey('powerplan')) {
+        [void]$script:BackupEntries.Add([pscustomobject]@{ Id = 'powerplan'; Type = 'PowerPlan'; Guid = $OldGuid; Label = $OldName })
+        $script:BackupIds['powerplan'] = $true
+        Save-Backup
+    }
+    powercfg /setactive $Guid | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "powercfg could not switch to $Guid" }
+}
+
+function Invoke-Undo {
+    if (-not (Test-Path -LiteralPath $BackupPath)) {
+        Write-Host "  No backup found at $BackupPath, so there is nothing to undo." -ForegroundColor Yellow
+        return
+    }
+    Import-Backup
+    $isAdmin = Test-IsAdmin
+    $notRestored = New-Object System.Collections.ArrayList
+
+    Write-Host "  Restoring settings from $BackupPath" -ForegroundColor Cyan
+    foreach ($e in $script:BackupEntries) {
+        try {
+            if ($e.Type -eq 'PowerPlan') {
+                powercfg /setactive $e.Guid | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'powercfg failed' }
+                Write-Host "  [ OK ] Power plan back to $($e.Label)" -ForegroundColor Green
+            }
+            elseif ($e.Type -eq 'Registry') {
+                if ($e.Path -like 'HKLM:*' -and -not $isAdmin) {
+                    Write-Host "  [SKIP] $($e.Path)\$($e.Name) needs admin. Run -Undo as administrator." -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
+                    continue
+                }
+                if ($e.Existed) {
+                    $value = $e.Value
+                    if ($e.Kind -eq 'Binary') { $value = [byte[]]@($e.Value) }
+                    elseif ($e.Kind -eq 'MultiString') { $value = [string[]]@($e.Value) }
+                    if (-not (Test-Path -LiteralPath $e.Path)) { New-Item -Path $e.Path -Force | Out-Null }
+                    New-ItemProperty -LiteralPath $e.Path -Name $e.Name -Value $value -PropertyType $e.Kind -Force | Out-Null
+                }
+                else {
+                    # The value did not exist before we started, so remove it.
+                    Remove-ItemProperty -LiteralPath $e.Path -Name $e.Name -ErrorAction SilentlyContinue
+                }
+                Write-Host "  [ OK ] $($e.Path)\$($e.Name)" -ForegroundColor Green
+            }
+        }
+        catch {
+            Write-Host "  [FAIL] $($e.Id): $($_.Exception.Message)" -ForegroundColor Red
+            [void]$notRestored.Add($e)
+        }
+    }
+
+    if ($notRestored.Count -eq 0) {
+        # Keep the old file with a timestamp instead of deleting it.
+        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        Move-Item -LiteralPath $BackupPath -Destination "$BackupPath.restored-$stamp" -Force
+        Write-Host ''
+        Write-Host '  Everything is back to how it was. Sign out and back in so visual changes show.' -ForegroundColor Green
+    }
+    else {
+        $script:BackupEntries = $notRestored
+        Save-Backup
+        Write-Host ''
+        Write-Host "  $($notRestored.Count) setting(s) still need restoring. They are kept in the backup file." -ForegroundColor Yellow
+    }
+}
+
+# ===========================================================================
+# 3. STARTUP APPS
+#    Task Manager's Startup tab turns apps on/off with "StartupApproved"
+#    registry values. First byte even (02) = enabled, odd (03) = disabled.
+#    We use the same switch, so Task Manager shows exactly what we did and
+#    you can turn any app back on there too.
+# ===========================================================================
+
+# Things we never offer to disable: security, audio, graphics and touchpad drivers.
+$ProtectedStartup = '\b(SecurityHealth|Defender|MsMpEng|Realtek|RtkAud|RTHDVCPL|Nahimic|Waves|MaxxAudio|' +
+                    'igfx|Intel|NVIDIA|NvBackend|AMD|Radeon|Synaptics|SynTP|ETD|Elan|ctfmon|' +
+                    'Avast|AVG|Norton|McAfee|Bitdefender|Kaspersky|ESET|Malwarebytes|Sophos|Webroot|Avira)'
+
+# Apps that are usually fine to start yourself when you need them.
+$UsuallySafeStartup = 'Discord|Steam|Epic|Spotify|OneDrive|Teams|Skype|Adobe|CCleaner|EADesktop|Origin|' +
+                      'Battle\.net|Ubisoft|Opera|Chrome|Edge|Zoom|Slack|Dropbox|iCloud|GoogleDrive|Riot|' +
+                      'Overwolf|Wallpaper|uTorrent|qBittorrent|Cortana|Medal|Outplayed'
+
+function Get-StartupItems {
+    $items = New-Object System.Collections.ArrayList
+    $approvedBase = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
+
+    # Registry "Run" keys
+    $runSources = @(
+        @{ Scope = 'User';    Run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run';             Approved = "HKCU:\$approvedBase\Run" },
+        @{ Scope = 'Machine'; Run = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run';             Approved = "HKLM:\$approvedBase\Run" },
+        @{ Scope = 'Machine'; Run = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Approved = "HKLM:\$approvedBase\Run32" }
+    )
+    foreach ($src in $runSources) {
+        $key = Get-Item -LiteralPath $src.Run -ErrorAction SilentlyContinue
+        if (-not $key) { continue }
+        foreach ($name in $key.GetValueNames()) {
+            if ([string]::IsNullOrEmpty($name)) { continue }
+            [void]$items.Add([pscustomobject]@{ Name = $name; Command = [string]$key.GetValue($name); Scope = $src.Scope; Approved = $src.Approved })
+        }
+    }
+
+    # Startup folders (shortcuts dropped into shell:startup)
+    $folderSources = @(
+        @{ Scope = 'User';    Folder = [Environment]::GetFolderPath('Startup');       Approved = "HKCU:\$approvedBase\StartupFolder" },
+        @{ Scope = 'Machine'; Folder = [Environment]::GetFolderPath('CommonStartup'); Approved = "HKLM:\$approvedBase\StartupFolder" }
+    )
+    foreach ($src in $folderSources) {
+        if ([string]::IsNullOrEmpty($src.Folder) -or -not (Test-Path -LiteralPath $src.Folder)) { continue }
+        foreach ($file in Get-ChildItem -LiteralPath $src.Folder -File -ErrorAction SilentlyContinue) {
+            if ($file.Name -eq 'desktop.ini') { continue }
+            [void]$items.Add([pscustomobject]@{ Name = $file.Name; Command = $file.FullName; Scope = $src.Scope; Approved = $src.Approved })
+        }
+    }
+
+    # Work out which are enabled, protected or usually safe.
+    foreach ($item in $items) {
+        $state = Get-RegValue -Path $item.Approved -Name $item.Name
+        $enabled = $true
+        if ($state -is [byte[]] -and $state.Length -ge 1) { $enabled = (($state[0] -band 1) -eq 0) }
+        $text = "$($item.Name) $($item.Command)"
+        $item | Add-Member -NotePropertyName Enabled     -NotePropertyValue $enabled
+        $item | Add-Member -NotePropertyName Protected   -NotePropertyValue ($text -match $ProtectedStartup)
+        $item | Add-Member -NotePropertyName UsuallySafe -NotePropertyValue ($text -match $UsuallySafeStartup)
+    }
+    return , $items.ToArray()
+}
+
+function Disable-StartupItem($Item) {
+    # 03 00 00 00 + the time it was disabled (8 bytes), same as Task Manager.
+    $time = [BitConverter]::GetBytes((Get-Date).ToFileTime())
+    $bytes = [byte[]](@(3, 0, 0, 0) + $time)
+    Set-RegValue -Path $Item.Approved -Name $Item.Name -Value $bytes -Kind 'Binary'
+}
+
+# ===========================================================================
+# 4. TEMP FILES (your own user temp folder only)
+#    We walk the folder ourselves and skip links/junctions, so the cleanup can
+#    never wander outside the temp folder.
+# ===========================================================================
+
+function Get-SafeTempRoot {
+    # We use %LOCALAPPDATA%\Temp (your normal user temp folder) instead of
+    # %TEMP%, because %TEMP% is sometimes a short "NAME~1" path that is hard
+    # to check safely.
+    if ([string]::IsNullOrEmpty($env:LOCALAPPDATA) -or [string]::IsNullOrEmpty($env:USERPROFILE)) { return $null }
+    $temp = Join-Path $env:LOCALAPPDATA 'Temp'
+    if (-not (Test-Path -LiteralPath $temp)) { return $null }
+    $full = (Get-Item -LiteralPath $temp -Force).FullName.TrimEnd('\')
+    $profileDir = $env:USERPROFILE.TrimEnd('\')
+    # Must be inside your user profile and end in \Temp, otherwise we refuse.
+    if (-not $full.StartsWith($profileDir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    if (-not $full.EndsWith('\Temp', [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    return $full
+}
+
+function Get-OldTempFiles([string]$Root) {
+    $cutoff = (Get-Date).AddDays(-1)        # only files older than 1 day (not in use)
+    $found = New-Object System.Collections.ArrayList
+    $stack = New-Object System.Collections.Stack
+    $stack.Push($Root)
+    while ($stack.Count -gt 0) {
+        $dir = $stack.Pop()
+        foreach ($entry in Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue) {
+            if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }   # skip links
+            if ($entry.PSIsContainer) { $stack.Push($entry.FullName) }
+            elseif ($entry.LastWriteTime -lt $cutoff) { [void]$found.Add($entry) }
+        }
+    }
+    return , $found.ToArray()
+}
+
+# ===========================================================================
+# 5. THE SCAN (read-only)
+#    Each section adds one or more checks. Every section has its own
+#    try/catch, so one thing failing never stops the whole scan.
+# ===========================================================================
+
+function Invoke-Scan {
+    $checks = New-Object System.Collections.ArrayList
+    $scan = [ordered]@{}
+    $build = [Environment]::OSVersion.Version.Build
+    $scan.IsWin11 = ($build -ge 22000)
+
+    $battery = $null
+    try { $battery = Get-CimInstance Win32_Battery -ErrorAction Stop } catch { }
+    $scan.IsLaptop = ($null -ne $battery)
+
+    # --- Power plan -------------------------------------------------------
+    $guidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+    $highPerfGuid = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+    $ultimateGuid = 'e9a42b02-d5df-448d-aa00-03f14749eb61'
+    $scan.PowerTarget = $null
+    try {
+        $plans = @()
+        foreach ($line in (powercfg /list)) {
+            $m = [regex]::Match($line, $guidRx)
+            if ($m.Success) {
+                $nameMatch = [regex]::Match($line, '\(([^)]*)\)')
+                $plans += [pscustomobject]@{ Guid = $m.Value.ToLower(); Name = $nameMatch.Groups[1].Value }
+            }
+        }
+        $activeGuid = [regex]::Match((powercfg /getactivescheme | Out-String), $guidRx).Value.ToLower()
+        $active = $plans | Where-Object { $_.Guid -eq $activeGuid } | Select-Object -First 1
+        $scan.ActivePowerGuid = $activeGuid
+        $scan.ActivePowerName = if ($active) { $active.Name } else { $activeGuid }
+
+        # Ultimate Performance copies get a new GUID, so we also match by name.
+        $ultimate = $plans | Where-Object { $_.Guid -eq $ultimateGuid -or $_.Name -match 'Ultimate' } | Select-Object -First 1
+        $highPerf = $plans | Where-Object { $_.Guid -eq $highPerfGuid -or $_.Name -match '^High performance$' } | Select-Object -First 1
+        if ($ultimate) { $scan.PowerTarget = $ultimate } elseif ($highPerf) { $scan.PowerTarget = $highPerf }
+
+        $isFast = ($activeGuid -eq $highPerfGuid) -or ($activeGuid -eq $ultimateGuid) -or ($scan.ActivePowerName -match 'High performance|Ultimate')
+        if ($isFast) {
+            $checks.Add((New-Check 'Power plan' 'Good' "$($scan.ActivePowerName) is active" 0 '')) | Out-Null
+            $scan.PowerTarget = $null
+        }
+        elseif ($scan.PowerTarget) {
+            $checks.Add((New-Check 'Power plan' 'Bad' "$($scan.ActivePowerName) is active, CPU may clock down mid-game" 15 "Switch to $($scan.PowerTarget.Name) (fix available)")) | Out-Null
+        }
+        else {
+            $tip = 'No High Performance plan here. Use Settings > System > Power > Power mode > Best performance.'
+            $checks.Add((New-Check 'Power plan' 'Warn' "$($scan.ActivePowerName) is active" 8 $tip)) | Out-Null
+        }
+    }
+    catch { $checks.Add((New-Check 'Power plan' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
+
+    # --- Game Mode --------------------------------------------------------
+    # Missing value means Windows default, which is ON.
+    $gm = Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled'
+    $scan.GameModeOff = ($null -ne $gm -and $gm -eq 0)
+    if ($scan.GameModeOff) {
+        $checks.Add((New-Check 'Game Mode' 'Bad' 'Off' 10 'Turn it on so Windows puts your game first (fix available)')) | Out-Null
+    }
+    else {
+        $checks.Add((New-Check 'Game Mode' 'Good' 'On' 0 '')) | Out-Null
+    }
+
+    # --- Xbox Game Bar capture (Game DVR) ----------------------------------
+    $dvrPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'
+    $appCapture = Get-RegValue $dvrPath 'AppCaptureEnabled'
+    $background = Get-RegValue $dvrPath 'HistoricalCaptureEnabled'
+    $dvrStore = Get-RegValue 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled'
+    $captureOn = -not (($appCapture -eq 0) -or ($dvrStore -eq 0))
+    $scan.DvrOn = $captureOn
+    if ($captureOn -and $background -eq 1) {
+        $checks.Add((New-Check 'Game Bar capture' 'Bad' 'Background recording is ON (records your games all the time)' 10 'Turn off Game Bar capture (fix available)')) | Out-Null
+    }
+    elseif ($captureOn) {
+        $checks.Add((New-Check 'Game Bar capture' 'Warn' 'Capture is enabled' 4 'Turn off Game Bar capture if you record with something else (fix available)')) | Out-Null
+    }
+    else {
+        $checks.Add((New-Check 'Game Bar capture' 'Good' 'Off' 0 '')) | Out-Null
+    }
+
+    # --- Hardware-accelerated GPU scheduling (read only, we never change it)
+    $hags = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode'
+    if ($hags -eq 2) {
+        $checks.Add((New-Check 'GPU scheduling' 'Good' 'Hardware-accelerated GPU scheduling is on' 0 '')) | Out-Null
+    }
+    elseif ($hags -eq 1) {
+        $checks.Add((New-Check 'GPU scheduling' 'Warn' 'Supported but off' 3 'Settings > System > Display > Graphics > Change default graphics settings. Test fps both ways.')) | Out-Null
+    }
+    else {
+        $checks.Add((New-Check 'GPU scheduling' 'Info' 'Not set (older GPU or driver may not support it)' 0 '')) | Out-Null
+    }
+
+    # --- GPU and driver age -----------------------------------------------
+    $scan.HasDedicatedGpu = $false
+    try {
+        $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction Stop)
+        $main = $gpus | Where-Object { $_.Name -match 'NVIDIA|Radeon RX|Radeon Pro|Arc' } | Select-Object -First 1
+        if (-not $main) { $main = $gpus | Select-Object -First 1 }
+        $scan.GpuName = $main.Name
+        $scan.HasDedicatedGpu = ($main.Name -match 'NVIDIA|Radeon RX|Radeon Pro|Arc A|Arc B')
+
+        if ($main.Name -match 'Basic Display|Basic Render') {
+            $checks.Add((New-Check 'GPU driver' 'Bad' 'No real graphics driver installed!' 25 'Install the driver from your GPU maker''s website')) | Out-Null
+        }
+        elseif ($null -eq $main.DriverDate) {
+            $checks.Add((New-Check 'GPU driver' 'Info' "$($main.Name), driver $($main.DriverVersion) (date unknown)" 0 '')) | Out-Null
+        }
+        else {
+            $ageDays = [int]((Get-Date) - $main.DriverDate).TotalDays
+            $version = $main.DriverVersion
+            # NVIDIA trick: 32.0.15.6094 -> driver 560.94 (last 5 digits)
+            if ($main.Name -match 'NVIDIA') {
+                $p = $main.DriverVersion.Split('.')
+                if ($p.Count -ge 4) {
+                    $digits = $p[2] + $p[3]
+                    if ($digits.Length -ge 5) {
+                        $last5 = $digits.Substring($digits.Length - 5)
+                        $version = $last5.Substring(0, 3) + '.' + $last5.Substring(3)
+                    }
+                }
+                $where = 'nvidia.com/drivers or the NVIDIA app'
+            }
+            elseif ($main.Name -match 'AMD|Radeon') { $where = 'amd.com/en/support or AMD Software' }
+            elseif ($main.Name -match 'Intel') { $where = 'intel.com driver support or Windows Update' }
+            else { $where = 'your GPU maker''s website' }
+
+            $detail = "$($main.Name), driver $version ($ageDays days old)"
+            if ($ageDays -gt 365) { $checks.Add((New-Check 'GPU driver' 'Bad' $detail 15 "Update from $where (the script does not download anything)")) | Out-Null }
+            elseif ($ageDays -gt 180) { $checks.Add((New-Check 'GPU driver' 'Warn' $detail 8 "A newer driver is likely out. Get it from $where")) | Out-Null }
+            else { $checks.Add((New-Check 'GPU driver' 'Good' $detail 0 '')) | Out-Null }
+        }
+        foreach ($other in $gpus | Where-Object { $_.Name -ne $main.Name }) {
+            $checks.Add((New-Check 'Other GPU' 'Info' $other.Name 0 '')) | Out-Null
+        }
+    }
+    catch { $checks.Add((New-Check 'GPU driver' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
+
+    # --- RAM: size, speed (XMP/EXPO) and number of sticks ------------------
+    $scan.RamGB = 0
+    try {
+        $sticks = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop)
+        $totalGB = [math]::Round((($sticks | Measure-Object -Property Capacity -Sum).Sum) / 1GB)
+        if ($totalGB -eq 0) {
+            # Some PCs (and virtual machines) don't list sticks; ask Windows for the total instead.
+            $totalGB = [math]::Round((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1GB)
+        }
+        $scan.RamGB = $totalGB
+        if ($sticks.Count -eq 0) { $sticks = @([pscustomobject]@{ Speed = $null; ConfiguredClockSpeed = $null; SMBIOSMemoryType = 0 }) }
+        $rated = ($sticks | Measure-Object -Property Speed -Maximum).Maximum
+        $withConf = @($sticks | Where-Object { $_.ConfiguredClockSpeed })
+        $actual = if ($withConf.Count -gt 0) { ($withConf | Measure-Object -Property ConfiguredClockSpeed -Minimum).Minimum } else { $null }
+        $type = $sticks[0].SMBIOSMemoryType        # 26 = DDR4, 34 = DDR5
+        $typeName = switch ($type) { 26 { 'DDR4' } 34 { 'DDR5' } default { 'RAM' } }
+
+        if ($totalGB -lt 8) { $checks.Add((New-Check 'RAM size' 'Bad' "$totalGB GB installed" 10 'Close other apps before gaming. 16 GB is the sweet spot.')) | Out-Null }
+        elseif ($totalGB -lt 16) { $checks.Add((New-Check 'RAM size' 'Warn' "$totalGB GB installed" 4 'Close browsers and launchers while gaming.')) | Out-Null }
+        else { $checks.Add((New-Check 'RAM size' 'Good' "$totalGB GB installed" 0 '')) | Out-Null }
+
+        $xmpTip = 'Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. This script never touches the BIOS.'
+        if ($actual -and $rated -and $actual -lt ($rated * 0.9)) {
+            $checks.Add((New-Check 'RAM speed' 'Bad' "$typeName running at $actual MT/s, rated $rated MT/s" 10 $xmpTip)) | Out-Null
+        }
+        elseif ($actual -and (($type -eq 26 -and $actual -le 2666) -or ($type -eq 34 -and $actual -le 4800))) {
+            if ($scan.IsLaptop) {
+                $checks.Add((New-Check 'RAM speed' 'Info' "$typeName at $actual MT/s (laptops usually can't change this)" 0 '')) | Out-Null
+            }
+            else {
+                $checks.Add((New-Check 'RAM speed' 'Warn' "$typeName at $actual MT/s, which is the default speed" 6 "If your RAM box says a higher speed: $xmpTip")) | Out-Null
+            }
+        }
+        elseif ($actual) {
+            $checks.Add((New-Check 'RAM speed' 'Good' "$typeName at $actual MT/s" 0 '')) | Out-Null
+        }
+
+        if ($sticks.Count -eq 1 -and -not $scan.IsLaptop) {
+            $checks.Add((New-Check 'RAM channels' 'Warn' 'One stick = single channel' 5 'Two matching sticks (dual channel) can add a lot of fps in CPU-heavy games.')) | Out-Null
+        }
+    }
+    catch { $checks.Add((New-Check 'RAM' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
+
+    # --- CPU cores (used for the low-end hint) ----------------------------
+    $scan.Cores = [Environment]::ProcessorCount
+    try { $scan.CpuName = (Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Name.Trim() } catch { $scan.CpuName = 'Unknown CPU' }
+
+    # --- Startup apps -----------------------------------------------------
+    $scan.StartupOffer = @()
+    try {
+        $all = Get-StartupItems
+        $enabled = @($all | Where-Object { $_.Enabled })
+        $scan.StartupOffer = @($enabled | Where-Object { -not $_.Protected })
+        $n = $scan.StartupOffer.Count
+        $names = ($scan.StartupOffer | Select-Object -First 6 | ForEach-Object { $_.Name }) -join ', '
+        if ($n -gt 8) { $checks.Add((New-Check 'Startup apps' 'Bad' "$n apps start with Windows: $names..." 8 'Disable the ones you can open yourself (fix available)')) | Out-Null }
+        elseif ($n -ge 4) { $checks.Add((New-Check 'Startup apps' 'Warn' "$n apps start with Windows: $names" 4 'Disable the ones you can open yourself (fix available)')) | Out-Null }
+        else { $checks.Add((New-Check 'Startup apps' 'Good' "$n non-essential apps start with Windows" 0 '')) | Out-Null }
+    }
+    catch { $checks.Add((New-Check 'Startup apps' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
+
+    # --- Background programs (CPU over 2 seconds, RAM right now) ----------
+    try {
+        Write-Host '  Measuring background CPU for 2 seconds...' -ForegroundColor DarkGray
+        $first = @{}
+        foreach ($p in Get-Process) { if ($null -ne $p.CPU) { $first[$p.Id] = $p.CPU } }
+        Start-Sleep -Seconds 2
+        $rows = foreach ($p in Get-Process) {
+            if ($p.Id -eq 0 -or $p.Id -eq $PID) { continue }
+            $cpu = 0
+            if ($null -ne $p.CPU -and $first.ContainsKey($p.Id)) { $cpu = (($p.CPU - $first[$p.Id]) / 2 / $scan.Cores) * 100 }
+            [pscustomobject]@{ Name = $p.ProcessName; Cpu = $cpu; RamMB = $p.WorkingSet64 / 1MB }
+        }
+        # Add up apps with many processes (Chrome, Discord...).
+        $grouped = $rows | Group-Object Name | ForEach-Object {
+            [pscustomobject]@{
+                Name  = $_.Name
+                Cpu   = [math]::Round(($_.Group | Measure-Object Cpu -Sum).Sum, 1)
+                RamMB = [math]::Round(($_.Group | Measure-Object RamMB -Sum).Sum)
+            }
+        }
+        $topCpu = @($grouped | Where-Object { $_.Name -notmatch '^(Idle|System|Registry|Memory Compression)$' } | Sort-Object Cpu -Descending | Select-Object -First 3)
+        $topRam = @($grouped | Where-Object { $_.Name -notmatch '^(Idle|System|Registry|Memory Compression)$' } | Sort-Object RamMB -Descending | Select-Object -First 3)
+        $cpuText = ($topCpu | ForEach-Object { "$($_.Name) $($_.Cpu)%" }) -join ', '
+        $ramText = ($topRam | ForEach-Object { "$($_.Name) $($_.RamMB) MB" }) -join ', '
+
+        if ($topCpu.Count -gt 0 -and $topCpu[0].Cpu -ge 15) {
+            $checks.Add((New-Check 'Background CPU' 'Warn' $cpuText 5 "Close $($topCpu[0].Name) before gaming if you don't need it")) | Out-Null
+        }
+        else { $checks.Add((New-Check 'Background CPU' 'Good' "Quiet. Top: $cpuText" 0 '')) | Out-Null }
+        $checks.Add((New-Check 'Top RAM users' 'Info' $ramText 0 '')) | Out-Null
+    }
+    catch { $checks.Add((New-Check 'Background' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
+
+    # --- Free disk space and drive type ------------------------------------
+    try {
+        $sys = $env:SystemDrive
+        $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$sys'" -ErrorAction Stop
+        $freeGB = [math]::Round($disk.FreeSpace / 1GB)
+        $pct = [math]::Round(($disk.FreeSpace / $disk.Size) * 100)
+        $detail = "$sys has $freeGB GB free ($pct%)"
+        if ($pct -lt 10 -or $freeGB -lt 15) { $checks.Add((New-Check 'Disk space' 'Bad' $detail 10 'Uninstall games you finished, empty Recycle Bin, run Disk Cleanup')) | Out-Null }
+        elseif ($pct -lt 20) { $checks.Add((New-Check 'Disk space' 'Warn' $detail 4 'Windows and games like some free room for updates and shader caches')) | Out-Null }
+        else { $checks.Add((New-Check 'Disk space' 'Good' $detail 0 '')) | Out-Null }
+
+        try {
+            $partition = Get-Partition -DriveLetter $sys.TrimEnd(':') -ErrorAction Stop
+            $physical = Get-PhysicalDisk -ErrorAction Stop | Where-Object { $_.DeviceId -eq [string]$partition.DiskNumber } | Select-Object -First 1
+            if ($physical -and $physical.MediaType -eq 'HDD') {
+                $checks.Add((New-Check 'Drive type' 'Warn' 'Windows is on a hard drive (HDD)' 5 'An SSD is the best cheap upgrade for load times and stutter')) | Out-Null
+            }
+            elseif ($physical -and $physical.MediaType -eq 'SSD') {
+                $checks.Add((New-Check 'Drive type' 'Good' 'Windows is on an SSD' 0 '')) | Out-Null
+            }
+        }
+        catch { }   # drive type is a bonus; skip quietly if Windows won't tell us
+    }
+    catch { $checks.Add((New-Check 'Disk space' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
+
+    # --- Temp files -------------------------------------------------------
+    $scan.TempBytes = 0
+    try {
+        $scan.TempRoot = Get-SafeTempRoot
+        if ($scan.TempRoot) {
+            $files = Get-OldTempFiles $scan.TempRoot
+            $sum = ($files | Measure-Object -Property Length -Sum).Sum
+            if ($null -ne $sum) { $scan.TempBytes = $sum }
+            $mb = [math]::Round($scan.TempBytes / 1MB)
+            $checks.Add((New-Check 'Temp files' 'Info' "$mb MB of old temp files" 0 'Cleanup frees disk space. It does not raise fps by itself.')) | Out-Null
+        }
+    }
+    catch { $checks.Add((New-Check 'Temp files' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
+
+    # --- Visual effects, transparency, background apps --------------------
+    $vfx = Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' 'VisualFXSetting'
+    $minAnim = Get-RegValue 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate'
+    $tbAnim = Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations'
+    $scan.AnimOn = -not (($vfx -eq 2) -or (($minAnim -eq '0') -and ($tbAnim -eq 0)))
+    $vfxPenalty = if ($LowEnd) { 6 } else { 2 }
+    if ($scan.AnimOn) {
+        $tip = if ($LowEnd) { 'Switch to best performance (fix available)' } else { 'Matters on weaker PCs. Run with -LowEnd to change it.' }
+        $checks.Add((New-Check 'Visual effects' 'Warn' 'Animations and shadows are on' $vfxPenalty $tip)) | Out-Null
+    }
+    else { $checks.Add((New-Check 'Visual effects' 'Good' 'Set for performance' 0 '')) | Out-Null }
+
+    $transparency = Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency'
+    $scan.TransparencyOn = ($transparency -ne 0)
+    $bg = Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled'
+    $scan.BgAppsOn = ($bg -ne 1)
+    if ($LowEnd) {
+        if ($scan.TransparencyOn) { $checks.Add((New-Check 'Transparency' 'Warn' 'See-through taskbar and menus are on' 2 'Turn off (fix available)')) | Out-Null }
+        if ($scan.BgAppsOn -and -not $scan.IsWin11) { $checks.Add((New-Check 'Background apps' 'Warn' 'Store apps can run in the background' 2 'Turn off (fix available)')) | Out-Null }
+    }
+
+    # --- Does this look like a low-end PC? --------------------------------
+    $scan.LooksLowEnd = ($scan.RamGB -gt 0 -and $scan.RamGB -lt 12) -or ($scan.Cores -le 4) -or (-not $scan.HasDedicatedGpu)
+
+    $scan.Checks = $checks.ToArray()
+    $total = 0
+    foreach ($c in $scan.Checks) { $total += $c.Penalty }
+    $scan.Score = [math]::Max(0, 100 - $total)
+    return [pscustomobject]$scan
+}
+
+# ===========================================================================
+# 6. THE REPORT
+# ===========================================================================
+
+function Show-Banner {
+    $art = @'
+  _____ ____  ____    ____                  _
+ |  ___|  _ \/ ___|  | __ )  ___   ___  ___| |_ ___ _ __
+ | |_  | |_) \___ \  |  _ \ / _ \ / _ \/ __| __/ _ \ '__|
+ |  _| |  __/ ___) | | |_) | (_) | (_) \__ \ ||  __/ |
+ |_|   |_|   |____/  |____/ \___/ \___/|___/\__\___|_|
+'@
+    Write-Host $art -ForegroundColor Magenta
+    Write-Host '        scan -> score -> safe fixes -> undo anytime' -ForegroundColor DarkMagenta
+    Write-Host ''
+}
+
+function Write-Check($c) {
+    switch ($c.Status) {
+        'Good' { $tag = '[ OK ]'; $color = 'Green' }
+        'Warn' { $tag = '[WARN]'; $color = 'Yellow' }
+        'Bad'  { $tag = '[FIX!]'; $color = 'Red' }
+        default { $tag = '[INFO]'; $color = 'Cyan' }
+    }
+    Write-Host ('  {0} ' -f $tag) -ForegroundColor $color -NoNewline
+    Write-Host ('{0,-17}' -f $c.Area) -ForegroundColor White -NoNewline
+    Write-Host $c.Detail
+    if ($c.Tip -and $c.Status -ne 'Good') { Write-Host ('                         -> ' + $c.Tip) -ForegroundColor DarkGray }
+}
+
+function Write-Score([int]$Score, [string]$Label) {
+    $filled = [int][math]::Round($Score / 5)
+    $bar = ('#' * $filled) + ('-' * (20 - $filled))
+    if ($Score -ge 90) { $color = 'Green'; $rank = 'ESPORTS READY' }
+    elseif ($Score -ge 75) { $color = 'Green'; $rank = 'SOLID SETUP' }
+    elseif ($Score -ge 60) { $color = 'Yellow'; $rank = 'NEEDS A TUNE-UP' }
+    else { $color = 'Red'; $rank = 'LET''S FIX THIS' }
+    Write-Host ''
+    Write-Host ("  $Label  [$bar]  $Score/100  $rank") -ForegroundColor $color
+    Write-Host ''
+}
+
+function Show-Report($Scan) {
+    Write-Host '  ================ YOUR PC ================' -ForegroundColor Cyan
+    Write-Host "  CPU : $($Scan.CpuName) ($($Scan.Cores) threads)"
+    Write-Host "  GPU : $($Scan.GpuName)"
+    Write-Host "  RAM : $($Scan.RamGB) GB"
+    if ($Scan.IsLaptop) { Write-Host '  Type: Laptop (plug in the charger when gaming!)' -ForegroundColor Yellow }
+    Write-Host '  =========================================' -ForegroundColor Cyan
+    Write-Host ''
+    foreach ($c in $Scan.Checks) { Write-Check $c }
+    Write-Score $Scan.Score 'FPS SCORE'
+}
+
+function Show-LowEndTips {
+    Write-Host '  ============ LOW-END GAME TIPS ============' -ForegroundColor Cyan
+    $tips = @(
+        'Lower the resolution scale / render scale to 75-85% before lowering resolution.',
+        'Use DLSS, FSR or XeSS on Performance if the game has it.',
+        'Cap fps a little under what you average (for example 60) for smoother frame times.',
+        'Shadows, volumetric fog, reflections and motion blur cost the most. Lower those first.',
+        'Use fullscreen instead of borderless windowed when the game offers it.',
+        'Close the browser, Discord overlay and launchers you are not using.',
+        'Roblox: Settings > Graphics Mode Manual, then lower the Graphics Quality bars.',
+        'Laptop: plug in, and in Settings > System > Display > Graphics set the game to High performance.'
+    )
+    foreach ($t in $tips) { Write-Host "  * $t" }
+    Write-Host ''
+}
+
+# ===========================================================================
+# 7. THE FIXES
+#    Build the list from what the scan found, then ask about each one.
+# ===========================================================================
+
+function Get-FixList($Scan) {
+    $fixes = New-Object System.Collections.ArrayList
+    if ($Scan.PowerTarget) {
+        $why = 'Keeps your CPU at full speed instead of saving power.'
+        if ($Scan.IsLaptop) { $why += ' On a laptop this drains the battery faster.' }
+        [void]$fixes.Add([pscustomobject]@{ Id = 'power'; Title = "Switch power plan to $($Scan.PowerTarget.Name)"; Why = $why; Admin = $false; Undoable = $true })
+    }
+    if ($Scan.GameModeOff) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'gamemode'; Title = 'Turn on Game Mode'; Why = 'Windows gives your game priority and pauses update installs while you play.'; Admin = $false; Undoable = $true })
+    }
+    if ($Scan.DvrOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'dvr'; Title = 'Turn off Xbox Game Bar capture'; Why = 'Stops background recording. Win+Alt+R recording stops working until you undo.'; Admin = $false; Undoable = $true })
+    }
+    if ($Scan.StartupOffer.Count -gt 0) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'startup'; Title = "Choose startup apps to disable ($($Scan.StartupOffer.Count) found)"; Why = 'Fewer apps running in the background = more CPU and RAM for games. You pick each one.'; Admin = $false; Undoable = $true })
+    }
+    if ($LowEnd -and $Scan.AnimOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'vfx'; Title = 'Visual effects: best performance'; Why = 'Turns off window animations, taskbar animations and shadows. Sign out and back in to see it.'; Admin = $false; Undoable = $true })
+    }
+    if ($LowEnd -and $Scan.TransparencyOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'transparency'; Title = 'Turn off transparency effects'; Why = 'Makes the taskbar and menus solid. Saves a little GPU work.'; Admin = $false; Undoable = $true })
+    }
+    if ($LowEnd -and $Scan.BgAppsOn -and -not $Scan.IsWin11) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'bgapps'; Title = 'Stop Store apps running in the background'; Why = 'Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.'; Admin = $false; Undoable = $true })
+    }
+    if ($Scan.TempBytes -gt 50MB) {
+        $mb = [math]::Round($Scan.TempBytes / 1MB)
+        [void]$fixes.Add([pscustomobject]@{ Id = 'temp'; Title = "Clean $mb MB of old files in your temp folder"; Why = 'Only files older than 1 day in your own temp folder. This one CAN''T be undone, but apps don''t need these files.'; Admin = $false; Undoable = $false })
+    }
+    return , $fixes.ToArray()
+}
+
+function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
+    switch ($Fix.Id) {
+        'power' {
+            Set-PowerPlan -Guid $Scan.PowerTarget.Guid -OldGuid $Scan.ActivePowerGuid -OldName $Scan.ActivePowerName
+        }
+        'gamemode' {
+            Set-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1 'DWord'
+            Set-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AllowAutoGameMode' 1 'DWord'
+        }
+        'dvr' {
+            Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled' 0 'DWord'
+            Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'HistoricalCaptureEnabled' 0 'DWord'
+            Set-RegValue 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0 'DWord'
+        }
+        'startup' {
+            Write-Host '    Pick each app. Enter = keep it. Anything you disable can be turned back on in Task Manager > Startup, or with -Undo.' -ForegroundColor DarkGray
+            foreach ($item in $Scan.StartupOffer) {
+                $hint = if ($item.UsuallySafe) { ' (usually safe to disable)' } else { '' }
+                Write-Host ''
+                Write-Host "    $($item.Name)$hint" -ForegroundColor White
+                Write-Host "      $($item.Command)" -ForegroundColor DarkGray
+                if ($item.Scope -eq 'Machine' -and -not $IsAdmin) {
+                    Write-Host '      Installed for all users, needs admin. Skipped.' -ForegroundColor Yellow
+                    continue
+                }
+                if (Read-YesNo '      Disable at startup?') {
+                    Disable-StartupItem $item
+                    Write-Host '      Disabled.' -ForegroundColor Green
+                }
+            }
+        }
+        'vfx' {
+            Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' 'VisualFXSetting' 3 'DWord'   # 3 = custom
+            Set-RegValue 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate' '0' 'String'
+            Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations' 0 'DWord'
+            Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ListviewAlphaSelect' 0 'DWord'
+            Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ListviewShadow' 0 'DWord'
+            Set-RegValue 'HKCU:\Software\Microsoft\Windows\DWM' 'EnableAeroPeek' 0 'DWord'
+        }
+        'transparency' {
+            Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency' 0 'DWord'
+        }
+        'bgapps' {
+            Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1 'DWord'
+        }
+        'temp' {
+            $root = Get-SafeTempRoot       # check the folder again right before deleting
+            if (-not $root) { throw 'Temp folder did not pass the safety check, so nothing was deleted.' }
+            $deleted = 0; $freed = 0
+            foreach ($f in Get-OldTempFiles $root) {
+                try {
+                    Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop
+                    $deleted++; $freed += $f.Length
+                }
+                catch { }   # in use or locked: leave it alone
+            }
+            Write-Host ("    Deleted {0} files, freed {1} MB." -f $deleted, [math]::Round($freed / 1MB)) -ForegroundColor Green
+        }
+    }
+}
+
+# ===========================================================================
+# 8. MAIN
+# ===========================================================================
+
+Show-Banner
+
+if ($Undo) {
+    Invoke-Undo
+    return
+}
+
+$isAdmin = Test-IsAdmin
+Write-Host '  Scanning your PC (read-only, nothing changes yet)...' -ForegroundColor Cyan
+$before = Invoke-Scan
+Show-Report $before
+
+if ($before.LooksLowEnd -and -not $LowEnd) {
+    Write-Host '  Your PC looks like it could use low-end mode. Try: .\fps-booster.ps1 -LowEnd' -ForegroundColor Yellow
+    Write-Host ''
+}
+if ($LowEnd) { Show-LowEndTips }
+
+if ($ScanOnly) {
+    Write-Host '  Scan only: nothing was changed. Run without -ScanOnly to see the fixes.' -ForegroundColor Cyan
+    return
+}
+
+$fixes = Get-FixList $before
+if ($fixes.Count -eq 0) {
+    Write-Host '  Nothing for this script to fix. The remaining tips above are up to you.' -ForegroundColor Green
+    return
+}
+
+Write-Host '  ================ SAFE FIXES ================' -ForegroundColor Cyan
+if ($isAdmin) {
+    Write-Host '  Running as admin: every fix is available.' -ForegroundColor DarkGray
+}
+else {
+    Write-Host '  Not running as admin. That is fine for almost everything. Only startup' -ForegroundColor DarkGray
+    Write-Host '  apps installed "for all users" need admin; those get skipped.' -ForegroundColor DarkGray
+}
+Write-Host "  Backup file: $BackupPath" -ForegroundColor DarkGray
+Write-Host ''
+
+# Load any earlier backup so a second run never overwrites your true originals.
+# If the file is damaged we stop, instead of writing over it.
+try { Import-Backup }
+catch {
+    Write-Host "  The backup file at $BackupPath can't be read, so no fixes will run." -ForegroundColor Red
+    Write-Host '  Rename or move that file if you want to start fresh.' -ForegroundColor Red
+    return
+}
+$applied = New-Object System.Collections.ArrayList
+$i = 0
+foreach ($fix in $fixes) {
+    $i++
+    Write-Host ("  [{0}/{1}] {2}" -f $i, $fixes.Count, $fix.Title) -ForegroundColor White
+    Write-Host "        $($fix.Why)" -ForegroundColor DarkGray
+    if (-not (Read-YesNo '        Apply this fix?')) { Write-Host '        Skipped.' -ForegroundColor DarkGray; Write-Host ''; continue }
+    try {
+        Invoke-Fix -Fix $fix -Scan $before -IsAdmin $isAdmin
+        [void]$applied.Add($fix.Title)
+        Write-Host '        Done.' -ForegroundColor Green
+    }
+    catch {
+        Write-Host "        Could not apply: $($_.Exception.Message)" -ForegroundColor Red
+    }
+    Write-Host ''
+}
+
+if ($applied.Count -eq 0) {
+    Write-Host '  No changes made.' -ForegroundColor Cyan
+    return
+}
+
+Write-Host '  Re-scanning to see your new score...' -ForegroundColor Cyan
+$after = Invoke-Scan
+Write-Score $before.Score 'BEFORE'
+Write-Score $after.Score 'AFTER '
+Write-Host '  Applied:' -ForegroundColor Green
+foreach ($a in $applied) { Write-Host "   + $a" -ForegroundColor Green }
+Write-Host ''
+Write-Host '  Test it: check fps in the same spot of the same game before and after' -ForegroundColor White
+Write-Host '  (Steam overlay, NVIDIA overlay or the game''s own fps counter).' -ForegroundColor White
+Write-Host '  Restart or sign out so every change kicks in.' -ForegroundColor White
+Write-Host '  Changed your mind? Run: .\fps-booster.ps1 -Undo' -ForegroundColor Yellow
