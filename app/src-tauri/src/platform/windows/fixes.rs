@@ -273,7 +273,16 @@ fn undo_backup_file() -> Result<UndoReport, String> {
     }
 
     if report.restored > 0 {
-        sync_live_settings();
+        if let Err(e) = sync_live_settings() {
+            // The registry is back, but Windows still runs the old way. Keep
+            // that step, so the next Undo tries again instead of saying done.
+            report.left.push(format!("Window animations: {e}"));
+            let id = frameforge_core::backup::registry_id(WINDOW_METRICS, "MinAnimate");
+            if backup.undo_steps().iter().any(|s| s.id() == id) && !keep.contains(&id) {
+                keep.push(id);
+                report.restored = report.restored.saturating_sub(1);
+            }
+        }
     }
 
     if keep.is_empty() {
@@ -288,13 +297,26 @@ fn undo_backup_file() -> Result<UndoReport, String> {
 
 /// After Undo, makes what's running match the restored registry, so window
 /// animations and transparency come back now, not only after a sign-out.
-fn sync_live_settings() {
+/// An error means Windows answered and still shows the wrong state.
+fn sync_live_settings() -> Result<(), String> {
+    apply_now::tell_windows("ImmersiveColorSet");
     // No MinAnimate value means Windows' default, which is on.
     let on = reg::read_text(WINDOW_METRICS, "MinAnimate").is_none_or(|v| v.trim() != "0");
-    if apply_now::animations_on() != Some(on) {
-        apply_now::set_animations(on);
+    match apply_now::animations_on() {
+        // Windows won't say (no desktop to ask): the registry is back, and
+        // it applies at the next sign-in.
+        None => return Ok(()),
+        Some(now) if now == on => return Ok(()),
+        Some(_) => {}
     }
-    apply_now::tell_windows("ImmersiveColorSet");
+    apply_now::set_animations(on);
+    match apply_now::animations_on() {
+        Some(now) if now != on => Err(format!(
+            "the setting is back, but Windows still has them {}",
+            if on { "off" } else { "on" }
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn needs_admin_check(path: &str, admin: bool) -> Result<(), String> {

@@ -102,15 +102,18 @@ pub fn apply(id: &str) -> Result<ApplyReport, String> {
 
     let has_nvidia = plan.changes.iter().any(|c| matches!(c, Change::Nvidia { .. }));
     let has_amd = plan.changes.iter().any(|c| matches!(c, Change::Amd { .. }));
+    // True only when every driver setting was read back as written. A
+    // preset where some didn't take isn't marked as on, so Apply stays there
+    // to try again (Undo still has every original).
     let mut drivers_ok = false;
     if has_nvidia {
         match apply_nvidia(&plan, &mut backup, &mut report) {
-            Ok(()) => drivers_ok = true,
+            Ok(all_kept) => drivers_ok = all_kept,
             Err(e) => report.problems.push(format!("NVIDIA settings: {e}.")),
         }
     } else if has_amd {
         match apply_amd(&plan, &mut backup, &mut report) {
-            Ok(()) => drivers_ok = true,
+            Ok(all_kept) => drivers_ok = all_kept,
             Err(e) => report.problems.push(format!("AMD settings: {e}.")),
         }
     } else {
@@ -134,12 +137,22 @@ pub fn apply(id: &str) -> Result<ApplyReport, String> {
             "{} is on. Restart any game that's open so it picks up the new settings. The in-game list on this page has what only the game can set.",
             preset.name()
         ));
+    } else if has_nvidia || has_amd {
+        // The old preset may be partly undone by now, so it isn't "on" either.
+        backup.preset = None;
+    }
+    if !drivers_ok && (has_nvidia || has_amd) && !report.applied.is_empty() {
+        report.notes.push(format!(
+            "Some settings didn't take, so {} isn't marked as on. Apply it again to retry, or use Undo to put everything back.",
+            preset.name()
+        ));
     }
     files::save_gpu_backup(&mut backup)?;
     Ok(report)
 }
 
-fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> Result<(), String> {
+/// Ok(true) when every setting was read back as written.
+fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> Result<bool, String> {
     let nvidia = open_nvidia()?;
     let drs = &nvidia.drs;
 
@@ -172,16 +185,23 @@ fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -
     }
     // 4. Read each one back from the driver, so a setting the driver didn't
     // keep is never shown as on.
+    let mut all_kept = true;
     for (c, shown) in plan.changes.iter().zip(&plan.auto) {
         if let Change::Nvidia { id, value } = c {
             match drs.read(*id) {
                 Ok(now) if now.existed && now.value == *value => report.applied.push(format!("{}: {}", shown.label, shown.value)),
-                Ok(_) => report.problems.push(format!("{}: the NVIDIA driver didn't keep this setting.", shown.label)),
-                Err(e) => report.problems.push(format!("{}: couldn't check it took ({e}).", shown.label)),
+                Ok(_) => {
+                    all_kept = false;
+                    report.problems.push(format!("{}: the NVIDIA driver didn't keep this setting.", shown.label));
+                }
+                Err(e) => {
+                    all_kept = false;
+                    report.problems.push(format!("{}: couldn't check it took ({e}).", shown.label));
+                }
             }
         }
     }
-    Ok(())
+    Ok(all_kept)
 }
 
 /// True when AMD Software now shows the setting the way it was written.
@@ -194,7 +214,8 @@ fn amd_took(now: Option<State>, setting: AmdSetting, on: bool, value: Option<i32
     }
 }
 
-fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> Result<(), String> {
+/// Ok(true) when every setting the card offers was read back as written.
+fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> Result<bool, String> {
     let amd = open_amd()?;
     let adlx = &amd.adlx;
     // Declared after `amd`, so the GPUs are released before ADLX closes.
@@ -230,6 +251,7 @@ fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> R
 
     // 3. The new values. AMD applies each one straight away.
     let mut skipped = Vec::new();
+    let mut all_kept = true;
     for (c, shown) in plan.changes.iter().zip(&plan.auto) {
         let Change::Amd { setting, on, value } = c else { continue };
         let mut done = false;
@@ -246,6 +268,7 @@ fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> R
         } else if kept {
             report.applied.push(format!("{}: {}", shown.label, shown.value));
         } else {
+            all_kept = false;
             report.problems.push(format!("{}: AMD Software didn't keep this setting.", shown.label));
         }
     }
@@ -254,7 +277,7 @@ fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> R
             .notes
             .push(format!("Your card or driver doesn't offer {}, so those were skipped.", skipped.join(", ")));
     }
-    Ok(())
+    Ok(all_kept)
 }
 
 fn set_refresh(backup: &mut GpuBackup, device: &str, hz: u32) -> Result<(), String> {
