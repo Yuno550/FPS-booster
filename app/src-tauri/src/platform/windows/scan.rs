@@ -221,7 +221,7 @@ pub fn read_all() -> Readings {
 
 /// Asks Windows' own fsutil whether TRIM is on (reading only; fsutil needs
 /// admin even for that). Any problem reads as "not read".
-fn trim_on() -> Option<bool> {
+pub(super) fn trim_on() -> Option<bool> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let windir = std::env::var("SystemRoot").ok()?;

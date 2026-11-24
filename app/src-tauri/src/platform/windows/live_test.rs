@@ -106,6 +106,11 @@ fn live_scan_reads_this_pc() {
     assert!(started.elapsed() < Duration::from_secs(60), "the scan should take under a minute");
     // The scan only reads.
     assert!(!files::backup_path().unwrap().exists(), "scan must not write a backup");
+    // fsutil answers on an admin PC (this drive reads as neither SSD nor
+    // HDD, so the scan itself skips it). Windows has TRIM on by default.
+    let trim = trim_on();
+    println!("TRIM on: {trim:?}");
+    assert_eq!(trim, Some(true));
 }
 
 #[test]
