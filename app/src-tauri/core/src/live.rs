@@ -4,24 +4,27 @@
 //! NVIDIA, AMD and Intel alike, with no maker tool. Windows gives one number
 //! per program per engine, with instance names like
 //! `pid_1234_luid_0x00000000_0x0000C3B5_phys_0_eng_3_engtype_3D`.
-//! Task Manager's GPU number is the busiest engine type on one card, with
-//! every program's share of it added up. This file does that sum.
+//! Task Manager's GPU number is the busiest single engine, with every
+//! program's share of that engine added up (Microsoft:
+//! https://devblogs.microsoft.com/directx/gpus-in-the-task-manager/).
+//! This file does that sum.
 
-/// The card and engine type in an instance name, without the program id and
-/// engine number: `luid_0x00000000_0x0000C3B5_phys_0` and `3D`.
-fn card_and_engine(instance: &str) -> Option<(&str, &str)> {
+/// One engine in an instance name, without the program id:
+/// `luid_0x00000000_0x0000C3B5_phys_0_eng_3`. Two engines of the same type
+/// stay apart, so their use is never added together.
+fn engine(instance: &str) -> Option<&str> {
     let start = instance.find("luid_")?;
     let eng = instance.find("_eng_")?;
-    let kind = instance.rsplit_once("_engtype_")?.1;
-    (eng > start).then(|| (&instance[start..eng], kind))
+    let end = instance.rfind("_engtype_")?;
+    (start < eng && eng < end).then(|| &instance[start..end])
 }
 
 /// Percent of the graphics card in use, from (instance name, percent) pairs.
 /// None when Windows gave no engine readings at all.
 pub fn gpu_busy(items: &[(String, f64)]) -> Option<f64> {
-    let mut groups: Vec<((&str, &str), f64)> = Vec::new();
+    let mut groups: Vec<(&str, f64)> = Vec::new();
     for (name, value) in items {
-        let Some(key) = card_and_engine(name) else { continue };
+        let Some(key) = engine(name) else { continue };
         if !value.is_finite() || *value < 0.0 {
             continue;
         }
@@ -42,7 +45,7 @@ mod tests {
     }
 
     #[test]
-    fn busiest_engine_type_with_programs_added() {
+    fn busiest_engine_with_programs_added() {
         let items = vec![
             item("pid_100_luid_0x00000000_0x0000C3B5_phys_0_eng_0_engtype_3D", 40.0),
             item("pid_200_luid_0x00000000_0x0000C3B5_phys_0_eng_0_engtype_3D", 25.5),
@@ -50,6 +53,16 @@ mod tests {
             item("pid_300_luid_0x00000000_0x0000C3B5_phys_0_eng_1_engtype_Copy", 2.0),
         ];
         assert_eq!(gpu_busy(&items), Some(65.5));
+    }
+
+    #[test]
+    fn engines_of_one_type_count_apart() {
+        let items = vec![
+            item("pid_1_luid_0x00000000_0x0000C3B5_phys_0_eng_0_engtype_3D", 40.0),
+            item("pid_2_luid_0x00000000_0x0000C3B5_phys_0_eng_1_engtype_3D", 35.0),
+            item("pid_3_luid_0x00000000_0x0000C3B5_phys_0_eng_1_engtype_3D", 3.0),
+        ];
+        assert_eq!(gpu_busy(&items), Some(40.0));
     }
 
     #[test]
