@@ -12,6 +12,7 @@
 //! - `profiles` : game profiles (which game is running).
 //! - `fps`    : reads Intel PresentMon's CSV for the real fps test.
 //! - `calm`   : calming background apps while Game mode is on.
+//! - `live`   : graphics card use from Windows' GPU Engine counters.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -22,6 +23,7 @@ pub mod device;
 pub mod fps;
 pub mod gpu;
 pub mod gpu_backup;
+pub mod live;
 pub mod model;
 pub mod parse;
 pub mod profiles;

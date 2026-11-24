@@ -388,4 +388,7 @@ pub struct LiveStats {
     pub cpu: f64,
     pub ram_used_gb: f64,
     pub ram_total_gb: f64,
+    /// Percent of the graphics card in use, as Task Manager counts it. None
+    /// for the first second and on a PC whose Windows doesn't count it.
+    pub gpu: Option<f64>,
 }

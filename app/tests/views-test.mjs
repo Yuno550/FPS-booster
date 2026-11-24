@@ -5,6 +5,7 @@ const { initialState } = await import(`${dist}/js/mock.js`);
 const { renderResults } = await import(`${dist}/js/views/results.js`);
 const { renderPresets } = await import(`${dist}/js/views/presets.js`);
 const { renderSettings } = await import(`${dist}/js/views/settings.js`);
+const { renderHome } = await import(`${dist}/js/views/home.js`);
 
 const s = initialState();
 let out = renderResults(s).value;
@@ -61,4 +62,17 @@ const calmRow = out.slice(out.indexOf('Calm background apps'));
 assert.ok(calmRow.includes('efficiency mode') && !out.includes('Not built yet'), 'calming is a real switch now');
 assert.ok(!/data-key="set-gameModeCalmApps"[^>]*disabled/.test(out), 'and it can be switched');
 s.real = false;
+
+// Home in the real app: the graphics card box shows only once Windows counts it.
+{
+  const h = initialState();
+  h.real = true;
+  h.live.cpu = [12]; h.live.ramUsed = [6.1]; h.live.ramTotal = 16; h.live.gpu = [];
+  let home = renderHome(h).value;
+  assert.ok(home.includes('data-live="cpu"') && !home.includes('data-live="gpu"'), 'no GPU box before a reading');
+  h.live.gpu = [57.6];
+  home = renderHome(h).value;
+  assert.ok(home.includes('data-live="gpu"') && home.includes('>58<'), 'real GPU use on Home');
+  assert.ok(!home.includes('data-live="temp"'), 'no made-up heat in the real app');
+}
 console.log('view tests pass');

@@ -150,7 +150,10 @@ pub fn stop() -> Result<usize, String> {
 
 /// For the live test: a program's priority, memory priority and efficiency masks.
 #[cfg(test)]
-pub(super) fn values(pid: u32) -> Option<(u32, u32, Option<(u32, u32)>)> {
+pub(super) type Values = (u32, u32, Option<(u32, u32)>);
+
+#[cfg(test)]
+pub(super) fn values(pid: u32) -> Option<Values> {
     let h = Handle::open(pid)?;
     Some((h.priority()?, h.memory_priority()?, h.throttle()))
 }

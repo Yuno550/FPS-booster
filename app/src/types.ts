@@ -235,6 +235,8 @@ export interface LiveReading {
   cpu: number;
   ramUsedGb: number;
   ramTotalGb: number;
+  /** Percent of the graphics card in use. Null until Windows has counted it. */
+  gpu: number | null;
 }
 
 /** The parts of Settings, in the list on its left. */
