@@ -17,7 +17,7 @@ import { renderSettings } from './views/settings.js';
 import type { AppState, Notice, Route } from './types.js';
 import { APP_VERSION } from './version.js';
 
-/** Placeholder name. Change it here and in src-tauri/tauri.conf.json. */
+/** The app's name. It's also in src-tauri/tauri.conf.json. */
 export const APP_NAME = 'FrameForge';
 
 interface Screen {
@@ -48,35 +48,83 @@ function notice(n: Notice | null): SafeHtml {
     </div>`;
 }
 
-function shell(s: AppState): SafeHtml {
+/**
+ * The frame, the same on every screen:
+ *   top bar    = the name on the left, the five screens in the middle, a quick
+ *                "check again" on the right
+ *   page       = the screen itself
+ *   status bar = live CPU and memory, Game mode, and the version
+ * Screens sit in the middle of the top bar instead of a sidebar, so every
+ * screen gets the full width of the window.
+ */
+function topbar(s: AppState): SafeHtml {
   const picked = s.fixes.filter((f) => f.selected && !f.infoOnly).length;
+  const checking = s.scan.phase === 'running' || s.busy !== null;
   return html`
-    <a class="skip-link" href="#content">${t('shell.skip')}</a>
-    <aside class="sidebar">
+    <header class="topbar">
       <div class="brand">
-        <img src="assets/logo.svg" alt="" width="24" height="24"/>
+        <img src="assets/logo.svg" alt="" width="22" height="22"/>
         <span>${APP_NAME}</span>
       </div>
-      <nav aria-label="Main">
-        <ul class="nav">
+      <nav class="topnav" aria-label="Main">
+        <ul>
           ${(Object.keys(screens) as Route[]).map((r) => html`
             <li>
-              <button class="nav-item ${r === s.route ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
-                ${r === s.route ? html`aria-current="page"` : ''}>
-                ${icon(screens[r].icon)}<span>${t(screens[r].label)}</span>
+              <button class="tab ${r === s.route ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
+                ${r === s.route ? html`aria-current="page"` : ''} title="${t(screens[r].label)}">
+                ${icon(screens[r].icon)}<span class="tab-label">${t(screens[r].label)}</span>
                 ${r === 'fixes' && picked > 0 ? html`<span class="nav-count">${picked}<span class="sr-only">${t('nav.selected')}</span></span>` : ''}
               </button>
             </li>`)}
         </ul>
       </nav>
-      <div class="sidebar-foot">
-        ${s.gameMode ? html`<p class="gm-on"><span class="dot" aria-hidden="true"></span>${t('shell.gameModeOn')}</p>` : ''}
-        <p>${s.real ? `v${APP_VERSION}` : `${t('shell.sample')} · v${APP_VERSION}`}</p>
+      <div class="top-tools">
+        <button class="icon-btn" data-action="startScan" data-key="top-scan" aria-label="${t('shell.checkAgain')}" title="${t('shell.checkAgain')}"
+          ${checking ? html`aria-disabled="true"` : ''}>${icon('scan')}</button>
       </div>
-    </aside>
+    </header>`;
+}
+
+/** The live numbers in the status bar, also used by the once-a-second update. */
+function statusNumbers(s: AppState): { cpu: string; ram: string } {
+  const last = (a: number[]) => a[a.length - 1];
+  const cpu = s.live.cpu.length ? `${Math.round(last(s.live.cpu))}%` : '–';
+  const ram = s.live.ramUsed.length && s.live.ramTotal
+    ? `${last(s.live.ramUsed).toFixed(1)} / ${s.live.ramTotal} GB`
+    : '–';
+  return { cpu, ram };
+}
+
+function statusbar(s: AppState): SafeHtml {
+  const n = statusNumbers(s);
+  return html`
+    <footer class="statusbar">
+      <span>${t('shell.cpu')} <b data-status="cpu">${n.cpu}</b></span>
+      <span class="sep" aria-hidden="true"></span>
+      <span>${t('shell.memory')} <b data-status="ram">${n.ram}</b></span>
+      <span class="sep" aria-hidden="true"></span>
+      <span class="status-gm ${s.gameMode ? 'is-on' : ''}"><span class="dot" aria-hidden="true"></span>${s.gameMode ? t('shell.gameModeOn') : t('shell.gameModeOff')}</span>
+      <span class="statusbar-end">${s.real ? `v${APP_VERSION}` : `${t('shell.sample')} · v${APP_VERSION}`}</span>
+    </footer>`;
+}
+
+function shell(s: AppState): SafeHtml {
+  return html`
+    <a class="skip-link" href="#content">${t('shell.skip')}</a>
+    ${topbar(s)}
     <main class="main" id="content" tabindex="-1">
-      <div class="page">${notice(s.notice)}${screens[s.route].render(s)}</div>
-    </main>`;
+      <div class="page page-${s.route}">${notice(s.notice)}${screens[s.route].render(s)}</div>
+    </main>
+    ${statusbar(s)}`;
+}
+
+/** Swaps the status bar numbers without redrawing. */
+function tickStatus(root: HTMLElement, s: AppState): void {
+  const n = statusNumbers(s);
+  const cpu = root.querySelector('[data-status="cpu"]');
+  if (cpu) cpu.textContent = n.cpu;
+  const ram = root.querySelector('[data-status="ram"]');
+  if (ram) ram.textContent = n.ram;
 }
 
 /**
@@ -112,7 +160,7 @@ const reducedMotion = () =>
 /** Fills the score ring and counts the number up from 0, about 0.8 seconds. */
 function animateScore(root: HTMLElement): void {
   if (reducedMotion()) return;
-  const ring = root.querySelector<HTMLElement>('.hero .score-ring');
+  const ring = root.querySelector<HTMLElement>('.score-card .score-ring');
   const arc = ring?.querySelector<SVGCircleElement>('.ring-arc');
   const num = ring?.querySelector<HTMLElement>('.score-number');
   if (!ring || !arc || !num) return;
@@ -254,11 +302,12 @@ function push(series: number[], value: number): void {
 }
 
 // Live numbers once a second. Real CPU and memory in the app, samples in the
-// preview. Only the Home numbers update, without redrawing the page.
+// preview. The status bar and the Home numbers update, without redrawing the page.
 window.setInterval(() => {
   const s = getState();
   if (!s.real) {
     nextLive(s.live, s.gameMode);
+    tickStatus(app, s);
     if (s.route === 'home') tickHome(app, s);
     return;
   }
@@ -268,6 +317,7 @@ window.setInterval(() => {
       push(s.live.cpu, r.cpu);
       push(s.live.ramUsed, r.ramUsedGb);
       s.live.ramTotal = Math.round(r.ramTotalGb);
+      tickStatus(app, s);
       if (s.route === 'home') tickHome(app, s);
     })
     .catch(() => { /* skip this second */ });

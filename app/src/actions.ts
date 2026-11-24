@@ -407,6 +407,12 @@ export const actions: Record<string, (arg: string) => void> = {
       }));
   },
 
+  setSettingsArea(arg) {
+    const areas = ['general', 'safety', 'gameMode', 'display', 'sample', 'pc'] as const;
+    const area = areas.find((a) => a === arg);
+    if (area) update((s) => { s.settingsArea = area; });
+  },
+
   toggleAllChecks() {
     update((s) => { s.showAllChecks = !s.showAllChecks; });
   },

@@ -1,5 +1,5 @@
-// Settings, laid out like Apple's System Settings: plain groups of rows,
-// a label on the left and the control on the right.
+// Settings: a list of parts on the left, and plain groups of rows on the
+// right, each with a label on the left and the control on the right.
 // They're saved on this PC (local storage). Rows for features that aren't
 // built yet say so, and their switch is off and locked.
 import { toggle } from '../components/controls.js';
@@ -8,7 +8,7 @@ import type { TextKey } from '../i18n/en.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import { APP_VERSION } from '../version.js';
-import type { AppState, Settings } from '../types.js';
+import type { AppState, Settings, SettingsArea } from '../types.js';
 
 type BoolSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
@@ -66,83 +66,122 @@ function languageRow(s: AppState): SafeHtml {
     </li>`;
 }
 
+/** The parts of Settings. Sample PCs only show in the browser preview. */
+const areas: { id: SettingsArea; label: TextKey }[] = [
+  { id: 'general', label: 'settings.general' },
+  { id: 'safety', label: 'settings.safety' },
+  { id: 'gameMode', label: 'settings.gameMode' },
+  { id: 'display', label: 'settings.display' },
+  { id: 'sample', label: 'settings.samplePcs' },
+  { id: 'pc', label: 'settings.thisPc' },
+];
+
+function area(s: AppState, id: SettingsArea): SafeHtml {
+  switch (id) {
+    case 'general':
+      return html`
+        <section class="group" aria-labelledby="set-general">
+          <h2 class="group-title" id="set-general">${t('settings.general')}</h2>
+          <ul class="list">
+            ${row(s, 'scanOnLaunch', 'settings.scanOnLaunch', 'settings.scanOnLaunch.sub')}
+            ${row(s, 'startWithWindows', 'settings.startWithWindows', 'settings.startWithWindows.sub', true)}
+            ${languageRow(s)}
+          </ul>
+        </section>`;
+    case 'safety':
+      return html`
+        <section class="group" aria-labelledby="set-safety">
+          <h2 class="group-title" id="set-safety">${t('settings.safety')}</h2>
+          <ul class="list">
+            ${undoRow(s)}
+            ${row(s, 'restorePoint', 'settings.restorePoint', 'settings.restorePoint.sub')}
+          </ul>
+          <p class="group-note">${t('settings.safety.note')}</p>
+        </section>`;
+    case 'gameMode':
+      return html`
+        <section class="group" aria-labelledby="set-gm">
+          <h2 class="group-title" id="set-gm">${t('settings.gameMode')}</h2>
+          <ul class="list">
+            ${row(s, 'gameModePausesApps', 'settings.pauseApps', 'settings.pauseApps.sub', true)}
+            ${row(s, 'gameModePowerPlan', 'settings.powerPlan', 'settings.powerPlan.sub')}
+          </ul>
+        </section>`;
+    case 'display':
+      return html`
+        <section class="group" aria-labelledby="set-display">
+          <h2 class="group-title" id="set-display">${t('settings.display')}</h2>
+          <ul class="list">
+            <li class="row">
+              <div class="row-text"><p class="row-title">${t('settings.temperature')}</p></div>
+              <div class="segmented" role="group" aria-label="${t('settings.temperatureUnit')}">
+                ${(['C', 'F'] as const).map((u) => html`
+                  <button class="seg ${s.settings.tempUnit === u ? 'is-active' : ''}" aria-pressed="${String(s.settings.tempUnit === u)}"
+                    data-action="setTempUnit" data-arg="${u}" data-key="unit-${u}">°${u}</button>`)}
+              </div>
+            </li>
+            ${row(s, 'reduceMotion', 'settings.reduceMotion', 'settings.reduceMotion.sub')}
+          </ul>
+        </section>`;
+    case 'sample':
+      return html`
+        <section class="group" aria-labelledby="set-sample">
+          <h2 class="group-title" id="set-sample">${t('settings.samplePcs')}</h2>
+          <p class="group-note">${t('settings.samplePcs.note')}</p>
+          <ul class="list">
+            ${samplePcRow(s, 'desktop', t('settings.sample.desktop'), 'NVIDIA GeForce RTX 3060')}
+            ${samplePcRow(s, 'gaming', t('settings.sample.gaming'), 'NVIDIA GeForce RTX 4060 Laptop GPU')}
+            ${samplePcRow(s, 'builtin', t('settings.sample.builtin'), t('settings.sample.builtin.sub'))}
+          </ul>
+        </section>`;
+    case 'pc':
+      return html`
+        <section class="group" aria-labelledby="set-pc">
+          <h2 class="group-title" id="set-pc">${t('settings.thisPc')}</h2>
+          <ul class="list">
+            ${info('settings.pc.name', s.pc.name)}
+            ${info('settings.pc.type', s.pc.kind)}
+            ${info('settings.pc.windows', s.pc.os)}
+            ${info('settings.pc.cpu', s.pc.cpu)}
+            ${info('settings.pc.gpu', s.pc.gpu)}
+            ${info('settings.pc.ram', s.pc.ram)}
+            ${info('settings.pc.storage', s.pc.storage)}
+          </ul>
+          <p class="group-note">${s.real
+            ? t('settings.version.real', { name: 'FrameForge', version: APP_VERSION })
+            : t('settings.version.preview', { name: 'FrameForge', version: APP_VERSION })}</p>
+          <div class="report-row">
+            <button class="btn" data-action="copyReport" data-key="copy-report" ${s.scan.found.length === 0 ? html`aria-disabled="true"` : ''}>${icon('copy')}<span>${t('settings.copyReport')}</span></button>
+            <p class="hint">${t('settings.copyReport.sub')}</p>
+          </div>
+          ${s.reportText ? html`<label class="report-box"><span class="hint">${t('settings.copyReport.fallback')}</span>
+            <textarea readonly rows="10" data-key="report-text">${s.reportText}</textarea></label>` : ''}
+        </section>`;
+  }
+}
+
+/**
+ * Settings: the parts listed on the left, the one you picked on the right.
+ * One part at a time keeps each page short enough to take in at a glance.
+ */
 export function renderSettings(s: AppState): SafeHtml {
+  const shown = areas.filter((a) => a.id !== 'sample' || !s.real);
+  const current = shown.some((a) => a.id === s.settingsArea) ? s.settingsArea : 'general';
   return html`
     <header class="page-head">
-      <h1>${t('settings.title')}</h1>
+      <div class="head-text"><h1>${t('settings.title')}</h1></div>
     </header>
 
-    <section class="group" aria-labelledby="set-general">
-      <h2 class="group-title" id="set-general">${t('settings.general')}</h2>
-      <ul class="list">
-        ${row(s, 'scanOnLaunch', 'settings.scanOnLaunch', 'settings.scanOnLaunch.sub')}
-        ${row(s, 'startWithWindows', 'settings.startWithWindows', 'settings.startWithWindows.sub', true)}
-        ${languageRow(s)}
-      </ul>
-    </section>
-
-    <section class="group" aria-labelledby="set-safety">
-      <h2 class="group-title" id="set-safety">${t('settings.safety')}</h2>
-      <ul class="list">
-        ${undoRow(s)}
-        ${row(s, 'restorePoint', 'settings.restorePoint', 'settings.restorePoint.sub')}
-      </ul>
-      <p class="group-note">${t('settings.safety.note')}</p>
-    </section>
-
-    <section class="group" aria-labelledby="set-gm">
-      <h2 class="group-title" id="set-gm">${t('settings.gameMode')}</h2>
-      <ul class="list">
-        ${row(s, 'gameModePausesApps', 'settings.pauseApps', 'settings.pauseApps.sub', true)}
-        ${row(s, 'gameModePowerPlan', 'settings.powerPlan', 'settings.powerPlan.sub')}
-      </ul>
-    </section>
-
-    <section class="group" aria-labelledby="set-display">
-      <h2 class="group-title" id="set-display">${t('settings.display')}</h2>
-      <ul class="list">
-        <li class="row">
-          <div class="row-text"><p class="row-title">${t('settings.temperature')}</p></div>
-          <div class="segmented" role="group" aria-label="${t('settings.temperatureUnit')}">
-            ${(['C', 'F'] as const).map((u) => html`
-              <button class="seg ${s.settings.tempUnit === u ? 'is-active' : ''}" aria-pressed="${String(s.settings.tempUnit === u)}"
-                data-action="setTempUnit" data-arg="${u}" data-key="unit-${u}">°${u}</button>`)}
-          </div>
-        </li>
-        ${row(s, 'reduceMotion', 'settings.reduceMotion', 'settings.reduceMotion.sub')}
-      </ul>
-    </section>
-
-    ${s.real ? '' : html`
-      <section class="group" aria-labelledby="set-sample">
-        <h2 class="group-title" id="set-sample">${t('settings.samplePcs')}</h2>
-        <p class="group-note">${t('settings.samplePcs.note')}</p>
-        <ul class="list">
-          ${samplePcRow(s, 'desktop', t('settings.sample.desktop'), 'NVIDIA GeForce RTX 3060')}
-          ${samplePcRow(s, 'gaming', t('settings.sample.gaming'), 'NVIDIA GeForce RTX 4060 Laptop GPU')}
-          ${samplePcRow(s, 'builtin', t('settings.sample.builtin'), t('settings.sample.builtin.sub'))}
+    <div class="settings-layout">
+      <nav class="subnav" aria-label="${t('settings.title')}">
+        <ul>
+          ${shown.map((a) => html`
+            <li>
+              <button class="subnav-item ${a.id === current ? 'is-active' : ''}" data-action="setSettingsArea" data-arg="${a.id}" data-key="area-${a.id}"
+                ${a.id === current ? html`aria-current="true"` : ''}>${t(a.label)}</button>
+            </li>`)}
         </ul>
-      </section>`}
-
-    <section class="group" aria-labelledby="set-pc">
-      <h2 class="group-title" id="set-pc">${t('settings.thisPc')}</h2>
-      <ul class="list">
-        ${info('settings.pc.name', s.pc.name)}
-        ${info('settings.pc.type', s.pc.kind)}
-        ${info('settings.pc.windows', s.pc.os)}
-        ${info('settings.pc.cpu', s.pc.cpu)}
-        ${info('settings.pc.gpu', s.pc.gpu)}
-        ${info('settings.pc.ram', s.pc.ram)}
-        ${info('settings.pc.storage', s.pc.storage)}
-      </ul>
-      <p class="group-note">${s.real
-        ? t('settings.version.real', { name: 'FrameForge', version: APP_VERSION })
-        : t('settings.version.preview', { name: 'FrameForge', version: APP_VERSION })}</p>
-      <div class="report-row">
-        <button class="btn" data-action="copyReport" data-key="copy-report" ${s.scan.found.length === 0 ? html`aria-disabled="true"` : ''}>${icon('copy')}<span>${t('settings.copyReport')}</span></button>
-        <p class="hint">${t('settings.copyReport.sub')}</p>
-      </div>
-      ${s.reportText ? html`<label class="report-box"><span class="hint">${t('settings.copyReport.fallback')}</span>
-        <textarea readonly rows="10" data-key="report-text">${s.reportText}</textarea></label>` : ''}
-    </section>`;
+      </nav>
+      <div class="settings-body">${area(s, current)}</div>
+    </div>`;
 }

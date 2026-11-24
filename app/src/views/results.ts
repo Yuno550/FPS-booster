@@ -107,8 +107,10 @@ export function renderResults(s: AppState): SafeHtml {
 
   return html`
     <header class="page-head">
-      <h1>Results</h1>
-      <p class="lead">What the fixes did to your games, and how your score changed.</p>
+      <div class="head-text">
+        <h1>Results</h1>
+        <p class="lead">What the fixes did to your games, and how your score changed.</p>
+      </div>
     </header>
 
     ${fpsTest(s)}

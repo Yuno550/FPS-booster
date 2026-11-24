@@ -41,6 +41,27 @@ jobs:
       - name: Screen tests (buttons, game profiles, report)
         run: npm test
 
+      - name: Pictures of every screen (preview build, in Edge)
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core@1.49.1
+          node scripts/screenshots.mjs screenshots
+
+      - name: Print small copies of the screen pictures (temporary)
+        shell: pwsh
+        run: |
+          node scripts/screenshots.mjs shots-jpg --jpeg
+          Get-ChildItem shots-jpg/*.jpg | ForEach-Object {
+            Write-Output "==== $($_.Name) ===="
+            [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+            Write-Output "==== end ===="
+          }
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: screenshots
+          path: app/screenshots/*.png
+          if-no-files-found: warn
+
       - name: Rules tests (frameforge-core)
         run: cargo test --manifest-path src-tauri/core/Cargo.toml
 

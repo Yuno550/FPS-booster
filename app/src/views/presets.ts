@@ -26,7 +26,7 @@ function screenText(p: PresetsInfo): string {
 
 function summaryRow(p: PresetsInfo): SafeHtml {
   return html`
-    <ul class="list">
+    <ul class="list list-cols">
       <li class="row">
         ${icon('gpu', 'row-icon')}
         <div class="row-text">
@@ -54,8 +54,9 @@ function choice(p: PresetsInfo, c: PresetCard, shown: PresetCard): SafeHtml {
       aria-pressed="${String(c.id === shown.id)}">
       <span class="preset-top">
         <span class="preset-name">${c.name}</span>
-        ${isOn ? html`<span class="tag tag-on">On</span>` : isPick ? html`<span class="tag tag-pick">Best for you</span>` : ''}
+        <span class="radio" aria-hidden="true"></span>
       </span>
+      ${isOn ? html`<span class="tag tag-on">On</span>` : isPick ? html`<span class="tag tag-pick">Best for you</span>` : ''}
       <span class="preset-summary">${c.summary}</span>
     </button>`;
 }
@@ -72,7 +73,8 @@ function itemRow(i: PlanItem): SafeHtml {
     </li>`;
 }
 
-function actionBar(s: AppState, p: PresetsInfo, c: PresetCard): SafeHtml {
+/** The buttons and the one line about them, at the top right of the screen. */
+function actionBar(s: AppState, p: PresetsInfo, c: PresetCard): { note: SafeHtml; buttons: SafeHtml } {
   const busy = s.busy !== null || s.scan.phase === 'running';
   const isOn = p.applied === c.id;
   const canApply = p.canApply || !s.real;
@@ -86,20 +88,15 @@ function actionBar(s: AppState, p: PresetsInfo, c: PresetCard): SafeHtml {
   else if (!s.real) note = 'Preview only. Nothing changes on this computer.';
   else note = 'Your current settings are saved first, so Undo can put them back.';
 
-  return html`
-    <div class="apply-bar">
-      <div>
-        <p class="apply-count">${isOn ? `${c.name} is on` : `Changes ${c.auto.length} ${c.auto.length === 1 ? 'setting' : 'settings'} for you`}</p>
-        <p class="hint" id="preset-note">${note}</p>
-      </div>
-      <div class="actions">
-        ${undo}
-        ${isOn || !canApply
-          ? ''
-          : html`<button class="btn btn-primary" data-action="applyPreset" data-arg="${c.id}" data-key="preset-apply" aria-describedby="preset-note"
-              ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'preset' ? 'Applying…' : p.applied ? `Switch to ${c.name}` : `Apply ${c.name}`}</button>`}
-      </div>
-    </div>`;
+  return {
+    note: html`<p class="hint" id="preset-note">${isOn ? '' : `${c.name} changes ${c.auto.length} ${c.auto.length === 1 ? 'setting' : 'settings'} for you. `}${note}</p>`,
+    buttons: html`
+      ${undo}
+      ${isOn || !canApply
+        ? ''
+        : html`<button class="btn btn-primary" data-action="applyPreset" data-arg="${c.id}" data-key="preset-apply" aria-describedby="preset-note"
+            ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'preset' ? 'Applying…' : p.applied ? `Switch to ${c.name}` : `Apply ${c.name}`}</button>`}`,
+  };
 }
 
 export function renderPresets(s: AppState): SafeHtml {
@@ -107,22 +104,30 @@ export function renderPresets(s: AppState): SafeHtml {
   if (!p) {
     return html`
       <header class="page-head">
-        <h1>GPU presets</h1>
-        <p class="lead">${s.scan.phase === 'running'
-          ? 'Checking your PC. Presets for your graphics card show up when it finishes.'
-          : 'Check your PC first, so FrameForge knows your graphics card and screen.'}</p>
-      </header>
-      ${s.scan.phase === 'running' ? '' : html`<button class="btn btn-primary" data-action="startScan" data-key="presets-scan">Check my PC</button>`}`;
+        <div class="head-text">
+          <h1>GPU presets</h1>
+          <p class="lead">${s.scan.phase === 'running'
+            ? 'Checking your PC. Presets for your graphics card show up when it finishes.'
+            : 'Check your PC first, so FrameForge knows your graphics card and screen.'}</p>
+        </div>
+        ${s.scan.phase === 'running' ? '' : html`<div class="head-actions"><button class="btn btn-primary" data-action="startScan" data-key="presets-scan">Check my PC</button></div>`}
+      </header>`;
   }
 
   const shown = shownPreset(p, s.openPreset);
   if (!shown) return html``;
   const pick = p.presets.find((c) => c.id === p.recommended);
+  const bar = actionBar(s, p, shown);
+  const on = p.presets.find((c) => c.id === p.applied);
 
   return html`
     <header class="page-head">
-      <h1>GPU presets</h1>
-      <p class="lead">${pick ? `We suggest ${pick.name}. ${p.reason}` : p.reason}</p>
+      <div class="head-text">
+        <h1>GPU presets ${on ? html`<span class="chip chip-good"><span class="dot" aria-hidden="true"></span>${on.name} is on</span>` : ''}</h1>
+        <p class="lead">${pick ? `We suggest ${pick.name}. ${p.reason}` : p.reason}</p>
+        ${bar.note}
+      </div>
+      <div class="head-actions">${bar.buttons}</div>
     </header>
 
     ${p.canApply ? '' : html`
@@ -132,7 +137,10 @@ export function renderPresets(s: AppState): SafeHtml {
         ${p.builtIn ? html`<button class="btn" data-action="go" data-arg="fixes" data-key="presets-fixes">See fixes</button>` : ''}
       </div>`}
 
-    <section class="group" aria-label="Your graphics card and screen">${summaryRow(p)}</section>
+    <section class="group" aria-labelledby="pc-title">
+      <h2 class="group-title" id="pc-title">For this PC</h2>
+      ${summaryRow(p)}
+    </section>
 
     <section class="group" aria-labelledby="pick-title">
       <h2 class="group-title" id="pick-title">Pick a preset</h2>
@@ -159,9 +167,7 @@ export function renderPresets(s: AppState): SafeHtml {
 
     ${p.canApply || !s.real ? profilesGroup(s, p) : ''}
 
-    ${guidesGroup(s)}
-
-    ${actionBar(s, p, shown)}`;
+    ${guidesGroup(s)}`;
 }
 
 /** In-game settings written by the community (presets/community/). Advice only. */

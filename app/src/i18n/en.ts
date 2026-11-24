@@ -10,6 +10,10 @@ export const en = {
   'nav.selected': ' selected',
   'shell.skip': 'Skip to content',
   'shell.gameModeOn': 'Game mode on',
+  'shell.gameModeOff': 'Game mode off',
+  'shell.checkAgain': 'Check my PC again',
+  'shell.cpu': 'CPU',
+  'shell.memory': 'Memory',
   'shell.sample': 'Sample data',
   'notice.dismiss': 'Dismiss',
 
