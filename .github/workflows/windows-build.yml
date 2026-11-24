@@ -1,7 +1,9 @@
 # Builds FrameForge on a real Windows machine (GitHub's), runs every test,
 # and keeps the installer so it can be tried on a PC.
-# Nothing here changes the PC it runs on: the tests use fake NVIDIA and AMD
-# drivers, and the app itself is only built, never started.
+# The live tests DO change this machine: they run the real scan, apply every
+# safe fix, check each change landed, then Undo and check everything is back.
+# That's fine here because GitHub throws the machine away after each run.
+# They also install the app, start it, and uninstall it.
 name: Windows build
 
 # Pushes to this repo, and pull requests from forks (a pull request from this
@@ -42,11 +44,81 @@ jobs:
       - name: Windows code tests (fake drivers)
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      - name: Get PresentMon for the live fps test
+        # Only for this test machine. The app itself never downloads it.
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tools = Join-Path $env:LOCALAPPDATA 'FpsBooster\tools'
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          gh release download --repo GameTechDev/PresentMon --pattern 'PresentMon-*-x64.exe' --dir $tools
+          Get-ChildItem $tools | Format-Table Name, Length
+
+      - name: Live tests on this machine (scan, fixes, Undo, Game mode, presets)
+        env:
+          FRAMEFORGE_LIVE_OUT: ${{ runner.temp }}\live-results
+        run: cargo test --manifest-path src-tauri/Cargo.toml live_ -- --ignored --test-threads=1 --nocapture
+
       - name: Lint the Rust code
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
 
       - name: Build the installer
         run: npx tauri build --bundles nsis
+
+      - name: Install, start and uninstall the app
+        shell: pwsh
+        env:
+          OUT: ${{ runner.temp }}\live-results
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force $env:OUT | Out-Null
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          "Installing $($setup.Name)"
+          $p = Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer exit code $($p.ExitCode)" }
+
+          $dir = Join-Path $env:LOCALAPPDATA 'FrameForge'
+          if (-not (Test-Path $dir)) { $dir = Join-Path $env:ProgramFiles 'FrameForge' }
+          if (-not (Test-Path $dir)) { throw 'Install folder not found' }
+          $app = Get-ChildItem $dir -Filter *.exe | Where-Object Name -notmatch 'uninstall' | Select-Object -First 1
+          if (-not $app) { throw "No app .exe in $dir" }
+          "Installed: $($app.FullName)"
+          $entry = Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
+            Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'FrameForge' }
+          if (-not $entry) { throw 'No entry in Installed apps' }
+          'Listed in Installed apps'
+
+          $run = Start-Process $app.FullName -PassThru
+          Start-Sleep -Seconds 20
+          if ($run.HasExited) { throw "The app closed by itself (exit code $($run.ExitCode))" }
+          $web = Get-Process msedgewebview2 -ErrorAction SilentlyContinue
+          "Still running after 20 seconds. WebView2 processes: $(@($web).Count)"
+          try {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save((Join-Path $env:OUT 'app-screenshot.png'))
+            'Saved a screenshot'
+          } catch { "No screenshot: $_" }
+          Stop-Process -Id $run.Id -Force
+          Start-Sleep -Seconds 2
+
+          $un = Join-Path $dir 'uninstall.exe'
+          Start-Process $un -ArgumentList '/S' -Wait
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path $app.FullName) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          if (Test-Path $app.FullName) { throw 'Uninstall left the app behind' }
+          'Uninstalled'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-test-results
+          path: ${{ runner.temp }}/live-results
+          if-no-files-found: warn
 
       - uses: actions/upload-artifact@v4
         with:

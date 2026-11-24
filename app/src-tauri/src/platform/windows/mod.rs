@@ -5,6 +5,8 @@ mod display;
 mod files;
 mod fixes;
 mod fps_test;
+#[cfg(test)]
+mod live_test;
 mod live;
 mod nvapi;
 mod power;
