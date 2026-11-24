@@ -150,7 +150,40 @@ extern "system" {
     pub fn EnumDisplayDevicesW(device: *const u16, index: u32, out: *mut DisplayDevice, flags: u32) -> i32;
     pub fn EnumDisplaySettingsW(device: *const u16, mode: u32, out: *mut DevMode) -> i32;
     pub fn ChangeDisplaySettingsExW(device: *const u16, mode: *mut DevMode, hwnd: *mut c_void, flags: u32, param: *mut c_void) -> i32;
+    pub fn SystemParametersInfoW(action: u32, param: u32, data: *mut c_void, flags: u32) -> i32;
+    pub fn SendMessageTimeoutW(
+        hwnd: isize,
+        msg: u32,
+        wparam: usize,
+        lparam: *const u16,
+        flags: u32,
+        timeout_ms: u32,
+        result: *mut usize,
+    ) -> isize;
 }
+
+/// ANIMATIONINFO: the "Animate windows when minimizing and maximizing" switch.
+#[repr(C)]
+pub struct AnimationInfo {
+    pub size: u32,
+    pub min_animate: i32,
+}
+
+impl AnimationInfo {
+    pub fn new(on: bool) -> AnimationInfo {
+        AnimationInfo {
+            size: std::mem::size_of::<AnimationInfo>() as u32,
+            min_animate: i32::from(on),
+        }
+    }
+}
+
+pub const SPI_GETANIMATION: u32 = 0x0048;
+pub const SPI_SETANIMATION: u32 = 0x0049;
+pub const SPIF_SENDCHANGE: u32 = 0x2;
+pub const HWND_BROADCAST: isize = 0xFFFF;
+pub const WM_SETTINGCHANGE: u32 = 0x001A;
+pub const SMTO_ABORTIFHUNG: u32 = 0x2;
 
 /// A driver DLL from System32. Unloaded when dropped.
 #[cfg(windows)]
@@ -191,6 +224,7 @@ mod tests {
         assert_eq!(std::mem::size_of::<DisplayDevice>(), 840);
         assert_eq!(std::mem::size_of::<DevMode>(), 220);
         assert_eq!(std::mem::size_of::<PowerStatus>(), 12);
+        assert_eq!(std::mem::size_of::<AnimationInfo>(), 8);
         assert_eq!(std::mem::offset_of!(PowerStatus, battery_life_time), 4);
         #[cfg(target_pointer_width = "64")]
         {

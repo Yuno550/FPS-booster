@@ -22,6 +22,9 @@ pub const EXPLORER_ADVANCED: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVe
 pub const DWM: &str = r"HKCU:\Software\Microsoft\Windows\DWM";
 pub const PERSONALIZE: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 pub const BACKGROUND_APPS: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications";
+/// The Settings app's own "Let apps run in the background" switch keeps a
+/// second copy here, so both are set together.
+pub const SEARCH: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Search";
 /// Memory Integrity's on/off switch. Only read, never written.
 pub const MEMORY_INTEGRITY: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";

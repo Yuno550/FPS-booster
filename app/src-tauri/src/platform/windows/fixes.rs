@@ -8,6 +8,10 @@
 //!
 //! Each fix reads the PC again right before changing it, instead of trusting
 //! an old scan. Things can change between the scan and the click.
+//!
+//! Every change is read back from Windows after it's made. A fix only goes
+//! in "applied" when Windows shows the new value; otherwise it goes in
+//! "problems" with what didn't take. Undo checks the same way.
 
 use frameforge_core::backup::{Backup, RegData, UndoStep};
 use frameforge_core::model::{ApplyReport, GameModeReport, PowerPlan, UndoReport};
@@ -15,7 +19,7 @@ use frameforge_core::parse::{self, split_reg_path, Hive};
 use frameforge_core::{rules, temp};
 
 use super::scan::*;
-use super::{files, power, presets, registry as reg};
+use super::{apply_now, files, power, presets, registry as reg};
 
 /// The order fixes run in. Anything not on this list is refused.
 const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "vfx", "transparency", "bgapps", "startup", "temp"];
@@ -45,8 +49,8 @@ pub fn apply(ids: &[String], startup_names: &[String]) -> Result<ApplyReport, St
             "gamemode" => fix_game_mode(&mut backup),
             "dvr" => fix_dvr(&mut backup),
             "vfx" => fix_visual_effects(&mut backup),
-            "transparency" => reg::set_with_backup(&mut backup, PERSONALIZE, "EnableTransparency", RegData::Dword(0)).map(|_| None),
-            "bgapps" => reg::set_with_backup(&mut backup, BACKGROUND_APPS, "GlobalUserDisabled", RegData::Dword(1)).map(|_| None),
+            "transparency" => fix_transparency(&mut backup),
+            "bgapps" => fix_background_apps(&mut backup),
             "startup" => fix_startup(&mut backup, startup_names, admin, &mut report),
             "temp" => fix_temp(),
             _ => unreachable!("ORDER only holds known ids"),
@@ -117,7 +121,30 @@ fn fix_visual_effects(backup: &mut Backup) -> FixResult {
     reg::set_with_backup(backup, EXPLORER_ADVANCED, "ListviewAlphaSelect", RegData::Dword(0))?;
     reg::set_with_backup(backup, EXPLORER_ADVANCED, "ListviewShadow", RegData::Dword(0))?;
     reg::set_with_backup(backup, DWM, "EnableAeroPeek", RegData::Dword(0))?;
+    // Window animations can be switched off now, not only after a sign-out.
+    // Then ask Windows, so it's only called done when they really are off.
+    apply_now::set_animations(false);
+    match apply_now::animations_on() {
+        Some(true) => Err("the settings were saved, but Windows still shows window animations".into()),
+        Some(false) => Ok(None),
+        None => Ok(Some("Visual effects are saved and take effect after you sign out.".into())),
+    }
+}
+
+fn fix_transparency(backup: &mut Backup) -> FixResult {
+    reg::set_with_backup(backup, PERSONALIZE, "EnableTransparency", RegData::Dword(0))?;
+    // The same message the Settings app sends, so the taskbar updates now.
+    apply_now::tell_windows("ImmersiveColorSet");
     Ok(None)
+}
+
+/// Both copies of Settings' "Let apps run in the background" switch, the
+/// same two values as the "turn off" file at
+/// https://www.elevenforum.com/t/enable-or-disable-background-apps-in-windows-11.923/
+fn fix_background_apps(backup: &mut Backup) -> FixResult {
+    reg::set_with_backup(backup, BACKGROUND_APPS, "GlobalUserDisabled", RegData::Dword(1))?;
+    reg::set_with_backup(backup, SEARCH, "BackgroundAppGlobalToggle", RegData::Dword(0))?;
+    Ok(Some("Store apps stop running in the background after you sign out. Normal desktop apps aren't affected.".into()))
 }
 
 /// Turns off only the startup apps the person picked, the same way Task
@@ -169,11 +196,23 @@ fn fix_startup(backup: &mut Backup, names: &[String], admin: bool, report: &mut 
 fn fix_temp() -> FixResult {
     let root = safe_temp_root().ok_or("the temp folder didn't pass the safety check, so nothing was deleted")?;
     let (count, bytes) = temp::clean(&root, temp::default_cutoff());
-    Ok(Some(format!(
+    // Count again: files an open app is using can't be deleted, and that
+    // should be said, not hidden.
+    let left = temp::old_files(&root, temp::default_cutoff()).len();
+    let mut note = format!(
         "Deleted {} old temp files and freed {} MB.",
         parse::thousands(count),
         parse::thousands(parse::mb(bytes))
-    )))
+    );
+    if left > 0 {
+        note.push_str(&format!(
+            " {} {} in use by an open app, so {} stayed.",
+            parse::thousands(left as u64),
+            if left == 1 { "was" } else { "were" },
+            if left == 1 { "it" } else { "they" }
+        ));
+    }
+    Ok(Some(note))
 }
 
 /// Puts back everything: the script-style backup.json, then GPU settings and
@@ -233,6 +272,19 @@ fn undo_backup_file() -> Result<UndoReport, String> {
         }
     }
 
+    if report.restored > 0 {
+        if let Err(e) = sync_live_settings() {
+            // The registry is back, but Windows still runs the old way. Keep
+            // that step, so the next Undo tries again instead of saying done.
+            report.left.push(format!("Window animations: {e}"));
+            let id = frameforge_core::backup::registry_id(WINDOW_METRICS, "MinAnimate");
+            if backup.undo_steps().iter().any(|s| s.id() == id) && !keep.contains(&id) {
+                keep.push(id);
+                report.restored = report.restored.saturating_sub(1);
+            }
+        }
+    }
+
     if keep.is_empty() {
         files::retire_backup()?;
     } else {
@@ -241,6 +293,30 @@ fn undo_backup_file() -> Result<UndoReport, String> {
         files::save_backup(&mut backup)?;
     }
     Ok(report)
+}
+
+/// After Undo, makes what's running match the restored registry, so window
+/// animations and transparency come back now, not only after a sign-out.
+/// An error means Windows answered and still shows the wrong state.
+fn sync_live_settings() -> Result<(), String> {
+    apply_now::tell_windows("ImmersiveColorSet");
+    // No MinAnimate value means Windows' default, which is on.
+    let on = reg::read_text(WINDOW_METRICS, "MinAnimate").is_none_or(|v| v.trim() != "0");
+    match apply_now::animations_on() {
+        // Windows won't say (no desktop to ask): the registry is back, and
+        // it applies at the next sign-in.
+        None => return Ok(()),
+        Some(now) if now == on => return Ok(()),
+        Some(_) => {}
+    }
+    apply_now::set_animations(on);
+    match apply_now::animations_on() {
+        Some(now) if now != on => Err(format!(
+            "the setting is back, but Windows still has them {}",
+            if on { "off" } else { "on" }
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn needs_admin_check(path: &str, admin: bool) -> Result<(), String> {

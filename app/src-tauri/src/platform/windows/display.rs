@@ -101,7 +101,12 @@ pub fn set_refresh(device: &str, hz: u32) -> Result<(), String> {
         return Err(format!("Windows says your screen can't run at {hz} Hz"));
     }
     match unsafe { ChangeDisplaySettingsExW(device_w.as_ptr(), &mut mode, null, CDS_UPDATEREGISTRY, null) } {
-        DISP_CHANGE_SUCCESSFUL => Ok(()),
+        // Ask the screen again, so "done" means it really runs at that rate now.
+        DISP_CHANGE_SUCCESSFUL => match current_hz(device) {
+            Some(now) if now == hz => Ok(()),
+            Some(now) => Err(format!("Windows said yes, but the screen still runs at {now} Hz")),
+            None => Err("Windows didn't say what the screen runs at now".into()),
+        },
         DISP_CHANGE_RESTART => Err("Windows needs a restart to change the refresh rate".into()),
         code => Err(format!("Windows didn't change the refresh rate (code {code})")),
     }

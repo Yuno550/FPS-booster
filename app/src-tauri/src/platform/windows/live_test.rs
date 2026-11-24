@@ -18,7 +18,7 @@ use frameforge_core::backup::RegData;
 use frameforge_core::model::{PowerPlan, Status};
 
 use super::scan::*;
-use super::{files, power, registry as reg};
+use super::{apply_now, files, power, registry as reg};
 
 const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 const RUN: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run";
@@ -57,6 +57,7 @@ fn watched() -> Vec<(&'static str, &'static str)> {
         (DWM, "EnableAeroPeek"),
         (PERSONALIZE, "EnableTransparency"),
         (BACKGROUND_APPS, "GlobalUserDisabled"),
+        (SEARCH, "BackgroundAppGlobalToggle"),
         (APPROVED_RUN, TEST_APP),
     ]
 }
@@ -113,7 +114,16 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     let plan_before = start_on_balanced();
     // A pretend startup app, so the startup fix has one to turn off.
     reg::restore(RUN, TEST_APP, &RegData::Str(r"C:\Windows\System32\notepad.exe".into())).expect("add test startup app");
+    // Start with window animations on, so the visual effects fix has
+    // something real to switch off. Put back the runner's own setting at the end.
+    let min_animate_runner = reg::read(WINDOW_METRICS, "MinAnimate");
+    let animations_runner = apply_now::animations_on();
+    reg::restore(WINDOW_METRICS, "MinAnimate", &RegData::Str("1".into())).expect("animations on in the registry");
+    apply_now::set_animations(true);
     let before = snapshot();
+    // What Windows itself says about window animations, not the registry.
+    let animations_before = apply_now::animations_on();
+    println!("window animations before: {animations_before:?}");
 
     let ids: Vec<String> = ["power", "refresh", "gamemode", "dvr", "vfx", "transparency", "bgapps", "startup", "temp", "xmp", "bios"]
         .iter()
@@ -139,6 +149,15 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     assert_eq!(reg::read_u32(DWM, "EnableAeroPeek"), Some(0));
     assert_eq!(reg::read_u32(PERSONALIZE, "EnableTransparency"), Some(0));
     assert_eq!(reg::read_u32(BACKGROUND_APPS, "GlobalUserDisabled"), Some(1));
+    assert_eq!(reg::read_u32(SEARCH, "BackgroundAppGlobalToggle"), Some(0), "Settings' own switch is off too");
+    // Visual effects aren't only saved: Windows reports animations off now.
+    let animations_after = apply_now::animations_on();
+    println!("window animations after fixes: {animations_after:?}");
+    if animations_before.is_some() {
+        assert_eq!(animations_before, Some(true), "the test started with animations on");
+        assert_eq!(animations_after, Some(false), "Windows itself says window animations are off");
+    }
+    // Every fix that says "applied" made its check in the scan come out good.
     let switch = reg::read_bytes(APPROVED_RUN, TEST_APP).expect("startup switch written");
     assert_eq!(switch.first(), Some(&3), "startup app marked off, like Task Manager does");
     assert!(files::backup_path().unwrap().exists(), "backup written before changes");
@@ -150,6 +169,16 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
         println!("  after: {:?} {}: {}", c.status, c.area, c.detail);
     }
     assert!(after.checks.iter().any(|c| c.area.contains("Power") && c.status == Status::Good), "power check is good now");
+    for area in ["Power plan", "Game Mode", "Game Bar capture", "Visual effects", "Transparency"] {
+        if let Some(c) = after.checks.iter().find(|c| c.area == area) {
+            assert!(
+                c.status == Status::Good || c.status == Status::Info,
+                "{area} was applied, so the scan must not still flag it: {:?} {}",
+                c.status,
+                c.detail
+            );
+        }
+    }
 
     // A second run changes nothing new and keeps the first backup.
     let again = super::apply(&["dvr".to_string()], &[]).expect("second apply");
@@ -160,12 +189,23 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     assert!(undo.left.is_empty(), "nothing left after Undo: {:?}", undo.left);
     assert!(undo.restored > 0);
     assert_eq!(snapshot(), before, "every value is back how it was");
+    assert_eq!(apply_now::animations_on(), animations_before, "window animations are back how they were, right now");
     assert_eq!(active_guid(), BALANCED, "power plan is back");
     assert!(!files::backup_path().unwrap().exists(), "backup retired after a full Undo");
 
     let twice = super::undo().expect("second undo");
     assert!(twice.nothing_to_undo, "a second Undo has nothing to do");
 
+    if animations_runner.is_some() {
+        assert_eq!(apply_now::animations_on(), Some(true), "Undo switched animations back on, right now");
+    }
+    match min_animate_runner {
+        Some(v) => reg::restore(WINDOW_METRICS, "MinAnimate", &v).expect("put MinAnimate back"),
+        None => reg::delete(WINDOW_METRICS, "MinAnimate").expect("remove MinAnimate"),
+    }
+    if let Some(on) = animations_runner {
+        apply_now::set_animations(on);
+    }
     reg::delete(RUN, TEST_APP).expect("remove test startup app");
     power::set_active(&plan(&plan_before)).expect("put the runner's plan back");
 }

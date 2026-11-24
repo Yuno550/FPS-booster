@@ -1,6 +1,7 @@
 //! Everything that talks to Windows. Only built on Windows (see platform/mod.rs).
 
 mod adlx;
+mod apply_now;
 mod display;
 mod files;
 mod fixes;
