@@ -103,8 +103,7 @@ Same safety rules as the script:
 
 ### Not built yet
 
-- Game mode pausing background apps (it only switches the power plan).
-- Real GPU use and temperatures on Home.
+- Temperatures on Home (graphics card use is real; heat needs each maker's own tools).
 - Start with Windows.
 - Translations beyond English. The setup is in `src/i18n/`; the frame, welcome card and Settings use it so far, and the other screens still need moving over.
 - Signed installer and auto-update. These need the project's own code-signing certificate and update key. See the root README.
@@ -179,5 +178,5 @@ cargo test
 
 1. Run the installer from a pull request's build on a real PC and compare the scan with `fps-booster.ps1 -ScanOnly`.
 2. Try game profiles and the fps test with a real game.
-3. Pausing apps in Game mode, real GPU use and temperatures.
+3. Temperatures on Home.
 4. Move the other screens to `src/i18n/` and add languages.
