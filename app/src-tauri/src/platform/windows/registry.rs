@@ -1,0 +1,142 @@
+//! Reading and writing the Windows registry, with the `winreg` crate.
+//!
+//! Paths use the script's style, `HKCU:\Software\...`, everywhere, so the
+//! backup file stays the same as the PowerShell version.
+//! Every write goes through `set_with_backup`, which saves the original first.
+
+use frameforge_core::backup::{Backup, RegData};
+use frameforge_core::parse::{split_reg_path, Hive};
+use winreg::enums::{RegType, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+use winreg::{RegKey, RegValue};
+
+use super::files;
+
+fn hive_key(hive: Hive) -> RegKey {
+    match hive {
+        Hive::CurrentUser => RegKey::predef(HKEY_CURRENT_USER),
+        Hive::LocalMachine => RegKey::predef(HKEY_LOCAL_MACHINE),
+    }
+}
+
+/// Opens a key for reading. None if it doesn't exist (that's normal).
+fn open(path: &str) -> Option<RegKey> {
+    let (hive, sub) = split_reg_path(path)?;
+    hive_key(hive).open_subkey(sub).ok()
+}
+
+/// Windows' type number for a winreg type, and back.
+fn type_code(t: &RegType) -> u32 {
+    use RegType::*;
+    match t {
+        REG_SZ => 1,
+        REG_EXPAND_SZ => 2,
+        REG_BINARY => 3,
+        REG_DWORD => 4,
+        REG_MULTI_SZ => 7,
+        REG_QWORD => 11,
+        _ => 0, // a type we never use
+    }
+}
+
+fn reg_type(code: u32) -> RegType {
+    use RegType::*;
+    match code {
+        1 => REG_SZ,
+        2 => REG_EXPAND_SZ,
+        4 => REG_DWORD,
+        7 => REG_MULTI_SZ,
+        11 => REG_QWORD,
+        _ => REG_BINARY,
+    }
+}
+
+/// Reads one value with its type. None if the key or value is missing.
+pub fn read(path: &str, name: &str) -> Option<RegData> {
+    let raw = open(path)?.get_raw_value(name).ok()?;
+    RegData::from_raw(type_code(&raw.vtype), &raw.bytes)
+}
+
+pub fn read_u32(path: &str, name: &str) -> Option<u32> {
+    read(path, name)?.as_u32()
+}
+
+pub fn read_text(path: &str, name: &str) -> Option<String> {
+    read(path, name)?.as_text().map(str::to_string)
+}
+
+/// Every value in a key as (name, text). Used for the startup "Run" lists.
+pub fn values_as_text(path: &str) -> Vec<(String, String)> {
+    let Some(key) = open(path) else { return vec![] };
+    key.enum_values()
+        .flatten()
+        .filter(|(name, _)| !name.is_empty())
+        .map(|(name, raw)| {
+            let text = RegData::from_raw(type_code(&raw.vtype), &raw.bytes)
+                .and_then(|d| d.as_text().map(str::to_string))
+                .unwrap_or_default();
+            (name, text)
+        })
+        .collect()
+}
+
+/// Raw bytes, for Task Manager's startup on/off switch.
+pub fn read_bytes(path: &str, name: &str) -> Option<Vec<u8>> {
+    match read(path, name)? {
+        RegData::Binary(b) => Some(b),
+        _ => None,
+    }
+}
+
+/// Writes a value, creating the key only if it's missing.
+/// (We never recreate an existing key, because that could wipe it.)
+fn write(path: &str, name: &str, data: &RegData) -> Result<(), String> {
+    let (hive, sub) = split_reg_path(path).ok_or("unknown registry path")?;
+    let (key, _) = hive_key(hive).create_subkey(sub).map_err(|e| friendly(path, e))?;
+    let (code, bytes) = data.to_raw();
+    key.set_raw_value(
+        name,
+        &RegValue {
+            bytes,
+            vtype: reg_type(code),
+        },
+    )
+    .map_err(|e| friendly(path, e))
+}
+
+/// Removes a value. Already gone counts as success.
+pub fn delete(path: &str, name: &str) -> Result<(), String> {
+    let (hive, sub) = split_reg_path(path).ok_or("unknown registry path")?;
+    let key = match hive_key(hive).open_subkey_with_flags(sub, winreg::enums::KEY_WRITE) {
+        Ok(key) => key,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(friendly(path, e)),
+    };
+    match key.delete_value(name) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(friendly(path, e)),
+    }
+}
+
+/// Restores a value from the backup (used by Undo).
+pub fn restore(path: &str, name: &str, data: &RegData) -> Result<(), String> {
+    write(path, name, data)
+}
+
+/// The one way fixes change the registry: remember the original, save the
+/// backup file to disk, and only then make the change.
+pub fn set_with_backup(backup: &mut Backup, path: &str, name: &str, data: RegData) -> Result<(), String> {
+    let current = read(path, name);
+    if backup.record_registry(path, name, current.as_ref()) {
+        files::save_backup(backup)?;
+    }
+    write(path, name, &data)
+}
+
+fn friendly(path: &str, e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::PermissionDenied {
+        format!("Windows said no to changing {path}. Try running FrameForge as administrator.")
+    } else {
+        format!("Could not change {path}: {e}")
+    }
+}

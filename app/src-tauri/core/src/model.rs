@@ -1,0 +1,324 @@
+//! The shapes of data that go back and forth.
+//!
+//! Two kinds live here:
+//! - "Readings": raw facts the Windows side measured (a registry number, a
+//!   driver date). Nothing is judged yet.
+//! - "Results": what the UI shows (checks, score, fixes). `rules.rs` turns
+//!   readings into results.
+//!
+//! `#[cfg_attr(feature = "serde", ...)]` means: "only when the serde feature
+//! is on, also add JSON support". The app turns it on; the tests don't need it.
+//! `rename_all = "camelCase"` makes `needs_admin` show up as `needsAdmin` in
+//! JSON, which is what the TypeScript side (src/types.ts) expects.
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+// ---------------------------------------------------------------------------
+// Results (sent to the UI)
+// ---------------------------------------------------------------------------
+
+/// Same four results as the script: Good, Warn, Bad, Info.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
+pub enum Status {
+    Good,
+    Warn,
+    Bad,
+    Info,
+}
+
+/// One line of the report.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct Check {
+    pub area: String,
+    pub status: Status,
+    pub detail: String,
+    /// Points taken off the score of 100.
+    pub penalty: u32,
+    /// `None` becomes "no tip" in the UI.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub tip: Option<String>,
+}
+
+impl Check {
+    /// Short way to build a check. `tip` can be "" for none.
+    pub fn new(area: &str, status: Status, detail: impl Into<String>, penalty: u32, tip: impl Into<String>) -> Check {
+        let tip: String = tip.into();
+        Check {
+            area: area.to_string(),
+            status,
+            detail: detail.into(),
+            penalty,
+            tip: if tip.is_empty() { None } else { Some(tip) },
+        }
+    }
+}
+
+/// How risky a fix is. Risky ones are only explained, never applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
+pub enum Risk {
+    Safe,
+    Moderate,
+    Risky,
+}
+
+/// One startup app the person can choose to turn off.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct StartupChoice {
+    pub name: String,
+    /// The program it runs. Shown small, so people can tell apps apart.
+    pub command: String,
+    /// Installed "for all users". Turning it off needs admin.
+    pub needs_admin: bool,
+    /// On our list of apps you can easily open yourself (Steam, Discord...).
+    pub usually_safe: bool,
+    /// Picked for you only when it's usually safe.
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct Fix {
+    pub id: String,
+    pub title: String,
+    pub why: String,
+    pub risk: Risk,
+    pub undoable: bool,
+    pub needs_admin: bool,
+    /// True when the app only explains it and you do it yourself (BIOS, drivers).
+    pub info_only: bool,
+    /// Rough score points this fix should add.
+    pub gain: u32,
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub how_to: Option<String>,
+    pub selected: bool,
+    /// Only the startup fix has these: one switch per app.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub apps: Option<Vec<StartupChoice>>,
+}
+
+/// The "This PC" box in Settings.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct PcInfo {
+    pub name: String,
+    pub os: String,
+    pub cpu: String,
+    pub gpu: String,
+    pub ram: String,
+    pub storage: String,
+}
+
+/// Everything one scan gives the UI.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct ScanReport {
+    pub checks: Vec<Check>,
+    pub score: u32,
+    pub fixes: Vec<Fix>,
+    pub pc: PcInfo,
+    pub looks_low_end: bool,
+    pub is_admin: bool,
+}
+
+// ---------------------------------------------------------------------------
+// Readings (measured on Windows, judged by rules.rs)
+// ---------------------------------------------------------------------------
+
+/// One power plan from `powercfg /list`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct PowerPlan {
+    /// Always lower case, like 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c.
+    pub guid: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PowerReading {
+    pub plans: Vec<PowerPlan>,
+    pub active_guid: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GpuReading {
+    pub name: String,
+    pub driver_version: String,
+    /// (year, month, day), or None if Windows doesn't say.
+    pub driver_date: Option<(i32, u32, u32)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RamStick {
+    pub capacity_bytes: u64,
+    /// Rated speed in MT/s.
+    pub speed: Option<u32>,
+    /// Speed it actually runs at.
+    pub configured: Option<u32>,
+    /// 26 = DDR4, 34 = DDR5.
+    pub smbios_type: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RamReading {
+    pub sticks: Vec<RamStick>,
+    /// Used when the PC doesn't list sticks (some laptops and virtual machines).
+    pub total_bytes_fallback: u64,
+}
+
+/// Where a startup app is registered. The same names Task Manager uses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupItem {
+    pub name: String,
+    pub command: String,
+    /// True for "all users" (HKLM). Needs admin to change.
+    pub machine: bool,
+    /// The StartupApproved registry key that holds its on/off switch,
+    /// like `HKCU:\Software\...\StartupApproved\Run`.
+    pub approved_key: String,
+    /// The raw on/off bytes, if any. None means "never touched" = on.
+    pub approved_bytes: Option<Vec<u8>>,
+}
+
+/// One program, CPU measured over 2 seconds like the script.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcessSample {
+    pub name: String,
+    /// Percent of the whole CPU (all cores).
+    pub cpu: f64,
+    pub ram_mb: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DiskReading {
+    /// Like "C:".
+    pub drive: String,
+    pub free_bytes: u64,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaType {
+    Hdd,
+    Ssd,
+    Unknown,
+}
+
+/// Everything the Windows side measured. Each `Result` matches one
+/// try/catch in the script: if reading failed, we show "Could not read"
+/// for that part and carry on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Readings {
+    pub computer_name: String,
+    pub windows_build: u32,
+    pub is_laptop: bool,
+    pub is_admin: bool,
+    /// Today as days since 1970-01-01, for driver age.
+    pub today_days: i64,
+
+    pub power: Result<PowerReading, String>,
+    pub game_mode: Option<u32>,
+    pub app_capture: Option<u32>,
+    pub historical_capture: Option<u32>,
+    pub dvr_store: Option<u32>,
+    pub gpu_scheduling: Option<u32>,
+    pub gpus: Result<Vec<GpuReading>, String>,
+    pub ram: Result<RamReading, String>,
+    pub cores: u32,
+    pub cpu_name: String,
+    pub startup: Result<Vec<StartupItem>, String>,
+    pub processes: Result<Vec<ProcessSample>, String>,
+    pub disk: Result<DiskReading, String>,
+    pub drive_media: MediaType,
+    /// Bytes of temp files older than a day. Ok(None) = temp folder failed
+    /// the safety check, so we don't even count it.
+    pub temp_bytes: Result<Option<u64>, String>,
+    pub visual_fx: Option<u32>,
+    pub min_animate: Option<String>,
+    pub taskbar_animations: Option<u32>,
+    pub transparency: Option<u32>,
+    pub background_apps_disabled: Option<u32>,
+}
+
+impl Readings {
+    /// A made-up "nothing read yet" PC. Tests start from this and change
+    /// one thing at a time.
+    pub fn blank() -> Readings {
+        Readings {
+            computer_name: String::new(),
+            windows_build: 22631,
+            is_laptop: false,
+            is_admin: false,
+            today_days: 0,
+            power: Err("not read".into()),
+            game_mode: None,
+            app_capture: None,
+            historical_capture: None,
+            dvr_store: None,
+            gpu_scheduling: None,
+            gpus: Err("not read".into()),
+            ram: Err("not read".into()),
+            cores: 8,
+            cpu_name: "Unknown CPU".into(),
+            startup: Ok(vec![]),
+            processes: Ok(vec![]),
+            disk: Err("not read".into()),
+            drive_media: MediaType::Unknown,
+            temp_bytes: Ok(None),
+            visual_fx: None,
+            min_animate: None,
+            taskbar_animations: None,
+            transparency: None,
+            background_apps_disabled: None,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// What the app tells the UI after it changes something
+// ---------------------------------------------------------------------------
+
+/// The result of "Apply fixes".
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct ApplyReport {
+    /// Titles of the fixes that worked.
+    pub applied: Vec<String>,
+    /// One plain sentence per fix that didn't work, or was skipped.
+    pub problems: Vec<String>,
+    /// Extra things worth knowing, like "Sign out to see the change".
+    pub notes: Vec<String>,
+}
+
+/// The result of "Undo all changes".
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct UndoReport {
+    pub restored: u32,
+    /// Settings that still need restoring. They stay in the backup file.
+    pub left: Vec<String>,
+    pub nothing_to_undo: bool,
+}
+
+/// The result of switching FrameForge's Game mode on or off.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct GameModeReport {
+    pub on: bool,
+    /// One sentence for the Home screen, like "Using High performance".
+    pub note: String,
+}
+
+/// Real numbers for the "Right now" boxes on Home.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct LiveStats {
+    /// Percent of the whole CPU in use.
+    pub cpu: f64,
+    pub ram_used_gb: f64,
+    pub ram_total_gb: f64,
+}

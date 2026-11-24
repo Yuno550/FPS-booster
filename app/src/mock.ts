@@ -49,7 +49,15 @@ export const sampleFixes: Fix[] = [
   { id: 'dvr', title: 'Turn off Xbox Game Bar capture', why: 'Stops background recording. Win+Alt+R recording stops working until you undo.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
   { id: 'vfx', title: 'Visual effects: best performance', why: 'Turns off window animations and shadows. Sign out and back in to see it.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 3, selected: true },
   { id: 'transparency', title: 'Turn off transparency effects', why: 'Makes the taskbar and menus solid. Saves a little GPU work.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: true },
-  { id: 'startup', title: 'Choose startup apps to disable (6 found)', why: 'Fewer apps in the background means more CPU and RAM for games. You pick each one.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: false },
+  { id: 'startup', title: 'Choose startup apps to disable (6 found)', why: 'Fewer apps in the background means more CPU and RAM for games. You pick each one.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: false,
+    apps: [
+      { name: 'Discord', command: 'Discord\\Update.exe --processStart Discord.exe', needsAdmin: false, usuallySafe: true, selected: true },
+      { name: 'Steam', command: 'Steam\\steam.exe -silent', needsAdmin: false, usuallySafe: true, selected: true },
+      { name: 'Spotify', command: 'Spotify\\Spotify.exe --autostart', needsAdmin: false, usuallySafe: true, selected: true },
+      { name: 'EpicGamesLauncher', command: 'Epic Games\\Launcher\\EpicGamesLauncher.exe -silent', needsAdmin: false, usuallySafe: true, selected: true },
+      { name: 'Teams', command: 'Microsoft\\Teams\\ms-teams.exe', needsAdmin: false, usuallySafe: true, selected: true },
+      { name: 'Logi Options', command: 'Logitech\\LogiOptions.exe', needsAdmin: true, usuallySafe: false, selected: false },
+    ] },
   { id: 'bgapps', title: 'Stop Store apps running in the background', why: 'Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
   { id: 'temp', title: 'Clean 1,840 MB of old temp files', why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'driver', title: 'Update your GPU driver', why: 'Your driver is about 7 months old. New drivers often fix stutter in new games.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: true, gain: 8, howTo: 'Download it from your GPU maker (NVIDIA app, AMD Adrenalin or Intel Arc). FrameForge never downloads drivers for you.', selected: false },
@@ -92,7 +100,7 @@ export function frameTimes(result: GameResult, which: 'before' | 'after', count 
 
 // ---- Live stats (fake sensor readings that wiggle once a second) ----
 
-const LIVE_POINTS = 40;
+export const LIVE_POINTS = 40;
 const liveRand = seededRandom(42);
 
 function walk(prev: number, min: number, max: number, step: number): number {
@@ -124,6 +132,11 @@ export function nextLive(live: LiveStats, gameMode: boolean): void {
 export function initialState(): AppState {
   return {
     route: 'home',
+    real: false,
+    isAdmin: false,
+    busy: null,
+    notice: null,
+    gameModeNote: '',
     welcome: true,
     gameMode: false,
     pc: {
@@ -144,8 +157,8 @@ export function initialState(): AppState {
     settings: {
       startWithWindows: false,
       scanOnLaunch: true,
-      restorePoint: true,
-      gameModePausesApps: true,
+      restorePoint: false,
+      gameModePausesApps: false,
       gameModePowerPlan: true,
       tempUnit: 'C',
       reduceMotion: false,

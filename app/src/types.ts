@@ -20,6 +20,18 @@ export interface Check {
   tip?: string;
 }
 
+/** One startup app the person can switch off (only on the startup fix). */
+export interface StartupApp {
+  name: string;
+  /** The program it runs, shown small so people can tell apps apart. */
+  command: string;
+  /** Installed for all users, so turning it off needs admin. */
+  needsAdmin: boolean;
+  /** On our list of apps you can easily open yourself (Steam, Discord...). */
+  usuallySafe: boolean;
+  selected: boolean;
+}
+
 export interface Fix {
   id: string;
   title: string;
@@ -33,6 +45,8 @@ export interface Fix {
   gain: number;
   howTo?: string;
   selected: boolean;
+  /** Only the startup fix has these: one switch per app. */
+  apps?: StartupApp[];
 }
 
 export interface PcInfo {
@@ -83,8 +97,57 @@ export interface Settings {
 
 export type Phase = 'idle' | 'running' | 'done';
 
+/** A short message after something finishes, like "3 fixes applied". */
+export interface Notice {
+  tone: 'good' | 'bad';
+  title: string;
+  lines: string[];
+}
+
+/** What the Rust side sends back after a scan (see core/src/model.rs). */
+export interface ScanReport {
+  checks: Check[];
+  score: number;
+  fixes: Fix[];
+  pc: PcInfo;
+  looksLowEnd: boolean;
+  isAdmin: boolean;
+}
+
+export interface ApplyReport {
+  applied: string[];
+  problems: string[];
+  notes: string[];
+}
+
+export interface UndoReport {
+  restored: number;
+  left: string[];
+  nothingToUndo: boolean;
+}
+
+export interface GameModeReport {
+  on: boolean;
+  note: string;
+}
+
+export interface LiveReading {
+  cpu: number;
+  ramUsedGb: number;
+  ramTotalGb: number;
+}
+
 export interface AppState {
   route: Route;
+  /** True when the real Rust side is connected (the Windows app). False = sample data. */
+  real: boolean;
+  /** Running as administrator. Some startup apps need it. */
+  isAdmin: boolean;
+  /** Applying fixes or undoing, so buttons can say "Applying...". */
+  busy: 'apply' | 'undo' | 'gameMode' | null;
+  notice: Notice | null;
+  /** One sentence under the Game mode switch, from the Rust side. */
+  gameModeNote: string;
   /** True until the person closes the first-run welcome. */
   welcome: boolean;
   gameMode: boolean;

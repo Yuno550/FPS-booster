@@ -1,12 +1,67 @@
 // Everything a click can do. main.ts finds the button's data-action and
 // calls the function with the same name here.
+//
+// Most actions have two paths:
+//   real   = inside the Windows app. Calls the Rust side through backend.ts.
+//   sample = the browser preview. Plays pretend with sample data.
+import { backend, connect, errorText } from './backend.js';
 import { sampleChecks, scoreFrom } from './mock.js';
-import { saveSettings, saveWelcomed, update } from './store.js';
+import { getState, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'results', 'settings'];
 let scanTimer: number | undefined;
 let benchTimer: number | undefined;
+
+/**
+ * Real scan. `note` and `fixesApplied` go into the score history.
+ * Returns the new score, or null if the check failed.
+ */
+async function realScan(note: string, fixesApplied = 0): Promise<number | null> {
+  if (getState().scan.phase === 'running') return null;
+  const previous = getState().scan;
+  update((s) => { s.scan = { phase: 'running', found: [] }; });
+  try {
+    const report = await backend.scan();
+    const date = new Date().toISOString();
+    update((s) => {
+      s.scan = { phase: 'done', found: report.checks };
+      s.fixes = report.fixes;
+      s.pc = report.pc;
+      s.isAdmin = report.isAdmin;
+      s.lastScan = { date, score: report.score };
+      s.history.push({ date, score: report.score, fixesApplied, note });
+    });
+    saveHistory();
+    return report.score;
+  } catch (e) {
+    // Put the last results back, so a failed check doesn't look like "all clear".
+    update((s) => {
+      s.scan = previous.phase === 'running' ? { phase: 'idle', found: [] } : previous;
+      s.notice = { tone: 'bad', title: "The check didn't finish", lines: [errorText(e)] };
+    });
+    return null;
+  }
+}
+
+function sampleScan(): void {
+  // Sample: we "find" one check every 300 ms so you can see the animation.
+  window.clearInterval(scanTimer);
+  update((s) => { s.scan = { phase: 'running', found: [] }; });
+  scanTimer = window.setInterval(() => {
+    update((s) => {
+      s.scan.found.push(sampleChecks[s.scan.found.length]);
+      if (s.scan.found.length >= sampleChecks.length) {
+        window.clearInterval(scanTimer);
+        s.scan.phase = 'done';
+        const score = scoreFrom(s.scan.found);
+        const date = new Date().toISOString();
+        s.lastScan = { date, score };
+        s.history.push({ date, score, fixesApplied: 0, note: 'Scan from this session' });
+      }
+    });
+  }, 300);
+}
 
 export const actions: Record<string, (arg: string) => void> = {
   go(arg) {
@@ -21,36 +76,117 @@ export const actions: Record<string, (arg: string) => void> = {
     if (arg === 'scan') actions.startScan('');
   },
 
+  dismissNotice() {
+    update((s) => { s.notice = null; });
+  },
+
   toggleGameMode() {
-    // Later: call the Rust side here, which runs the real power plan and app pausing.
-    update((s) => { s.gameMode = !s.gameMode; });
+    const s0 = getState();
+    if (!s0.real) {
+      update((s) => { s.gameMode = !s.gameMode; });
+      return;
+    }
+    if (s0.busy) return;
+    const turnOn = !s0.gameMode;
+    if (turnOn && !s0.settings.gameModePowerPlan) {
+      // Nothing to switch: the one thing Game mode does is turned off in Settings.
+      update((s) => { s.gameMode = true; s.gameModeNote = 'On. Power plan switching is off in Settings, so nothing changed.'; });
+      return;
+    }
+    update((s) => { s.busy = 'gameMode'; });
+    backend
+      .gameMode(turnOn)
+      .then((r) => update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Game mode didn't switch", lines: [errorText(e)] }; }))
+      .finally(() => update((s) => { s.busy = null; }));
   },
 
   startScan() {
-    // Later this becomes: const checks = await invoke('run_scan').
-    // For now we "find" one sample check every 300 ms so you can see the animation.
-    window.clearInterval(scanTimer);
-    update((s) => { s.scan = { phase: 'running', found: [] }; });
-    scanTimer = window.setInterval(() => {
-      update((s) => {
-        s.scan.found.push(sampleChecks[s.scan.found.length]);
-        if (s.scan.found.length >= sampleChecks.length) {
-          window.clearInterval(scanTimer);
-          s.scan.phase = 'done';
-          const score = scoreFrom(s.scan.found);
-          const date = new Date().toISOString();
-          s.lastScan = { date, score };
-          s.history.push({ date, score, fixesApplied: 0, note: 'Scan from this session' });
-        }
-      });
-    }, 300);
+    // Wait until we know whether this is the real app, so a click during
+    // start-up never runs the pretend scan inside the real app.
+    void connect().then((real) => {
+      if (real) void realScan('Check from this session');
+      else sampleScan();
+    });
   },
-
   toggleFix(id) {
     update((s) => {
       const fix = s.fixes.find((f) => f.id === id);
       if (fix && !fix.infoOnly) fix.selected = !fix.selected;
     });
+  },
+
+  /** One app under "Choose startup apps to disable". */
+  toggleStartupApp(name) {
+    update((s) => {
+      const app = s.fixes.find((f) => f.id === 'startup')?.apps?.find((a) => a.name === name);
+      // Apps installed for all users can't be changed without admin, so they stay off.
+      if (app && !(s.real && app.needsAdmin && !s.isAdmin)) app.selected = !app.selected;
+    });
+  },
+
+  /** Applies every fix that's switched on. Real app only. */
+  applyFixes() {
+    const s0 = getState();
+    if (!s0.real || s0.busy || s0.scan.phase === 'running') return;
+    const picked = s0.fixes.filter((f) => f.selected && !f.infoOnly);
+    if (picked.length === 0) return;
+    const startup = picked.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.name) ?? [];
+    const before = s0.lastScan.score;
+
+    update((s) => { s.busy = 'apply'; s.notice = null; });
+    backend
+      .apply(picked.map((f) => f.id), startup)
+      .then(async (r) => {
+        const n = r.applied.length;
+        update((s) => {
+          s.busy = null;
+          s.notice = {
+            tone: n > 0 ? 'good' : 'bad',
+            title: n > 0 ? `${n} ${n === 1 ? 'fix' : 'fixes'} applied` : 'No fixes were applied',
+            lines: [...r.problems, ...r.notes],
+          };
+        });
+        // Check again so the score shows what changed.
+        const after = await realScan(n > 0 ? r.applied.join(', ') : 'Check after fixes', n);
+        if (after !== null && n > 0) {
+          update((s) => { s.notice?.lines.unshift(`Your score went from ${before} to ${after}.`); });
+        }
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: "Fixes weren't applied", lines: [errorText(e)] };
+      }));
+  },
+
+  /** Puts back every setting FrameForge changed. Real app only. */
+  undoAll() {
+    const s0 = getState();
+    if (!s0.real || s0.busy) return;
+    update((s) => { s.busy = 'undo'; s.notice = null; });
+    backend
+      .undo()
+      .then(async (r) => {
+        update((s) => {
+          s.busy = null;
+          if (r.nothingToUndo) {
+            s.notice = { tone: 'good', title: 'Nothing to undo', lines: ["FrameForge hasn't changed any settings yet."] };
+          } else if (r.left.length === 0) {
+            s.notice = { tone: 'good', title: 'Everything is back how it was', lines: [`${r.restored} settings put back. Sign out and back in so visual changes show.`] };
+          } else {
+            s.notice = {
+              tone: 'bad',
+              title: `${r.left.length} settings still need putting back`,
+              lines: [`${r.restored} settings put back. These are kept in the backup, so Undo can try again:`, ...r.left],
+            };
+          }
+        });
+        if (!r.nothingToUndo) await realScan('Undo', 0);
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: "Undo didn't run", lines: [errorText(e)] };
+      }));
   },
 
   toggleAllChecks() {
@@ -65,7 +201,7 @@ export const actions: Record<string, (arg: string) => void> = {
   },
 
   runBench() {
-    // Later: real fps capture (for example with Intel's PresentMon tool).
+    // Still sample data: real fps capture (for example with Intel's PresentMon tool) comes later.
     window.clearInterval(benchTimer);
     update((s) => { s.bench.phase = 'running'; s.bench.progress = 0; });
     benchTimer = window.setInterval(() => {

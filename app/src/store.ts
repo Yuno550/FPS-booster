@@ -3,10 +3,11 @@
 // everyone listening to draw again. Keeping data in one place makes bugs
 // easier to find than having little copies spread around the page.
 import { initialState } from './mock.js';
-import type { AppState, Settings } from './types.js';
+import type { AppState, HistoryEntry, Settings } from './types.js';
 
 const SETTINGS_KEY = 'frameforge.settings';
 const WELCOME_KEY = 'frameforge.welcomed';
+const HISTORY_KEY = 'frameforge.history';
 const state: AppState = initialState();
 loadSettings();
 try {
@@ -55,5 +56,28 @@ export function saveWelcomed(): void {
     localStorage.setItem(WELCOME_KEY, '1');
   } catch {
     /* not fatal */
+  }
+}
+
+// Score history from real checks. The sample history is never saved.
+export function saveHistory(): void {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(state.history.slice(-50)));
+  } catch {
+    /* not fatal */
+  }
+}
+
+export function loadHistory(): HistoryEntry[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(saved)) return [];
+    // Keep only entries with the right shape, in case the file was edited.
+    return saved.filter(
+      (h): h is HistoryEntry =>
+        typeof h === 'object' && h !== null && typeof h.date === 'string' && typeof h.score === 'number' && Number.isFinite(h.score),
+    );
+  } catch {
+    return [];
   }
 }

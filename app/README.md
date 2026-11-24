@@ -1,6 +1,10 @@
-# FrameForge (app preview)
+# FrameForge
 
-The desktop app for the FPS booster. **This version is the look and layout only.** Every number on screen is sample data, and nothing changes on your PC. The real scan and fixes from `../fps-booster.ps1` get wired in next.
+The desktop app for the FPS booster. The scan and fixes from `../fps-booster.ps1` now live in Rust, inside the app. The screens stay in TypeScript and call the Rust side.
+
+In a normal browser (`npm run preview`) there's no Rust side, so the app shows sample data and never changes anything. Inside the Windows app it reads and fixes the real PC.
+
+**Read "What was tested" below before trusting it on your PC.** The Windows part has never been compiled or run.
 
 "FrameForge" is a placeholder name. Change it in `src/main.ts` (`APP_NAME`) and in `src-tauri/tauri.conf.json`.
 
@@ -10,10 +14,10 @@ Four screens, so there's never much to hunt for. The first time the app opens, a
 
 | Screen | What it shows |
 | --- | --- |
-| Home | Your score with one plain sentence about it, a **See fixes** button, Game mode switch, live CPU/GPU/memory/heat, the problems found (passed checks hidden until you ask), and a before-and-after line |
+| Home | Your score with one plain sentence about it, a **See fixes** button, Game mode switch, live CPU and memory (the preview also shows sample GPU and heat), the problems found (passed checks hidden until you ask), and a before-and-after line |
 | Fixes | Three groups: **Recommended** (safe, picked for you), **Optional** (read first), **Do it yourself** (BIOS and drivers, explained but never applied by the app) |
 | Results | Before and after fps for each game, a frame time chart, and your score over time |
-| Settings | Grouped switches like Windows and macOS settings, plus the specs of this PC |
+| Settings | Grouped switches like Windows and macOS settings, **Undo all changes**, and the specs of this PC |
 
 ## Look
 
@@ -58,6 +62,38 @@ npm run tauri build    # makes the installer .exe
 
 The installer lands in `src-tauri\target\release\bundle\nsis\`.
 
+## Why Rust for the logic, TypeScript for the screens
+
+Rust now does everything that touches your PC: reading settings, scoring, applying fixes, saving the backup, Undo, Game mode and live CPU and memory. That's where Rust's checks pay off, since a mistake there changes real settings.
+
+The screens stay in TypeScript and HTML. Tauri draws them with the WebView that's already in Windows. Rewriting them in a Rust UI library would mean redoing the whole look from scratch, for no speed gain you'd notice. The screens only draw what Rust sends back.
+
+### What the Rust side does
+
+| Command (called from the screens) | What it does |
+| --- | --- |
+| `run_scan` | Reads the PC and returns checks, score and fixes. Changes nothing. |
+| `apply_fixes` | Applies only the fixes you switched on, and only the startup apps you picked. Saves the old value of every setting first. |
+| `undo_all` | Puts every saved setting back from the backup. |
+| `set_game_mode` | Switches to the fastest power plan, and back when you turn it off. |
+| `live_stats` | CPU and memory use right now. |
+
+Same safety rules as the script:
+
+- Scanning only reads. Each fix asks first (you switch it on).
+- The backup goes in `%LOCALAPPDATA%\FpsBooster\backup.json` before anything changes. It's the same file the script uses, so the script's `-Undo` and the app's Undo can each undo the other's changes.
+- If the backup file is damaged, no fix runs.
+- Driver updates and XMP are explained only. The app never applies them.
+- Never touches BIOS, Windows Defender, Windows Update or services, and downloads nothing.
+- Temp cleanup only deletes files older than a day, only inside your own temp folder, and never follows links out of it.
+
+### Not built yet
+
+- Making a restore point first (the switch in Settings is locked off).
+- Game mode pausing background apps (it only switches the power plan).
+- Real GPU use and temperatures on Home.
+- Real fps tests on Results (still sample numbers).
+
 ## How the code is laid out
 
 ```
@@ -65,13 +101,20 @@ app/
   public/            index.html, styles.css, logo (copied as-is)
   src/               TypeScript for the UI
     main.ts          draws the sidebar + current screen, handles clicks
-    actions.ts       what each button does
+    actions.ts       what each button does (real path and sample path)
+    backend.ts       the bridge to the Rust commands
     store.ts         the app's data in one place
-    mock.ts          SAMPLE data (checks and fixes copy fps-booster.ps1)
+    mock.ts          SAMPLE data for the browser preview
     ui.ts            html`` helper that escapes text (stops XSS)
     views/           one file per screen
     components/      score ring, charts, switches, badges
-  src-tauri/         Rust side: opens the window, later runs the script
+  src-tauri/
+    core/            frameforge-core: the rules (checks, score, fixes, backup
+                     format, Undo plan, safe temp cleanup). Plain Rust, tested.
+    src/main.rs      the commands the screens can call
+    src/platform/
+      windows/       reads the registry, WMI and powercfg, and makes the changes
+      other.rs       stand-in for Mac and Linux (the app shows sample data)
   scripts/           build copy step and the local preview server
 ```
 
@@ -84,15 +127,29 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 - **Tauri commands.** The web page can only call Rust functions we list in `src-tauri/src/main.rs`. It can't run any program it wants.
 - **Preview server** only listens on 127.0.0.1 and blocks path traversal (`/../../file`).
 
-## Not tested yet
+## What was tested
 
-- Not run on Windows. The web UI was built and checked on Linux. The Rust/Tauri side was written but not compiled, because the build machine couldn't download Rust packages.
-- No screenshot was taken, because no browser was available on the build machine. Check the look yourself with `npm run preview`.
+The build machine is Linux and couldn't download Rust packages (crates.io was blocked), so:
+
+| Part | Status |
+| --- | --- |
+| `core` (rules, score, backup, Undo plan, temp safety) | Compiled and tested: 25 tests pass |
+| Screens (TypeScript) | Built. Scripted checks pass for the preview and for the app path, using a fake Rust side |
+| `src/platform/windows` (registry, WMI, powercfg, fixes) | **Never compiled against the real libraries and never run.** It was only type-checked against small stand-ins written to match the `winreg`, `wmi` and `tauri` APIs |
+| The full Tauri app | Never built |
+
+So expect a few compile errors on the first Windows build, and test on a PC you don't mind fixing by hand. Before your first real Apply, run the script's scan and compare the results.
+
+To run the core tests on your PC:
+
+```powershell
+cd app\src-tauri\core
+cargo test
+```
 
 ## Next steps
 
-1. Add a `-Json` option to `fps-booster.ps1` so it prints results the app can read.
-2. Add a `run_scan` command in `src-tauri/src/main.rs` that runs the script with `-ScanOnly -Json`.
-3. Swap the sample scan in `src/actions.ts` for `invoke('run_scan')`.
-4. Same for fixes, Undo, Game mode and live stats.
-5. Real fps capture for Results (for example Intel PresentMon).
+1. Build on Windows (`npm run tauri dev`) and fix whatever the compiler finds.
+2. Compare the app's scan with `fps-booster.ps1 -ScanOnly` on the same PC.
+3. Restore point before fixes, and pausing apps in Game mode.
+4. Real GPU use, temperatures and fps tests.

@@ -1,18 +1,33 @@
 // Settings, laid out like Apple's System Settings: plain groups of rows,
 // a label on the left and the control on the right.
-// They're saved on this PC (local storage). Most don't do anything yet,
-// since the real features come in the next phase.
+// They're saved on this PC (local storage). Rows for features that aren't
+// built yet say so, and their switch is off and locked.
 import { toggle } from '../components/controls.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Settings } from '../types.js';
 
 type BoolSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
-function row(s: AppState, key: BoolSetting, title: string, desc: string): SafeHtml {
+function row(s: AppState, key: BoolSetting, title: string, desc: string, notBuilt = false): SafeHtml {
   return html`
     <li class="row">
-      <div class="row-text"><p class="row-title">${title}</p><p class="row-sub">${desc}</p></div>
-      ${toggle({ on: s.settings[key], label: title, action: 'toggleSetting', arg: key, key: `set-${key}` })}
+      <div class="row-text"><p class="row-title">${title}</p><p class="row-sub">${notBuilt ? `${desc} Not built yet.` : desc}</p></div>
+      ${toggle({ on: notBuilt ? false : s.settings[key], label: title, action: 'toggleSetting', arg: key, key: `set-${key}`, disabled: notBuilt })}
+    </li>`;
+}
+
+function undoRow(s: AppState): SafeHtml {
+  const busy = s.busy === 'undo';
+  return html`
+    <li class="row">
+      <div class="row-text">
+        <p class="row-title">Undo all changes</p>
+        <p class="row-sub" id="undo-note">${s.real
+          ? 'Puts back every setting FrameForge changed, from the backup it saved first.'
+          : 'Works in the Windows app. This preview never changes anything.'}</p>
+      </div>
+      <button class="btn btn-small" data-action="undoAll" data-key="undo" aria-describedby="undo-note"
+        ${!s.real || s.busy !== null ? html`aria-disabled="true"` : ''}>${busy ? 'Undoing…' : 'Undo all'}</button>
     </li>`;
 }
 
@@ -37,7 +52,8 @@ export function renderSettings(s: AppState): SafeHtml {
     <section class="group" aria-labelledby="set-safety">
       <h2 class="group-title" id="set-safety">Safety</h2>
       <ul class="list">
-        ${row(s, 'restorePoint', 'Make a restore point first', 'Lets Windows roll back if something goes wrong.')}
+        ${undoRow(s)}
+        ${row(s, 'restorePoint', 'Make a restore point first', 'Lets Windows roll back if something goes wrong.', true)}
       </ul>
       <p class="group-note">FrameForge never touches BIOS, Windows Defender, Windows Update or services, and never downloads anything.</p>
     </section>
@@ -45,7 +61,7 @@ export function renderSettings(s: AppState): SafeHtml {
     <section class="group" aria-labelledby="set-gm">
       <h2 class="group-title" id="set-gm">Game mode</h2>
       <ul class="list">
-        ${row(s, 'gameModePausesApps', 'Pause background apps', 'Launchers and chat apps you pick.')}
+        ${row(s, 'gameModePausesApps', 'Pause background apps', 'Launchers and chat apps you pick.', true)}
         ${row(s, 'gameModePowerPlan', 'Use High performance', 'Switches back when Game mode is off.')}
       </ul>
     </section>
@@ -75,6 +91,8 @@ export function renderSettings(s: AppState): SafeHtml {
         ${info('Memory', s.pc.ram)}
         ${info('Storage', s.pc.storage)}
       </ul>
-      <p class="group-note">FrameForge 0.1.0 preview. All numbers are sample data for now.</p>
+      <p class="group-note">${s.real
+        ? 'FrameForge 0.1.0. Read from this PC at the last check.'
+        : 'FrameForge 0.1.0 preview. All numbers are sample data.'}</p>
     </section>`;
 }

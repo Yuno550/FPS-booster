@@ -173,12 +173,17 @@ h1 { font: 600 var(--t-xl)/1.2 var(--font-display); letter-spacing: -0.01em; }
 .ring-arc { stroke: var(--blue); transition: stroke-dasharray 0.8s var(--ease); }
 .tone-orange .ring-arc { stroke: var(--orange); }
 .tone-pink .ring-arc { stroke: var(--pink); }
+.tone-none .ring-arc { stroke: transparent; }
+.tone-none .score-number { color: var(--text-3); }
 .score-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .score-number { font: 600 var(--t-2xl)/1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .score-caption { color: var(--text-3); font-size: var(--t-sm); margin-top: var(--s-1); }
 
 .progress { height: 6px; border-radius: 3px; background: var(--line-strong); overflow: hidden; margin: var(--s-4) 0 var(--s-3); }
 .progress span { display: block; height: 100%; background: var(--blue); border-radius: 3px; transition: width 0.25s var(--ease); }
+/* No percent to show (the real check can't count its steps): a bar slides back and forth. */
+.progress-busy span { width: 35%; animation: busy 1.4s var(--ease) infinite alternate; }
+@keyframes busy { from { transform: translateX(-10%); } to { transform: translateX(200%); } }
 
 /* ---------- Grouped lists (the System Settings look) ---------- */
 
@@ -273,6 +278,7 @@ h1 { font: 600 var(--t-xl)/1.2 var(--font-display); letter-spacing: -0.01em; }
 }
 .stat { padding: var(--s-4); min-width: 0; }
 .stat + .stat { border-left: 1px solid var(--line); }
+.stats-2 { grid-template-columns: 1fr 1fr; }
 .stat-label { color: var(--text-2); font-size: var(--t-sm); }
 .stat-value { font: 600 var(--t-lg)/1.4 var(--font-display); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .stat-unit { font: 400 var(--t-sm) var(--font); color: var(--text-3); }
@@ -289,6 +295,25 @@ h1 { font: 600 var(--t-xl)/1.2 var(--font-display); letter-spacing: -0.01em; }
   backdrop-filter: blur(12px);
 }
 .apply-count { font-weight: 600; }
+
+/* Startup apps under the "Turn off startup apps" fix */
+.sublist { margin-top: var(--s-3); border-top: 1px solid var(--line); }
+.sublist li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-2) 0; }
+.sublist li + li { border-top: 1px solid var(--line); }
+.sublist .row-sub { font-size: var(--t-xs); }
+
+/* ---------- Notice (result of Apply, Undo, Game mode) ---------- */
+
+.notice {
+  display: flex; gap: var(--s-3); align-items: flex-start;
+  padding: var(--s-3) var(--s-4); margin-bottom: var(--s-5, 24px); border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--line-strong); border-left: 3px solid var(--green);
+}
+.notice-bad { border-left-color: var(--pink); }
+.notice-text { flex: 1; min-width: 0; }
+.notice-title { font-weight: 600; }
+.notice ul { margin-top: var(--s-1); padding-left: var(--s-4); color: var(--text-2); font-size: var(--t-sm); list-style: disc; }
+.notice .link { flex: none; }
 
 /* ---------- Results ---------- */
 

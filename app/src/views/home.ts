@@ -26,6 +26,14 @@ const last = (arr: number[]) => arr[arr.length - 1];
 
 function stats(s: AppState): Stat[] {
   const { live, settings } = s;
+  if (s.real) {
+    // The real app reads CPU and memory. Graphics card use and heat aren't built yet.
+    const total = live.ramTotal || 1;
+    return [
+      { key: 'cpu', label: 'CPU', value: live.cpu.length ? `${Math.round(last(live.cpu))}` : '–', unit: '%', series: live.cpu, min: 0, max: 100, tone: 'blue' },
+      { key: 'ram', label: 'Memory', value: live.ramUsed.length ? last(live.ramUsed).toFixed(1) : '–', unit: live.ramTotal ? ` of ${live.ramTotal} GB` : '', series: live.ramUsed, min: 0, max: total, tone: 'blue' },
+    ];
+  }
   return [
     { key: 'cpu', label: 'CPU', value: `${Math.round(last(live.cpu))}`, unit: '%', series: live.cpu, min: 0, max: 100, tone: 'blue' },
     { key: 'gpu', label: 'Graphics card', value: `${Math.round(last(live.gpu))}`, unit: '%', series: live.gpu, min: 0, max: 100, tone: 'blue' },
@@ -57,6 +65,34 @@ function checkRow(c: Check): SafeHtml {
 function hero(s: AppState): SafeHtml {
   const { phase, found } = s.scan;
   const score = s.lastScan.score;
+
+  if (phase === 'idle') {
+    return html`
+      <section class="hero">
+        <div class="hero-ring">${scoreRing(null)}</div>
+        <div class="hero-text">
+          <h1>Let's check your PC</h1>
+          <p class="lead">It takes a few seconds and only reads settings.</p>
+          <div class="actions">
+            <button class="btn btn-primary" data-action="startScan" data-key="home-scan">Check my PC</button>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  if (phase === 'running' && s.real) {
+    // The real check runs in one go on the Rust side, so there's no "4 of 14" to show.
+    return html`
+      <section class="hero" aria-live="polite">
+        <div class="hero-ring is-dim">${scoreRing(found.length ? score : null)}</div>
+        <div class="hero-text">
+          <h1>Checking your PC</h1>
+          <p class="lead">Reading power, graphics, memory, startup apps and storage.</p>
+          <div class="progress progress-busy" role="progressbar" aria-label="Checking your PC"><span></span></div>
+          <p class="hint">This only reads settings. Nothing on your PC changes.</p>
+        </div>
+      </section>`;
+  }
 
   if (phase === 'running') {
     const total = sampleChecks.length;
@@ -91,9 +127,22 @@ function hero(s: AppState): SafeHtml {
           <button class="btn btn-primary" data-action="go" data-arg="fixes" data-key="home-fixes">See fixes</button>
           <button class="btn" data-action="startScan" data-key="home-scan">Check again</button>
         </div>
-        <p class="hint">Last checked ${timeAgo(s.lastScan.date)}</p>
+        ${s.lastScan.date ? html`<p class="hint">Last checked ${timeAgo(s.lastScan.date)}</p>` : ''}
       </div>
     </section>`;
+}
+
+function gameModeText(s: AppState): string {
+  if (!s.real) {
+    return s.gameMode
+      ? 'On. 4 background apps paused and High performance power plan in use (sample).'
+      : 'Turn on before you play. Pauses background apps and uses full CPU speed. Turn off to put it all back.';
+  }
+  if (s.busy === 'gameMode') return 'Switching…';
+  if (s.gameModeNote) return s.gameModeNote;
+  return s.gameMode
+    ? 'On. Your PC is using its fastest power plan.'
+    : 'Turn on before you play. Switches to the fastest power plan, and back when you turn it off.';
 }
 
 export function renderHome(s: AppState): SafeHtml {
@@ -110,18 +159,16 @@ export function renderHome(s: AppState): SafeHtml {
         <li class="row">
           <div class="row-text">
             <p class="row-title" id="gm-label">Game mode</p>
-            <p class="row-sub">${s.gameMode
-              ? 'On. 4 background apps paused and High performance power plan in use (sample).'
-              : 'Turn on before you play. Pauses background apps and uses full CPU speed. Turn off to put it all back.'}</p>
+            <p class="row-sub">${gameModeText(s)}</p>
           </div>
-          ${toggle({ on: s.gameMode, label: 'Game mode', action: 'toggleGameMode', key: 'gm' })}
+          ${toggle({ on: s.gameMode, label: 'Game mode', action: 'toggleGameMode', key: 'gm', disabled: s.busy === 'gameMode' })}
         </li>
       </ul>
     </section>
 
     <section class="group" aria-labelledby="now-title">
       <h2 class="group-title" id="now-title">Right now</h2>
-      <div class="stats">${stats(s).map(statCell)}</div>
+      <div class="stats ${s.real ? 'stats-2' : ''}">${stats(s).map(statCell)}</div>
     </section>
 
     <section class="group" aria-labelledby="found-title">

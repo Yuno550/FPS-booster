@@ -63,7 +63,7 @@ export function renderResults(s: AppState): SafeHtml {
         </div>
         ${frameTimeChart(frameTimes(game, 'before'), frameTimes(game, 'after'))}
       </div>
-      <p class="group-note">Sample numbers. Real fps tests come with the fixes.</p>
+      <p class="group-note">Sample numbers. Real fps tests aren't built yet.</p>
     </section>
 
     <section class="group" aria-labelledby="games-title">
@@ -80,7 +80,9 @@ export function renderResults(s: AppState): SafeHtml {
 
     <section class="group" aria-labelledby="trend-title">
       <h2 class="group-title" id="trend-title">Score over time</h2>
-      <div class="panel">${trendChart(s.history.map((h) => h.score), s.history.map((h) => shortDate(h.date)))}</div>
+      ${scans.length === 0
+        ? html`<p class="group-note">No checks yet. Your score shows here after the first one.</p>`
+        : html`<div class="panel">${trendChart(s.history.map((h) => h.score), s.history.map((h) => shortDate(h.date)))}</div>`}
       <ul class="list">
         ${scans.map((h, i) => {
           const prev = scans[i + 1];

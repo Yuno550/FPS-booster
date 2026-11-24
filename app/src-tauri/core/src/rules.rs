@@ -1,0 +1,1178 @@
+//! The judging part of the scan. Same checks, penalties and wording as
+//! `Invoke-Scan` and `Get-FixList` in fps-booster.ps1, so the app and the
+//! script always agree.
+//!
+//! Nothing here touches Windows. It gets `Readings` and returns a report,
+//! which is why every rule can be tested on any computer.
+//!
+//! One difference from the script: the script has a `-LowEnd` switch. The app
+//! decides by itself, from RAM, CPU cores and graphics card, and you still
+//! switch every fix on yourself.
+
+use crate::model::*;
+use crate::parse::{self, gb, mb, thousands, HIGH_PERF_GUID, ULTIMATE_GUID};
+
+/// The fastest plan this PC has that isn't active yet: Ultimate Performance
+/// first, then High performance. None if a fast plan is already on, or if
+/// there's none (many laptops only have Balanced).
+pub fn power_target(power: &PowerReading) -> Option<PowerPlan> {
+    if is_fast_plan(power) {
+        return None;
+    }
+    let lower = |p: &PowerPlan| p.name.to_lowercase();
+    // Copies of Ultimate get a new GUID, so we match by name too.
+    let ultimate = power
+        .plans
+        .iter()
+        .find(|p| p.guid == ULTIMATE_GUID || lower(p).contains("ultimate"));
+    let high = power
+        .plans
+        .iter()
+        .find(|p| p.guid == HIGH_PERF_GUID || lower(p) == "high performance");
+    ultimate.or(high).cloned()
+}
+
+pub fn active_plan(power: &PowerReading) -> PowerPlan {
+    power
+        .plans
+        .iter()
+        .find(|p| p.guid == power.active_guid)
+        .cloned()
+        .unwrap_or(PowerPlan {
+            guid: power.active_guid.clone(),
+            name: power.active_guid.clone(),
+        })
+}
+
+fn is_fast_plan(power: &PowerReading) -> bool {
+    let name = active_plan(power).name.to_lowercase();
+    power.active_guid == HIGH_PERF_GUID
+        || power.active_guid == ULTIMATE_GUID
+        || name.contains("high performance")
+        || name.contains("ultimate")
+}
+
+/// Startup apps that are on and not protected (security, audio, drivers).
+pub fn startup_offer(items: &[StartupItem]) -> Vec<&StartupItem> {
+    items
+        .iter()
+        .filter(|i| parse::startup_enabled(i.approved_bytes.as_deref()))
+        .filter(|i| !parse::is_protected_startup(&i.name, &i.command))
+        .collect()
+}
+
+/// A graphics card made for games, not one built into the CPU.
+fn is_dedicated_gpu(name: &str) -> bool {
+    ["NVIDIA", "Radeon RX", "Radeon Pro", "Arc A", "Arc B"]
+        .iter()
+        .any(|w| name.contains(w))
+}
+
+/// Picks the main GPU: a gaming card if there is one, else the first.
+fn main_gpu(gpus: &[GpuReading]) -> Option<&GpuReading> {
+    let gaming = ["NVIDIA", "Radeon RX", "Radeon Pro", "Arc"];
+    gpus.iter().find(|g| gaming.iter().any(|w| g.name.contains(w))).or(gpus.first())
+}
+
+fn ram_total_gb(ram: &RamReading) -> u64 {
+    let from_sticks = gb(ram.sticks.iter().map(|s| s.capacity_bytes).sum());
+    if from_sticks == 0 {
+        gb(ram.total_bytes_fallback)
+    } else {
+        from_sticks
+    }
+}
+
+/// Facts the fix list needs, worked out once during the checks.
+struct Facts {
+    power_target: Option<PowerPlan>,
+    is_laptop: bool,
+    game_mode_off: bool,
+    dvr_on: bool,
+    anim_on: bool,
+    transparency_on: bool,
+    bg_apps_on: bool,
+    is_win11: bool,
+    startup: Vec<StartupChoice>,
+    temp_bytes: u64,
+    low_end: bool,
+    /// Penalties by area, so a fix can say how many points it should add.
+    penalties: Vec<(String, u32)>,
+    driver_old_days: Option<i64>,
+    gpu_name: String,
+    ram_slow: bool,
+}
+
+impl Facts {
+    fn penalty(&self, area: &str) -> u32 {
+        self.penalties.iter().filter(|(a, _)| a == area).map(|(_, p)| *p).sum()
+    }
+}
+
+/// Turns readings into the full report: checks, score, fixes and "This PC".
+pub fn build_report(r: &Readings) -> ScanReport {
+    let mut checks: Vec<Check> = Vec::new();
+    let is_win11 = r.windows_build >= 22000;
+
+    // Low-end mode is decided first, because two penalties depend on it.
+    let ram_gb = r.ram.as_ref().map(ram_total_gb).unwrap_or(0);
+    let gpu_name = r
+        .gpus
+        .as_ref()
+        .ok()
+        .and_then(|g| main_gpu(g))
+        .map(|g| g.name.clone())
+        .unwrap_or_default();
+    let low_end = (ram_gb > 0 && ram_gb < 12) || r.cores <= 4 || !is_dedicated_gpu(&gpu_name);
+
+    // --- Power plan -----------------------------------------------------
+    let mut target = None;
+    match &r.power {
+        Ok(power) => {
+            let active = active_plan(power);
+            target = power_target(power);
+            if is_fast_plan(power) {
+                checks.push(Check::new("Power plan", Status::Good, format!("{} is active", active.name), 0, ""));
+            } else if let Some(t) = &target {
+                checks.push(Check::new(
+                    "Power plan",
+                    Status::Bad,
+                    format!("{} is active, CPU may clock down mid-game", active.name),
+                    15,
+                    format!("Switch to {} (fix available)", t.name),
+                ));
+            } else {
+                checks.push(Check::new(
+                    "Power plan",
+                    Status::Warn,
+                    format!("{} is active", active.name),
+                    8,
+                    "No High Performance plan here. Use Settings > System > Power > Power mode > Best performance.",
+                ));
+            }
+        }
+        Err(e) => checks.push(could_not_read("Power plan", e)),
+    }
+
+    // --- Game Mode (no value = Windows default, which is on) -------------
+    let game_mode_off = r.game_mode == Some(0);
+    if game_mode_off {
+        checks.push(Check::new(
+            "Game Mode",
+            Status::Bad,
+            "Off",
+            10,
+            "Turn it on so Windows puts your game first (fix available)",
+        ));
+    } else {
+        checks.push(Check::new("Game Mode", Status::Good, "On", 0, ""));
+    }
+
+    // --- Xbox Game Bar capture ------------------------------------------
+    let dvr_on = !(r.app_capture == Some(0) || r.dvr_store == Some(0));
+    if dvr_on && r.historical_capture == Some(1) {
+        checks.push(Check::new(
+            "Game Bar capture",
+            Status::Bad,
+            "Background recording is ON (records your games all the time)",
+            10,
+            "Turn off Game Bar capture (fix available)",
+        ));
+    } else if dvr_on {
+        checks.push(Check::new(
+            "Game Bar capture",
+            Status::Warn,
+            "Capture is enabled",
+            4,
+            "Turn off Game Bar capture if you record with something else (fix available)",
+        ));
+    } else {
+        checks.push(Check::new("Game Bar capture", Status::Good, "Off", 0, ""));
+    }
+
+    // --- GPU scheduling (read only, we never change it) ------------------
+    match r.gpu_scheduling {
+        Some(2) => checks.push(Check::new(
+            "GPU scheduling",
+            Status::Good,
+            "Hardware-accelerated GPU scheduling is on",
+            0,
+            "",
+        )),
+        Some(1) => checks.push(Check::new(
+            "GPU scheduling",
+            Status::Warn,
+            "Supported but off",
+            3,
+            "Settings > System > Display > Graphics > Change default graphics settings. Test fps both ways.",
+        )),
+        _ => checks.push(Check::new(
+            "GPU scheduling",
+            Status::Info,
+            "Not set (older GPU or driver may not support it)",
+            0,
+            "",
+        )),
+    }
+
+    // --- GPU driver age --------------------------------------------------
+    let mut driver_old_days = None;
+    match &r.gpus {
+        Ok(gpus) if !gpus.is_empty() => {
+            let main = main_gpu(gpus).expect("list is not empty");
+            if main.name.contains("Basic Display") || main.name.contains("Basic Render") {
+                checks.push(Check::new(
+                    "GPU driver",
+                    Status::Bad,
+                    "No real graphics driver installed!",
+                    25,
+                    "Install the driver from your GPU maker's website",
+                ));
+                driver_old_days = Some(i64::MAX);
+            } else if let Some((y, m, d)) = main.driver_date {
+                let age = r.today_days - parse::days_from_civil(y, m, d);
+                let (version, place) = driver_place(main);
+                let detail = format!("{}, driver {} ({} days old)", main.name, version, age);
+                if age > 365 {
+                    checks.push(Check::new(
+                        "GPU driver",
+                        Status::Bad,
+                        detail,
+                        15,
+                        format!("Update from {place} (FrameForge does not download anything)"),
+                    ));
+                    driver_old_days = Some(age);
+                } else if age > 180 {
+                    checks.push(Check::new(
+                        "GPU driver",
+                        Status::Warn,
+                        detail,
+                        8,
+                        format!("A newer driver is likely out. Get it from {place}"),
+                    ));
+                    driver_old_days = Some(age);
+                } else {
+                    checks.push(Check::new("GPU driver", Status::Good, detail, 0, ""));
+                }
+            } else {
+                checks.push(Check::new(
+                    "GPU driver",
+                    Status::Info,
+                    format!("{}, driver {} (date unknown)", main.name, main.driver_version),
+                    0,
+                    "",
+                ));
+            }
+            for other in gpus.iter().filter(|g| g.name != main.name) {
+                checks.push(Check::new("Other GPU", Status::Info, other.name.clone(), 0, ""));
+            }
+        }
+        Ok(_) => checks.push(Check::new("GPU driver", Status::Info, "No graphics card listed", 0, "")),
+        Err(e) => checks.push(could_not_read("GPU driver", e)),
+    }
+
+    // --- RAM: size, speed and number of sticks ---------------------------
+    let mut ram_slow = false;
+    let mut ram_text = String::from("Unknown");
+    match &r.ram {
+        Ok(ram) => {
+            let total = ram_total_gb(ram);
+            let sticks: Vec<RamStick> = if ram.sticks.is_empty() {
+                vec![RamStick::default()]
+            } else {
+                ram.sticks.clone()
+            };
+            let rated = sticks.iter().filter_map(|s| s.speed).max();
+            let actual = sticks.iter().filter_map(|s| s.configured).filter(|v| *v > 0).min();
+            let kind = sticks[0].smbios_type;
+            let type_name = match kind {
+                26 => "DDR4",
+                34 => "DDR5",
+                _ => "RAM",
+            };
+            ram_text = if type_name == "RAM" {
+                format!("{total} GB")
+            } else {
+                format!("{total} GB {type_name}")
+            };
+
+            if total < 8 {
+                checks.push(Check::new(
+                    "RAM size",
+                    Status::Bad,
+                    format!("{total} GB installed"),
+                    10,
+                    "Close other apps before gaming. 16 GB is the sweet spot.",
+                ));
+            } else if total < 16 {
+                checks.push(Check::new(
+                    "RAM size",
+                    Status::Warn,
+                    format!("{total} GB installed"),
+                    4,
+                    "Close browsers and launchers while gaming.",
+                ));
+            } else {
+                checks.push(Check::new("RAM size", Status::Good, format!("{total} GB installed"), 0, ""));
+            }
+
+            let xmp = "Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. FrameForge never touches the BIOS.";
+            if let Some(actual) = actual {
+                let below_rated = rated.is_some_and(|rated| (actual as f64) < rated as f64 * 0.9);
+                let default_speed = (kind == 26 && actual <= 2666) || (kind == 34 && actual <= 4800);
+                if below_rated {
+                    let rated = rated.unwrap_or(0);
+                    checks.push(Check::new(
+                        "RAM speed",
+                        Status::Bad,
+                        format!("{type_name} running at {actual} MT/s, rated {rated} MT/s"),
+                        10,
+                        xmp,
+                    ));
+                    ram_slow = true;
+                } else if default_speed && r.is_laptop {
+                    checks.push(Check::new(
+                        "RAM speed",
+                        Status::Info,
+                        format!("{type_name} at {actual} MT/s (laptops usually can't change this)"),
+                        0,
+                        "",
+                    ));
+                } else if default_speed {
+                    checks.push(Check::new(
+                        "RAM speed",
+                        Status::Warn,
+                        format!("{type_name} at {actual} MT/s, which is the default speed"),
+                        6,
+                        format!("If your RAM box says a higher speed: {xmp}"),
+                    ));
+                    ram_slow = true;
+                } else {
+                    checks.push(Check::new(
+                        "RAM speed",
+                        Status::Good,
+                        format!("{type_name} at {actual} MT/s"),
+                        0,
+                        "",
+                    ));
+                }
+            }
+
+            if ram.sticks.len() == 1 && !r.is_laptop {
+                checks.push(Check::new(
+                    "RAM channels",
+                    Status::Warn,
+                    "One stick = single channel",
+                    5,
+                    "Two matching sticks (dual channel) can add a lot of fps in CPU-heavy games.",
+                ));
+            }
+        }
+        Err(e) => checks.push(could_not_read("RAM", e)),
+    }
+
+    // --- Startup apps ----------------------------------------------------
+    let mut startup = Vec::new();
+    match &r.startup {
+        Ok(items) => {
+            let offer = startup_offer(items);
+            let n = offer.len();
+            let names: Vec<&str> = offer.iter().take(6).map(|i| i.name.as_str()).collect();
+            let names = names.join(", ");
+            let tip = "Disable the ones you can open yourself (fix available)";
+            if n > 8 {
+                checks.push(Check::new(
+                    "Startup apps",
+                    Status::Bad,
+                    format!("{n} apps start with Windows: {names}..."),
+                    8,
+                    tip,
+                ));
+            } else if n >= 4 {
+                checks.push(Check::new(
+                    "Startup apps",
+                    Status::Warn,
+                    format!("{n} apps start with Windows: {names}"),
+                    4,
+                    tip,
+                ));
+            } else {
+                checks.push(Check::new(
+                    "Startup apps",
+                    Status::Good,
+                    format!("{n} non-essential apps start with Windows"),
+                    0,
+                    "",
+                ));
+            }
+            startup = offer
+                .iter()
+                .map(|i| {
+                    let usually_safe = parse::is_usually_safe_startup(&i.name, &i.command);
+                    let needs_admin = i.machine;
+                    StartupChoice {
+                        name: i.name.clone(),
+                        command: i.command.clone(),
+                        needs_admin,
+                        usually_safe,
+                        // Pre-pick only the easy ones, and never one we can't change.
+                        selected: usually_safe && (!needs_admin || r.is_admin),
+                    }
+                })
+                .collect();
+        }
+        Err(e) => checks.push(could_not_read("Startup apps", e)),
+    }
+
+    // --- Background programs ---------------------------------------------
+    match &r.processes {
+        Ok(rows) => {
+            let grouped = group_processes(rows);
+            let mut by_cpu = grouped.clone();
+            by_cpu.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
+            let mut by_ram = grouped;
+            by_ram.sort_by(|a, b| b.ram_mb.total_cmp(&a.ram_mb));
+            let cpu_text: Vec<String> = by_cpu.iter().take(3).map(|p| format!("{} {:.1}%", p.name, p.cpu)).collect();
+            let ram_text_top: Vec<String> = by_ram
+                .iter()
+                .take(3)
+                .map(|p| format!("{} {} MB", p.name, p.ram_mb.round()))
+                .collect();
+            match by_cpu.first() {
+                Some(top) if top.cpu >= 15.0 => checks.push(Check::new(
+                    "Background CPU",
+                    Status::Warn,
+                    cpu_text.join(", "),
+                    5,
+                    format!("Close {} before gaming if you don't need it", top.name),
+                )),
+                _ => checks.push(Check::new(
+                    "Background CPU",
+                    Status::Good,
+                    format!("Quiet. Top: {}", cpu_text.join(", ")),
+                    0,
+                    "",
+                )),
+            }
+            checks.push(Check::new("Top RAM users", Status::Info, ram_text_top.join(", "), 0, ""));
+        }
+        Err(e) => checks.push(could_not_read("Background", e)),
+    }
+
+    // --- Disk space and drive type ---------------------------------------
+    let mut storage = String::from("Unknown");
+    match &r.disk {
+        Ok(disk) if disk.size_bytes > 0 => {
+            let free = gb(disk.free_bytes);
+            let pct = (disk.free_bytes as f64 / disk.size_bytes as f64 * 100.0).round() as u64;
+            let detail = format!("{} has {free} GB free ({pct}%)", disk.drive);
+            storage = format!("{} {} GB free of {} GB", disk.drive, free, gb(disk.size_bytes));
+            if pct < 10 || free < 15 {
+                checks.push(Check::new(
+                    "Disk space",
+                    Status::Bad,
+                    detail,
+                    10,
+                    "Uninstall games you finished, empty Recycle Bin, run Disk Cleanup",
+                ));
+            } else if pct < 20 {
+                checks.push(Check::new(
+                    "Disk space",
+                    Status::Warn,
+                    detail,
+                    4,
+                    "Windows and games like some free room for updates and shader caches",
+                ));
+            } else {
+                checks.push(Check::new("Disk space", Status::Good, detail, 0, ""));
+            }
+            match r.drive_media {
+                MediaType::Hdd => checks.push(Check::new(
+                    "Drive type",
+                    Status::Warn,
+                    "Windows is on a hard drive (HDD)",
+                    5,
+                    "An SSD is the best cheap upgrade for load times and stutter",
+                )),
+                MediaType::Ssd => checks.push(Check::new("Drive type", Status::Good, "Windows is on an SSD", 0, "")),
+                MediaType::Unknown => {} // a bonus check; skip quietly
+            }
+        }
+        Ok(_) => checks.push(Check::new("Disk space", Status::Info, "Could not read the drive size", 0, "")),
+        Err(e) => checks.push(could_not_read("Disk space", e)),
+    }
+
+    // --- Temp files --------------------------------------------------------
+    let mut temp_bytes = 0;
+    match &r.temp_bytes {
+        Ok(Some(bytes)) => {
+            temp_bytes = *bytes;
+            checks.push(Check::new(
+                "Temp files",
+                Status::Info,
+                format!("{} MB of old temp files", thousands(mb(*bytes))),
+                0,
+                "Cleanup frees disk space. It does not raise fps by itself.",
+            ));
+        }
+        Ok(None) => {} // the temp folder didn't pass the safety check, so we leave it alone
+        Err(e) => checks.push(could_not_read("Temp files", e)),
+    }
+
+    // --- Visual effects, transparency, background apps ----------------------
+    let anim_on = !(r.visual_fx == Some(2) || (r.min_animate.as_deref() == Some("0") && r.taskbar_animations == Some(0)));
+    if anim_on {
+        let (penalty, tip) = if low_end {
+            (6, "Switch to best performance (fix available)")
+        } else {
+            (2, "Matters most on weaker PCs (fix available)")
+        };
+        checks.push(Check::new(
+            "Visual effects",
+            Status::Warn,
+            "Animations and shadows are on",
+            penalty,
+            tip,
+        ));
+    } else {
+        checks.push(Check::new("Visual effects", Status::Good, "Set for performance", 0, ""));
+    }
+    let transparency_on = r.transparency != Some(0);
+    let bg_apps_on = r.background_apps_disabled != Some(1);
+    if low_end && transparency_on {
+        checks.push(Check::new(
+            "Transparency",
+            Status::Warn,
+            "See-through taskbar and menus are on",
+            2,
+            "Turn off (fix available)",
+        ));
+    }
+    if low_end && bg_apps_on && !is_win11 {
+        checks.push(Check::new(
+            "Background apps",
+            Status::Warn,
+            "Store apps can run in the background",
+            2,
+            "Turn off (fix available)",
+        ));
+    }
+
+    // --- Score: start at 100, take off each penalty -----------------------
+    let lost: u32 = checks.iter().map(|c| c.penalty).sum();
+    let score = 100u32.saturating_sub(lost);
+
+    let facts = Facts {
+        power_target: target,
+        is_laptop: r.is_laptop,
+        game_mode_off,
+        dvr_on,
+        anim_on,
+        transparency_on,
+        bg_apps_on,
+        is_win11,
+        startup,
+        temp_bytes,
+        low_end,
+        penalties: checks.iter().map(|c| (c.area.clone(), c.penalty)).collect(),
+        driver_old_days,
+        gpu_name: gpu_name.clone(),
+        ram_slow,
+    };
+
+    let windows = if is_win11 { "Windows 11" } else { "Windows 10" };
+    let pc = PcInfo {
+        name: r.computer_name.clone(),
+        os: format!("{windows} (build {})", r.windows_build),
+        cpu: format!("{} ({} threads)", r.cpu_name, r.cores),
+        gpu: if gpu_name.is_empty() { "Unknown".into() } else { gpu_name },
+        ram: ram_text,
+        storage,
+    };
+
+    ScanReport {
+        fixes: fix_list(&facts),
+        checks,
+        score,
+        pc,
+        looks_low_end: low_end,
+        is_admin: r.is_admin,
+    }
+}
+
+fn could_not_read(area: &str, error: &str) -> Check {
+    Check::new(area, Status::Info, format!("Could not read: {error}"), 0, "")
+}
+
+/// Where to get a new driver, and the version in the maker's own style.
+fn driver_place(gpu: &GpuReading) -> (String, &'static str) {
+    let name = &gpu.name;
+    if name.contains("NVIDIA") {
+        let version = parse::nvidia_version(&gpu.driver_version).unwrap_or_else(|| gpu.driver_version.clone());
+        (version, "nvidia.com/drivers or the NVIDIA app")
+    } else if name.contains("AMD") || name.contains("Radeon") {
+        (gpu.driver_version.clone(), "amd.com/en/support or AMD Software")
+    } else if name.contains("Intel") {
+        (gpu.driver_version.clone(), "intel.com driver support or Windows Update")
+    } else {
+        (gpu.driver_version.clone(), "your GPU maker's website")
+    }
+}
+
+/// Adds up apps that run as many processes (Chrome, Discord...) and drops
+/// Windows' own bookkeeping entries.
+fn group_processes(rows: &[ProcessSample]) -> Vec<ProcessSample> {
+    let skip = ["idle", "system", "registry", "memory compression", "system idle process"];
+    let mut out: Vec<ProcessSample> = Vec::new();
+    for row in rows {
+        // Windows lists "chrome.exe"; the script showed "chrome".
+        let name = row
+            .name
+            .strip_suffix(".exe")
+            .or_else(|| row.name.strip_suffix(".EXE"))
+            .unwrap_or(&row.name);
+        if skip.contains(&name.to_lowercase().as_str()) {
+            continue;
+        }
+        match out.iter_mut().find(|p| p.name.eq_ignore_ascii_case(name)) {
+            Some(p) => {
+                p.cpu += row.cpu;
+                p.ram_mb += row.ram_mb;
+            }
+            None => out.push(ProcessSample {
+                name: name.to_string(),
+                cpu: row.cpu,
+                ram_mb: row.ram_mb,
+            }),
+        }
+    }
+    for p in &mut out {
+        p.cpu = (p.cpu * 10.0).round() / 10.0; // one decimal, like the script
+    }
+    out
+}
+
+/// Builds the fix list from what the scan found. Each fix is off unless it's
+/// safe, and the person still turns on the ones they want.
+fn fix_list(f: &Facts) -> Vec<Fix> {
+    let mut fixes = Vec::new();
+    let fix = |id: &str, title: String, why: &str, risk: Risk, gain: u32| Fix {
+        id: id.into(),
+        title,
+        why: why.into(),
+        risk,
+        undoable: true,
+        needs_admin: false,
+        info_only: false,
+        gain,
+        how_to: None,
+        selected: risk == Risk::Safe,
+        apps: None,
+    };
+
+    if let Some(target) = &f.power_target {
+        let why = if f.is_laptop {
+            "Keeps your CPU at full speed instead of saving power. On a laptop this drains the battery faster."
+        } else {
+            "Keeps your CPU at full speed instead of slowing down mid-game."
+        };
+        fixes.push(fix(
+            "power",
+            format!("Switch power plan to {}", target.name),
+            why,
+            Risk::Safe,
+            f.penalty("Power plan"),
+        ));
+    }
+    if f.game_mode_off {
+        fixes.push(fix(
+            "gamemode",
+            "Turn on Game Mode".into(),
+            "Windows gives your game priority and pauses update installs while you play.",
+            Risk::Safe,
+            f.penalty("Game Mode"),
+        ));
+    }
+    if f.dvr_on {
+        fixes.push(fix(
+            "dvr",
+            "Turn off Xbox Game Bar capture".into(),
+            "Stops background recording. Win+Alt+R recording stops working until you undo.",
+            Risk::Safe,
+            f.penalty("Game Bar capture"),
+        ));
+    }
+    if f.anim_on {
+        fixes.push(fix(
+            "vfx",
+            "Visual effects: best performance".into(),
+            "Turns off window animations, taskbar animations and shadows. Sign out and back in to see it.",
+            Risk::Safe,
+            f.penalty("Visual effects"),
+        ));
+    }
+    if f.transparency_on {
+        let mut t = fix(
+            "transparency",
+            "Turn off transparency effects".into(),
+            "Makes the taskbar and menus solid. Saves a little GPU work.",
+            Risk::Safe,
+            f.penalty("Transparency").max(1),
+        );
+        // On a strong PC this barely matters, so we don't pick it for you.
+        t.selected = f.low_end;
+        fixes.push(t);
+    }
+    if !f.startup.is_empty() {
+        let mut s = fix(
+            "startup",
+            format!("Choose startup apps to disable ({} found)", f.startup.len()),
+            "Fewer apps in the background means more CPU and RAM for games. You pick each one.",
+            Risk::Moderate,
+            f.penalty("Startup apps"),
+        );
+        s.apps = Some(f.startup.clone());
+        s.needs_admin = f.startup.iter().all(|a| a.needs_admin);
+        fixes.push(s);
+    }
+    if f.bg_apps_on && !f.is_win11 {
+        fixes.push(fix(
+            "bgapps",
+            "Stop Store apps running in the background".into(),
+            "Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.",
+            Risk::Moderate,
+            f.penalty("Background apps").max(1),
+        ));
+    }
+    if f.temp_bytes > 50 * 1_048_576 {
+        let mut t = fix(
+            "temp",
+            format!("Clean {} MB of old temp files", thousands(mb(f.temp_bytes))),
+            "Only files older than 1 day in your own temp folder. Frees space, but this one can't be undone.",
+            Risk::Moderate,
+            0,
+        );
+        t.undoable = false;
+        fixes.push(t);
+    }
+
+    // "Do it yourself" fixes: the app explains, you make the change.
+    if let Some(days) = f.driver_old_days {
+        let why = if days == i64::MAX {
+            "Windows is using a basic driver, so games can't use your graphics card properly.".to_string()
+        } else {
+            format!(
+                "Your driver is about {} months old. New drivers often fix stutter in new games.",
+                days / 30
+            )
+        };
+        fixes.push(Fix {
+            id: "driver".into(),
+            title: "Update your GPU driver".into(),
+            why,
+            risk: Risk::Moderate,
+            undoable: true,
+            needs_admin: true,
+            info_only: true,
+            gain: f.penalty("GPU driver"),
+            how_to: Some(format!(
+                "Download it from your GPU maker ({}). FrameForge never downloads drivers for you.",
+                if f.gpu_name.contains("NVIDIA") {
+                    "the NVIDIA app"
+                } else if f.gpu_name.contains("AMD") || f.gpu_name.contains("Radeon") {
+                    "AMD Software: Adrenalin"
+                } else if f.gpu_name.contains("Intel") {
+                    "Intel's driver support page"
+                } else {
+                    "their website"
+                }
+            )),
+            selected: false,
+            apps: None,
+        });
+    }
+    if f.ram_slow {
+        fixes.push(Fix {
+            id: "xmp".into(),
+            title: "Turn on XMP in BIOS".into(),
+            why: "Your RAM runs at its slow default speed. XMP (or EXPO on AMD) runs it at the speed on the box.".into(),
+            risk: Risk::Risky,
+            undoable: true,
+            needs_admin: true,
+            info_only: true,
+            gain: f.penalty("RAM speed"),
+            how_to: Some(
+                "Restart, open BIOS (often the Del or F2 key), find XMP or EXPO, pick Profile 1, save and exit. If the PC won't start, clearing CMOS puts it back."
+                    .into(),
+            ),
+            selected: false,
+            apps: None,
+        });
+    }
+    fixes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A typical mid-range gaming PC with a few problems, like the sample data.
+    fn gaming_pc() -> Readings {
+        let mut r = Readings::blank();
+        r.computer_name = "DESKTOP-TEST".into();
+        r.today_days = parse::days_from_civil(2026, 11, 24);
+        r.is_admin = true;
+        r.power = Ok(PowerReading {
+            plans: vec![
+                PowerPlan {
+                    guid: "381b4222-f694-41f0-9685-ff5bb260df2e".into(),
+                    name: "Balanced".into(),
+                },
+                PowerPlan {
+                    guid: HIGH_PERF_GUID.into(),
+                    name: "High performance".into(),
+                },
+            ],
+            active_guid: "381b4222-f694-41f0-9685-ff5bb260df2e".into(),
+        });
+        r.game_mode = Some(0);
+        r.gpu_scheduling = Some(2);
+        r.gpus = Ok(vec![
+            GpuReading {
+                name: "Intel(R) UHD Graphics 770".into(),
+                driver_version: "31.0.101.4502".into(),
+                driver_date: Some((2026, 6, 1)),
+            },
+            GpuReading {
+                name: "NVIDIA GeForce RTX 3060".into(),
+                driver_version: "32.0.15.6094".into(),
+                driver_date: Some((2026, 4, 1)),
+            },
+        ]);
+        let stick = RamStick {
+            capacity_bytes: 8 << 30,
+            speed: Some(3200),
+            configured: Some(2133),
+            smbios_type: 26,
+        };
+        r.ram = Ok(RamReading {
+            sticks: vec![stick.clone(), stick],
+            total_bytes_fallback: 0,
+        });
+        r.cores = 12;
+        r.cpu_name = "AMD Ryzen 5 5600X 6-Core Processor".into();
+        r.startup = Ok(vec![
+            item("Discord", "C:\\Users\\a\\AppData\\Local\\Discord\\Update.exe", false, None),
+            item("Steam", "C:\\Program Files (x86)\\Steam\\steam.exe -silent", false, None),
+            item("RtkAudUService", "C:\\Windows\\System32\\RtkAudUService64.exe", true, None),
+            item("OldThing", "C:\\old.exe", false, Some(vec![3, 0, 0, 0])),
+            item("MyTool", "C:\\tools\\mytool.exe", true, None),
+        ]);
+        r.processes = Ok(vec![
+            ProcessSample {
+                name: "chrome.exe".into(),
+                cpu: 1.0,
+                ram_mb: 400.0,
+            },
+            ProcessSample {
+                name: "chrome.exe".into(),
+                cpu: 2.0,
+                ram_mb: 300.0,
+            },
+            ProcessSample {
+                name: "System".into(),
+                cpu: 50.0,
+                ram_mb: 1.0,
+            },
+            ProcessSample {
+                name: "Discord.exe".into(),
+                cpu: 0.5,
+                ram_mb: 250.0,
+            },
+        ]);
+        r.disk = Ok(DiskReading {
+            drive: "C:".into(),
+            free_bytes: 212 << 30,
+            size_bytes: 931 << 30,
+        });
+        r.drive_media = MediaType::Ssd;
+        r.temp_bytes = Ok(Some(1840 * 1_048_576));
+        r
+    }
+
+    fn item(name: &str, command: &str, machine: bool, approved: Option<Vec<u8>>) -> StartupItem {
+        StartupItem {
+            name: name.into(),
+            command: command.into(),
+            machine,
+            approved_key: "HKCU:\\x".into(),
+            approved_bytes: approved,
+        }
+    }
+
+    fn check<'a>(rep: &'a ScanReport, area: &str) -> &'a Check {
+        rep.checks
+            .iter()
+            .find(|c| c.area == area)
+            .unwrap_or_else(|| panic!("no check for {area}"))
+    }
+
+    #[test]
+    fn score_is_100_minus_penalties() {
+        let rep = build_report(&gaming_pc());
+        let lost: u32 = rep.checks.iter().map(|c| c.penalty).sum();
+        assert_eq!(rep.score, 100 - lost);
+        // Power 15 + Game Mode 10 + capture 4 + driver 8 + RAM below rated speed 10 + visual effects 2
+        assert_eq!(lost, 49);
+        assert!(!rep.looks_low_end);
+    }
+
+    #[test]
+    fn power_plan_rules() {
+        let rep = build_report(&gaming_pc());
+        let c = check(&rep, "Power plan");
+        assert_eq!(c.status, Status::Bad);
+        assert_eq!(c.tip.as_deref(), Some("Switch to High performance (fix available)"));
+
+        let mut r = gaming_pc();
+        if let Ok(p) = &mut r.power {
+            p.active_guid = HIGH_PERF_GUID.into();
+        }
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Power plan").status, Status::Good);
+        assert!(rep.fixes.iter().all(|f| f.id != "power"));
+
+        // A laptop with only Balanced: a warning, and no fix to offer.
+        let mut r = gaming_pc();
+        r.power = Ok(PowerReading {
+            plans: vec![PowerPlan {
+                guid: "381b4222-f694-41f0-9685-ff5bb260df2e".into(),
+                name: "Balanced".into(),
+            }],
+            active_guid: "381b4222-f694-41f0-9685-ff5bb260df2e".into(),
+        });
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Power plan").penalty, 8);
+        assert!(rep.fixes.iter().all(|f| f.id != "power"));
+
+        // Ultimate wins over High performance, even as a renamed copy.
+        let power = PowerReading {
+            plans: vec![
+                PowerPlan {
+                    guid: HIGH_PERF_GUID.into(),
+                    name: "High performance".into(),
+                },
+                PowerPlan {
+                    guid: "11111111-2222-3333-4444-555555555555".into(),
+                    name: "Ultimate Performance".into(),
+                },
+                PowerPlan {
+                    guid: "381b4222-f694-41f0-9685-ff5bb260df2e".into(),
+                    name: "Balanced".into(),
+                },
+            ],
+            active_guid: "381b4222-f694-41f0-9685-ff5bb260df2e".into(),
+        };
+        assert_eq!(power_target(&power).unwrap().name, "Ultimate Performance");
+    }
+
+    #[test]
+    fn driver_age_uses_main_gpu() {
+        let rep = build_report(&gaming_pc());
+        let c = check(&rep, "GPU driver");
+        assert_eq!(c.status, Status::Warn);
+        assert!(c.detail.starts_with("NVIDIA GeForce RTX 3060, driver 560.94 ("), "{}", c.detail);
+        assert_eq!(check(&rep, "Other GPU").detail, "Intel(R) UHD Graphics 770");
+        let driver = rep.fixes.iter().find(|f| f.id == "driver").unwrap();
+        assert!(driver.info_only && !driver.selected);
+        assert_eq!(driver.gain, 8);
+
+        let mut r = gaming_pc();
+        r.gpus = Ok(vec![GpuReading {
+            name: "Microsoft Basic Display Adapter".into(),
+            driver_version: String::new(),
+            driver_date: None,
+        }]);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "GPU driver").penalty, 25);
+        assert!(rep.looks_low_end, "no gaming card");
+    }
+
+    #[test]
+    fn ram_rules() {
+        let rep = build_report(&gaming_pc());
+        assert_eq!(check(&rep, "RAM size").detail, "16 GB installed");
+        let speed = check(&rep, "RAM speed");
+        assert_eq!(speed.status, Status::Bad, "2133 is under 90% of 3200");
+        assert!(rep.checks.iter().all(|c| c.area != "RAM channels"));
+        assert_eq!(rep.pc.ram, "16 GB DDR4");
+        assert!(rep.fixes.iter().any(|f| f.id == "xmp" && f.risk == Risk::Risky && f.info_only));
+
+        let mut r = gaming_pc();
+        r.ram = Ok(RamReading {
+            sticks: vec![RamStick {
+                capacity_bytes: 8 << 30,
+                speed: Some(2666),
+                configured: Some(2666),
+                smbios_type: 26,
+            }],
+            total_bytes_fallback: 0,
+        });
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "RAM size").status, Status::Warn);
+        assert_eq!(check(&rep, "RAM speed").penalty, 6);
+        assert_eq!(check(&rep, "RAM channels").penalty, 5);
+        assert!(rep.looks_low_end, "8 GB counts as low-end");
+
+        r.is_laptop = true;
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "RAM speed").status, Status::Info);
+        assert!(rep.checks.iter().all(|c| c.area != "RAM channels"));
+
+        // No sticks listed: fall back to the total Windows reports.
+        r.ram = Ok(RamReading {
+            sticks: vec![],
+            total_bytes_fallback: 32 << 30,
+        });
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "RAM size").detail, "32 GB installed");
+    }
+
+    #[test]
+    fn startup_apps() {
+        let rep = build_report(&gaming_pc());
+        // Realtek is protected and OldThing is already off.
+        assert_eq!(check(&rep, "Startup apps").detail, "3 non-essential apps start with Windows");
+        let fix = rep.fixes.iter().find(|f| f.id == "startup").unwrap();
+        let apps = fix.apps.as_ref().unwrap();
+        let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Discord", "Steam", "MyTool"]);
+        assert!(apps[0].selected && apps[0].usually_safe);
+        assert!(!apps[2].selected, "unknown apps are never pre-picked");
+        assert!(apps[2].needs_admin);
+        assert_eq!(fix.risk, Risk::Moderate);
+        assert!(!fix.selected);
+    }
+
+    #[test]
+    fn background_cpu_groups_and_skips_system() {
+        let rep = build_report(&gaming_pc());
+        assert_eq!(check(&rep, "Background CPU").detail, "Quiet. Top: chrome 3.0%, Discord 0.5%");
+        assert_eq!(check(&rep, "Top RAM users").detail, "chrome 700 MB, Discord 250 MB");
+
+        let mut r = gaming_pc();
+        r.processes = Ok(vec![ProcessSample {
+            name: "miner.exe".into(),
+            cpu: 40.0,
+            ram_mb: 10.0,
+        }]);
+        let rep = build_report(&r);
+        assert_eq!(
+            check(&rep, "Background CPU").tip.as_deref(),
+            Some("Close miner before gaming if you don't need it")
+        );
+    }
+
+    #[test]
+    fn disk_and_temp() {
+        let rep = build_report(&gaming_pc());
+        assert_eq!(check(&rep, "Disk space").detail, "C: has 212 GB free (23%)");
+        assert_eq!(check(&rep, "Drive type").status, Status::Good);
+        assert_eq!(check(&rep, "Temp files").detail, "1,840 MB of old temp files");
+        let temp = rep.fixes.iter().find(|f| f.id == "temp").unwrap();
+        assert!(!temp.undoable && !temp.selected);
+
+        let mut r = gaming_pc();
+        r.disk = Ok(DiskReading {
+            drive: "C:".into(),
+            free_bytes: 10 << 30,
+            size_bytes: 500 << 30,
+        });
+        r.drive_media = MediaType::Hdd;
+        r.temp_bytes = Ok(Some(10));
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Disk space").penalty, 10);
+        assert_eq!(check(&rep, "Drive type").penalty, 5);
+        assert!(rep.fixes.iter().all(|f| f.id != "temp"), "under 50 MB isn't worth it");
+    }
+
+    #[test]
+    fn game_bar_and_visuals() {
+        let mut r = gaming_pc();
+        r.historical_capture = Some(1);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Game Bar capture").penalty, 10);
+
+        r.app_capture = Some(0);
+        r.visual_fx = Some(2);
+        r.transparency = Some(0);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Game Bar capture").status, Status::Good);
+        assert_eq!(check(&rep, "Visual effects").status, Status::Good);
+        let ids: Vec<&str> = rep.fixes.iter().map(|f| f.id.as_str()).collect();
+        assert!(!ids.contains(&"dvr") && !ids.contains(&"vfx") && !ids.contains(&"transparency"));
+    }
+
+    #[test]
+    fn low_end_pc_gets_extra_checks() {
+        let mut r = gaming_pc();
+        r.cores = 4;
+        r.windows_build = 19045; // Windows 10
+        let rep = build_report(&r);
+        assert!(rep.looks_low_end);
+        assert_eq!(check(&rep, "Visual effects").penalty, 6);
+        assert_eq!(check(&rep, "Transparency").penalty, 2);
+        assert_eq!(check(&rep, "Background apps").penalty, 2);
+        let t = rep.fixes.iter().find(|f| f.id == "transparency").unwrap();
+        assert!(t.selected);
+        assert!(rep.fixes.iter().any(|f| f.id == "bgapps"));
+        assert!(rep.pc.os.starts_with("Windows 10"));
+    }
+
+    #[test]
+    fn failed_reads_become_info() {
+        let mut r = Readings::blank();
+        r.startup = Err("access denied".into());
+        let rep = build_report(&r);
+        let c = check(&rep, "Startup apps");
+        assert_eq!(c.status, Status::Info);
+        assert_eq!(c.detail, "Could not read: access denied");
+        assert!(rep.score <= 100);
+    }
+
+    #[test]
+    fn score_never_below_zero() {
+        let mut r = gaming_pc();
+        r.gpus = Ok(vec![GpuReading {
+            name: "Microsoft Basic Display Adapter".into(),
+            driver_version: String::new(),
+            driver_date: None,
+        }]);
+        r.ram = Ok(RamReading {
+            sticks: vec![RamStick {
+                capacity_bytes: 4 << 30,
+                speed: Some(3200),
+                configured: Some(2133),
+                smbios_type: 26,
+            }],
+            total_bytes_fallback: 0,
+        });
+        r.disk = Ok(DiskReading {
+            drive: "C:".into(),
+            free_bytes: 1 << 30,
+            size_bytes: 100 << 30,
+        });
+        r.drive_media = MediaType::Hdd;
+        r.historical_capture = Some(1);
+        r.gpu_scheduling = Some(1);
+        r.processes = Ok(vec![ProcessSample {
+            name: "x".into(),
+            cpu: 90.0,
+            ram_mb: 1.0,
+        }]);
+        r.cores = 2;
+        r.windows_build = 19045;
+        let rep = build_report(&r);
+        assert_eq!(rep.score, 0);
+    }
+}

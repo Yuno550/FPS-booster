@@ -1,5 +1,5 @@
-# The Rust side of the app. Tauri uses it to open the window and, later,
-# to run the PowerShell scan and fixes for the UI.
+# The Rust side of the app. Tauri opens the window; the code in src/ reads
+# the PC and applies fixes; the core/ folder holds the rules.
 [package]
 name = "frameforge"
 version = "0.1.0"
@@ -13,6 +13,15 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Our own rules crate, with JSON support switched on.
+frameforge-core = { path = "core", features = ["serde"] }
+
+# Only pulled in when building for Windows.
+[target.'cfg(windows)'.dependencies]
+# Reads and writes the registry.
+winreg = "0.52"
+# Hardware facts (GPU, RAM sticks, disks, programs), same source as the script.
+wmi = "0.13"
 
 # Smaller, faster release .exe.
 [profile.release]

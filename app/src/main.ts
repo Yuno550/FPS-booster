@@ -1,15 +1,16 @@
 // Starting point of the app. It draws the frame (sidebar + page), picks
 // the screen for the current route, and listens for clicks.
 import { actions } from './actions.js';
+import { backend, connect } from './backend.js';
 import { icon, IconName } from './icons.js';
-import { nextLive } from './mock.js';
-import { getState, subscribe } from './store.js';
+import { initialState, LIVE_POINTS, nextLive } from './mock.js';
+import { getState, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
 import { renderResults } from './views/results.js';
 import { renderSettings } from './views/settings.js';
-import type { AppState, Route } from './types.js';
+import type { AppState, Notice, Route } from './types.js';
 
 /** Placeholder name. Change it here and in src-tauri/tauri.conf.json. */
 export const APP_NAME = 'FrameForge';
@@ -27,6 +28,19 @@ const screens: Record<Route, Screen> = {
   results: { label: 'Results', icon: 'benchmark', render: renderResults },
   settings: { label: 'Settings', icon: 'settings', render: renderSettings },
 };
+
+/** The result of Apply, Undo or Game mode, shown above the screen until dismissed. */
+function notice(n: Notice | null): SafeHtml {
+  if (!n) return html``;
+  return html`
+    <div class="notice notice-${n.tone}" role="status">
+      <div class="notice-text">
+        <p class="notice-title">${n.title}</p>
+        ${n.lines.length > 0 ? html`<ul>${n.lines.map((l) => html`<li>${l}</li>`)}</ul>` : ''}
+      </div>
+      <button class="link" data-action="dismissNotice" data-key="notice-close">Dismiss</button>
+    </div>`;
+}
 
 function shell(s: AppState): SafeHtml {
   const picked = s.fixes.filter((f) => f.selected && !f.infoOnly).length;
@@ -51,11 +65,11 @@ function shell(s: AppState): SafeHtml {
       </nav>
       <div class="sidebar-foot">
         ${s.gameMode ? html`<p class="gm-on"><span class="dot" aria-hidden="true"></span>Game mode on</p>` : ''}
-        <p>Sample data · v0.1.0</p>
+        <p>${s.real ? 'v0.1.0' : 'Sample data · v0.1.0'}</p>
       </div>
     </aside>
     <main class="main" id="content" tabindex="-1">
-      <div class="page">${screens[s.route].render(s)}</div>
+      <div class="page">${notice(s.notice)}${screens[s.route].render(s)}</div>
     </main>`;
 }
 
@@ -97,6 +111,7 @@ function animateScore(root: HTMLElement): void {
   const num = ring?.querySelector<HTMLElement>('.score-number');
   if (!ring || !arc || !num) return;
   const target = Number(num.textContent);
+  if (!Number.isFinite(target)) return; // "–" before the first check: nothing to count
   const dash = arc.getAttribute('stroke-dasharray') ?? '';
   const total = dash.split(' ')[1] ?? '0';
   arc.style.transition = 'none';
@@ -167,12 +182,62 @@ document.addEventListener('keydown', (event) => {
 });
 
 subscribe(render);
+
+/** Clears the sample numbers, for the real app. */
+function blankState(s: AppState): void {
+  s.real = true;
+  s.scan = { phase: 'idle', found: [] };
+  s.fixes = [];
+  s.lastScan = { date: '', score: 0 };
+  s.pc = { name: '…', os: '…', cpu: '…', gpu: '…', ram: '…', storage: '…' };
+  s.history = loadHistory();
+  const last = s.history[s.history.length - 1];
+  if (last) s.lastScan = { date: last.date, score: last.score };
+  s.live.cpu = [];
+  s.live.ramUsed = [];
+  s.live.ramTotal = 0;
+}
+
+// Inside the app, hide the sample numbers straight away so they never flash
+// up as if they were your PC. connect() then decides for sure.
+const insideApp = '__TAURI__' in globalThis;
+if (insideApp) blankState(getState());
 render();
 
-// Fake live sensors: new numbers every second. Only the Home numbers update.
+void connect().then((real) => {
+  if (!real) {
+    // Browser preview, or the app on Mac or Linux: put the samples back.
+    if (insideApp) update((s) => Object.assign(s, { ...initialState(), welcome: s.welcome, settings: s.settings, route: s.route }));
+    return;
+  }
+  update(blankState);
+  backend.gameModeIsOn().then((on) => update((s) => { s.gameMode = on; })).catch(() => { /* leave it off */ });
+  const s = getState();
+  if (!s.welcome && s.settings.scanOnLaunch) actions.startScan('');
+});
+
+/** Adds one reading to a series and keeps the last LIVE_POINTS. */
+function push(series: number[], value: number): void {
+  series.push(value);
+  if (series.length > LIVE_POINTS) series.shift();
+}
+
+// Live numbers once a second. Real CPU and memory in the app, samples in the
+// preview. Only the Home numbers update, without redrawing the page.
 window.setInterval(() => {
   const s = getState();
-  nextLive(s.live, s.gameMode);
-  if (s.route === 'home') tickHome(app, s);
+  if (!s.real) {
+    nextLive(s.live, s.gameMode);
+    if (s.route === 'home') tickHome(app, s);
+    return;
+  }
+  backend
+    .live()
+    .then((r) => {
+      push(s.live.cpu, r.cpu);
+      push(s.live.ramUsed, r.ramUsedGb);
+      s.live.ramTotal = Math.round(r.ramTotalGb);
+      if (s.route === 'home') tickHome(app, s);
+    })
+    .catch(() => { /* skip this second */ });
 }, 1000);
-

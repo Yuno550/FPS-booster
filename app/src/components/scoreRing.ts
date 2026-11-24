@@ -4,22 +4,24 @@
 import { scoreTone } from '../format.js';
 import { html, SafeHtml } from '../ui.js';
 
-export function scoreRing(score: number, size = 168): SafeHtml {
+/** `score` null = not checked yet: an empty ring with a dash. */
+export function scoreRing(score: number | null, size = 168): SafeHtml {
   const stroke = 10;
   const r = (size - stroke) / 2;
   const circumference = 2 * Math.PI * r;
-  const filled = (Math.max(0, Math.min(100, score)) / 100) * circumference;
+  const filled = (Math.max(0, Math.min(100, score ?? 0)) / 100) * circumference;
   const c = size / 2;
   return html`
-    <div class="score-ring tone-${scoreTone(score)}" role="img" aria-label="${`PC score ${score} out of 100`}">
+    <div class="score-ring tone-${score === null ? 'none' : scoreTone(score)}" role="img"
+      aria-label="${score === null ? 'Not checked yet' : `PC score ${score} out of 100`}">
       <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
         <circle class="ring-track" cx="${c}" cy="${c}" r="${r}" stroke-width="${stroke}" fill="none"/>
         <circle class="ring-arc" cx="${c}" cy="${c}" r="${r}" stroke-width="${stroke}" fill="none"
           stroke-linecap="round" stroke-dasharray="${filled} ${circumference}" transform="rotate(-90 ${c} ${c})"/>
       </svg>
       <div class="score-center">
-        <span class="score-number">${score}</span>
-        <span class="score-caption">of 100</span>
+        <span class="score-number">${score ?? '–'}</span>
+        <span class="score-caption">${score === null ? 'not checked' : 'of 100'}</span>
       </div>
     </div>`;
 }

@@ -1,0 +1,177 @@
+//! The scan: reads everything `Invoke-Scan` read, and changes nothing.
+//! Each part handles its own errors, so one failure never stops the rest.
+
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use frameforge_core::model::{Readings, StartupItem};
+use frameforge_core::temp;
+
+use wmi::WMIConnection;
+
+use super::{power, registry as reg, wmi_reads};
+
+// Registry places, written the script's way.
+pub const GAMEBAR: &str = r"HKCU:\Software\Microsoft\GameBar";
+pub const GAMEDVR: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR";
+pub const GAMECONFIG: &str = r"HKCU:\System\GameConfigStore";
+pub const GRAPHICS: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+pub const VISUAL_FX: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects";
+pub const WINDOW_METRICS: &str = r"HKCU:\Control Panel\Desktop\WindowMetrics";
+pub const EXPLORER_ADVANCED: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+pub const DWM: &str = r"HKCU:\Software\Microsoft\Windows\DWM";
+pub const PERSONALIZE: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+pub const BACKGROUND_APPS: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications";
+const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
+
+/// Are we running as administrator? Asks Windows directly.
+pub fn is_admin() -> bool {
+    // `extern` tells Rust about a function inside a Windows file (shell32.dll).
+    // Calling it is `unsafe` because Rust can't check foreign code, but this
+    // one takes nothing and returns a number, so there's nothing to get wrong.
+    #[link(name = "shell32")]
+    extern "system" {
+        fn IsUserAnAdmin() -> i32;
+    }
+    unsafe { IsUserAnAdmin() != 0 }
+}
+
+fn windows_build() -> u32 {
+    reg::read_text(r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber")
+        .and_then(|b| b.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// Every app that starts with Windows: the three "Run" lists in the registry
+/// and the two Startup folders. Same places Task Manager's Startup tab shows.
+pub fn startup_items() -> Result<Vec<StartupItem>, String> {
+    let mut items = Vec::new();
+    let runs = [
+        (
+            false,
+            r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run",
+            format!(r"HKCU:\{APPROVED}\Run"),
+        ),
+        (
+            true,
+            r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+            format!(r"HKLM:\{APPROVED}\Run"),
+        ),
+        (
+            true,
+            r"HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run",
+            format!(r"HKLM:\{APPROVED}\Run32"),
+        ),
+    ];
+    for (machine, run, approved) in runs {
+        for (name, command) in reg::values_as_text(run) {
+            items.push(StartupItem {
+                name,
+                command,
+                machine,
+                approved_key: approved.clone(),
+                approved_bytes: None,
+            });
+        }
+    }
+
+    let folders = [
+        (
+            false,
+            std::env::var("APPDATA")
+                .ok()
+                .map(|a| PathBuf::from(a).join(r"Microsoft\Windows\Start Menu\Programs\Startup")),
+        ),
+        (
+            true,
+            std::env::var("ProgramData")
+                .ok()
+                .map(|p| PathBuf::from(p).join(r"Microsoft\Windows\Start Menu\Programs\StartUp")),
+        ),
+    ];
+    for (machine, folder) in folders {
+        let Some(folder) = folder else { continue };
+        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+        let approved = format!(r"{}:\{APPROVED}\StartupFolder", if machine { "HKLM" } else { "HKCU" });
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.eq_ignore_ascii_case("desktop.ini") || !entry.path().is_file() {
+                continue;
+            }
+            items.push(StartupItem {
+                command: entry.path().display().to_string(),
+                name,
+                machine,
+                approved_key: approved.clone(),
+                approved_bytes: None,
+            });
+        }
+    }
+
+    // Read each app's on/off switch.
+    for item in &mut items {
+        item.approved_bytes = reg::read_bytes(&item.approved_key, &item.name);
+    }
+    Ok(items)
+}
+
+/// Your own temp folder, only if it passes every safety check.
+pub fn safe_temp_root() -> Option<PathBuf> {
+    let local = std::env::var("LOCALAPPDATA").ok()?;
+    let profile = std::env::var("USERPROFILE").ok()?;
+    // canonicalize = the real full path on disk, with any short "NAME~1" bits expanded.
+    let resolved = std::fs::canonicalize(PathBuf::from(&local).join("Temp")).ok()?;
+    temp::safe_temp_root(&local, &profile, &resolved.to_string_lossy()).map(PathBuf::from)
+}
+
+fn temp_bytes() -> Result<Option<u64>, String> {
+    Ok(safe_temp_root().map(|root| temp::old_files(&root, temp::default_cutoff()).iter().map(|(_, size)| size).sum()))
+}
+
+/// Runs one WMI reading, or passes on the error if WMI didn't open.
+fn with_wmi<T>(wmi: &Result<WMIConnection, String>, read: impl FnOnce(&WMIConnection) -> Result<T, String>) -> Result<T, String> {
+    match wmi {
+        Ok(conn) => read(conn),
+        Err(e) => Err(e.clone()),
+    }
+}
+
+/// Reads the whole PC. Takes a few seconds (the CPU check waits 2 seconds).
+pub fn read_all() -> Readings {
+    let today_days = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() / 86_400)
+        .unwrap_or(0) as i64;
+    let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4);
+    let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+
+    let wmi = wmi_reads::connect(None);
+
+    Readings {
+        computer_name: std::env::var("COMPUTERNAME").unwrap_or_default(),
+        windows_build: windows_build(),
+        is_laptop: wmi.as_ref().map(wmi_reads::is_laptop).unwrap_or(false),
+        is_admin: is_admin(),
+        today_days,
+        power: power::read(),
+        game_mode: reg::read_u32(GAMEBAR, "AutoGameModeEnabled"),
+        app_capture: reg::read_u32(GAMEDVR, "AppCaptureEnabled"),
+        historical_capture: reg::read_u32(GAMEDVR, "HistoricalCaptureEnabled"),
+        dvr_store: reg::read_u32(GAMECONFIG, "GameDVR_Enabled"),
+        gpu_scheduling: reg::read_u32(GRAPHICS, "HwSchMode"),
+        gpus: with_wmi(&wmi, wmi_reads::gpus),
+        ram: with_wmi(&wmi, wmi_reads::ram),
+        cores,
+        cpu_name: wmi.as_ref().map(wmi_reads::cpu_name).unwrap_or_else(|_| "Unknown CPU".into()),
+        startup: startup_items(),
+        processes: with_wmi(&wmi, |c| wmi_reads::processes(c, cores)),
+        disk: with_wmi(&wmi, |c| wmi_reads::disk(c, &drive)),
+        drive_media: wmi_reads::drive_media(&drive),
+        temp_bytes: temp_bytes(),
+        visual_fx: reg::read_u32(VISUAL_FX, "VisualFXSetting"),
+        min_animate: reg::read_text(WINDOW_METRICS, "MinAnimate"),
+        taskbar_animations: reg::read_u32(EXPLORER_ADVANCED, "TaskbarAnimations"),
+        transparency: reg::read_u32(PERSONALIZE, "EnableTransparency"),
+        background_apps_disabled: reg::read_u32(BACKGROUND_APPS, "GlobalUserDisabled"),
+    }
+}

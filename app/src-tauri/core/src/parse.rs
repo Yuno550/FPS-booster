@@ -1,0 +1,372 @@
+//! Small helpers that read text and numbers Windows gives us.
+//! No regex crate: each one is a short loop, so you can follow it line by line.
+
+use crate::model::PowerPlan;
+
+pub const HIGH_PERF_GUID: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+pub const ULTIMATE_GUID: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
+
+/// Finds the first GUID (8-4-4-4-12 hex digits) in a line, in lower case.
+pub fn find_guid(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    // A GUID is exactly 36 characters long.
+    if bytes.len() < 36 {
+        return None;
+    }
+    for start in 0..=bytes.len() - 36 {
+        let window = &bytes[start..start + 36];
+        let looks_right = window.iter().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => *b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        });
+        if looks_right {
+            // Safe: every byte is ASCII, so this is valid text.
+            return Some(String::from_utf8_lossy(window).to_lowercase());
+        }
+    }
+    None
+}
+
+/// Reads `powercfg /list`. Lines look like:
+/// `Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced) *`
+pub fn parse_power_list(output: &str) -> Vec<PowerPlan> {
+    let mut plans = Vec::new();
+    for line in output.lines() {
+        if let Some(guid) = find_guid(line) {
+            // The name is whatever sits between the first "(" and the next ")".
+            let name = match (line.find('('), line.find(')')) {
+                (Some(open), Some(close)) if close > open => line[open + 1..close].to_string(),
+                _ => String::new(),
+            };
+            plans.push(PowerPlan { guid, name });
+        }
+    }
+    plans
+}
+
+/// Reads `powercfg /getactivescheme`: one line with the active GUID.
+pub fn parse_active_scheme(output: &str) -> Option<String> {
+    output.lines().find_map(find_guid)
+}
+
+/// NVIDIA drivers show up in Windows as 32.0.15.6094, but NVIDIA calls that
+/// driver 560.94. The trick: take the last 5 digits of parts 3 and 4.
+pub fn nvidia_version(windows_version: &str) -> Option<String> {
+    let parts: Vec<&str> = windows_version.split('.').collect();
+    if parts.len() < 4 {
+        return None;
+    }
+    let digits = format!("{}{}", parts[2], parts[3]);
+    if digits.len() < 5 || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let last5 = &digits[digits.len() - 5..];
+    Some(format!("{}.{}", &last5[..3], &last5[3..]))
+}
+
+/// WMI dates look like `20240115000000.000000-000`. We only need the day.
+pub fn parse_cim_date(text: &str) -> Option<(i32, u32, u32)> {
+    if text.len() < 8 || !text[..8].chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let year: i32 = text[0..4].parse().ok()?;
+    let month: u32 = text[4..6].parse().ok()?;
+    let day: u32 = text[6..8].parse().ok()?;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || year < 1990 {
+        return None;
+    }
+    Some((year, month, day))
+}
+
+/// Days since 1970-01-01 for a calendar date. This is Howard Hinnant's
+/// well-known "days_from_civil" formula, so we need no date crate.
+pub fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year } as i64;
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400; // year of era, 0..=399
+    let m = month as i64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day as i64 - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy; // day of era
+    era * 146_097 + doe - 719_468
+}
+
+/// The other way round: days since 1970 back to (year, month, day).
+pub fn civil_from_days(days: i64) -> (i32, u32, u32) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let year = (yoe + era * 400 + if month <= 2 { 1 } else { 0 }) as i32;
+    (year, month, day)
+}
+
+/// Seconds since 1970 as `2026-11-24T10:05:00` (UTC), for the backup file.
+pub fn iso_utc(unix_seconds: u64) -> String {
+    let days = (unix_seconds / 86_400) as i64;
+    let rest = unix_seconds % 86_400;
+    let (y, m, d) = civil_from_days(days);
+    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+/// Same, but safe for a file name: `20261124-100500`.
+pub fn file_stamp(unix_seconds: u64) -> String {
+    iso_utc(unix_seconds).replace(['-', ':'], "").replace('T', "-")
+}
+
+/// Windows "FILETIME": 100-nanosecond steps since 1601-01-01.
+pub fn filetime_from_unix(unix_seconds: u64) -> u64 {
+    (unix_seconds + 11_644_473_600) * 10_000_000
+}
+
+// ---------------------------------------------------------------------------
+// Startup apps
+// ---------------------------------------------------------------------------
+
+/// Never offered: security, audio, graphics and touchpad software.
+/// (Same list as $ProtectedStartup in the script.)
+pub const PROTECTED_STARTUP: &[&str] = &[
+    "SecurityHealth",
+    "Defender",
+    "MsMpEng",
+    "Realtek",
+    "RtkAud",
+    "RTHDVCPL",
+    "Nahimic",
+    "Waves",
+    "MaxxAudio",
+    "igfx",
+    "Intel",
+    "NVIDIA",
+    "NvBackend",
+    "AMD",
+    "Radeon",
+    "Synaptics",
+    "SynTP",
+    "ETD",
+    "Elan",
+    "ctfmon",
+    "Avast",
+    "AVG",
+    "Norton",
+    "McAfee",
+    "Bitdefender",
+    "Kaspersky",
+    "ESET",
+    "Malwarebytes",
+    "Sophos",
+    "Webroot",
+    "Avira",
+];
+
+/// Usually fine to start yourself when you need them.
+pub const USUALLY_SAFE_STARTUP: &[&str] = &[
+    "Discord",
+    "Steam",
+    "Epic",
+    "Spotify",
+    "OneDrive",
+    "Teams",
+    "Skype",
+    "Adobe",
+    "CCleaner",
+    "EADesktop",
+    "Origin",
+    "Battle.net",
+    "Ubisoft",
+    "Opera",
+    "Chrome",
+    "Edge",
+    "Zoom",
+    "Slack",
+    "Dropbox",
+    "iCloud",
+    "GoogleDrive",
+    "Riot",
+    "Overwolf",
+    "Wallpaper",
+    "uTorrent",
+    "qBittorrent",
+    "Cortana",
+    "Medal",
+    "Outplayed",
+];
+
+/// Is `word` in `text`, ignoring case? With `word_start`, the match must not
+/// have a letter, digit or _ right before it (the `\b` in the script's
+/// regex), so "Intel" matches "Intel Driver" but not "Bintel".
+pub fn contains_word(text: &str, word: &str, word_start: bool) -> bool {
+    let text = text.to_lowercase();
+    let word = word.to_lowercase();
+    let mut from = 0;
+    while let Some(pos) = text[from..].find(&word) {
+        let at = from + pos;
+        let before = text[..at].chars().next_back();
+        let boundary_ok = !word_start || !before.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        if boundary_ok {
+            return true;
+        }
+        // Move on by one character (not one byte), so non-English names are fine.
+        from = at + text[at..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+pub fn is_protected_startup(name: &str, command: &str) -> bool {
+    let text = format!("{name} {command}");
+    PROTECTED_STARTUP.iter().any(|w| contains_word(&text, w, true))
+}
+
+pub fn is_usually_safe_startup(name: &str, command: &str) -> bool {
+    let text = format!("{name} {command}");
+    USUALLY_SAFE_STARTUP.iter().any(|w| contains_word(&text, w, false))
+}
+
+/// Task Manager's on/off switch: first byte even = on, odd = off.
+/// No value at all means the app was never switched, so it's on.
+pub fn startup_enabled(approved: Option<&[u8]>) -> bool {
+    match approved.and_then(|b| b.first()) {
+        Some(first) => first & 1 == 0,
+        None => true,
+    }
+}
+
+/// The bytes Task Manager writes to turn an app off:
+/// 03 00 00 00, then the time it was turned off (8 bytes).
+pub fn startup_disabled_bytes(filetime: u64) -> Vec<u8> {
+    let mut bytes = vec![3, 0, 0, 0];
+    bytes.extend_from_slice(&filetime.to_le_bytes());
+    bytes
+}
+
+// ---------------------------------------------------------------------------
+// Registry paths
+// ---------------------------------------------------------------------------
+
+/// The two parts of the registry we use. HKCU = your account only.
+/// HKLM = the whole PC (needs admin to change).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hive {
+    CurrentUser,
+    LocalMachine,
+}
+
+/// Splits the script's path style, `HKCU:\Software\X`, into (hive, `Software\X`).
+/// We keep the script's style in the backup file, so the script's -Undo and
+/// the app's Undo can read each other's backups.
+pub fn split_reg_path(path: &str) -> Option<(Hive, &str)> {
+    let (hive, rest) = path.split_once(":\\")?;
+    let hive = match hive.to_ascii_uppercase().as_str() {
+        "HKCU" => Hive::CurrentUser,
+        "HKLM" => Hive::LocalMachine,
+        _ => return None,
+    };
+    Some((hive, rest))
+}
+
+pub fn gb(bytes: u64) -> u64 {
+    // Round to the nearest whole GB, like [math]::Round in the script.
+    (bytes as f64 / 1_073_741_824.0).round() as u64
+}
+
+pub fn mb(bytes: u64) -> u64 {
+    (bytes as f64 / 1_048_576.0).round() as u64
+}
+
+/// 1840 -> "1,840", so big numbers are easy to read.
+pub fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_power_plans() {
+        let list = "Existing Power Schemes (* Active)\n-----------------------------------\n\
+            Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced) *\n\
+            Power Scheme GUID: 8C5E7FDA-E8BF-4A96-9A85-A6E23A8C635C  (High performance)\n";
+        let plans = parse_power_list(list);
+        assert_eq!(plans.len(), 2);
+        assert_eq!(plans[0].name, "Balanced");
+        assert_eq!(plans[1].guid, HIGH_PERF_GUID);
+        let active = parse_active_scheme("Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)");
+        assert_eq!(active.as_deref(), Some("381b4222-f694-41f0-9685-ff5bb260df2e"));
+        assert_eq!(find_guid("no guid here"), None);
+    }
+
+    #[test]
+    fn nvidia_versions() {
+        assert_eq!(nvidia_version("32.0.15.6094").as_deref(), Some("560.94"));
+        assert_eq!(nvidia_version("31.0.15.3623").as_deref(), Some("536.23"));
+        assert_eq!(nvidia_version("1.2"), None);
+    }
+
+    #[test]
+    fn dates() {
+        assert_eq!(parse_cim_date("20240115000000.000000-000"), Some((2024, 1, 15)));
+        assert_eq!(parse_cim_date("garbage"), None);
+        assert_eq!(days_from_civil(1970, 1, 1), 0);
+        assert_eq!(days_from_civil(2000, 3, 1), 11_017);
+        for d in [-1000, 0, 59, 11_017, 20_000, 21_000] {
+            let (y, m, dd) = civil_from_days(d);
+            assert_eq!(days_from_civil(y, m, dd), d);
+        }
+        assert_eq!(iso_utc(0), "1970-01-01T00:00:00");
+        assert_eq!(iso_utc(1_795_521_600), "2026-11-24T12:00:00");
+        assert_eq!(file_stamp(1_795_521_600), "20261124-120000");
+    }
+
+    #[test]
+    fn startup_lists() {
+        assert!(is_protected_startup("RtkAudUService", "C:\\Windows\\rtk.exe"));
+        assert!(is_protected_startup("SecurityHealth", "x"));
+        assert!(!is_protected_startup("Bintel", "C:\\apps\\bintel.exe"), "needs a word start");
+        assert!(is_usually_safe_startup("Discord", "Update.exe --processStart Discord.exe"));
+        assert!(is_usually_safe_startup(
+            "x",
+            "C:\\Program Files (x86)\\Battle.net\\Battle.net Launcher.exe"
+        ));
+        assert!(!is_usually_safe_startup("MyTool", "C:\\tools\\mytool.exe"));
+        assert!(contains_word("ünïcode Intel", "intel", true));
+    }
+
+    #[test]
+    fn startup_switch_bytes() {
+        assert!(startup_enabled(None));
+        assert!(startup_enabled(Some(&[2, 0, 0, 0])));
+        assert!(!startup_enabled(Some(&[3, 0, 0, 0])));
+        let bytes = startup_disabled_bytes(0x0102_0304_0506_0708);
+        assert_eq!(bytes, vec![3, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1]);
+        assert!(!startup_enabled(Some(&bytes)));
+        assert_eq!(filetime_from_unix(0), 116_444_736_000_000_000);
+    }
+
+    #[test]
+    fn registry_paths() {
+        assert_eq!(split_reg_path("HKCU:\\Software\\X"), Some((Hive::CurrentUser, "Software\\X")));
+        assert_eq!(split_reg_path("hklm:\\SYSTEM"), Some((Hive::LocalMachine, "SYSTEM")));
+        assert_eq!(split_reg_path("HKCR:\\x"), None);
+        assert_eq!(split_reg_path("Software\\X"), None);
+    }
+
+    #[test]
+    fn numbers() {
+        assert_eq!(thousands(1840), "1,840");
+        assert_eq!(thousands(12), "12");
+        assert_eq!(thousands(1_234_567), "1,234,567");
+        assert_eq!(gb(17_179_869_184), 16);
+    }
+}
