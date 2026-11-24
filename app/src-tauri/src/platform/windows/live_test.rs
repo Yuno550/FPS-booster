@@ -344,7 +344,16 @@ fn live_calm_background_apps_and_put_them_back() {
     assert!(!calm::is_on(), "nothing calmed before the test");
     let speed = sys::PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
     let (child, pid) = ping(60);
-    let before = calm::values(pid).expect("read ping's values");
+    let started = calm::values(pid).expect("read ping's values");
+    println!("as started: {started:?}");
+    // Not normal priority to start with: left alone, nothing saved.
+    if started.0 != sys::NORMAL_PRIORITY_CLASS {
+        assert_eq!(calm::start_with(is_ping, None).unwrap().count, 0);
+        assert!(!calm::is_on());
+        assert_eq!(calm::values(pid), Some(started));
+    }
+    assert!(calm::make_normal(pid));
+    let before = calm::values(pid).unwrap();
     println!("before: {before:?}");
     assert_eq!(before.0, sys::NORMAL_PRIORITY_CLASS);
 
@@ -406,6 +415,7 @@ fn live_calm_background_apps_and_put_them_back() {
     // Through Game mode, with the power plan left alone.
     let plan_before = active_guid();
     let (_child, pid) = ping(30);
+    assert!(calm::make_normal(pid));
     let on = super::game_mode(true, false, true, None).expect("game mode on");
     println!("game mode: {on:?}");
     assert_eq!(active_guid(), plan_before, "power plan switching was off");

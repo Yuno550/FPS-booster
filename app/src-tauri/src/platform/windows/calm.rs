@@ -71,14 +71,19 @@ pub(super) fn start_with(pick: impl Fn(&str) -> bool, game: Option<&str>) -> Res
         match Handle::same(p).map(|h| (h.calm(p), h)) {
             Some((true, _)) => done.push(p),
             Some((false, h)) => {
-                // Didn't take: put back what did, and forget it.
-                h.put_back(p);
-                state.processes.retain(|x| x.pid != p.pid);
+                // Didn't take: put back what did, and forget it once it's back.
+                if h.put_back(p) {
+                    state.processes.retain(|x| x.pid != p.pid);
+                }
             }
             None => state.processes.retain(|x| x.pid != p.pid),
         }
     }
-    files::save_calm(&state)?;
+    if state.processes.is_empty() {
+        files::clear_calm()?;
+    } else {
+        files::save_calm(&state)?;
+    }
 
     // RAM: only once, only when it's tight (see core/src/calm.rs).
     let mut freed = 0;
@@ -97,7 +102,7 @@ pub(super) fn start_with(pick: impl Fn(&str) -> bool, game: Option<&str>) -> Res
     Ok(Calmed { count: done.len(), freed })
 }
 
-/// Puts every calmed program back. Ok(()) once nothing is left to put back;
+/// Puts every calmed program back and says how many. Ok once nothing is left;
 /// what couldn't go back stays in calm.json for the next try.
 pub fn stop() -> Result<usize, String> {
     let state = files::load_calm()?;
@@ -142,6 +147,13 @@ pub(super) fn values(pid: u32) -> Option<(u32, u32, Option<(u32, u32)>)> {
 #[cfg(test)]
 pub(super) fn set_priority(pid: u32, class: u32) -> bool {
     Handle::open(pid).is_some_and(|h| h.set_priority(class))
+}
+
+/// For the live test: test machines start programs below normal, the way a
+/// browser on a gaming PC never does, so the test makes it normal first.
+#[cfg(test)]
+pub(super) fn make_normal(pid: u32) -> bool {
+    Handle::open(pid).is_some_and(|h| h.set_priority(sys::NORMAL_PRIORITY_CLASS) && h.set_memory_priority(5))
 }
 
 /// For the live test: the one-time memory trim on one program.
