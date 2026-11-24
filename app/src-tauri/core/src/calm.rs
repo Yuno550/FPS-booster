@@ -47,6 +47,24 @@ pub fn is_calm_app(name: &str) -> bool {
     CALM_APPS.iter().any(|a| a.eq_ignore_ascii_case(name))
 }
 
+/// The browsers on the list. They're only calmed when a game profile turned
+/// Game mode on, because then FrameForge knows the game isn't in a browser.
+/// From the Home switch, someone may be about to play a browser game.
+pub const BROWSERS: &[&str] = &["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"];
+
+pub fn is_browser(name: &str) -> bool {
+    BROWSERS.iter().any(|a| a.eq_ignore_ascii_case(name))
+}
+
+/// Whether to calm a program, by file name. `game` is the game profile's
+/// program when a profile turned Game mode on, and None from the Home switch.
+pub fn should_calm(name: &str, game: Option<&str>) -> bool {
+    match game {
+        Some(g) => is_calm_app(name) && !name.eq_ignore_ascii_case(g),
+        None => is_calm_app(name) && !is_browser(name),
+    }
+}
+
 /// One calmed program and its values from before, so they can be put back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
@@ -127,6 +145,16 @@ mod tests {
             assert!(!is_calm_app(never), "{never}");
         }
         assert!(CALM_APPS.iter().all(|a| *a == a.to_lowercase()));
+    }
+
+    #[test]
+    fn browsers_only_with_a_game_profile() {
+        assert!(BROWSERS.iter().all(|b| is_calm_app(b)));
+        assert!(!should_calm("chrome.exe", None));
+        assert!(should_calm("onedrive.exe", None));
+        assert!(should_calm("Chrome.exe", Some("cs2.exe")));
+        assert!(!should_calm("chrome.exe", Some("Chrome.exe")), "a browser game's own browser");
+        assert!(!should_calm("discord.exe", Some("cs2.exe")));
     }
 
     #[test]

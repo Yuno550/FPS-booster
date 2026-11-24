@@ -363,7 +363,17 @@ export const actions: Record<string, (arg: string) => void> = {
             };
           }
         });
-        if (!r.nothingToUndo) await realScan('Undo', 0);
+        if (!r.nothingToUndo) {
+          // Undo can turn Game mode's parts off too: show what the PC says now.
+          const on = await backend.gameModeIsOn().catch(() => getState().gameMode);
+          update((s) => {
+            if (s.gameMode !== on) {
+              s.gameMode = on;
+              s.gameModeNote = '';
+            }
+          });
+          await realScan('Undo', 0);
+        }
       })
       .catch((e) => update((s) => {
         s.busy = null;
