@@ -1,0 +1,125 @@
+// Presses the real app's buttons (scan, apply fixes, Undo, Game mode, Copy my
+// report) against a pretend Windows side and checks what happens.
+import assert from 'node:assert/strict';
+
+const store = new Map();
+globalThis.localStorage = {
+  getItem: (k) => (store.has(k) ? store.get(k) : null),
+  setItem: (k, v) => store.set(k, String(v)),
+  removeItem: (k) => store.delete(k),
+};
+globalThis.window = { setInterval() { return 1; }, clearInterval() {} };
+
+const dist = process.argv[2];
+const { initialState } = await import(`${dist}/js/mock.js`);
+const sample = initialState();
+
+const win = { calls: [], score: 60, failRestore: false, fixed: false, gameMode: false };
+const report = () => ({
+  checks: sample.scan.found,
+  score: win.score,
+  fixes: sample.fixes.map((f) => ({ ...f })),
+  pc: { ...sample.pc, name: 'MYPC' },
+  isAdmin: true,
+  presets: structuredClone(sample.presets),
+  device: 'desktop',
+  builtInGraphics: false,
+  looksLowEnd: false,
+});
+globalThis.__TAURI__ = {
+  core: {
+    invoke: async (cmd, args = {}) => {
+      if (cmd === 'app_mode') return 'windows';
+      win.calls.push(cmd === 'apply_fixes' ? `apply ${args.ids.join(',')}` : cmd);
+      await new Promise((r) => setTimeout(r, 5));
+      switch (cmd) {
+        case 'run_scan': return report();
+        case 'make_restore_point':
+          if (win.failRestore) throw "This version of Windows can't make restore points.";
+          return 'Made a Windows restore point first.';
+        case 'apply_fixes': win.score = 80; return { applied: ['Power plan', 'Game Mode'], problems: [], notes: ['Restart or sign out so every change kicks in.'] };
+        case 'undo_all':
+          if (win.score === 60) return { restored: 0, left: [], nothingToUndo: true };
+          win.score = 60; return { restored: 15, left: [], nothingToUndo: false };
+        case 'set_game_mode': win.gameMode = args.on; return { on: args.on, note: args.on ? 'Using High performance while you play.' : 'Back to Balanced.' };
+        default: throw new Error(`unexpected ${cmd}`);
+      }
+    },
+  },
+};
+
+const { connect } = await import(`${dist}/js/backend.js`);
+const { getState, update } = await import(`${dist}/js/store.js`);
+const { actions } = await import(`${dist}/js/actions.js`);
+const settle = () => new Promise((r) => setTimeout(r, 80));
+const calls = () => win.calls.splice(0);
+
+assert.equal(await connect(), true);
+update((s) => { s.real = true; s.welcome = false; s.busy = null; });
+
+// 1. Scan reads the pretend PC.
+actions.startScan('');
+await settle();
+assert.deepEqual(calls(), ['run_scan']);
+assert.equal(getState().scan.phase, 'done');
+assert.equal(getState().lastScan.score, 60);
+assert.equal(getState().pc.name, 'MYPC');
+
+// 2. Restore point on, and it fails: nothing is applied.
+const picked = getState().fixes.filter((f) => f.selected && !f.infoOnly).map((f) => f.id);
+assert.ok(picked.length > 0, 'some fixes are picked by default');
+update((s) => { s.settings.restorePoint = true; });
+win.failRestore = true;
+actions.applyFixes('');
+await settle();
+assert.deepEqual(calls(), ['make_restore_point'], 'no fixes after a failed restore point');
+assert.equal(getState().notice.tone, 'bad');
+assert.ok(getState().notice.lines[0].startsWith('No fixes were applied.'), getState().notice.lines[0]);
+assert.equal(getState().busy, null);
+
+// 3. Restore point works: fixes, then a fresh check with the new score.
+win.failRestore = false;
+actions.applyFixes('');
+actions.applyFixes(''); // a double click
+await settle();
+assert.deepEqual(calls(), ['make_restore_point', `apply ${picked.join(',')}`, 'run_scan'], 'one apply, then a check');
+assert.equal(getState().notice.tone, 'good');
+assert.equal(getState().notice.lines[0], 'Your score went from 60 to 80.');
+assert.ok(getState().notice.lines.includes('Made a Windows restore point first.'));
+assert.equal(getState().lastScan.score, 80);
+
+// 4. Undo all puts it back and checks again.
+actions.undoAll('');
+await settle();
+assert.deepEqual(calls(), ['undo_all', 'run_scan']);
+assert.equal(getState().notice.title, 'Everything is back how it was');
+assert.equal(getState().lastScan.score, 60);
+actions.undoAll('');
+await settle();
+assert.deepEqual(calls(), ['undo_all'], 'nothing to undo: no extra check');
+assert.equal(getState().notice.title, 'Nothing to undo');
+
+// 5. Game mode on and off.
+actions.toggleGameMode('');
+await settle();
+assert.equal(getState().gameMode, true);
+actions.toggleGameMode('');
+await settle();
+assert.equal(getState().gameMode, false);
+assert.deepEqual(calls(), ['set_game_mode', 'set_game_mode']);
+
+// 6. Copy my report, with and without a clipboard.
+let copied = '';
+Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async (t) => { copied = t; } } }, configurable: true });
+actions.copyReport('');
+await settle();
+assert.equal(getState().notice.title, 'Report copied');
+assert.ok(copied.startsWith('FrameForge 0.1.0\n'), copied.split('\n')[0]);
+assert.ok(!copied.includes('MYPC'), 'PC name hidden');
+assert.ok(copied.includes('Score: 60/100'));
+Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
+actions.copyReport('');
+await settle();
+assert.equal(getState().reportText, copied, 'shown in a box to copy by hand');
+
+console.log('button simulation passes (scan, fixes, restore point, Undo, Game mode, report)');

@@ -38,6 +38,9 @@ jobs:
       - name: Build the screens
         run: npm run build
 
+      - name: Screen tests (buttons, game profiles, report)
+        run: npm test
+
       - name: Rules tests (frameforge-core)
         run: cargo test --manifest-path src-tauri/core/Cargo.toml
 

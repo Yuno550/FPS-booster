@@ -31,12 +31,19 @@ Run these before you open a pull request. GitHub runs them too, on Windows, for 
 ```powershell
 cd app
 npm run build                                          # TypeScript
+npm test                                               # screens, buttons, game profiles, report
 cargo test --manifest-path src-tauri/core/Cargo.toml   # rules, score, presets, backup
 cargo test --manifest-path src-tauri/Cargo.toml        # Windows code against fake drivers
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
 ```
 
-The tests never change the PC they run on.
+These tests never change the PC they run on.
+
+GitHub's Windows build also runs live tests that do: they scan the machine, apply every safe fix, check each change landed, run Undo all and check everything is back, then install, start and uninstall the app. They're skipped by a normal `cargo test`. Only run them yourself on a spare or virtual PC:
+
+```powershell
+cargo test --manifest-path src-tauri/Cargo.toml live_ -- --ignored --test-threads=1 --nocapture
+```
 
 ## Where things go
 

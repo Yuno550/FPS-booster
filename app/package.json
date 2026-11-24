@@ -9,7 +9,8 @@
     "build": "node scripts/community.mjs && tsc -p . && node scripts/copy-static.mjs",
     "preview": "npm run build && node scripts/serve.mjs",
     "typecheck": "node scripts/community.mjs && tsc -p . --noEmit",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "node tests/run.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
