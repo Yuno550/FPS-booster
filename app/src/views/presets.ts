@@ -8,7 +8,7 @@ import { toggle } from '../components/controls.js';
 import { communityGuides } from '../communityGuides.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
-import type { AppState, GameProfile, PlanItem, PresetCard, PresetsInfo } from '../types.js';
+import type { AppState, GameProfile, PanelRow, PlanItem, PresetCard, PresetsInfo } from '../types.js';
 
 /** The card that's open: the one you clicked, else the one that's on, else our pick. */
 export function shownPreset(p: PresetsInfo, open: string): PresetCard | undefined {
@@ -156,6 +156,8 @@ export function renderPresets(s: AppState): SafeHtml {
         <ul class="list">${shown.auto.map(itemRow)}</ul>
       </section>` : ''}
 
+    ${driverGroup(s, p)}
+
     ${shown.inGame.length > 0 ? html`
       <section class="group" aria-labelledby="game-title">
         <h2 class="group-title" id="game-title">Set these in each game</h2>
@@ -240,5 +242,59 @@ function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
         <button class="btn" data-action="addProfile" data-key="profile-add">Add profile</button>
       </div>
       ${s.real ? '' : html`<p class="group-note">In this preview no games are watched.</p>`}
+    </section>`;
+}
+
+/** One driver setting: what it does, the value now and the choices. */
+function driverRow(s: AppState, r: PanelRow): SafeHtml {
+  const busy = s.busy !== null || s.scan.phase === 'running';
+  const working = s.driver.busyKey === r.key;
+  return html`
+    <li class="row row-top drv-row" data-key="drv-row-${r.key}">
+      <div class="row-text">
+        <p class="row-title">${r.label}${r.changed ? html` <span class="tag tag-on">Changed</span>` : ''}</p>
+        <p class="row-sub">${r.why}</p>
+        ${r.supported ? html`
+          <div class="pills drv-choices" role="group" aria-label="${r.label}">
+            ${r.choices.map((c) => {
+              const on = r.now === c.id;
+              return html`
+                <button class="pill ${on ? 'is-active' : ''}" aria-pressed="${String(on)}" data-action="setDriver" data-arg="${r.key}:${c.id}"
+                  data-key="drv-${r.key}-${c.id}" ${busy && !on ? html`aria-disabled="true"` : ''}>
+                  ${c.label}${c.id === r.suggested ? html`<span class="pill-mark">Suggested</span>` : ''}
+                </button>`;
+            })}
+          </div>` : ''}
+        <p class="row-meta">${working ? 'Changing it…' : `Now: ${r.nowText}`} · Source: ${r.source}</p>
+      </div>
+      ${r.changed ? html`<button class="link" data-action="putBackDriver" data-arg="${r.key}" data-key="drv-back-${r.key}"
+        aria-label="Put ${r.label} back how it was" ${busy ? html`aria-disabled="true"` : ''}>Put back</button>` : ''}
+    </li>`;
+}
+
+/** The NVIDIA Control Panel or AMD Software settings, one by one. */
+function driverGroup(s: AppState, p: PresetsInfo): SafeHtml {
+  if (s.real && !p.canApply) return html``;
+  const d = s.driver;
+  const panel = d.panel;
+  const title = html`<h2 class="group-title" id="drv-title">${panel?.app ? `${panel.app}, one by one` : 'Driver settings, one by one'}</h2>`;
+  if (!panel || panel.rows.length === 0) {
+    const text = d.phase === 'running' ? 'Reading your driver settings…'
+      : d.error ? `FrameForge couldn't read them: ${d.error}`
+      : panel?.problem ?? '';
+    if (!text) return html``;
+    return html`<section class="group" aria-labelledby="drv-title">${title}<p class="group-note">${text}</p></section>`;
+  }
+  const matched = panel.rows.filter((r) => r.supported && r.now === r.suggested).length;
+  const shown = panel.rows.filter((r) => r.supported).length;
+  return html`
+    <section class="group" aria-labelledby="drv-title">
+      ${title}
+      <p class="group-note">The settings that matter most for fps, as your driver has them now. Pick a choice to change one. The old value is saved first, and Put back or Undo restores it.
+        ${panel.problem || shown === 0 ? '' : matched === shown ? 'Every one already matches what FrameForge suggests.' : `${matched} of ${shown} match what FrameForge suggests.`}</p>
+      ${panel.problem ? html`<div class="callout" role="note">${icon('info')}<p>${panel.problem}</p></div>` : ''}
+      ${d.error ? html`<div class="callout" role="note">${icon('info')}<p>FrameForge couldn't read them again: ${d.error}</p></div>` : ''}
+      ${s.real ? '' : html`<p class="group-note">Preview only. Picking a choice changes nothing on this computer.</p>`}
+      <ul class="list">${panel.rows.map((r) => driverRow(s, r))}</ul>
     </section>`;
 }

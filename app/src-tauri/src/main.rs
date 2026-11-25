@@ -86,6 +86,24 @@ async fn undo_preset() -> Result<UndoReport, String> {
     in_background(platform::undo_preset).await
 }
 
+/// The driver panel: NVIDIA Control Panel or AMD Software settings, as they are now.
+#[tauri::command]
+async fn driver_panel(laptop: bool, low_end: bool) -> Result<frameforge_core::driver_panel::DriverPanel, String> {
+    in_background(move || platform::driver_panel(laptop, low_end)).await
+}
+
+/// Changes one driver panel setting. The old value is saved first.
+#[tauri::command]
+async fn driver_set(key: String, choice: String, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
+    in_background(move || platform::driver_set(&key, &choice, laptop, low_end)).await
+}
+
+/// Puts one driver panel setting back to how it was before FrameForge.
+#[tauri::command]
+async fn driver_put_back(key: String, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
+    in_background(move || platform::driver_put_back(&key, laptop, low_end)).await
+}
+
 /// CPU and memory right now. Quick, so no background thread needed.
 #[tauri::command]
 fn live_stats() -> LiveStats {
@@ -142,6 +160,9 @@ fn main() {
             usb_ports,
             apply_preset,
             undo_preset,
+            driver_panel,
+            driver_set,
+            driver_put_back,
             running_games,
             use_graphics_card,
             presentmon_status,

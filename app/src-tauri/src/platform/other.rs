@@ -56,6 +56,18 @@ pub fn undo_preset() -> Result<UndoReport, String> {
     Err(ONLY_WINDOWS.into())
 }
 
+pub fn driver_panel(_laptop: bool, _low_end: bool) -> Result<frameforge_core::driver_panel::DriverPanel, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn driver_set(_key: &str, _choice: &str, _laptop: bool, _low_end: bool) -> Result<ApplyReport, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn driver_put_back(_key: &str, _laptop: bool, _low_end: bool) -> Result<ApplyReport, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
 pub fn running_games(_exes: &[String]) -> Vec<String> {
     Vec::new()
 }

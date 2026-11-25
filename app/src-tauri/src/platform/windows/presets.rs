@@ -36,18 +36,18 @@ pub fn driver_found(gpu_name: &str) -> bool {
 
 /// NVAPI plus the DLL it lives in. Rust drops struct fields top to bottom,
 /// so the session closes before the DLL is unloaded.
-struct Nvidia {
-    drs: Drs,
+pub(super) struct Nvidia {
+    pub(super) drs: Drs,
     _lib: Library,
 }
 
 /// ADLX plus its DLL, closed in the same safe order.
-struct Amd {
-    adlx: Adlx,
+pub(super) struct Amd {
+    pub(super) adlx: Adlx,
     _lib: Library,
 }
 
-fn open_nvidia() -> Result<Nvidia, String> {
+pub(super) fn open_nvidia() -> Result<Nvidia, String> {
     let lib = Library::system32(NVAPI_DLL).ok_or("FrameForge couldn't find the NVIDIA driver")?;
     let f = lib.function("nvapi_QueryInterface").ok_or("this NVIDIA driver is too old")?;
     // Safety: nvapi_QueryInterface is documented as `void* __cdecl (unsigned int)`.
@@ -56,7 +56,7 @@ fn open_nvidia() -> Result<Nvidia, String> {
     Ok(Nvidia { drs, _lib: lib })
 }
 
-fn open_amd() -> Result<Amd, String> {
+pub(super) fn open_amd() -> Result<Amd, String> {
     let lib = Library::system32(ADLX_DLL).ok_or("FrameForge couldn't find AMD Software")?;
     let init = lib.function("ADLXInitialize").ok_or("this AMD driver is too old")?;
     let term = lib.function("ADLXTerminate").ok_or("this AMD driver is too old")?;
@@ -71,7 +71,7 @@ fn open_amd() -> Result<Amd, String> {
     Ok(Amd { adlx, _lib: lib })
 }
 
-fn feature(s: AmdSetting) -> Feature {
+pub(super) fn feature(s: AmdSetting) -> Feature {
     match s {
         AmdSetting::AntiLag => Feature::AntiLag,
         AmdSetting::Chill => Feature::Chill,
@@ -79,6 +79,7 @@ fn feature(s: AmdSetting) -> Feature {
         AmdSetting::VSync => Feature::VSync,
         AmdSetting::FrameCap => Feature::FrameCap,
         AmdSetting::Sharpening => Feature::Sharpening,
+        AmdSetting::EnhancedSync => Feature::EnhancedSync,
     }
 }
 
@@ -207,7 +208,7 @@ fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -
 /// True when AMD Software now shows the setting the way it was written.
 /// Only on/off is compared, plus the mode for VSync: AMD may round a frame
 /// cap or sharpness to what the card allows, and that still counts.
-fn amd_took(now: Option<State>, setting: AmdSetting, on: bool, value: Option<i32>) -> bool {
+pub(super) fn amd_took(now: Option<State>, setting: AmdSetting, on: bool, value: Option<i32>) -> bool {
     match now {
         Some(now) => now.on == on && (setting != AmdSetting::VSync || value.is_none() || now.value == value),
         None => false,

@@ -85,6 +85,49 @@ s.real = false;
   home = renderHome(h).value;
   assert.ok(home.includes('data-live="temp"') && home.includes('CPU heat') && home.includes('from HWiNFO'), 'CPU heat says where it came from');
 }
+// Driver panel: each setting with its value now, choices, the suggestion,
+// Put back on changed rows, escaping, and nothing for a card it can't set.
+{
+  const { sampleDriverPanel } = await import(`${dist}/js/sampleDriver.js`);
+  const d = initialState();
+  let o = renderPresets(d).value;
+  assert.ok(o.includes('NVIDIA Control Panel, one by one') && o.includes('Power management mode') && o.includes('Shader Cache Size'), 'the NVIDIA panel shows');
+  assert.ok(o.includes('Now: Normal (driver default)') && o.includes('141 fps') && o.includes('Suggested'), 'value now, the cap and the suggestion');
+  assert.ok(o.includes('data-arg="nv-power:max"') && !o.includes('putBackDriver'), 'choices, and no Put back before a change');
+  assert.ok(o.includes('Preview only. Picking a choice'), 'the preview says nothing changes');
+  d.driver.panel.rows[0].changed = true;
+  d.driver.panel.rows[0].why = '<img src=x onerror=alert(1)>';
+  o = renderPresets(d).value;
+  assert.ok(o.includes('data-action="putBackDriver" data-arg="nv-power"') && o.includes('Changed'), 'a changed row can be put back');
+  assert.ok(!o.includes('<img src=x'), 'driver text is escaped');
+  d.driver.panel = sampleDriverPanel('amd', 165);
+  o = renderPresets(d).value;
+  assert.ok(o.includes('AMD Software, one by one') && o.includes('Radeon Enhanced Sync') && o.includes('162 fps'), 'the AMD panel shows');
+  d.driver.panel.rows[2].supported = false;
+  o = renderPresets(d).value;
+  assert.ok(!o.includes('data-arg="amd-boost:on"'), 'no choices for a setting the card lacks');
+  d.real = true;
+  d.presets.canApply = false;
+  assert.ok(!renderPresets(d).value.includes('one by one'), 'no panel on a card FrameForge cannot set');
+  d.presets.canApply = true;
+  d.driver = { phase: 'running', panel: null, error: '', busyKey: '' };
+  assert.ok(renderPresets(d).value.includes('Reading your driver settings'), 'reading shows');
+  d.driver = { phase: 'done', panel: null, error: 'NVAPI_ERROR', busyKey: '' };
+  assert.ok(renderPresets(d).value.includes('read them: NVAPI_ERROR'), 'a failed read says so');
+  {
+    const failed = sampleDriverPanel('nvidia', 144);
+    failed.problem = "FrameForge couldn't read NVIDIA Control Panel: NVAPI_ERROR.";
+    for (const r of failed.rows) { r.now = undefined; r.nowText = "Couldn't read it"; }
+    d.driver = { phase: 'done', panel: failed, error: '', busyKey: '' };
+    const f = renderPresets(d).value;
+    assert.ok(!f.includes('match what FrameForge suggests'), 'no match count when nothing could be read');
+    assert.ok(f.includes('NVAPI_ERROR'), 'the read problem shows');
+  }
+  const intel = sampleDriverPanel('intel', 60);
+  assert.equal(intel.rows.length, 0);
+  assert.ok(intel.problem.includes('NVIDIA and AMD'));
+}
+
 // USB ports: badges, what changed after Refresh, empty PC, escaping.
 {
   const u = initialState();

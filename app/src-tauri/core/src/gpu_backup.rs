@@ -133,19 +133,29 @@ impl GpuBackup {
     /// The refresh rate is never "stale": the top rate is right for every preset.
     pub fn stale(&self, next: &[Change]) -> Vec<Restore> {
         let mut steps = Vec::new();
-        for s in &self.nvidia {
+        for s in self.nvidia.iter().filter(|s| nv::preset_managed(s.id)) {
             let kept = next.iter().any(|c| matches!(c, Change::Nvidia { id, .. } if *id == s.id));
             if !kept {
                 steps.push(Restore::Nvidia(s.clone()));
             }
         }
-        for s in &self.amd {
+        for s in self.amd.iter().filter(|s| s.setting.preset_managed()) {
             let kept = next.iter().any(|c| matches!(c, Change::Amd { setting, .. } if *setting == s.setting));
             if !kept {
                 steps.push(Restore::Amd(s.clone()));
             }
         }
         steps
+    }
+
+    /// The saved originals for one panel setting: one for NVIDIA, one per
+    /// GPU for AMD. Empty when FrameForge never changed it.
+    pub fn saved_for(&self, change: &Change) -> Vec<Restore> {
+        match change {
+            Change::Nvidia { id, .. } => self.nvidia.iter().filter(|s| s.id == *id).cloned().map(Restore::Nvidia).collect(),
+            Change::Amd { setting, .. } => self.amd.iter().filter(|s| s.setting == *setting).cloned().map(Restore::Amd).collect(),
+            Change::Refresh { device, .. } => self.display.iter().filter(|d| d.device == *device).cloned().map(Restore::Display).collect(),
+        }
     }
 
     /// Drops one entry after it was put back.
@@ -216,5 +226,20 @@ mod tests {
         assert!(!b.is_empty(), "the screen entry is still there");
         b.forget(&Restore::Display(b.display[0].clone()));
         assert!(b.is_empty());
+    }
+
+    #[test]
+    fn panel_only_settings_survive_a_preset_switch() {
+        let gpu = detect("NVIDIA GeForce RTX 3070");
+        let mut b = GpuBackup::new();
+        b.record_nvidia(nv::SHADER_CACHE_SIZE, false, 0);
+        b.record_nvidia(nv::POWER_MODE, false, 0);
+        b.record_amd("1", AmdSetting::EnhancedSync, false, None);
+        let stale = b.stale(&plan(Preset::Quality, &gpu, None).changes);
+        assert_eq!(stale, vec![Restore::Nvidia(b.nvidia[1].clone())], "only the preset's power setting goes back");
+        let saved = b.saved_for(&Change::Nvidia { id: nv::SHADER_CACHE_SIZE, value: 1 });
+        assert_eq!(saved.len(), 1);
+        assert!(b.saved_for(&Change::Nvidia { id: nv::VSYNC, value: 1 }).is_empty());
+        assert_eq!(b.saved_for(&Change::Amd { setting: AmdSetting::EnhancedSync, on: true, value: None }).len(), 1);
     }
 }

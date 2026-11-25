@@ -8,6 +8,7 @@
 //! - `device` : desktop, laptop or gaming laptop, and built-in graphics.
 //! - `gpu`    : NVIDIA / AMD presets (Max FPS, Balanced, Best Quality).
 //! - `gpu_backup` : old driver values, so a preset can be undone.
+//! - `driver_panel` : NVIDIA Control Panel and AMD Software settings, one at a time.
 //! - `temp`   : the careful temp folder cleanup.
 //! - `profiles` : game profiles (which game is running).
 //! - `fps`    : reads Intel PresentMon's CSV for the real fps test.
@@ -23,6 +24,7 @@ pub mod backup;
 pub mod calm;
 pub mod cpu_heat;
 pub mod device;
+pub mod driver_panel;
 pub mod fps;
 pub mod gpu;
 pub mod gpu_backup;

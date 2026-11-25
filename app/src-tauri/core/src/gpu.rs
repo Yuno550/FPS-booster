@@ -285,7 +285,25 @@ pub mod nv {
 
     /// Preferred refresh rate. 1 = highest available.
     pub const REFRESH: u32 = 0x0064_B541;
+    pub const REFRESH_APP: u32 = 0;
     pub const REFRESH_HIGHEST: u32 = 1;
+
+    /// Shader Cache Size (PS_SHADERDISKCACHE_MAX_SIZE). Only the driver panel
+    /// changes it, never a preset.
+    pub const SHADER_CACHE_SIZE: u32 = 0x00AC_8497;
+    pub const SHADER_CACHE_UNLIMITED: u32 = 0xFFFF_FFFF;
+
+    /// Threaded optimization (OGL_THREAD_CONTROL). 0 = Auto. Panel only.
+    pub const THREADED: u32 = 0x20C1_221E;
+    pub const THREADED_AUTO: u32 = 0;
+    pub const THREADED_ON: u32 = 1;
+    pub const THREADED_OFF: u32 = 2;
+
+    /// True for the settings a preset can change. Switching presets puts the
+    /// old preset's leftovers back, but never touches the panel-only ones.
+    pub fn preset_managed(id: u32) -> bool {
+        matches!(id, POWER_MODE | LOW_LATENCY | TEXTURE_QUALITY | VSYNC | FRAME_CAP | REFRESH)
+    }
 
     /// Plain name for the UI and the Undo list.
     pub fn name(id: u32) -> &'static str {
@@ -296,6 +314,8 @@ pub mod nv {
             VSYNC => "Vertical sync",
             FRAME_CAP => "Max Frame Rate",
             REFRESH => "Preferred refresh rate",
+            SHADER_CACHE_SIZE => "Shader Cache Size",
+            THREADED => "Threaded optimization",
             _ => "NVIDIA setting",
         }
     }
@@ -314,9 +334,16 @@ pub enum AmdSetting {
     /// "Frame Rate Target Control".
     FrameCap,
     Sharpening,
+    /// Only the driver panel changes it, never a preset.
+    EnhancedSync,
 }
 
 impl AmdSetting {
+    /// True for the settings a preset can change (see `nv::preset_managed`).
+    pub fn preset_managed(self) -> bool {
+        self != AmdSetting::EnhancedSync
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             AmdSetting::AntiLag => "Radeon Anti-Lag",
@@ -325,6 +352,7 @@ impl AmdSetting {
             AmdSetting::VSync => "Wait for Vertical Refresh",
             AmdSetting::FrameCap => "Frame Rate Target Control",
             AmdSetting::Sharpening => "Radeon Image Sharpening",
+            AmdSetting::EnhancedSync => "Radeon Enhanced Sync",
         }
     }
 }
@@ -334,6 +362,7 @@ pub mod amd_vsync {
     pub const ALWAYS_OFF: i32 = 0;
     pub const OFF_UNLESS_APP: i32 = 1;
     pub const ON_UNLESS_APP: i32 = 2;
+    pub const ALWAYS_ON: i32 = 3;
 }
 
 /// One change FrameForge makes. The Windows side turns each into a driver call.

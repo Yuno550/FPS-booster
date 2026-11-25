@@ -14,7 +14,7 @@ Six screens, so there's never much to hunt for. The first time the app opens, a 
 | --- | --- |
 | Home | Your score with one plain sentence about it, a **See fixes** button, Game mode switch, live CPU and memory, the problems found (passed checks hidden until you ask) |
 | Fixes | Three groups: **Recommended** (safe, picked for you), **Optional** (read first), **Do it yourself** (BIOS, drivers and laptop settings, explained but never applied by the app) |
-| GPU presets | Max FPS, Balanced and Best Quality for NVIDIA and AMD, in-game settings (with extra advice for built-in graphics), **Game profiles**, and community **Game guides** |
+| GPU presets | Max FPS, Balanced and Best Quality for NVIDIA and AMD, the **driver panel** (each NVIDIA Control Panel or AMD Software setting, one by one), in-game settings (with extra advice for built-in graphics), **Game profiles**, and community **Game guides** |
 | USB ports | Every mouse and keyboard, where it's plugged in, and a badge: **Right port**, **Good** or **Move it**, with a **Refresh** button |
 | Results | The real fps test (Intel PresentMon), your past tests, and your score over time |
 | Settings | Switches, **Undo all changes**, restore point, this PC's specs and **Copy my report** |
@@ -98,6 +98,7 @@ The screens stay in TypeScript and HTML. Tauri draws them with the WebView that'
 | `live_stats` | CPU and memory use right now. |
 | `make_restore_point` | Makes a Windows restore point before fixes, when that setting is on. Needs administrator. |
 | `apply_preset`, `undo_preset` | GPU presets, with the old driver settings saved first. |
+| `driver_panel`, `driver_set`, `driver_put_back` | The driver panel: reads each setting, changes one (old value saved first, then read back), puts one back. |
 | `running_games` | Which of your game profile programs are running (for game profiles). |
 | `presentmon_status`, `open_tools_folder`, `fps_test` | The real fps test with Intel PresentMon. |
 
@@ -128,6 +129,15 @@ The USB ports screen lists each mouse, keyboard and wireless receiver and says w
 - **Move it:** it goes through a hub (a monitor's ports, a desk hub, a keyboard's own port), which adds a step and shares bandwidth.
 
 Windows knows the controller and port number, not which hole on the case that is. So the screen shows where each device is now: move it, press **Refresh**, and the badge updates and says what changed. It can't measure the real delay from a click to the screen; that needs a camera or a special tester. The rules are in `core/src/usb.rs`.
+
+### Driver panel
+
+Under the presets, the Presets screen lists the NVIDIA Control Panel or AMD Software settings that matter most for fps, each with the value your driver has now, a few choices and the one FrameForge suggests for your PC. Pick a choice and only that setting changes.
+
+- **NVIDIA:** Power management mode, Low Latency Mode, Max Frame Rate, Vertical sync, Texture filtering quality, Preferred refresh rate, Shader Cache Size, Threaded optimization.
+- **AMD:** Radeon Chill, Anti-Lag, Boost, Frame Rate Target Control, Wait for Vertical Refresh, Enhanced Sync, Image Sharpening.
+
+Same rules as the presets: the old value goes in `gpu-backup.json` first, the new one is read back from the driver before it counts as done, **Put back** restores one setting, and Undo restores them all. Changing a preset's setting by hand means that preset isn't shown as on any more. Shader Cache Size, Threaded optimization and Enhanced Sync are panel only, so switching presets never touches them. Every id and value comes from NVIDIA's `NvApiDriverSettings.h` and AMD's ADLX `I3DSettings.h`; settings without a documented value, like Low Latency Mode "Ultra", are left out. The rules are in `core/src/driver_panel.rs`.
 
 ### Not built yet
 
@@ -190,6 +200,7 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 | The full Windows app | Compiled, linted and packaged into an installer by GitHub Actions on Windows (`.github/workflows`) |
 | Live on a Windows machine (GitHub's, every push) | Scan, every safe fix, Undo all (every value back exactly), Game mode, game profile process check, install, start and uninstall all pass |
 | USB ports | Rules tested with sample device trees. Live test reads the device list on GitHub's machine, which has no USB mouse or keyboard |
+| Driver panel | Choices, suggestions and reading values tested with sample readings; the AMD side against a fake ADLX. Live test reads the panel on GitHub's machine, which has no NVIDIA or AMD card |
 | NVIDIA and AMD settings, a real fps test, restore points, the USB ports screen with real devices | **Not tested yet.** GitHub's machine has no graphics card and no System Restore |
 | Running it on a real gaming PC | **Not done yet** |
 
@@ -207,5 +218,6 @@ cargo test
 1. Run the installer from a pull request's build on a real PC and compare the scan with `fps-booster.ps1 -ScanOnly`.
 2. Try game profiles and the fps test with a real game.
 3. Open USB ports with a real mouse and keyboard, move one through a hub and back, and press Refresh.
-4. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.
-5. Move the other screens to `src/i18n/` and add languages.
+4. Open the driver panel on NVIDIA and AMD cards, change a few settings, check the vendor's own app shows the same values, then Put back. Shader Cache Size especially: check 100 GB shows as 100 GB in the NVIDIA Control Panel.
+5. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.
+6. Move the other screens to `src/i18n/` and add languages.

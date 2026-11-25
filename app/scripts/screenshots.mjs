@@ -38,20 +38,23 @@ const sizes = [
   { name: 'wide', width: 1280, height: 800 },
   { name: 'small', width: 820, height: 700 },
 ];
-// Screen, then an optional button to press on it first.
+// Screen, then an optional button to press on it first, then an optional
+// part of the page to scroll to (with the name the picture gets for it).
 const shots = [
-  ['home'], ['fixes'], ['presets'], ['ports'], ['results'], ['settings'], ['settings', 'area-pc'],
+  ['home'], ['fixes'], ['presets'], ['presets', '', '#drv-title', 'driver'], ['ports'], ['results'], ['settings'], ['settings', 'area-pc'],
 ];
 for (const size of sizes) {
   const page = await browser.newPage({ viewport: { width: size.width, height: size.height } });
   page.on('pageerror', (e) => errors.push(`${size.name}: ${e}`));
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.click('[data-key="welcome-skip"]');
-  for (const [route, press] of shots) {
+  for (const [route, press, scrollTo, part] of shots) {
     await page.click(`[data-key="nav-${route}"]`);
     if (press) await page.click(`[data-key="${press}"]`);
+    if (scrollTo) await page.locator(scrollTo).scrollIntoViewIfNeeded();
     await page.waitForTimeout(500); // the page fades in and the score counts up
-    const file = join(out, `${size.name}-${route}${press ? `-${press}` : ''}.png`);
+    const extra = press ? `-${press}` : part ? `-${part}` : '';
+    const file = join(out, `${size.name}-${route}${extra}.png`);
     await page.screenshot({ path: file });
     console.log(`saved ${file}`);
   }

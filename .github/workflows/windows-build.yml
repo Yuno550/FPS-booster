@@ -61,26 +61,26 @@ jobs:
 
       # Only when a commit message says [shots]: some pictures again, as
       # notes on this run, for when the download above can't be reached.
+      - name: Picture wide-ports as notes
+        if: contains(github.event.head_commit.message, '[shots]')
+        shell: pwsh
+        run: ./scripts/shots-to-notes.ps1 wide-ports
+      - name: Picture wide-presets-driver as notes
+        if: contains(github.event.head_commit.message, '[shots]')
+        shell: pwsh
+        run: ./scripts/shots-to-notes.ps1 wide-presets-driver
+      - name: Picture small-ports as notes
+        if: contains(github.event.head_commit.message, '[shots]')
+        shell: pwsh
+        run: ./scripts/shots-to-notes.ps1 small-ports
+      - name: Picture small-presets-driver as notes
+        if: contains(github.event.head_commit.message, '[shots]')
+        shell: pwsh
+        run: ./scripts/shots-to-notes.ps1 small-presets-driver
       - name: Picture wide-home as notes
         if: contains(github.event.head_commit.message, '[shots]')
         shell: pwsh
         run: ./scripts/shots-to-notes.ps1 wide-home
-      - name: Picture wide-presets as notes
-        if: contains(github.event.head_commit.message, '[shots]')
-        shell: pwsh
-        run: ./scripts/shots-to-notes.ps1 wide-presets
-      - name: Picture wide-fixes as notes
-        if: contains(github.event.head_commit.message, '[shots]')
-        shell: pwsh
-        run: ./scripts/shots-to-notes.ps1 wide-fixes
-      - name: Picture small-home as notes
-        if: contains(github.event.head_commit.message, '[shots]')
-        shell: pwsh
-        run: ./scripts/shots-to-notes.ps1 small-home
-      - name: Picture wide-settings as notes
-        if: contains(github.event.head_commit.message, '[shots]')
-        shell: pwsh
-        run: ./scripts/shots-to-notes.ps1 wide-settings
 
       - name: Rules tests (frameforge-core)
         run: cargo test --locked --manifest-path src-tauri/core/Cargo.toml

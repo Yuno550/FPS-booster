@@ -701,3 +701,19 @@ fn live_usb_ports_read_this_pc() {
     }
     save_json("usb-ports.json", &report);
 }
+
+/// The driver panel reads every setting without changing one. GitHub's
+/// machines have no NVIDIA or AMD card, so there it says so instead.
+#[test]
+#[ignore = "reads the PC; run on CI with --ignored"]
+fn live_driver_panel_reads_only() {
+    let before = super::files::load_gpu_backup().unwrap();
+    let panel = super::driver_panel(false, false).expect("reading the panel never fails on a working PC");
+    println!("Driver panel: {} ({} rows) {}", panel.app, panel.rows.len(), panel.problem);
+    for r in &panel.rows {
+        println!("  {}: {} (suggested {})", r.label, r.now_text, r.suggested);
+    }
+    assert!(!panel.rows.is_empty() || !panel.problem.is_empty(), "an empty panel says why");
+    assert_eq!(super::files::load_gpu_backup().unwrap(), before, "reading saved nothing");
+    save_json("driver-panel.json", &panel);
+}
