@@ -44,7 +44,13 @@ export function decide(active: ActiveProfile | null, running: string[], profiles
   return profile ? { kind: 'start', profile } : null;
 }
 
-export function loadActive(): ActiveProfile | null {
+/** The profile whose game is running, kept here first. Storage only holds
+ *  the copy that survives a restart, so blocked storage can't make a profile
+ *  start again every 5 seconds or never put things back. `undefined` means
+ *  not read from storage yet. */
+let current: ActiveProfile | null | undefined;
+
+function readStored(): ActiveProfile | null {
   try {
     const a = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? 'null') as ActiveProfile | null;
     if (!a || typeof a.exe !== 'string' || normalizeExe(a.exe) !== a.exe) return null;
@@ -57,12 +63,19 @@ export function loadActive(): ActiveProfile | null {
   }
 }
 
+/** A copy, so changing it does nothing until saveActive. */
+export function loadActive(): ActiveProfile | null {
+  if (current === undefined) current = readStored();
+  return current ? { ...current } : null;
+}
+
 function saveActive(a: ActiveProfile | null): void {
+  current = a ? { ...a } : null;
   try {
     if (a) localStorage.setItem(ACTIVE_KEY, JSON.stringify(a));
     else localStorage.removeItem(ACTIVE_KEY);
   } catch {
-    /* not fatal: only matters if FrameForge closes mid-game */
+    /* not fatal: the copy above still works while FrameForge stays open */
   }
 }
 

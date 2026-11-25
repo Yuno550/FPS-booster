@@ -307,4 +307,25 @@ win.running = [];
 await tick();
 calls();
 
-console.log('game profile simulation passes (19 scenarios)');
+// 17. Storage is blocked: the profile still starts once and puts back on close.
+update((s) => { s.settings.profiles = [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: false }]; delete s.presets.applied; s.notice = null; });
+const realStorage = globalThis.localStorage;
+globalThis.localStorage = {
+  getItem() { throw new Error('blocked'); },
+  setItem() { throw new Error('blocked'); },
+  removeItem() { throw new Error('blocked'); },
+};
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps']);
+await tick();
+await tick();
+assert.deepEqual(calls(), [], 'not started again every 5 seconds');
+assert.equal(getState().activeProfile, 'cs2.exe');
+win.running = [];
+await tick();
+assert.deepEqual(calls(), ['undo_preset'], 'put back when the game closes');
+assert.equal(getState().activeProfile, '');
+globalThis.localStorage = realStorage;
+
+console.log('game profile simulation passes (20 scenarios)');
