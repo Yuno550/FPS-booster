@@ -349,7 +349,11 @@ function push(series: number[], value: number): void {
 
 // Live numbers once a second. Real CPU and memory in the app, samples in the
 // preview. The status bar and the Home numbers update, without redrawing the page.
+// Skipped while the window is hidden or minimised, and while the last reading
+// is still on its way, so slow readings never pile up.
+let liveInFlight = false;
 window.setInterval(() => {
+  if (document.hidden || liveInFlight) return;
   const s = getState();
   if (!s.real) {
     nextLive(s.live, s.gameMode);
@@ -357,6 +361,7 @@ window.setInterval(() => {
     if (s.route === 'home') tickHome(app, s);
     return;
   }
+  liveInFlight = true;
   backend
     .live()
     .then((r) => {
@@ -389,5 +394,6 @@ window.setInterval(() => {
       tickStatus(app, s);
       if (s.route === 'home') tickHome(app, s);
     })
-    .catch(() => { /* skip this second */ });
+    .catch(() => { /* skip this second */ })
+    .finally(() => { liveInFlight = false; });
 }, 1000);
