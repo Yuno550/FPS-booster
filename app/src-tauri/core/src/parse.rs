@@ -291,6 +291,60 @@ pub fn undo_may_write(path: &str) -> bool {
     }
 }
 
+/// Machine-wide values Undo may write, one by one, with the values each may
+/// take. Hardware-accelerated GPU scheduling: 1 = off, 2 = on.
+const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 1] = [(r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2])];
+
+/// Whether Undo may put this value back (`data`) or delete it (None). Like
+/// `undo_may_write`, plus single machine-wide values FrameForge changes,
+/// only with a value they normally hold.
+pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
+    if undo_may_write(path) {
+        return true;
+    }
+    let Some((Hive::LocalMachine, rest)) = split_reg_path(path) else { return false };
+    let rest = rest.trim_end_matches('\\');
+    UNDO_MACHINE_VALUES.iter().any(|(k, n, allowed)| {
+        k.eq_ignore_ascii_case(rest)
+            && n.eq_ignore_ascii_case(name)
+            && match data {
+                None => true,
+                Some(crate::backup::RegData::Dword(v)) => allowed.contains(v),
+                Some(_) => false,
+            }
+    })
+}
+
+/// A GUID's parts the way Windows lays it out (data1, data2, data3, data4),
+/// from text like 48e6b7a6-50f5-4782-a5d4-53bb8f07e226. Only that exact form.
+pub fn guid_parts(text: &str) -> Option<(u32, u16, u16, [u8; 8])> {
+    let t = text.trim().trim_start_matches('{').trim_end_matches('}');
+    let g: Vec<&str> = t.split('-').collect();
+    let lens = [8, 4, 4, 4, 12];
+    if g.len() != 5 || g.iter().zip(lens).any(|(p, n)| p.len() != n || !p.bytes().all(|b| b.is_ascii_hexdigit())) {
+        return None;
+    }
+    let mut d4 = [0u8; 8];
+    let tail = format!("{}{}", g[3], g[4]);
+    for (i, byte) in d4.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&tail[i * 2..i * 2 + 2], 16).ok()?;
+    }
+    Some((
+        u32::from_str_radix(g[0], 16).ok()?,
+        u16::from_str_radix(g[1], 16).ok()?,
+        u16::from_str_radix(g[2], 16).ok()?,
+        d4,
+    ))
+}
+
+/// The other way: lower-case text.
+pub fn guid_text(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> String {
+    format!(
+        "{d1:08x}-{d2:04x}-{d3:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        d4[0], d4[1], d4[2], d4[3], d4[4], d4[5], d4[6], d4[7]
+    )
+}
+
 pub fn gb(bytes: u64) -> u64 {
     // Round to the nearest whole GB, like [math]::Round in the script.
     (bytes as f64 / 1_073_741_824.0).round() as u64
@@ -377,6 +431,23 @@ mod tests {
         assert!(!undo_may_write(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run\Sub"));
         assert!(!undo_may_write(r"HKCR:\exefile"));
         assert!(!undo_may_write("nonsense"));
+        let g = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";
+        let p = super::guid_parts(g).unwrap();
+        assert_eq!(p.0, 0x48e6_b7a6);
+        assert_eq!(p.3, [0xa5, 0xd4, 0x53, 0xbb, 0x8f, 0x07, 0xe2, 0x26]);
+        assert_eq!(super::guid_text(p.0, p.1, p.2, p.3), g);
+        assert_eq!(super::guid_parts("{48E6B7A6-50F5-4782-A5D4-53BB8F07E226}").unwrap(), p);
+        assert!(super::guid_parts("48e6b7a6-50f5-4782-a5d4-53bb8f07e22").is_none());
+        assert!(super::guid_parts("48e6b7a6-50f5-4782-a5d4-53bb8f07e22z").is_none());
+        use super::undo_may_write_value;
+        use crate::backup::RegData;
+        let g = r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+        assert!(!undo_may_write(g), "the key as a whole stays off limits");
+        assert!(undo_may_write_value(g, "HwSchMode", Some(&RegData::Dword(2))));
+        assert!(undo_may_write_value(g, "HwSchMode", None));
+        assert!(!undo_may_write_value(g, "HwSchMode", Some(&RegData::Dword(0))));
+        assert!(!undo_may_write_value(g, "TdrLevel", Some(&RegData::Dword(0))));
+        assert!(undo_may_write_value(r"HKCU:\Control Panel\Mouse", "MouseSpeed", Some(&RegData::Str("1".into()))));
     }
 
     use super::*;

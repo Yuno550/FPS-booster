@@ -5,10 +5,11 @@
 // The check picks one for your PC. FrameForge saves your old settings before
 // it changes anything, and Undo puts them back.
 import { toggle } from '../components/controls.js';
+import { previewButton, previewList } from '../components/preview.js';
 import { communityGuides } from '../communityGuides.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
-import type { AppState, GameProfile, PanelRow, PlanItem, PresetCard, PresetsInfo } from '../types.js';
+import type { AppState, DriverPanel, FixChange, GameProfile, PanelRow, PlanItem, PresetCard, PresetsInfo } from '../types.js';
 
 /** The card that's open: the one you clicked, else the one that's on, else our pick. */
 export function shownPreset(p: PresetsInfo, open: string): PresetCard | undefined {
@@ -61,6 +62,21 @@ function choice(p: PresetsInfo, c: PresetCard, shown: PresetCard): SafeHtml {
     </button>`;
 }
 
+/** "What will this change?" for a preset: each line it sets, where it goes,
+ *  its value now (from the driver panel read, or the screen's rate) and after. */
+export function presetChanges(c: PresetCard, p: PresetsInfo, panel: DriverPanel | null): FixChange[] {
+  return c.auto.map((i) => {
+    const row = i.key ? panel?.rows.find((r) => r.key === i.key) : undefined;
+    let now = 'Not read yet';
+    if (row) now = row.supported ? row.nowText : 'Not on this card or driver';
+    else if (!i.key && p.refreshHz > 0) now = `${p.refreshHz} Hz`;
+    // The preset line is "144 Hz (now 60 Hz)": only the new value goes on the right.
+    const next = i.value.replace(/\s*\(now [^)]*\)$/, '');
+    const same = now === next || (row?.supported && row.now !== undefined && row.choices.find((x) => x.id === row.now)?.label === next);
+    return { setting: i.label, place: i.place ?? 'Your graphics driver', now, new: same ? `${next} (already)` : next };
+  });
+}
+
 function itemRow(i: PlanItem): SafeHtml {
   return html`
     <li class="row row-top plan-item">
@@ -71,6 +87,12 @@ function itemRow(i: PlanItem): SafeHtml {
       </div>
       <span class="plan-value">${i.value}</span>
     </li>`;
+}
+
+function presetPreview(s: AppState, p: PresetsInfo, c: PresetCard): SafeHtml {
+  const id = `preset-${c.id}`;
+  const open = s.openPreview.includes(id);
+  return html`${previewButton(id, open)}${open ? previewList(id, presetChanges(c, p, s.driver.panel)) : ''}`;
 }
 
 /** The buttons and the one line about them, at the top right of the screen. */
@@ -156,6 +178,7 @@ export function renderPresets(s: AppState): SafeHtml {
           ? 'Changed in your graphics driver and Windows. Undo puts every one back.'
           : 'Set these yourself in your graphics app if you want them.'}</p>
         <ul class="list">${shown.auto.map(itemRow)}</ul>
+        ${p.canApply || !s.real ? presetPreview(s, p, shown) : ''}
       </section>` : ''}
 
     ${driverGroup(s, p)}
@@ -169,7 +192,7 @@ export function renderPresets(s: AppState): SafeHtml {
         <ul class="list">${shown.inGame.map(itemRow)}</ul>
       </section>` : ''}
 
-    ${p.canApply || !s.real || s.twoGpus ? profilesGroup(s, p) : ''}
+    ${p.canApply || !s.real || s.twoGpus || s.gpuChoices.length > 0 ? profilesGroup(s, p) : ''}
 
     ${guidesGroup(s)}`;
 }
@@ -204,6 +227,31 @@ function guidesGroup(s: AppState): SafeHtml {
 }
 
 /** Game profiles: a preset that turns on by itself while a game runs. */
+/** The program's file name from its full path, for a short row title. */
+function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+/** Games Windows runs on the graphics card because FrameForge said so,
+ *  each with a way to put Windows' own choice back. */
+function gpuChoiceList(s: AppState): SafeHtml {
+  if (s.gpuChoices.length === 0) return html``;
+  const busy = s.busy !== null;
+  return html`
+    <p class="group-note" id="gpu-choices-title">Set to use the graphics card (High performance in Windows' graphics settings):</p>
+    <ul class="list" aria-labelledby="gpu-choices-title">${s.gpuChoices.map((path) => html`
+      <li class="row">
+        ${icon('gpu', 'row-icon')}
+        <div class="row-text">
+          <p class="row-title">${fileName(path)}</p>
+          <p class="row-meta mono">${path}</p>
+        </div>
+        <button class="link" data-action="removeGpuChoice" data-arg="${path}" data-key="gpu-rm-${path}" aria-label="Put back Windows' own choice for ${fileName(path)}"
+          ${busy ? html`aria-disabled="true"` : ''}>Put back</button>
+      </li>`)}
+    </ul>`;
+}
+
 function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
   const name = (id: string): string => p.presets.find((c) => c.id === id)?.name ?? id;
   // Driver presets can't be set on every card (Intel Arc, or no driver API),
@@ -233,6 +281,7 @@ function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
             <button class="link" data-action="removeProfile" data-arg="${g.exe}" data-key="profile-rm-${g.exe}" aria-label="Remove ${g.exe}">Remove</button>
           </li>`)}
         </ul>` : ''}
+      ${gpuChoiceList(s)}
       ${presetsOn ? html`<div class="pills pills-gap" role="group" aria-label="Preset for the new profile">
         ${p.presets.map((c) => html`
           <button class="pill ${s.drafts.profilePreset === c.id ? 'is-active' : ''}" aria-pressed="${String(s.drafts.profilePreset === c.id)}"

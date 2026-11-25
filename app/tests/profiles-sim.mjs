@@ -24,6 +24,8 @@ globalThis.__TAURI__ = {
       }
       // Reading the driver panel only reads, so it's counted on its own.
       if (cmd === 'driver_panel') { win.panelReads += 1; return { app: 'NVIDIA Control Panel', rows: [] }; }
+      // So is the list of games set to use the graphics card.
+      if (cmd === 'gpu_choices') return win.gpuSet ? ['C:\\Games\\cs2.exe'] : [];
       win.calls.push(cmd === 'apply_preset' ? `apply ${args.id}` : cmd === 'set_game_mode' ? `gameMode ${args.on}` : cmd === 'use_graphics_card' ? `gpu ${args.exe}` : cmd);
       if (cmd === 'use_graphics_card') {
         if (win.failGpu) throw new Error('not running');
@@ -177,6 +179,8 @@ win.running = ['cs2.exe'];
 await tick();
 assert.deepEqual(calls(), ['apply maxfps', 'gpu cs2.exe']);
 assert.ok(getState().notice.lines.some((l) => l.includes('graphics card')), 'says it from the next start');
+await tick();
+assert.deepEqual(getState().gpuChoices, ['C:\\Games\\cs2.exe'], 'the game shows in the graphics card list');
 win.running = [];
 await tick();
 assert.deepEqual(calls(), ['undo_preset'], 'the graphics card choice stays');

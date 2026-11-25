@@ -10,7 +10,7 @@ import { backend, connect, errorText } from './backend.js';
 import { initialState, sampleChecks, scoreFrom } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
-import { gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe } from './profiles.js';
+import { gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
 import { languages } from './i18n/index.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Notice, Route, Settings } from './types.js';
@@ -46,7 +46,8 @@ export function fixTitle(applied: number, failed: number): string {
 /** Fixes that should be gone after a fresh check but aren't. Startup apps
  * and temp files can come back on their own, so they're left out. */
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
-  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps']);
+  // HAGS is left out: it only reads as changed after a restart.
+  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps', 'mouse', 'usb-suspend']);
   return picked
     .filter((f) => settled.has(f.id) && fresh.some((x) => x.id === f.id && !x.infoOnly))
     .map((f) => f.title);
@@ -405,6 +406,8 @@ export const actions: Record<string, (arg: string) => void> = {
         s.presets = structuredClone(pc.presets);
         s.driver = { phase: 'done', panel: sampleDriverPanel(pc.presets.vendor, pc.presets.maxRefreshHz), error: '', busyKey: '' };
         s.twoGpus = pc.twoGpus;
+        // A game the app set to use the graphics card, so the list shows.
+        s.gpuChoices = pc.twoGpus ? ['C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe'] : [];
         s.pc = { ...base.pc, name: pc.device === 'desktop' ? 'DESKTOP-SAMPLE' : 'LAPTOP-SAMPLE', kind: pc.kind, cpu: pc.cpu, gpu: pc.gpu, ram: pc.ram, storage: '512 GB NVMe SSD' };
       } else {
         s.scan = base.scan;
@@ -412,6 +415,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.presets = base.presets;
         s.driver = base.driver;
         s.twoGpus = base.twoGpus;
+        s.gpuChoices = base.gpuChoices;
         s.pc = base.pc;
       }
       s.lastScan = { date: new Date().toISOString(), score: scoreFrom(s.scan.found) };
@@ -570,6 +574,7 @@ export const actions: Record<string, (arg: string) => void> = {
           // Undo all put the GPU back too: a running game's profile has
           // nothing left to put back there when the game closes.
           gpuChangedByHand();
+          refreshGpuChoices();
           // Undo can turn Game mode's parts off too: show what the PC says now.
           const on = await backend.gameModeIsOn().catch(() => getState().gameMode);
           update((s) => {
@@ -589,6 +594,69 @@ export const actions: Record<string, (arg: string) => void> = {
         s.busy = null;
         s.notice = { tone: 'bad', title: "Undo didn't run", lines: [errorText(e)] };
       }));
+  },
+
+  /** Opens or closes "What will this change?" under a fix or preset. Only shows. */
+  togglePreview(id) {
+    if (!/^(fix|preset)-[a-z0-9-]+$/.test(id)) return;
+    update((s) => {
+      s.openPreview = s.openPreview.includes(id) ? s.openPreview.filter((x) => x !== id) : [...s.openPreview, id];
+    });
+  },
+
+  /** After a crash or power cut with Game mode on: turns it off, which puts
+   *  the power plan and calmed apps back from the saved copy. */
+  recoverGameMode() {
+    const s0 = getState();
+    if (!s0.needsRecovery || s0.busy) return;
+    if (!s0.real) {
+      update((s) => { s.needsRecovery = false; s.gameMode = false; s.notice = { tone: 'good', title: 'Game mode is off (preview)', lines: ['In the app this puts your power plan and background apps back.'] }; });
+      return;
+    }
+    update((s) => { s.busy = 'gameMode'; });
+    backend
+      .gameMode(false, gameModeOptions())
+      .then((r) => {
+        gameModeSwitchedByHand();
+        update((s) => {
+          s.gameMode = r.on;
+          s.gameModeNote = r.note;
+          s.needsRecovery = r.on;
+          s.notice = r.on
+            ? { tone: 'bad', title: "Game mode didn't turn off", lines: [r.note].filter(Boolean) }
+            : { tone: 'good', title: 'Everything Game mode changed is back', lines: [r.note].filter(Boolean) };
+        });
+      })
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Game mode didn't turn off", lines: [errorText(e)] }; }))
+      .finally(() => update((s) => { s.busy = null; }));
+  },
+
+  /** Keeps Game mode on after an unclean exit. It still turns off as usual. */
+  dismissRecovery() {
+    update((s) => { s.needsRecovery = false; });
+  },
+
+  /** Puts Windows' own graphics choice back for one game FrameForge set. */
+  removeGpuChoice(path) {
+    const s0 = getState();
+    if (!s0.gpuChoices.includes(path) || s0.busy) return;
+    const name = path.split(/[\\/]/).pop() || path;
+    if (!s0.real) {
+      update((s) => { s.gpuChoices = s.gpuChoices.filter((p) => p !== path); s.notice = { tone: 'good', title: `${name} is back to Windows' choice (preview)`, lines: [] }; });
+      return;
+    }
+    update((s) => { s.busy = 'profile'; });
+    backend
+      .removeGpuChoice(path)
+      .then(() => update((s) => {
+        s.gpuChoices = s.gpuChoices.filter((p) => p !== path);
+        s.notice = { tone: 'good', title: `${name} is back to Windows' choice`, lines: ['It uses it from its next start.'] };
+      }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: `${name} wasn't put back`, lines: [errorText(e)] }; }))
+      .finally(() => {
+        update((s) => { s.busy = null; });
+        refreshGpuChoices();
+      });
   },
 
   /** Picks which preset card is open on the GPU presets screen. */

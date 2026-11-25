@@ -18,6 +18,8 @@
 //! - `usb`    : the USB port finder (which port your mouse and keyboard are in).
 //! - `hw`     : PCIe lanes, Resizable BAR and Ryzen X3D chips (read only).
 //! - `edid`   : a screen's own modes and refresh range.
+//! - `paths`  : the registry places FrameForge reads and changes.
+//! - `preview`: "What will this change?" before a fix runs.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -35,6 +37,8 @@ pub mod hw;
 pub mod live;
 pub mod model;
 pub mod parse;
+pub mod paths;
+pub mod preview;
 pub mod profiles;
 pub mod rules;
 pub mod temp;

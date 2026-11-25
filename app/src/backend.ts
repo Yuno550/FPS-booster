@@ -74,6 +74,12 @@ export const backend = {
   presentMonStatus: () => call<PresentMonStatus>('presentmon_status'),
   openToolsFolder: () => call<void>('open_tools_folder'),
   fpsTest: (game: string, seconds: number) => call<Omit<FpsRun, 'date'>>('fps_test', { game, seconds }),
+  /** Games FrameForge set to use the graphics card (program paths). Only reads. */
+  gpuChoices: () => call<string[]>('gpu_choices'),
+  /** Puts one game's graphics choice back to how it was. */
+  removeGpuChoice: (path: string) => call<void>('remove_gpu_choice', { path }),
+  /** True once per start when the last run closed while Game mode was on. */
+  startupCheck: () => call<boolean>('startup_check'),
 };
 
 /** Rust errors arrive as plain text. Anything else gets a general message. */

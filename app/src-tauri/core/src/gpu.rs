@@ -261,6 +261,13 @@ pub struct PlanItem {
     pub value: String,
     pub why: String,
     pub source: String,
+    /// The driver panel row for the same setting (like "nv-power"), so the
+    /// preview can show what it is now. None for the screen and in-game lines.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub key: Option<String>,
+    /// Where the setting lives, for "What will this change?".
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub place: Option<String>,
 }
 
 fn item(label: &str, value: impl Into<String>, why: &str, source: Source) -> PlanItem {
@@ -269,7 +276,47 @@ fn item(label: &str, value: impl Into<String>, why: &str, source: Source) -> Pla
         value: value.into(),
         why: why.into(),
         source: source.label().into(),
+        key: None,
+        place: None,
     }
+}
+
+/// The driver panel's key for a driver step (see `driver_panel::settings`).
+pub fn panel_key(change: &Change) -> Option<&'static str> {
+    match change {
+        Change::Nvidia { id, .. } => match *id {
+            nv::POWER_MODE => Some("nv-power"),
+            nv::LOW_LATENCY => Some("nv-latency"),
+            nv::FRAME_CAP => Some("nv-cap"),
+            nv::VSYNC => Some("nv-vsync"),
+            nv::TEXTURE_QUALITY => Some("nv-texture"),
+            nv::REFRESH => Some("nv-refresh"),
+            nv::SHADER_CACHE_SIZE => Some("nv-shader"),
+            nv::THREADED => Some("nv-threaded"),
+            _ => None,
+        },
+        Change::Amd { setting, .. } => Some(match setting {
+            AmdSetting::Chill => "amd-chill",
+            AmdSetting::AntiLag => "amd-antilag",
+            AmdSetting::Boost => "amd-boost",
+            AmdSetting::FrameCap => "amd-cap",
+            AmdSetting::VSync => "amd-vsync",
+            AmdSetting::EnhancedSync => "amd-enhancedsync",
+            AmdSetting::Sharpening => "amd-sharpening",
+        }),
+        Change::Refresh { .. } => None,
+    }
+}
+
+/// Fills `key` and `place` on each line FrameForge sets, from its step.
+fn mark(p: &mut Plan) {
+    let (Some(it), Some(ch)) = (p.auto.last_mut(), p.changes.last()) else { return };
+    it.key = panel_key(ch).map(Into::into);
+    it.place = Some(match ch {
+        Change::Nvidia { id, .. } => format!("NVIDIA driver, global profile (setting 0x{id:08X})"),
+        Change::Amd { .. } => "AMD Software: Adrenalin Edition, global graphics".into(),
+        Change::Refresh { device, .. } => format!("Windows display settings ({device})"),
+    });
 }
 
 // --- NVIDIA driver settings (ids from NVIDIA's public NvApiDriverSettings.h)
@@ -478,6 +525,7 @@ pub fn plan(preset: Preset, gpu: &GpuCaps, display: Option<&DisplayReading>) -> 
                 device: d.device.clone(),
                 hz: d.max_hz,
             });
+            mark(&mut p);
         }
     }
 
@@ -493,6 +541,7 @@ pub fn plan(preset: Preset, gpu: &GpuCaps, display: Option<&DisplayReading>) -> 
 fn nv(p: &mut Plan, id: u32, value: u32, shown: impl Into<String>, why: &str, source: Source) {
     p.auto.push(item(nv::name(id), shown, why, source));
     p.changes.push(Change::Nvidia { id, value });
+    mark(p);
 }
 
 fn nvidia_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
@@ -629,6 +678,7 @@ fn nvidia_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
 fn amd(p: &mut Plan, setting: AmdSetting, on: bool, value: Option<i32>, shown: impl Into<String>, why: &str, source: Source) {
     p.auto.push(item(setting.name(), shown, why, source));
     p.changes.push(Change::Amd { setting, on, value });
+    mark(p);
 }
 
 fn amd_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
@@ -1048,6 +1098,21 @@ mod tests {
         ];
         assert_eq!(top_refresh_rate(&modes, &now), 144);
         assert_eq!(top_refresh_rate(&[], &now), 60);
+    }
+
+    #[test]
+    fn every_auto_line_says_where_it_goes() {
+        for name in ["NVIDIA GeForce RTX 4070", "AMD Radeon RX 7800 XT"] {
+            for preset in [Preset::MaxFps, Preset::Balanced, Preset::Quality] {
+                let p = plan(preset, &detect(name), None);
+                assert_eq!(p.auto.len(), p.changes.len());
+                for (it, ch) in p.auto.iter().zip(&p.changes) {
+                    assert!(it.place.is_some(), "{}", it.label);
+                    assert_eq!(it.key.as_deref(), panel_key(ch));
+                }
+                assert!(p.in_game.iter().all(|i| i.place.is_none()));
+            }
+        }
     }
 
     #[test]

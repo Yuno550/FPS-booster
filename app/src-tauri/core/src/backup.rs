@@ -199,6 +199,12 @@ pub struct Entry {
     pub guid: Option<String>,
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub label: Option<String>,
+    /// PowerSetting entries: the setting's group and the setting itself.
+    /// `guid` is the power plan, `value` the plugged-in value before.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub subgroup: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub setting: Option<String>,
 }
 
 /// The whole backup file.
@@ -213,6 +219,19 @@ pub struct Backup {
     pub saved: String,
     #[cfg_attr(feature = "serde", serde(default))]
     pub entries: Vec<Entry>,
+}
+
+/// The programs FrameForge set to run on the graphics card (Settings >
+/// Display > Graphics > High performance), by their full path, from the
+/// backup. Windows' own global DirectX entry isn't one.
+pub fn gpu_choice_paths(backup: &Backup) -> Vec<String> {
+    backup
+        .entries
+        .iter()
+        .filter(|e| e.kind_of_entry == "Registry" && e.path.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(crate::paths::DIRECTX_USER)))
+        .filter_map(|e| e.name.clone())
+        .filter(|n| !n.eq_ignore_ascii_case(crate::paths::DIRECTX_GLOBAL))
+        .collect()
 }
 
 /// One step Undo will take, worked out from the backup.
@@ -236,6 +255,15 @@ pub enum UndoStep {
         path: String,
         name: String,
     },
+    /// Put a power plan setting's plugged-in value back.
+    PowerSetting {
+        id: String,
+        scheme: String,
+        subgroup: String,
+        setting: String,
+        value: u32,
+        label: String,
+    },
     /// The entry can't be used (a damaged file). Kept, never guessed at.
     Broken {
         id: String,
@@ -249,6 +277,7 @@ impl UndoStep {
             UndoStep::PowerPlan { id, .. }
             | UndoStep::SetRegistry { id, .. }
             | UndoStep::DeleteRegistry { id, .. }
+            | UndoStep::PowerSetting { id, .. }
             | UndoStep::Broken { id, .. } => id,
         }
     }
@@ -259,6 +288,15 @@ pub const POWER_ID: &str = "powerplan";
 pub fn registry_id(path: &str, name: &str) -> String {
     format!("reg|{path}|{name}")
 }
+
+pub fn power_setting_id(scheme: &str, setting: &str) -> String {
+    format!("power|{}|{}", scheme.to_lowercase(), setting.to_lowercase())
+}
+
+/// The power plan settings Undo may put back, with the highest value each
+/// takes. backup.json can be edited by any program you run, so a planted
+/// entry can't change any other setting.
+const UNDO_POWER_SETTINGS: [(&str, &str, u32); 1] = [(crate::paths::USB_SUBGROUP, crate::paths::USB_SELECTIVE_SUSPEND, 1)];
 
 impl Backup {
     pub fn new(computer: &str) -> Backup {
@@ -310,9 +348,34 @@ impl Backup {
         true
     }
 
+    /// Remembers a power plan setting's plugged-in value before it changes.
+    pub fn record_power_setting(&mut self, scheme: &str, subgroup: &str, setting: &str, label: &str, value: u32) -> bool {
+        let id = power_setting_id(scheme, setting);
+        if self.has(&id) {
+            return false;
+        }
+        self.entries.push(Entry {
+            id,
+            kind_of_entry: "PowerSetting".into(),
+            guid: Some(scheme.to_lowercase()),
+            subgroup: Some(subgroup.to_lowercase()),
+            setting: Some(setting.to_lowercase()),
+            label: Some(label.into()),
+            kind: Some("DWord".into()),
+            value: Some(BackupValue::Number(value as i64)),
+            ..Entry::default()
+        });
+        true
+    }
+
     /// Everything Undo should do, in the order the changes were made.
     pub fn undo_steps(&self) -> Vec<UndoStep> {
         self.entries.iter().map(step_for).collect()
+    }
+
+    /// Drops one entry, once it has been put back on its own.
+    pub fn remove(&mut self, id: &str) {
+        self.entries.retain(|e| e.id != id);
     }
 
     /// After Undo: keep only the entries that still need restoring.
@@ -370,6 +433,31 @@ fn step_for(e: &Entry) -> UndoStep {
                 }
             }
         }
+        "PowerSetting" => {
+            // Exactly one GUID and nothing else.
+            let guid_ok = |g: &Option<String>| {
+                g.as_deref()
+                    .map(str::to_lowercase)
+                    .filter(|l| l.len() == 36 && crate::parse::find_guid(l).is_some_and(|f| f.eq_ignore_ascii_case(l)))
+            };
+            let (Some(scheme), Some(subgroup), Some(setting)) = (guid_ok(&e.guid), guid_ok(&e.subgroup), guid_ok(&e.setting)) else {
+                return broken("the saved power setting is missing a part");
+            };
+            let Some((_, _, max)) = UNDO_POWER_SETTINGS.iter().find(|(g, s, _)| *g == subgroup && *s == setting) else {
+                return broken("the saved power setting isn't one FrameForge changes");
+            };
+            match &e.value {
+                Some(BackupValue::Number(n)) if (0..=*max as i64).contains(n) => UndoStep::PowerSetting {
+                    id,
+                    scheme,
+                    subgroup,
+                    setting,
+                    value: *n as u32,
+                    label: e.label.clone().unwrap_or_else(|| "Power setting".into()),
+                },
+                _ => broken("the saved power setting value doesn't look right"),
+            }
+        }
         _ => broken("unknown kind of entry"),
     }
 }
@@ -398,6 +486,44 @@ mod tests {
         assert_eq!(RegData::from_raw(REG_SZ, &[0x30, 0, 0, 0]), Some(RegData::Str("0".into())));
         assert_eq!(RegData::from_raw(REG_DWORD, &[1, 0]), None, "too short");
         assert_eq!(RegData::from_raw(99, &[]), None);
+    }
+
+    #[test]
+    fn gpu_choices_come_from_the_backup() {
+        let mut b = Backup::new("PC");
+        b.record_registry(crate::paths::DIRECTX_USER, r"C:\Games\game.exe", None);
+        b.record_registry(crate::paths::DIRECTX_USER, crate::paths::DIRECTX_GLOBAL, None);
+        b.record_registry(crate::paths::GAMEBAR, "AutoGameModeEnabled", None);
+        assert_eq!(gpu_choice_paths(&b), vec![r"C:\Games\game.exe".to_string()]);
+        b.remove(&registry_id(crate::paths::DIRECTX_USER, r"C:\Games\game.exe"));
+        assert!(gpu_choice_paths(&b).is_empty());
+        assert_eq!(b.entries.len(), 2);
+    }
+
+    #[test]
+    fn power_setting_round_trip_and_limits() {
+        use crate::paths::{USB_SELECTIVE_SUSPEND, USB_SUBGROUP};
+        let plan = "381B4222-F694-41F0-9685-FF5BB260DF2E";
+        let mut b = Backup::new("PC");
+        assert!(b.record_power_setting(plan, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, "USB selective suspend", 1));
+        assert!(!b.record_power_setting(plan, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, "USB selective suspend", 0), "first original wins");
+        match &b.undo_steps()[0] {
+            UndoStep::PowerSetting { scheme, value, .. } => {
+                assert_eq!(scheme, &plan.to_lowercase());
+                assert_eq!(*value, 1);
+            }
+            other => panic!("{other:?}"),
+        }
+        // A planted entry for another setting, or a value out of range, is refused.
+        let mut bad = b.entries[0].clone();
+        bad.setting = Some("0e796bdb-100d-47d6-a2d5-f7d2daa51f51".into());
+        assert!(matches!(step_for(&bad), UndoStep::Broken { .. }));
+        let mut bad = b.entries[0].clone();
+        bad.value = Some(BackupValue::Number(7));
+        assert!(matches!(step_for(&bad), UndoStep::Broken { .. }));
+        let mut bad = b.entries[0].clone();
+        bad.guid = Some("not a guid".into());
+        assert!(matches!(step_for(&bad), UndoStep::Broken { .. }));
     }
 
     #[test]

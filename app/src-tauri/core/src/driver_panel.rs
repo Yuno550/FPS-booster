@@ -512,6 +512,17 @@ pub fn find<'a>(settings: &'a [Setting], key: &str) -> Option<&'a Setting> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn preset_preview_keys_match_panel_rows() {
+        for name in ["NVIDIA GeForce RTX 4070", "AMD Radeon RX 7800 XT"] {
+            for s in settings(&detect(name), pc(144)) {
+                let ch = s.change(&s.choices[0]);
+                assert_eq!(crate::gpu::panel_key(&ch), Some(s.key), "{}", s.key);
+            }
+        }
+    }
+
     use super::*;
     use crate::gpu::detect;
 

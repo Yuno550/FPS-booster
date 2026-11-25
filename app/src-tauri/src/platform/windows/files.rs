@@ -3,6 +3,7 @@
 //! - gamemode.json : which power plan to go back to when Game mode turns off.
 //! - gpu-backup.json : old GPU driver settings and refresh rate, for Undo.
 //! - calm.json : background apps' values from before Game mode calmed them.
+//! - running.txt : FrameForge's process id while it runs (see `calm::needs_recovery`).
 //! - tools\ : where the person puts Intel's PresentMon for the fps test.
 
 use std::cell::Cell;
@@ -182,6 +183,31 @@ pub fn clear_game_mode_plan() -> Result<(), String> {
 
 pub fn game_mode_saved() -> bool {
     game_mode_path().map(|p| p.exists()).unwrap_or(false)
+}
+
+fn running_path() -> Result<PathBuf, String> {
+    Ok(folder()?.join("running.txt"))
+}
+
+/// The process id in the running mark, if a run left one.
+pub fn running_mark() -> Option<u32> {
+    fs::read_to_string(running_path().ok()?).ok()?.trim().parse().ok()
+}
+
+/// Leaves the mark for this run.
+pub fn set_running_mark() -> Result<(), String> {
+    let path = running_path()?;
+    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| e.to_string())?;
+    write_safely(&path, &std::process::id().to_string()).map_err(|e| e.to_string())
+}
+
+/// Removes the mark when FrameForge closes normally, only if it's this run's.
+pub fn clear_running_mark() {
+    if running_mark() == Some(std::process::id()) {
+        if let Ok(path) = running_path() {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 fn gpu_backup_path() -> Result<PathBuf, String> {

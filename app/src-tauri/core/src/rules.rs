@@ -12,6 +12,8 @@
 use crate::device::{self, DeviceKind};
 use crate::model::*;
 use crate::hw;
+use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP};
+use crate::preview;
 use crate::parse::{self, gb, mb, thousands, BALANCED_GUID, HIGH_PERF_GUID, ULTIMATE_GUID};
 
 /// The fastest plan this PC has that isn't active yet: Ultimate Performance
@@ -145,12 +147,31 @@ struct Facts {
     pcie_narrow: Option<(u32, u32)>,
     /// Resizable BAR is off on a card that supports it.
     rebar_off: Option<hw::RebarCard>,
+    /// The power plan in use, for the preview.
+    active_plan: Option<PowerPlan>,
+    /// DirectX's saved settings text now, for the windowed games preview.
+    directx_now: Option<String>,
+    /// "Enhance pointer precision" is on.
+    mouse_accel_on: bool,
+    /// USB selective suspend is on for the plan in use, plugged in.
+    usb_suspend_on: bool,
+    /// HwSchMode as read: 1 = supported but off, 2 = on.
+    hags_now: Option<u32>,
+    /// Bytes in shader caches older than a day (0 = none or not checked).
+    shader_bytes: u64,
 }
 
 impl Facts {
     fn penalty(&self, area: &str) -> u32 {
         self.penalties.iter().filter(|(a, _)| a == area).map(|(_, p)| *p).sum()
     }
+}
+
+/// Shader caches under this size aren't worth a fix.
+const SHADER_CACHE_MIN: u64 = 256 * 1_048_576;
+
+fn plan_text(p: &PowerPlan) -> String {
+    format!("{} ({})", p.name, p.guid)
 }
 
 /// Turns readings into the full report: checks, score, fixes and "This PC".
@@ -295,7 +316,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         checks.push(Check::new("Game Bar capture", Status::Good, "Off", 0, ""));
     }
 
-    // --- GPU scheduling (read only, we never change it) ------------------
+    // --- GPU scheduling (changed only by the opt-in trial in Fixes) -------
     match r.gpu_scheduling {
         Some(2) => checks.push(Check::new(
             "GPU scheduling",
@@ -309,7 +330,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Status::Warn,
             "Supported but off",
             3,
-            "Settings > System > Display > Graphics > Change default graphics settings. Test fps both ways.",
+            "Some games run smoother with it on and some stutter more. Try it under Try it and test in Fixes, and compare.",
         )),
         _ => checks.push(Check::new(
             "GPU scheduling",
@@ -677,6 +698,20 @@ pub fn build_report(r: &Readings) -> ScanReport {
         Err(e) => checks.push(could_not_read("Temp files", e)),
     }
 
+    // --- GPU shader caches ---------------------------------------------------
+    // Games rebuild these, so clearing them only frees space or clears out
+    // a cache that went bad after a driver update.
+    let shader_bytes = r.shader_cache_bytes.unwrap_or(0);
+    if shader_bytes > SHADER_CACHE_MIN {
+        checks.push(Check::new(
+            "Shader caches",
+            Status::Info,
+            format!("{} MB of old shader cache files", thousands(mb(shader_bytes))),
+            0,
+            "Clearing them frees space and can fix stutter after a driver update. Games rebuild them, so the first minutes may stutter.",
+        ));
+    }
+
     // --- Screen refresh rate ------------------------------------------------
     // NVIDIA's latency guide: running a high refresh screen at 60 Hz is one
     // of the most common misses. Windows often picks 60 Hz after a new cable,
@@ -975,6 +1010,34 @@ pub fn build_report(r: &Readings) -> ScanReport {
         None
     };
 
+    // --- Mouse: Enhance pointer precision --------------------------------
+    // It speeds the pointer up when you move fast, so the same hand movement
+    // turns the camera a different amount. Not an fps setting.
+    let mouse_accel_on = r.mouse_speed.as_deref().is_some_and(|v| v.trim() != "0");
+    match r.mouse_speed.as_deref().map(str::trim) {
+        Some("0") => checks.push(Check::new("Mouse", Status::Good, "Enhance pointer precision is off", 0, "")),
+        Some(_) => checks.push(Check::new(
+            "Mouse",
+            Status::Info,
+            "Enhance pointer precision is on",
+            0,
+            "It changes how far the pointer moves with how fast you move. Many players aim more evenly with it off (fix available).",
+        )),
+        None => {}
+    }
+
+    // --- USB selective suspend ---------------------------------------------
+    let usb_suspend_on = r.usb_suspend_ac == Some(1);
+    if usb_suspend_on {
+        checks.push(Check::new(
+            "USB power saving",
+            Status::Info,
+            "USB selective suspend is on",
+            0,
+            "Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available).",
+        ));
+    }
+
     // --- Score: start at 100, take off each penalty -----------------------
     let lost: u32 = checks.iter().map(|c| c.penalty).sum();
     let score = 100u32.saturating_sub(lost);
@@ -1007,6 +1070,12 @@ pub fn build_report(r: &Readings) -> ScanReport {
         x3d_driver_missing,
         pcie_narrow,
         rebar_off,
+        active_plan: r.power.as_ref().ok().map(active_plan),
+        directx_now: r.directx_settings.clone(),
+        mouse_accel_on,
+        usb_suspend_on,
+        hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
+        shader_bytes,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
 
@@ -1115,6 +1184,9 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         how_to: None,
         selected: risk == Risk::Safe,
         apps: None,
+        changes: vec![],
+        restart: preview::restart_for(id).map(Into::into),
+        trial: false,
     };
 
     if let Some(target) = &f.power_target {
@@ -1123,22 +1195,27 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         } else {
             "Keeps your CPU at full speed instead of slowing down mid-game."
         };
-        fixes.push(fix(
+        let mut p = fix(
             "power",
             format!("Switch power plan to {}", target.name),
             why,
             Risk::Safe,
             f.penalty("Power plan"),
-        ));
+        );
+        let now = f.active_plan.as_ref().map(plan_text).unwrap_or_else(|| "Unknown".into());
+        p.changes.push(preview::line("Power plan in use", "Power Options (powercfg /setactive)", now, plan_text(target)));
+        fixes.push(p);
     }
     if let Some((now, top)) = f.refresh_low {
-        fixes.push(fix(
+        let mut r = fix(
             "refresh",
             format!("Set your screen to {top} Hz"),
             &format!("It runs at {now} Hz now, so you only see {now} frames a second however many your PC makes."),
             Risk::Safe,
             f.penalty("Refresh rate"),
-        ));
+        );
+        r.changes.push(preview::line("Refresh rate", "Main screen (Settings > Display > Advanced display)", format!("{now} Hz"), format!("{top} Hz")));
+        fixes.push(r);
     }
     if f.game_mode_off {
         fixes.push(fix(
@@ -1181,6 +1258,13 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         );
         // Someone switched it off in Settings, so leave the choice with them.
         w.selected = !turned_off;
+        let now = f.directx_now.as_deref().filter(|t| !t.trim().is_empty());
+        w.changes.push(preview::line(
+            "Optimizations for windowed games",
+            format!("{DIRECTX_USER}\\{DIRECTX_GLOBAL}"),
+            now.map(|t| format!("\"{t}\"")).unwrap_or_else(|| "Not set (Windows default)".into()),
+            format!("\"{}\"", crate::parse::with_directx_setting(now, "SwapEffectUpgradeEnable", "1")),
+        ));
         fixes.push(w);
     }
     if f.transparency_on {
@@ -1205,6 +1289,12 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         );
         s.apps = Some(f.startup.clone());
         s.needs_admin = f.startup.iter().all(|a| a.needs_admin);
+        s.changes.push(preview::line(
+            "Each app you tick",
+            "Settings > Apps > Startup (Windows' StartupApproved list)",
+            "Starts with Windows",
+            "Doesn't start with Windows",
+        ));
         fixes.push(s);
     }
     if f.bg_apps_on && !f.is_win11 {
@@ -1225,7 +1315,73 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             0,
         );
         t.undoable = false;
+        t.changes.push(preview::line(
+            "Temp files older than 1 day",
+            "Your own temp folder (%TEMP%)",
+            format!("{} MB", thousands(mb(f.temp_bytes))),
+            "Deleted (can't be undone)",
+        ));
         fixes.push(t);
+    }
+    if f.shader_bytes > SHADER_CACHE_MIN {
+        let mut c = fix(
+            "shader-cache",
+            format!("Clear {} MB of old GPU shader caches", thousands(mb(f.shader_bytes))),
+            "Only files older than 1 day in DirectX's, NVIDIA's and AMD's cache folders. Close your games first. Games rebuild the cache, so the first minutes may stutter, and this one can't be undone.",
+            Risk::Moderate,
+            0,
+        );
+        c.undoable = false;
+        c.selected = false;
+        c.changes.push(preview::line(
+            "Shader cache files older than 1 day",
+            "AppData\\Local: D3DSCache, NVIDIA\\DXCache, NVIDIA\\GLCache, AMD\\DxCache",
+            format!("{} MB", thousands(mb(f.shader_bytes))),
+            "Deleted (can't be undone)",
+        ));
+        fixes.push(c);
+    }
+    if f.mouse_accel_on {
+        let mut m = fix(
+            "mouse",
+            "Turn off Enhance pointer precision".into(),
+            "The pointer then moves the same distance however fast you move the mouse, so your aim stays even. It changes how the mouse feels on the desktop too.",
+            Risk::Moderate,
+            0,
+        );
+        // How the mouse feels is personal, so we never pick it for you.
+        m.selected = false;
+        fixes.push(m);
+    }
+    if f.usb_suspend_on {
+        let why = if f.is_laptop {
+            "Stops Windows putting USB devices to sleep while plugged in, which can stop a mouse or headset cutting out. Uses a little more power."
+        } else {
+            "Stops Windows putting USB devices to sleep, which can stop a mouse, headset or controller cutting out."
+        };
+        let mut u = fix("usb-suspend", "Turn off USB selective suspend".into(), why, Risk::Moderate, 0);
+        u.selected = false;
+        // The plan in use when the fix runs: the power fix may switch it first.
+        u.changes.push(preview::line(
+            "USB selective suspend (plugged in)",
+            format!("Power plan in use > USB settings ({USB_SUBGROUP} / {USB_SELECTIVE_SUSPEND})"),
+            "On (1)",
+            "Off (0)",
+        ));
+        fixes.push(u);
+    }
+    if f.hags_now == Some(preview::HAGS_OFF) {
+        let mut h = fix(
+            "hags",
+            "Try hardware-accelerated GPU scheduling".into(),
+            "Your graphics card hands its own work queue to the GPU. Some games run smoother and some stutter more: it depends on your card, its driver and the game. Restart your PC, play the same game as before, and Undo if it feels worse.",
+            Risk::Moderate,
+            f.penalty("GPU scheduling"),
+        );
+        h.selected = false;
+        h.trial = true;
+        h.needs_admin = true;
+        fixes.push(h);
     }
 
     // "Do it yourself" fixes: the app explains, you make the change.
@@ -1261,6 +1417,9 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             )),
             selected: false,
             apps: None,
+            changes: vec![],
+            restart: None,
+            trial: false,
         });
     }
     let diy = |id: &str, title: String, why: String, gain: u32, how_to: &str| Fix {
@@ -1275,6 +1434,9 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         how_to: Some(how_to.into()),
         selected: false,
         apps: None,
+        changes: vec![],
+        restart: None,
+        trial: false,
     };
     if let Some(chip) = &f.screen_on_built_in {
         fixes.push(diy(
@@ -1384,6 +1546,9 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             ),
             selected: false,
             apps: None,
+            changes: vec![],
+            restart: None,
+            trial: false,
         });
     }
     if f.ram_slow {
@@ -1402,6 +1567,9 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             ),
             selected: false,
             apps: None,
+            changes: vec![],
+            restart: None,
+            trial: false,
         });
     }
     fixes
@@ -1493,6 +1661,73 @@ mod tests {
         r.drive_media = MediaType::Ssd;
         r.temp_bytes = Ok(Some(1840 * 1_048_576));
         r
+    }
+
+    fn find<'a>(rep: &'a ScanReport, id: &str) -> Option<&'a Fix> {
+        rep.fixes.iter().find(|f| f.id == id)
+    }
+
+    #[test]
+    fn phase_two_fixes_are_opt_in() {
+        let mut r = gaming_pc();
+        r.mouse_speed = Some("1".into());
+        r.usb_suspend_ac = Some(1);
+        r.gpu_scheduling = Some(1);
+        r.shader_cache_bytes = Some(900 * 1_048_576);
+        let rep = build_report(&r);
+
+        let m = find(&rep, "mouse").expect("mouse fix");
+        assert!(!m.selected && m.undoable && m.restart.is_none());
+        assert_eq!(check(&rep, "Mouse").status, Status::Info);
+
+        let u = find(&rep, "usb-suspend").expect("usb fix");
+        assert!(!u.selected && u.undoable);
+        assert!(u.changes[0].place.starts_with("Power plan in use"));
+        assert!(u.changes[0].place.contains(USB_SELECTIVE_SUSPEND));
+
+        let h = find(&rep, "hags").expect("hags trial");
+        assert!(h.trial && !h.selected && h.needs_admin);
+        assert_eq!(h.restart.as_deref(), Some("Restart your PC"));
+
+        let c = find(&rep, "shader-cache").expect("shader fix");
+        assert!(!c.undoable && !c.selected);
+        assert!(c.title.contains("900 MB"));
+        assert_eq!(rep.score, build_report(&{
+            let mut q = r.clone();
+            q.mouse_speed = Some("0".into());
+            q.usb_suspend_ac = Some(0);
+            q.shader_cache_bytes = None;
+            q
+        }).score, "mouse, USB and caches cost no points");
+    }
+
+    #[test]
+    fn phase_two_fixes_stay_away_when_not_needed() {
+        let mut r = gaming_pc();
+        r.mouse_speed = Some("0".into());
+        r.usb_suspend_ac = Some(0);
+        r.gpu_scheduling = Some(2);
+        r.shader_cache_bytes = Some(10 * 1_048_576);
+        let rep = build_report(&r);
+        for id in ["mouse", "usb-suspend", "hags", "shader-cache"] {
+            assert!(find(&rep, id).is_none(), "{id} shouldn't show");
+        }
+        assert_eq!(check(&rep, "Mouse").status, Status::Good);
+        r.gpu_scheduling = None;
+        assert!(find(&build_report(&r), "hags").is_none(), "unsupported GPUs get no trial");
+    }
+
+    #[test]
+    fn previews_say_now_and_new() {
+        let rep = build_report(&gaming_pc());
+        let p = find(&rep, "power").expect("power fix");
+        assert!(p.changes[0].now.starts_with("Balanced (381b4222"));
+        assert!(p.changes[0].new.contains(HIGH_PERF_GUID));
+        let t = find(&rep, "temp").expect("temp fix");
+        assert_eq!(t.changes[0].now, "1,840 MB");
+        let s = find(&rep, "startup").expect("startup fix");
+        assert_eq!(s.changes.len(), 1);
+        assert!(find(&rep, "gamemode").unwrap().changes.is_empty(), "registry lines come from the scan");
     }
 
     fn item(name: &str, command: &str, machine: bool, approved: Option<Vec<u8>>) -> StartupItem {

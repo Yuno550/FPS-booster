@@ -6,7 +6,7 @@ import { t, setLanguage } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
 import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
-import { watchGames } from './profiles.js';
+import { refreshGpuChoices, watchGames } from './profiles.js';
 import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
@@ -220,6 +220,7 @@ let pad = false;
  *  news replaces it, and is never said twice. */
 let oneOff: News | null = null;
 let lastUsbCheckedAt = '';
+let lastRecovery = false;
 
 /** What screen readers should hear while it lasts: a notice or something running. */
 function liveMessage(s: AppState): News | null {
@@ -238,6 +239,9 @@ function announce(s: AppState, scanFinished: boolean): void {
     const moved = usbChanges(s);
     if (moved.length > 0) oneOff = { text: moved.join(' '), key: {} };
   }
+  // Said once when the start-up check finds Game mode left on by a crash.
+  if (s.needsRecovery && !lastRecovery) oneOff = { text: 'FrameForge closed last time without turning Game mode off. Put it all back is on the Home screen.', key: {} };
+  lastRecovery = s.needsRecovery;
   const live = liveMessage(s);
   if (live) oneOff = null;
   const news = live ?? oneOff ?? { text: '', key: null };
@@ -361,6 +365,9 @@ void connect().then((real) => {
   // isn't blanked again: that would undo what a click in between read,
   // like a USB look that failed, which then showed a loading row forever.
   backend.gameModeIsOn().then((on) => update((s) => { s.gameMode = on; })).catch(() => { /* leave it off */ });
+  // Once per start: did the last run end (a crash, a power cut) with Game mode on?
+  backend.startupCheck().then((r) => update((s) => { s.needsRecovery = r; })).catch(() => { /* no banner */ });
+  refreshGpuChoices();
   watchGames();
   actions.checkPresentMon('');
   const s = getState();

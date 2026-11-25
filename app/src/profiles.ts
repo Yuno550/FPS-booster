@@ -103,6 +103,12 @@ export function gameModeSwitchedByHand(): void {
 /** GPU settings were changed by hand while a game runs (a preset, Undo, or
  *  a preset's setting in the driver panel): that choice stays when the game
  *  closes, so the profile forgets what it changed there. */
+/** Reads which games FrameForge set to use the graphics card. Only reads. */
+export function refreshGpuChoices(): void {
+  if (!getState().real) return;
+  backend.gpuChoices().then((list) => update((s) => { s.gpuChoices = list; })).catch(() => { /* keep the last list */ });
+}
+
 export function gpuChangedByHand(): void {
   const active = loadActive();
   if (!active || (!active.gpuTouched && active.presetSet === null)) return;
@@ -151,7 +157,10 @@ async function start(profile: GameProfile): Promise<void> {
       // its preset and Game mode.
       try {
         const r = await backend.useGraphicsCard(profile.exe);
-        if (r.changed) lines.push(`From its next start, ${profile.exe} runs on your graphics card. Restart it now to switch.`);
+        if (r.changed) {
+          lines.push(`From its next start, ${profile.exe} runs on your graphics card. Restart it now to switch.`);
+          refreshGpuChoices();
+        }
       } catch (e) {
         ok = false;
         lines.push(`Graphics card: ${errorText(e)}`);

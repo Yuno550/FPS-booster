@@ -41,7 +41,7 @@ const sizes = [
 // Screen, then an optional button to press on it first, then an optional
 // part of the page to scroll to (with the name the picture gets for it).
 const shots = [
-  ['home'], ['fixes'], ['presets'], ['presets', '', '#drv-title', 'driver'], ['ports'], ['results'], ['settings'], ['settings', 'area-pc'],
+  ['home'], ['fixes'], ['fixes', 'pv-fix-gamemode'], ['presets'], ['presets', '', '#drv-title', 'driver'], ['ports'], ['results'], ['settings'], ['settings', 'area-pc'],
 ];
 for (const size of sizes) {
   const page = await browser.newPage({ viewport: { width: size.width, height: size.height } });

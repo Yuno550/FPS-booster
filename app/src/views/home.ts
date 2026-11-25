@@ -7,6 +7,7 @@ import { statusMark, toggle } from '../components/controls.js';
 import { scoreRing } from '../components/scoreRing.js';
 import { percentChange, scoreLabel, temp, timeAgo } from '../format.js';
 import { sampleChecks } from '../mock.js';
+import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Check } from '../types.js';
 import { fixesThatDoSomething } from './fixes.js';
@@ -115,7 +116,7 @@ function head(s: AppState): SafeHtml {
 
   // The safe fixes the Fixes screen picks for you, by its own rule (so
   // "Startup apps" with no app ticked isn't counted), so the two screens agree.
-  const recommended = fixesThatDoSomething(s.fixes).filter((f) => f.risk === 'safe');
+  const recommended = fixesThatDoSomething(s.fixes).filter((f) => f.risk === 'safe' && !f.trial);
   const gain = Math.min(100 - score, recommended.reduce((sum, f) => sum + f.gain, 0));
   return html`
     <header class="page-head">
@@ -247,6 +248,22 @@ function offText(s: AppState): string {
   return 'Both Game mode switches are off in Settings.';
 }
 
+/** After a crash or power cut with Game mode on, its changes are still in
+ *  place. This offers to put them back. */
+function recoveryBanner(s: AppState): SafeHtml {
+  if (!s.needsRecovery) return html``;
+  const busy = s.busy !== null;
+  return html`
+    <div class="callout callout-wrap" role="note" aria-labelledby="recover-text">
+      ${icon('info')}
+      <p id="recover-text">FrameForge closed last time without turning Game mode off, maybe after a crash or a power cut. Your power plan and background apps may still be changed.</p>
+      <div class="callout-actions">
+        <button class="btn btn-primary" data-action="recoverGameMode" data-key="recover" ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'gameMode' ? 'Putting back…' : 'Put it all back'}</button>
+        <button class="btn" data-action="dismissRecovery" data-key="recover-keep">Keep Game mode on</button>
+      </div>
+    </div>`;
+}
+
 export function renderHome(s: AppState): SafeHtml {
   const found = s.scan.found;
   const problems = found.filter((c) => c.status === 'bad' || c.status === 'warn').sort((a, b) => b.penalty - a.penalty);
@@ -255,6 +272,7 @@ export function renderHome(s: AppState): SafeHtml {
 
   return html`
     ${head(s)}
+    ${recoveryBanner(s)}
     ${strip(s, problems)}
 
     <section class="cards ${results.value ? '' : 'cards-3'}" aria-label="At a glance">

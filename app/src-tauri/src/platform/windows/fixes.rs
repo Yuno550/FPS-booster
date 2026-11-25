@@ -16,13 +16,30 @@
 use frameforge_core::backup::{Backup, RegData, UndoStep};
 use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, PowerPlan, PowerReading, UndoReport};
 use frameforge_core::parse::{self, split_reg_path, Hive};
-use frameforge_core::{rules, temp};
+use frameforge_core::{preview, rules, temp};
 
 use super::scan::*;
 use super::{apply_now, calm, files, power, presets, processes, registry as reg, temp_clean};
 
 /// The order fixes run in. Anything not on this list is refused.
-const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx", "transparency", "bgapps", "startup", "temp"];
+/// USB selective suspend comes after the power plan, so it changes the plan
+/// that's in use once the power fix has run.
+const ORDER: &[&str] = &[
+    "power",
+    "refresh",
+    "gamemode",
+    "dvr",
+    "windowed",
+    "vfx",
+    "transparency",
+    "bgapps",
+    "mouse",
+    "usb-suspend",
+    "hags",
+    "startup",
+    "temp",
+    "shader-cache",
+];
 
 /// Runs the chosen fixes. `startup_ids` are the ids (see `rules::startup_id`)
 /// of the startup apps the person switched on under "Choose startup apps to
@@ -55,8 +72,12 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
             "vfx" => fix_visual_effects(&mut backup),
             "transparency" => fix_transparency(&mut backup),
             "bgapps" => fix_background_apps(&mut backup),
+            "mouse" => fix_mouse(&mut backup),
+            "usb-suspend" => fix_usb_suspend(&mut backup),
+            "hags" => fix_hags(&mut backup, admin),
             "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
+            "shader-cache" => fix_shader_cache(),
             _ => unreachable!("ORDER only holds known ids"),
         };
         match result {
@@ -85,8 +106,12 @@ fn title(id: &str) -> &'static str {
         "vfx" => "Visual effects",
         "transparency" => "Transparency",
         "bgapps" => "Background apps",
+        "mouse" => "Enhance pointer precision",
+        "usb-suspend" => "USB selective suspend",
+        "hags" => "GPU scheduling",
         "startup" => "Startup apps",
         "temp" => "Temp files",
+        "shader-cache" => "Shader caches",
         _ => "Fix",
     }
 }
@@ -130,21 +155,28 @@ fn fix_power(backup: &mut Backup) -> FixResult {
     Ok(None)
 }
 
+/// Sets the registry values a fix changes, from `preview::registry_targets`:
+/// the same list "What will this change?" shows, so the two can't drift
+/// apart. Each one is backed up first and read back.
+fn set_targets(backup: &mut Backup, id: &str) -> Result<(), String> {
+    for t in preview::registry_targets(id, is_x3d(), reg::read_u32(GRAPHICS, "HwSchMode")) {
+        reg::set_with_backup(backup, t.path, t.name, t.new)?;
+    }
+    Ok(())
+}
+
 fn fix_game_mode(backup: &mut Backup) -> FixResult {
-    reg::set_with_backup(backup, GAMEBAR, "AutoGameModeEnabled", RegData::Dword(1))?;
-    reg::set_with_backup(backup, GAMEBAR, "AllowAutoGameMode", RegData::Dword(1))?;
+    set_targets(backup, "gamemode")?;
     Ok(None)
 }
 
 fn fix_dvr(backup: &mut Backup) -> FixResult {
-    reg::set_with_backup(backup, GAMEDVR, "AppCaptureEnabled", RegData::Dword(0))?;
-    reg::set_with_backup(backup, GAMEDVR, "HistoricalCaptureEnabled", RegData::Dword(0))?;
     // On Ryzen X3D chips, AMD's driver uses Game Bar to tell when a game
     // runs, so only background recording is switched off there.
+    set_targets(backup, "dvr")?;
     if is_x3d() {
         return Ok(Some("Background recording is off. Game Bar stays on, because your Ryzen X3D chip uses it to spot games.".into()));
     }
-    reg::set_with_backup(backup, GAMECONFIG, "GameDVR_Enabled", RegData::Dword(0))?;
     Ok(None)
 }
 
@@ -166,12 +198,7 @@ fn fix_windowed_games(backup: &mut Backup) -> FixResult {
 }
 
 fn fix_visual_effects(backup: &mut Backup) -> FixResult {
-    reg::set_with_backup(backup, VISUAL_FX, "VisualFXSetting", RegData::Dword(3))?; // 3 = custom
-    reg::set_with_backup(backup, WINDOW_METRICS, "MinAnimate", RegData::Str("0".into()))?;
-    reg::set_with_backup(backup, EXPLORER_ADVANCED, "TaskbarAnimations", RegData::Dword(0))?;
-    reg::set_with_backup(backup, EXPLORER_ADVANCED, "ListviewAlphaSelect", RegData::Dword(0))?;
-    reg::set_with_backup(backup, EXPLORER_ADVANCED, "ListviewShadow", RegData::Dword(0))?;
-    reg::set_with_backup(backup, DWM, "EnableAeroPeek", RegData::Dword(0))?;
+    set_targets(backup, "vfx")?;
     // Window animations can be switched off now, not only after a sign-out.
     // Then ask Windows, so it's only called done when they really are off.
     apply_now::set_animations(false);
@@ -183,7 +210,7 @@ fn fix_visual_effects(backup: &mut Backup) -> FixResult {
 }
 
 fn fix_transparency(backup: &mut Backup) -> FixResult {
-    reg::set_with_backup(backup, PERSONALIZE, "EnableTransparency", RegData::Dword(0))?;
+    set_targets(backup, "transparency")?;
     // The same message the Settings app sends, so the taskbar updates now.
     apply_now::tell_windows("ImmersiveColorSet");
     Ok(None)
@@ -193,9 +220,73 @@ fn fix_transparency(backup: &mut Backup) -> FixResult {
 /// same two values as the "turn off" file at
 /// https://www.elevenforum.com/t/enable-or-disable-background-apps-in-windows-11.923/
 fn fix_background_apps(backup: &mut Backup) -> FixResult {
-    reg::set_with_backup(backup, BACKGROUND_APPS, "GlobalUserDisabled", RegData::Dword(1))?;
-    reg::set_with_backup(backup, SEARCH, "BackgroundAppGlobalToggle", RegData::Dword(0))?;
+    set_targets(backup, "bgapps")?;
     Ok(Some("Store apps stop running in the background after you sign out. Normal desktop apps aren't affected.".into()))
+}
+
+/// Enhance pointer precision off: Windows' own "off" values, then the same
+/// call the Mouse settings make, so it changes now, and a read back.
+fn fix_mouse(backup: &mut Backup) -> FixResult {
+    set_targets(backup, "mouse")?;
+    sync_mouse()?;
+    Ok(None)
+}
+
+/// Makes the pointer Windows is running match the registry's Mouse values.
+/// An error means Windows answered and still runs the other way.
+fn sync_mouse() -> Result<(), String> {
+    let want = preview::mouse_values(
+        reg::read_text(MOUSE, "MouseThreshold1").as_deref(),
+        reg::read_text(MOUSE, "MouseThreshold2").as_deref(),
+        reg::read_text(MOUSE, "MouseSpeed").as_deref(),
+    );
+    match apply_now::mouse_accel() {
+        Some(now) if now == want => return Ok(()),
+        // Windows won't say (no desktop): the registry applies at sign-in.
+        None => return Ok(()),
+        Some(_) => {}
+    }
+    apply_now::set_mouse_accel(want);
+    match apply_now::mouse_accel() {
+        Some(now) if now != want => Err("the setting is saved, but Windows still runs the old pointer speed-up".into()),
+        _ => Ok(()),
+    }
+}
+
+/// USB selective suspend off, plugged in, on the power plan in use. Only
+/// that one plan setting changes; on battery Windows still saves power.
+fn fix_usb_suspend(backup: &mut Backup) -> FixResult {
+    let scheme = power::read()?.active_guid;
+    let Some(now) = power::read_ac(&scheme, USB_SUBGROUP, USB_SELECTIVE_SUSPEND) else {
+        return Err("Windows wouldn't say how USB selective suspend is set on this power plan".into());
+    };
+    if now == 0 {
+        return Ok(Some("USB selective suspend was already off.".into()));
+    }
+    if backup.record_power_setting(&scheme, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, "USB selective suspend", now) {
+        files::save_backup(backup)?;
+    }
+    power::write_ac(&scheme, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, 0)?;
+    Ok(None)
+}
+
+/// The opt-in trial: hardware-accelerated GPU scheduling on. It's one value
+/// for the whole PC, so it needs administrator, and Windows only starts
+/// using it after a restart. Only switched on here, never off: Undo puts
+/// the old value back.
+fn fix_hags(backup: &mut Backup, admin: bool) -> FixResult {
+    match reg::read_u32(GRAPHICS, "HwSchMode") {
+        Some(preview::HAGS_ON) => return Ok(Some("GPU scheduling was already on.".into())),
+        Some(preview::HAGS_OFF) => {}
+        _ => return Err("your graphics card or its driver doesn't offer GPU scheduling, so nothing changed".into()),
+    }
+    if !admin {
+        return Err("needs FrameForge running as administrator".into());
+    }
+    reg::set_with_backup(backup, GRAPHICS, "HwSchMode", RegData::Dword(preview::HAGS_ON))?;
+    Ok(Some(
+        "GPU scheduling turns on after you restart your PC. Play the same game as before and compare, and Undo if it feels worse.".into(),
+    ))
 }
 
 /// Turns off only the startup apps the person picked, the same way Task
@@ -276,6 +367,38 @@ fn fix_temp() -> FixResult {
     Ok(Some(note))
 }
 
+/// GPU shader caches, files older than a day. Like temp files: each folder
+/// is checked again right before, and each file is deleted through an open
+/// file after checking where it really is. Games rebuild these.
+fn fix_shader_cache() -> FixResult {
+    let roots = shader_cache_roots();
+    if roots.is_empty() {
+        return Err("no shader cache folder passed the safety check, so nothing was deleted".into());
+    }
+    let cutoff = temp::default_cutoff();
+    let (mut count, mut bytes, mut left) = (0u64, 0u64, 0usize);
+    for root in &roots {
+        let (c, b) = temp_clean::clean(root, cutoff);
+        count += c;
+        bytes += b;
+        left += temp::old_files(root, cutoff).len();
+    }
+    let mut note = format!(
+        "Deleted {} old shader cache files and freed {} MB. The first minutes of each game may stutter while it rebuilds them.",
+        parse::thousands(count),
+        parse::thousands(parse::mb(bytes))
+    );
+    if left > 0 {
+        note.push_str(&format!(
+            " {} {} couldn't be deleted (often because a game or launcher is open), so {} stayed.",
+            parse::thousands(left as u64),
+            if left == 1 { "file" } else { "files" },
+            if left == 1 { "it" } else { "they" }
+        ));
+    }
+    Ok(Some(note))
+}
+
 /// Puts back everything: the script-style backup.json, then GPU settings and
 /// the refresh rate from gpu-backup.json.
 /// Undoes the fixes and the GPU preset. One part failing never stops the
@@ -348,6 +471,34 @@ pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
     Ok(GpuChoice { path, changed: true })
 }
 
+/// The programs FrameForge set to the graphics card, by full path. Only reads.
+pub fn gpu_choices() -> Result<Vec<String>, String> {
+    Ok(frameforge_core::backup::gpu_choice_paths(&files::load_backup()?))
+}
+
+/// Puts one program's graphics choice back to how it was before FrameForge,
+/// and drops it from the backup. Only for a program FrameForge set.
+pub fn remove_gpu_choice(exe_path: &str) -> Result<(), String> {
+    let _lock = files::lock_backup()?;
+    let mut backup = files::load_backup()?;
+    let Some(name) = frameforge_core::backup::gpu_choice_paths(&backup).into_iter().find(|p| p.eq_ignore_ascii_case(exe_path)) else {
+        return Err("FrameForge didn't set that program, so it was left alone".into());
+    };
+    let id = frameforge_core::backup::registry_id(DIRECTX_USER, &name);
+    match backup.undo_steps().into_iter().find(|s| s.id() == id) {
+        Some(UndoStep::SetRegistry { path, name, data, .. }) => reg::restore(&path, &name, &data)?,
+        Some(UndoStep::DeleteRegistry { path, name, .. }) => reg::delete(&path, &name)?,
+        Some(UndoStep::Broken { reason, .. }) => return Err(reason),
+        _ => return Err("its saved value can't be read, so it was left alone".into()),
+    }
+    backup.remove(&id);
+    if backup.entries.is_empty() {
+        files::retire_backup()
+    } else {
+        files::save_backup(&mut backup)
+    }
+}
+
 /// Puts back everything in backup.json.
 fn undo_backup_file() -> Result<UndoReport, String> {
     // Held until the file is saved or retired, so a fix can't run in between.
@@ -378,7 +529,11 @@ fn undo_backup_file() -> Result<UndoReport, String> {
                     Err(e) => Err(e),
                 }
             }
-            UndoStep::SetRegistry { path, .. } | UndoStep::DeleteRegistry { path, .. } if !parse::undo_may_write(path) => {
+            UndoStep::SetRegistry { path, name, data, .. } if !parse::undo_may_write_value(path, name, Some(data)) => {
+                report.left.push(format!("{}: not a setting FrameForge changes, so Undo skipped it", describe(&step)));
+                continue;
+            }
+            UndoStep::DeleteRegistry { path, name, .. } if !parse::undo_may_write_value(path, name, None) => {
                 // Not a key FrameForge changes, so someone else put it in the
                 // file. Skip it and drop it from the backup.
                 report.left.push(format!("{}: not a setting FrameForge changes, so Undo skipped it", describe(&step)));
@@ -386,6 +541,16 @@ fn undo_backup_file() -> Result<UndoReport, String> {
             }
             UndoStep::SetRegistry { path, name, data, .. } => needs_admin_check(path, admin).and_then(|_| reg::restore(path, name, data)),
             UndoStep::DeleteRegistry { path, name, .. } => needs_admin_check(path, admin).and_then(|_| reg::delete(path, name)),
+            UndoStep::PowerSetting { scheme, subgroup, setting, value, label, .. } => {
+                // A plan that's gone (deleted, or a reset) can't be put back,
+                // and trying on every Undo would never finish the backup.
+                let gone = power::read().is_ok_and(|now| !now.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(scheme)));
+                if gone {
+                    report.notes.push(format!("{label}: that power plan isn't on this PC any more, so there was nothing to put back."));
+                    continue;
+                }
+                power::write_ac(scheme, subgroup, setting, *value)
+            }
             UndoStep::Broken { reason, .. } => Err(reason.clone()),
         };
         match result {
@@ -407,6 +572,13 @@ fn undo_backup_file() -> Result<UndoReport, String> {
                 keep.push(id);
                 report.restored = report.restored.saturating_sub(1);
             }
+        }
+    }
+
+    // The pointer speed-up changes now too, not only after a sign-out.
+    if report.restored > 0 {
+        if let Err(e) = sync_mouse() {
+            report.notes.push(format!("Enhance pointer precision: {e}. It's back after you sign out."));
         }
     }
 
@@ -494,6 +666,7 @@ fn describe(step: &UndoStep) -> String {
     match step {
         UndoStep::PowerPlan { label, .. } => format!("Power plan ({label})"),
         UndoStep::SetRegistry { path, name, .. } | UndoStep::DeleteRegistry { path, name, .. } => format!("{path}\\{name}"),
+        UndoStep::PowerSetting { label, .. } => label.clone(),
         UndoStep::Broken { id, .. } => id.clone(),
     }
 }

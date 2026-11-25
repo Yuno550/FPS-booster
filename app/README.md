@@ -145,6 +145,18 @@ Same rules as the presets: the old value goes in `gpu-backup.json` first, the ne
 - Translations beyond English. The setup is in `src/i18n/`; the frame, welcome card and Settings use it so far, and the other screens still need moving over.
 - Signed installer and auto-update. These need the project's own code-signing certificate and update key. See the root README.
 
+### What will this change?
+
+Each fix and GPU preset can open a list of the exact settings it touches: the registry value, power plan GUID, power setting or driver setting, its value now and after, and whether it needs a restart. The registry lines come from one list in `core/src/preview.rs` that the Windows code also applies from, so the preview can't drift from what really changes. Building it only reads. Preset lines take their value now from the driver panel read.
+
+### Try it and test
+
+Some settings help one PC and hurt another. Hardware-accelerated GPU scheduling is the first one. It's offered only when Windows says the driver supports it and it's off, it's never picked for you, it needs admin and a restart, and Undo puts the old value back. FrameForge's Undo may only write that one machine-wide value (`HwSchMode`, 1 or 2), and the script follows the same list.
+
+### Game mode after a crash
+
+While FrameForge runs, `%LOCALAPPDATA%\FpsBooster\running.txt` holds its process id, and a normal close removes it. If the next start finds the file from a process that's gone and Game mode still on, Home offers **Put it all back**, which turns Game mode off the usual way.
+
 ### Game profiles
 
 On GPU presets, add a game's program name (like `cs2.exe`) and pick a preset. While FrameForge is open it checks every 5 seconds. When the game starts it turns the preset on (and Game mode, if you switched that on for the game). When the game closes it puts back the preset you had before, or undoes it if you had none.
@@ -165,6 +177,7 @@ app/
     store.ts         the app's data in one place
     mock.ts          SAMPLE data for the browser preview
     ui.ts            html`` helper that escapes text (stops XSS)
+    samplePreview.ts SAMPLE "What will this change?" lines for the preview
     profiles.ts      game profiles (watches for a game, turns a preset on and back)
     report.ts        Copy my report (no PC name in it)
     i18n/            the app's text, per language
@@ -194,7 +207,7 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 
 | Part | Status |
 | --- | --- |
-| `core` (rules, score, backup, Undo plan, temp safety, device type, presets, PresentMon reader, game profile matching) | Compiled and tested: 55 tests pass |
+| `core` (rules, score, backup, Undo plan, temp and shader cache safety, device type, presets, previews, PresentMon reader, game profile matching, USB) | Compiled and tested: 152 tests pass |
 | Windows structs (display, power status, process list, NVIDIA and AMD) | Size and layout tested against Microsoft's and the vendors' headers |
 | Screens (TypeScript) | Built. `npm test` checks the screens, the report, and simulates the buttons and game profiles against a pretend Windows side |
 | The full Windows app | Compiled, linted and packaged into an installer by GitHub Actions on Windows (`.github/workflows`) |

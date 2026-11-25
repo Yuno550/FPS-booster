@@ -87,3 +87,17 @@ pub fn open_tools_folder() -> Result<(), String> {
 pub fn fps_test(_game: &str, _seconds: u32) -> Result<FpsResult, String> {
     Err(ONLY_WINDOWS.into())
 }
+
+pub fn gpu_choices() -> Result<Vec<String>, String> {
+    Ok(vec![])
+}
+
+pub fn remove_gpu_choice(_path: &str) -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn startup_check() -> bool {
+    false
+}
+
+pub fn clean_exit() {}

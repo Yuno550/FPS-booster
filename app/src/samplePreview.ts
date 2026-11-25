@@ -1,0 +1,104 @@
+// SAMPLE "What will this change?" lines for the preview page. The app gets
+// these from the Rust side (core/src/preview.rs and core/src/rules.rs), which
+// reads each value from Windows. Here the "now" values are made up for the
+// sample PC. Keep the settings and places in step with preview.rs.
+import type { Fix, FixChange } from './types.js';
+
+const GAMEBAR = 'HKCU:\\Software\\Microsoft\\GameBar';
+const GAMEDVR = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR';
+const GAMECONFIG = 'HKCU:\\System\\GameConfigStore';
+const GRAPHICS = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers';
+const VISUAL_FX = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects';
+const WINDOW_METRICS = 'HKCU:\\Control Panel\\Desktop\\WindowMetrics';
+const EXPLORER_ADVANCED = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced';
+const DWM = 'HKCU:\\Software\\Microsoft\\Windows\\DWM';
+const PERSONALIZE = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
+const BACKGROUND_APPS = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications';
+const SEARCH = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search';
+const DIRECTX_USER = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
+const MOUSE = 'HKCU:\\Control Panel\\Mouse';
+const USB_SUBGROUP = '2a737441-1930-4402-8d77-b2bebba308a3';
+const USB_SELECTIVE_SUSPEND = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226';
+
+const NOT_SET = 'Not set (Windows default)';
+const reg = (setting: string, path: string, name: string, now: string, next: string): FixChange =>
+  ({ setting, place: `${path}\\${name}`, now, new: now === next ? `${next} (already)` : next });
+
+/** Same as restart_for in preview.rs. */
+export function sampleRestart(id: string): string | undefined {
+  return ({
+    windowed: 'Restart the game',
+    vfx: 'Some parts show after you sign out',
+    bgapps: 'Sign out and back in',
+    startup: 'Next time Windows starts',
+    hags: 'Restart your PC',
+  } as Record<string, string>)[id];
+}
+
+/** The preview lines for one sample fix. `x3d` keeps Game DVR's main switch. */
+export function sampleChanges(f: Fix, x3d = false): FixChange[] {
+  const mb = (title: string) => /([\d,]+) MB/.exec(title)?.[1] ?? '0';
+  switch (f.id) {
+    case 'power':
+      return [{ setting: 'Power plan in use', place: 'Power Options (powercfg /setactive)', now: 'Balanced (381b4222-f694-41f0-9685-ff5bb260df2e)', new: 'High performance (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c)' }];
+    case 'refresh':
+      return [{ setting: 'Refresh rate', place: 'Main screen (Settings > Display > Advanced display)', now: '60 Hz', new: '144 Hz' }];
+    case 'gamemode':
+      return [
+        reg('Game Mode', GAMEBAR, 'AutoGameModeEnabled', '0', '1'),
+        reg('Game Mode (second switch)', GAMEBAR, 'AllowAutoGameMode', NOT_SET, '1'),
+      ];
+    case 'dvr':
+      return [
+        reg('Game Bar capture', GAMEDVR, 'AppCaptureEnabled', '1', '0'),
+        reg('Background recording', GAMEDVR, 'HistoricalCaptureEnabled', '0', '0'),
+        ...(x3d ? [] : [reg('Game DVR', GAMECONFIG, 'GameDVR_Enabled', '1', '0')]),
+      ];
+    case 'windowed':
+      return [{ setting: 'Optimizations for windowed games', place: `${DIRECTX_USER}\\DirectXUserGlobalSettings`, now: NOT_SET, new: '"SwapEffectUpgradeEnable=1;"' }];
+    case 'vfx':
+      return [
+        reg('Visual effects mode (3 = custom)', VISUAL_FX, 'VisualFXSetting', '0', '3'),
+        reg('Animate windows', WINDOW_METRICS, 'MinAnimate', '"1"', '"0"'),
+        reg('Taskbar animations', EXPLORER_ADVANCED, 'TaskbarAnimations', '1', '0'),
+        reg('See-through selection box', EXPLORER_ADVANCED, 'ListviewAlphaSelect', '1', '0'),
+        reg('Shadows under icon labels', EXPLORER_ADVANCED, 'ListviewShadow', '1', '0'),
+        reg('Peek at the desktop', DWM, 'EnableAeroPeek', '1', '0'),
+      ];
+    case 'transparency':
+      return [reg('Transparency effects', PERSONALIZE, 'EnableTransparency', '1', '0')];
+    case 'bgapps':
+      return [
+        reg('Background apps', BACKGROUND_APPS, 'GlobalUserDisabled', NOT_SET, '1'),
+        reg("Background apps (Settings' copy)", SEARCH, 'BackgroundAppGlobalToggle', NOT_SET, '0'),
+      ];
+    case 'mouse':
+      return [
+        reg('Enhance pointer precision', MOUSE, 'MouseSpeed', '"1"', '"0"'),
+        reg('Pointer speed-up, first step', MOUSE, 'MouseThreshold1', '"6"', '"0"'),
+        reg('Pointer speed-up, second step', MOUSE, 'MouseThreshold2', '"10"', '"0"'),
+      ];
+    case 'usb-suspend':
+      return [{ setting: 'USB selective suspend (plugged in)', place: `Power plan in use > USB settings (${USB_SUBGROUP} / ${USB_SELECTIVE_SUSPEND})`, now: 'On (1)', new: 'Off (0)' }];
+    case 'hags':
+      return [reg('Hardware-accelerated GPU scheduling', GRAPHICS, 'HwSchMode', '1', '2')];
+    case 'startup':
+      return [{ setting: 'Each app you tick', place: "Settings > Apps > Startup (Windows' StartupApproved list)", now: 'Starts with Windows', new: "Doesn't start with Windows" }];
+    case 'temp':
+      return [{ setting: 'Temp files older than 1 day', place: 'Your own temp folder (%TEMP%)', now: `${mb(f.title)} MB`, new: "Deleted (can't be undone)" }];
+    case 'shader-cache':
+      return [{ setting: 'Shader cache files older than 1 day', place: 'AppData\\Local: D3DSCache, NVIDIA\\DXCache, NVIDIA\\GLCache, AMD\\DxCache', now: `${mb(f.title)} MB`, new: "Deleted (can't be undone)" }];
+    default:
+      return [];
+  }
+}
+
+/** Gives each sample fix its preview lines and restart note, like a real scan. */
+export function withPreview(fixes: Fix[], x3d = false): Fix[] {
+  return fixes.map((f) => {
+    if (f.infoOnly) return { ...f };
+    const changes = sampleChanges(f, x3d);
+    const restart = sampleRestart(f.id);
+    return { ...f, ...(changes.length ? { changes } : {}), ...(restart ? { restart } : {}) };
+  });
+}

@@ -3,6 +3,7 @@
 // Rust rules (core/src/rules.rs) on made-up readings, then trimming the
 // checks a blank sample can't fill in. Regenerate rather than hand-edit.
 import { samplePresets } from './samplePresets.js';
+import { withPreview } from './samplePreview.js';
 import type { Check, Fix, PresetsInfo } from './types.js';
 
 export interface SamplePc {
@@ -29,7 +30,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Power plan", status: 'bad', detail: "Balanced is active, CPU may clock down mid-game", penalty: 15, tip: "Switch to High performance (fix available)" },
       { area: "Game Mode", status: 'good', detail: "On", penalty: 0 },
       { area: "Game Bar capture", status: 'warn', detail: "Capture is enabled", penalty: 4, tip: "Turn off Game Bar capture if you record with something else (fix available)" },
-      { area: "GPU scheduling", status: 'good', detail: "Hardware-accelerated GPU scheduling is on", penalty: 0 },
+      { area: "GPU scheduling", status: 'warn', detail: "Supported but off", penalty: 3, tip: "Some games run smoother with it on and some stutter more. Try it under Try it and test in Fixes, and compare." },
       { area: "GPU driver", status: 'good', detail: "NVIDIA GeForce RTX 4060 Laptop GPU, driver 560.94 (83 days old)", penalty: 0 },
       { area: "Other GPU", status: 'info', detail: "Intel(R) UHD Graphics", penalty: 0 },
       { area: "RAM size", status: 'good', detail: "16 GB installed", penalty: 0 },
@@ -40,30 +41,33 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Connection", status: 'info', detail: "Online on Wi-Fi", penalty: 0, tip: "An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router" },
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 2, tip: "Matters most on weaker PCs (fix available)" },
       { area: "Windowed games", status: 'warn', detail: "Optimizations for windowed games are off", penalty: 2, tip: "Lowers input lag in borderless and windowed games (fix available)" },
+      { area: "USB power saving", status: 'info', detail: "USB selective suspend is on", penalty: 0, tip: "Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available)." },
     ],
-    fixes: [
+    fixes: withPreview([
       { id: "power", title: "Switch power plan to High performance", why: "Keeps your CPU at full speed instead of saving power. On a laptop this drains the battery faster.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 15, selected: true },
       { id: "refresh", title: "Set your screen to 144 Hz", why: "It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
       { id: "dvr", title: "Turn off Xbox Game Bar capture", why: "Stops background recording. Win+Alt+R recording stops working until you undo.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
       { id: "windowed", title: "Turn on optimizations for windowed games", why: "Borderless and windowed games get lower input lag, like fullscreen. Restart the game to see it.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
       { id: "vfx", title: "Visual effects: best performance", why: "Turns off window animations, taskbar animations and shadows. Sign out and back in to see it.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
       { id: "transparency", title: "Turn off transparency effects", why: "Makes the taskbar and menus solid. Saves a little GPU work.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
+      { id: "usb-suspend", title: "Turn off USB selective suspend", why: "Stops Windows putting USB devices to sleep while plugged in, which can stop a mouse or headset cutting out. Uses a little more power.", risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
+      { id: "hags", title: "Try hardware-accelerated GPU scheduling", why: "Your graphics card hands its own work queue to the GPU. Some games run smoother and some stutter more: it depends on your card, its driver and the game. Restart your PC, play the same game as before, and Undo if it feels worse.", risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 3, selected: false, trial: true },
       { id: "charger", title: "Plug in the charger to play", why: "Laptops slow down on battery to make it last, so games run worse until you plug in.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 15, howTo: "Plug in the charger, then check again. If fps is still low, look for a power mode in your laptop's own app and pick Performance.", selected: false },
       { id: "laptop-gpu", title: "Make games use your graphics card", why: "Gaming laptops have two graphics chips. Windows sometimes runs a game on the slower built-in one.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "Open Settings > System > Display > Graphics, pick your game (or add it with Browse), choose Options > High performance, then Save. If your laptop's own app (like Armoury Crate, Legion Space, OMEN Gaming Hub or Alienware Command Center) has a dGPU, Ultimate or Discrete mode, turning it on sends every frame straight to the screen for a few more fps and less lag. It needs a restart and uses more battery.", selected: false },
       { id: "laptop-mode", title: "Turn on your laptop's performance mode", why: "Most gaming laptops ship in a quiet mode that holds the CPU and graphics back.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "Open your laptop's own app (like Armoury Crate, Legion Space, OMEN Gaming Hub, MSI Center or Alienware Command Center), plug in, and pick Performance or Turbo. Keep the vents clear: a hot laptop slows itself down.", selected: false },
-    ],
+    ]),
     kind: "Gaming laptop", device: 'gamingLaptop', builtIn: false, twoGpus: true,
     presets: {
       gpu: "NVIDIA GeForce RTX 4060 Laptop GPU", vendor: 'nvidia', features: ["Reflex", "DLSS", "Frame Generation"], refreshHz: 60, maxRefreshHz: 144, canApply: true, builtIn: false, cannotApply: "", recommended: "balanced", reason: "Low latency, with a cap just under your 144 Hz screen so it stays smooth and cooler.",
       presets: [
         { id: "maxfps", name: "Max FPS", summary: "Lowest latency and the most frames. For shooters and slower PCs. Some tearing is possible.",
-          auto: [{ label: "Screen refresh rate", value: "144 Hz (now 60 Hz)", why: "Your screen can show more frames than Windows is sending it.", source: "NVIDIA system latency guide" },
-          { label: "Power management mode", value: "Prefer maximum performance", why: "Keeps GPU clocks up instead of dropping them between frames. Uses more power, even on the desktop.", source: "NVIDIA Control Panel help" },
-          { label: "Low Latency Mode", value: "On", why: "Keeps at most one frame waiting for the GPU, which cuts lag when the GPU is busy. Games with Reflex replace this automatically.", source: "NVIDIA system latency guide" },
-          { label: "Texture filtering quality", value: "High performance", why: "The fastest texture setting. The difference is small but free.", source: "NVIDIA Control Panel help" },
-          { label: "Vertical sync", value: "Off", why: "V-Sync makes frames wait for the screen. Off is fastest, but you may see tearing.", source: "Blur Busters G-SYNC 101" },
-          { label: "Max Frame Rate", value: "No cap", why: "Every frame the GPU can make. Turn on Reflex in the game to keep latency low.", source: "NVIDIA system latency guide" },
-          { label: "Preferred refresh rate", value: "Highest available", why: "Games run at your screen's top refresh rate, not 60 Hz.", source: "NVIDIA Control Panel help" }],
+          auto: [{ label: "Screen refresh rate", value: "144 Hz (now 60 Hz)", why: "Your screen can show more frames than Windows is sending it.", source: "NVIDIA system latency guide", place: "Windows display settings (\\\\.\\DISPLAY1)" },
+          { label: "Power management mode", value: "Prefer maximum performance", why: "Keeps GPU clocks up instead of dropping them between frames. Uses more power, even on the desktop.", source: "NVIDIA Control Panel help", key: "nv-power", place: "NVIDIA driver, global profile (setting 0x1057EB71)" },
+          { label: "Low Latency Mode", value: "On", why: "Keeps at most one frame waiting for the GPU, which cuts lag when the GPU is busy. Games with Reflex replace this automatically.", source: "NVIDIA system latency guide", key: "nv-latency", place: "NVIDIA driver, global profile (setting 0x007BA09E)" },
+          { label: "Texture filtering quality", value: "High performance", why: "The fastest texture setting. The difference is small but free.", source: "NVIDIA Control Panel help", key: "nv-texture", place: "NVIDIA driver, global profile (setting 0x00CE2691)" },
+          { label: "Vertical sync", value: "Off", why: "V-Sync makes frames wait for the screen. Off is fastest, but you may see tearing.", source: "Blur Busters G-SYNC 101", key: "nv-vsync", place: "NVIDIA driver, global profile (setting 0x00A879CF)" },
+          { label: "Max Frame Rate", value: "No cap", why: "Every frame the GPU can make. Turn on Reflex in the game to keep latency low.", source: "NVIDIA system latency guide", key: "nv-cap", place: "NVIDIA driver, global profile (setting 0x10835002)" },
+          { label: "Preferred refresh rate", value: "Highest available", why: "Games run at your screen's top refresh rate, not 60 Hz.", source: "NVIDIA Control Panel help", key: "nv-refresh", place: "NVIDIA driver, global profile (setting 0x0064B541)" }],
           inGame: [
           { label: "NVIDIA Reflex", value: "On + Boost", why: "The biggest latency cut you can get. Boost also keeps clocks up when the CPU is the limit.", source: "NVIDIA system latency guide" },
           { label: "DLSS Super Resolution", value: "Performance", why: "Renders at a lower resolution and upscales it. Lower modes mean more fps.", source: "NVIDIA system latency guide" },
@@ -72,12 +76,12 @@ export const samplePcs: Record<string, SamplePc> = {
           { label: "Display mode", value: "Fullscreen (borderless is fine in DX12 games)", why: "Exclusive fullscreen has the lowest latency in older DX11 games.", source: "Blur Busters G-SYNC 101" },
           { label: "Mouse polling rate", value: "1000 Hz (in your mouse app)", why: "125 Hz adds up to about 3 ms of delay on average.", source: "NVIDIA system latency guide" }] },
         { id: "balanced", name: "Balanced", summary: "Low latency with a frame cap just under your refresh rate. Smooth, cooler and quieter.",
-          auto: [{ label: "Screen refresh rate", value: "144 Hz (now 60 Hz)", why: "Your screen can show more frames than Windows is sending it.", source: "NVIDIA system latency guide" },
-          { label: "Low Latency Mode", value: "On", why: "Keeps at most one frame waiting for the GPU, which cuts lag when the GPU is busy. Games with Reflex replace this automatically.", source: "NVIDIA system latency guide" },
-          { label: "Texture filtering quality", value: "Quality", why: "NVIDIA's default, a good middle.", source: "NVIDIA Control Panel help" },
-          { label: "Vertical sync", value: "Use the 3D application setting", why: "Each game decides. The frame cap below stops most tearing on G-SYNC screens.", source: "Blur Busters G-SYNC 101" },
-          { label: "Max Frame Rate", value: "141 fps", why: "3 under your refresh rate, so G-SYNC never switches off and the GPU never piles up frames.", source: "Blur Busters G-SYNC 101" },
-          { label: "Preferred refresh rate", value: "Highest available", why: "Games run at your screen's top refresh rate, not 60 Hz.", source: "NVIDIA Control Panel help" }],
+          auto: [{ label: "Screen refresh rate", value: "144 Hz (now 60 Hz)", why: "Your screen can show more frames than Windows is sending it.", source: "NVIDIA system latency guide", place: "Windows display settings (\\\\.\\DISPLAY1)" },
+          { label: "Low Latency Mode", value: "On", why: "Keeps at most one frame waiting for the GPU, which cuts lag when the GPU is busy. Games with Reflex replace this automatically.", source: "NVIDIA system latency guide", key: "nv-latency", place: "NVIDIA driver, global profile (setting 0x007BA09E)" },
+          { label: "Texture filtering quality", value: "Quality", why: "NVIDIA's default, a good middle.", source: "NVIDIA Control Panel help", key: "nv-texture", place: "NVIDIA driver, global profile (setting 0x00CE2691)" },
+          { label: "Vertical sync", value: "Use the 3D application setting", why: "Each game decides. The frame cap below stops most tearing on G-SYNC screens.", source: "Blur Busters G-SYNC 101", key: "nv-vsync", place: "NVIDIA driver, global profile (setting 0x00A879CF)" },
+          { label: "Max Frame Rate", value: "141 fps", why: "3 under your refresh rate, so G-SYNC never switches off and the GPU never piles up frames.", source: "Blur Busters G-SYNC 101", key: "nv-cap", place: "NVIDIA driver, global profile (setting 0x10835002)" },
+          { label: "Preferred refresh rate", value: "Highest available", why: "Games run at your screen's top refresh rate, not 60 Hz.", source: "NVIDIA Control Panel help", key: "nv-refresh", place: "NVIDIA driver, global profile (setting 0x0064B541)" }],
           inGame: [
           { label: "NVIDIA Reflex", value: "On", why: "The biggest latency cut you can get, in every game that has it.", source: "NVIDIA system latency guide" },
           { label: "DLSS Super Resolution", value: "Balanced or Quality", why: "Renders at a lower resolution and upscales it. Lower modes mean more fps.", source: "NVIDIA system latency guide" },
@@ -86,11 +90,11 @@ export const samplePcs: Record<string, SamplePc> = {
           { label: "Display mode", value: "Fullscreen (borderless is fine in DX12 games)", why: "Exclusive fullscreen has the lowest latency in older DX11 games.", source: "Blur Busters G-SYNC 101" },
           { label: "Mouse polling rate", value: "1000 Hz (in your mouse app)", why: "125 Hz adds up to about 3 ms of delay on average.", source: "NVIDIA system latency guide" }] },
         { id: "quality", name: "Best Quality", summary: "Sharper textures and no tearing. For single-player games. A little more latency.",
-          auto: [{ label: "Screen refresh rate", value: "144 Hz (now 60 Hz)", why: "Your screen can show more frames than Windows is sending it.", source: "NVIDIA system latency guide" },
-          { label: "Low Latency Mode", value: "Off (the game decides)", why: "Left to the game, so Frame Generation and Reflex work as designed.", source: "NVIDIA system latency guide" },
-          { label: "Texture filtering quality", value: "High quality", why: "The sharpest textures, for a small fps cost.", source: "NVIDIA Control Panel help" },
-          { label: "Vertical sync", value: "On", why: "No tearing. With G-SYNC, driver V-Sync on and in-game V-Sync off is the setup Blur Busters measured as best.", source: "Blur Busters G-SYNC 101" },
-          { label: "Preferred refresh rate", value: "Highest available", why: "Games run at your screen's top refresh rate, not 60 Hz.", source: "NVIDIA Control Panel help" }],
+          auto: [{ label: "Screen refresh rate", value: "144 Hz (now 60 Hz)", why: "Your screen can show more frames than Windows is sending it.", source: "NVIDIA system latency guide", place: "Windows display settings (\\\\.\\DISPLAY1)" },
+          { label: "Low Latency Mode", value: "Off (the game decides)", why: "Left to the game, so Frame Generation and Reflex work as designed.", source: "NVIDIA system latency guide", key: "nv-latency", place: "NVIDIA driver, global profile (setting 0x007BA09E)" },
+          { label: "Texture filtering quality", value: "High quality", why: "The sharpest textures, for a small fps cost.", source: "NVIDIA Control Panel help", key: "nv-texture", place: "NVIDIA driver, global profile (setting 0x00CE2691)" },
+          { label: "Vertical sync", value: "On", why: "No tearing. With G-SYNC, driver V-Sync on and in-game V-Sync off is the setup Blur Busters measured as best.", source: "Blur Busters G-SYNC 101", key: "nv-vsync", place: "NVIDIA driver, global profile (setting 0x00A879CF)" },
+          { label: "Preferred refresh rate", value: "Highest available", why: "Games run at your screen's top refresh rate, not 60 Hz.", source: "NVIDIA Control Panel help", key: "nv-refresh", place: "NVIDIA driver, global profile (setting 0x0064B541)" }],
           inGame: [
           { label: "NVIDIA Reflex", value: "On", why: "The biggest latency cut you can get, in every game that has it.", source: "NVIDIA system latency guide" },
           { label: "DLSS Super Resolution", value: "Quality, or DLAA if you have fps to spare", why: "Renders at a lower resolution and upscales it. Lower modes mean more fps.", source: "NVIDIA system latency guide" },
@@ -127,14 +131,14 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 2, tip: "Matters most on weaker PCs (fix available)" },
       { area: "Windowed games", status: 'good', detail: "Optimizations for windowed games are on", penalty: 0 },
     ],
-    fixes: [
+    fixes: withPreview([
       { id: "refresh", title: "Set your screen to 144 Hz", why: "It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
       { id: "dvr", title: "Turn off Xbox Game Bar capture", why: "Stops background recording. Game Bar itself stays on, because AMD's X3D driver uses it to spot games.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
       { id: "vfx", title: "Visual effects: best performance", why: "Turns off window animations, taskbar animations and shadows. Sign out and back in to see it.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
       { id: "x3d-driver", title: "Install AMD's chipset driver", why: "It includes the 3D V-Cache driver that steers games to the right cores on your Ryzen X3D chip.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 5, howTo: "Go to AMD's driver page yourself, pick Chipsets and your motherboard's socket and chipset (like AM5 X670), then install it and restart. FrameForge never downloads or installs drivers.", selected: false },
       { id: "pcie-slot", title: "Check your graphics card's slot", why: "Your card can use 16 lanes but runs on 8.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 4, howTo: "Turn the PC off and unplug it. Check the card is in the top long slot, the one nearest the CPU, and pushed fully in. Your motherboard manual says if an M.2 drive or a second card shares that slot's lanes. FrameForge can't change this.", selected: false },
       { id: "xmp", title: "Turn on XMP in BIOS", why: "Your RAM runs at its slow default speed. XMP (or EXPO on AMD) runs it at the speed on the box.", risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 6, howTo: "Restart, open BIOS (often the Del or F2 key), find XMP or EXPO, pick Profile 1, save and exit. If the PC won't start, clearing CMOS puts it back.", selected: false },
-    ],
+    ], true),
     kind: "Desktop PC", device: 'desktop', builtIn: false, twoGpus: false,
     // Same plan as the desktop sample: an NVIDIA card on a 144 Hz screen set to 60 Hz.
     presets: { ...samplePresets, gpu: "NVIDIA GeForce RTX 4070 SUPER" },
@@ -162,7 +166,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Windowed games", status: 'warn', detail: "Optimizations for windowed games are off", penalty: 2, tip: "Lowers input lag in borderless and windowed games (fix available)" },
       { area: "Transparency", status: 'warn', detail: "See-through taskbar and menus are on", penalty: 2, tip: "Turn off (fix available)" },
     ],
-    fixes: [
+    fixes: withPreview([
       { id: "power", title: "Switch power plan to High performance", why: "Keeps your CPU at full speed instead of saving power. On a laptop this drains the battery faster.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 15, selected: true },
       { id: "dvr", title: "Turn off Xbox Game Bar capture", why: "Stops background recording. Win+Alt+R recording stops working until you undo.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
       { id: "windowed", title: "Turn on optimizations for windowed games", why: "Borderless and windowed games get lower input lag, like fullscreen. Restart the game to see it.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
@@ -171,7 +175,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { id: "battery-saver", title: "Turn off battery saver while you play", why: "It lowers CPU speed and pauses background work.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 8, howTo: "Click the battery icon on the taskbar and turn off Battery saver (Energy saver on Windows 11). Or open Settings > System > Power & battery.", selected: false },
       { id: "laptop-cool", title: "Keep your laptop cool and plugged in", why: "Laptops slow themselves down when they get hot, and most of all with built-in graphics.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "Play on a hard, flat surface (not a bed or lap) so the vents can breathe, and keep the charger in. If your laptop has its own app with a power mode, pick Performance.", selected: false },
       { id: "built-in-games", title: "Game settings for built-in graphics", why: "With no graphics card, the biggest fps gains come from the game's own settings.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the GPU presets screen.", selected: false },
-    ],
+    ]),
     kind: "Laptop", device: 'laptop', builtIn: true, twoGpus: false,
     presets: {
       gpu: "Intel(R) Iris(R) Xe Graphics", vendor: 'intel', features: [], refreshHz: 60, maxRefreshHz: 60, canApply: false, builtIn: true, cannotApply: "Intel's built-in graphics has no driver settings that add fps, so FrameForge doesn't change any. Most of the fps comes from the game settings below and the fixes on the Fixes screen.", recommended: "maxfps", reason: "Built-in graphics shares power and memory with the CPU, so every frame counts more than extra sharpness.",

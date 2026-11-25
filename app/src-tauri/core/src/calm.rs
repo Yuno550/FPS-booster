@@ -147,8 +147,29 @@ pub fn trim_on(fsutil: &str) -> Option<bool> {
     }
 }
 
+/// Whether Home should offer to put Game mode's changes back at start.
+/// FrameForge leaves a mark holding its process id while it runs and removes
+/// it when it closes normally. A mark from another run that isn't running
+/// any more means that run ended without closing (a crash, a power cut,
+/// Task Manager). Only then, and only while Game mode is still on, is there
+/// something to put back. `still_running`: the mark's process is a
+/// FrameForge running now, like a second window.
+pub fn needs_recovery(mark: Option<u32>, own_pid: u32, still_running: bool, game_mode_on: bool) -> bool {
+    mark.is_some_and(|pid| pid != own_pid) && !still_running && game_mode_on
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn recovery_only_after_an_unclean_exit_in_game_mode() {
+        assert!(needs_recovery(Some(10), 20, false, true));
+        assert!(!needs_recovery(None, 20, false, true), "closed normally");
+        assert!(!needs_recovery(Some(20), 20, false, true), "our own mark");
+        assert!(!needs_recovery(Some(10), 20, true, true), "another window is open");
+        assert!(!needs_recovery(Some(10), 20, false, false), "nothing left to put back");
+    }
+
     use super::*;
 
     fn calmed(pid: u32, started: u64) -> CalmedProcess {
