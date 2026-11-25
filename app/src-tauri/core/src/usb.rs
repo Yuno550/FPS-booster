@@ -1,0 +1,1068 @@
+//! The USB port finder: which port your mouse and keyboard are in, and
+//! whether a better one is free.
+//!
+//! What Windows can tell (and this reads):
+//! - Which USB controller each device hangs off, and who made it (Intel or
+//!   AMD on the motherboard, or an extra chip like ASMedia).
+//! - Whether a hub sits in between (a monitor's USB ports, a desk hub, a
+//!   keyboard with a USB port on it, or a hub chip inside the case).
+//! - The port number on that hub, and the speed the device is running at.
+//! - How often the device asks to be read (its polling rate), from the
+//!   device's own description of itself.
+//! - What else shares the same controller, like a webcam or a USB drive.
+//!
+//! What Windows can't tell:
+//! - Which hole on the case is which. It knows "port 3 on the Intel
+//!   controller", not "top left on the back". So the app shows where the
+//!   device is now; move it, press Refresh, and the badge updates.
+//! - The real delay from a click to the screen. That needs a camera or a
+//!   special tester. Ports on the same controller with no hub are as fast
+//!   as each other.
+//!
+//! The rules here are plain and kept honest: a hub adds a step and shares
+//! its bandwidth, and a webcam or drive on the same controller competes
+//! with your mouse for it. Neither is a big deal on its own, so the badge
+//! only says "Move it" for a hub and "Good" for the rest.
+//!
+//! None of this calls Windows. The app hands over a flat list of device
+//! nodes (what Device Manager shows under "Devices by connection") and this
+//! works out the rest, so it's tested anywhere.
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+/// The speed a USB device runs at right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
+pub enum Speed {
+    /// 1.5 Mbps, USB 1.0. Old or cheap mice and keyboards.
+    Low,
+    /// 12 Mbps, USB 1.1. Most gaming mice and keyboards, even at 1000 Hz.
+    Full,
+    /// 480 Mbps, USB 2.0. Mice and keyboards that poll faster than 1000 Hz.
+    High,
+    /// 5 Gbps or more, USB 3.
+    Super,
+}
+
+impl Speed {
+    /// Windows' number for it (USB_DEVICE_SPEED in usbspec.h).
+    pub fn from_windows(n: u8) -> Option<Speed> {
+        match n {
+            0 => Some(Speed::Low),
+            1 => Some(Speed::Full),
+            2 => Some(Speed::High),
+            3 => Some(Speed::Super),
+            _ => None,
+        }
+    }
+}
+
+/// One device node, as Windows lists it. Only reads, nothing judged yet.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Node {
+    /// Windows' instance id, like `USB\VID_046D&PID_C08B\6D8A3B7E3135`.
+    pub id: String,
+    /// The node it's plugged into, by id. None at the top of the tree.
+    pub parent: Option<String>,
+    /// The driver's service name, like `USBXHCI`, `USBHUB3`, `mouhid`.
+    pub service: String,
+    /// Device Manager's group, like `Mouse`, `Keyboard`, `Camera`, `USB`.
+    pub class: String,
+    /// The friendly name or description Windows shows.
+    pub name: String,
+    /// The name the device reports about itself, like "G502 HERO Gaming Mouse".
+    pub bus_name: String,
+    /// Its port number on the hub it's plugged into (USB devices only).
+    pub port: Option<u32>,
+    /// Filled in by the app for USB devices, by asking their hub.
+    pub speed: Option<Speed>,
+    /// How often it asks to be read, in milliseconds. Filled in like speed.
+    pub poll_ms: Option<f64>,
+}
+
+/// Who made a USB controller.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub enum Maker {
+    /// Part of the Intel chipset or CPU.
+    Intel,
+    /// Part of the AMD chipset or CPU.
+    Amd,
+    /// An extra chip the motherboard or a card adds, like ASMedia.
+    Extra(String),
+    /// Couldn't tell.
+    Unknown,
+}
+
+impl Maker {
+    fn from_controller_id(id: &str) -> Maker {
+        let up = id.to_ascii_uppercase();
+        let Some(at) = up.find("VEN_") else { return Maker::Unknown };
+        let vendor = up.get(at + 4..at + 8).unwrap_or("");
+        match vendor {
+            "8086" => Maker::Intel,
+            "1022" => Maker::Amd,
+            "1B21" => Maker::Extra("ASMedia".into()),
+            "1106" => Maker::Extra("VIA".into()),
+            "1912" => Maker::Extra("Renesas".into()),
+            "1B6F" => Maker::Extra("Etron".into()),
+            "1B73" => Maker::Extra("Fresco Logic".into()),
+            "10DE" => Maker::Extra("NVIDIA".into()),
+            _ => Maker::Unknown,
+        }
+    }
+
+    fn is_main(&self) -> bool {
+        matches!(self, Maker::Intel | Maker::Amd)
+    }
+
+    fn label(&self) -> String {
+        match self {
+            Maker::Intel => "Intel".into(),
+            Maker::Amd => "AMD".into(),
+            Maker::Extra(name) => format!("{name} (extra chip)"),
+            Maker::Unknown => "Unknown maker".into(),
+        }
+    }
+}
+
+/// The badge next to a device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
+pub enum Verdict {
+    /// Straight into a port on the main controller, nothing busy beside it.
+    Best,
+    /// Fine, with a small thing that could be better.
+    Good,
+    /// Through a hub: move it to a port on the PC itself.
+    Move,
+    /// Not on USB (Bluetooth or the old round PS/2 plug), so there's no port to pick.
+    NotUsb,
+}
+
+/// One USB controller on the PC, and what's on it.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct Controller {
+    /// A short label for it, like "Controller 1".
+    pub label: String,
+    pub name: String,
+    pub maker: String,
+    pub main: bool,
+    /// Names of the devices plugged into it.
+    pub devices: Vec<String>,
+    /// The busy ones among them (webcam, drive...), in plain words.
+    pub busy: Vec<String>,
+}
+
+/// One mouse, keyboard or wireless receiver.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct Device {
+    /// The USB node's id, so the screen can tell devices apart between refreshes.
+    pub id: String,
+    /// Maker and model ids (USB\\VID_xxxx&PID_xxxx), the same in every port.
+    /// Most mice have no serial number, so Windows gives them a new `id` in a
+    /// new port; this is how the screen still knows it's the same one.
+    pub model: String,
+    /// Where it is, exactly: every hub and controller above it and the port
+    /// number, by their ids. Two hubs can share a name, so names won't do.
+    pub place: String,
+    pub name: String,
+    pub mouse: bool,
+    pub keyboard: bool,
+    pub wireless: bool,
+    /// The controller's label from `UsbReport::controllers`, when it's on USB.
+    pub controller: Option<String>,
+    pub port: Option<u32>,
+    /// Hubs between it and the PC, closest to the device first.
+    pub hubs: Vec<String>,
+    pub speed: Option<Speed>,
+    /// How many times a second it asks to be read.
+    pub poll_hz: Option<u32>,
+    pub verdict: Verdict,
+    /// Why it got that badge, one plain sentence each.
+    pub reasons: Vec<String>,
+    /// What to do, if anything.
+    pub tip: Option<String>,
+}
+
+/// Everything the USB screen shows.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct UsbReport {
+    pub devices: Vec<Device>,
+    pub controllers: Vec<Controller>,
+}
+
+fn lower(s: &str) -> String {
+    s.to_ascii_lowercase()
+}
+
+fn is_root_hub(n: &Node) -> bool {
+    lower(&n.id).starts_with("usb\\root_hub")
+}
+
+/// A USB hub, the root hub inside a controller included.
+pub fn is_hub(n: &Node) -> bool {
+    if is_root_hub(n) {
+        return true;
+    }
+    let service = lower(&n.service);
+    matches!(
+        service.as_str(),
+        "usbhub" | "usbhub3" | "iusb3hub" | "amdhub3" | "nusb3hub" | "asmthub3"
+    ) || (lower(&n.class) == "usb" && lower(&n.name).contains("hub") && !lower(&n.name).contains("controller"))
+}
+
+fn is_usb_node(n: &Node) -> bool {
+    lower(&n.id).starts_with("usb\\")
+}
+
+/// The name to show for a device: what it calls itself, else what Windows calls it.
+fn display_name(n: &Node) -> String {
+    let own = n.bus_name.trim();
+    if !own.is_empty() {
+        return own.to_string();
+    }
+    n.name.trim().to_string()
+}
+
+const WIRELESS_WORDS: [&str; 8] = ["receiver", "wireless", "dongle", "lightspeed", "unifying", "2.4g", "nano", "bolt"];
+
+fn sounds_wireless(names: &[&str]) -> bool {
+    names.iter().any(|n| {
+        let n = lower(n);
+        WIRELESS_WORDS.iter().any(|w| n.contains(w))
+    })
+}
+
+struct Tree<'a> {
+    nodes: &'a [Node],
+}
+
+impl<'a> Tree<'a> {
+    fn get(&self, id: &str) -> Option<&'a Node> {
+        self.nodes.iter().find(|n| n.id.eq_ignore_ascii_case(id))
+    }
+
+    fn parent(&self, n: &Node) -> Option<&'a Node> {
+        self.get(n.parent.as_deref()?)
+    }
+
+    /// Walks up from a node, itself first. Stops on a loop.
+    fn up(&self, n: &'a Node) -> Vec<&'a Node> {
+        let mut out = vec![n];
+        let mut at = n;
+        while let Some(p) = self.parent(at) {
+            if out.iter().any(|seen| seen.id.eq_ignore_ascii_case(&p.id)) || out.len() > 64 {
+                break;
+            }
+            out.push(p);
+            at = p;
+        }
+        out
+    }
+
+    fn children(&self, n: &Node) -> impl Iterator<Item = &'a Node> + '_ {
+        let id = n.id.clone();
+        self.nodes
+            .iter()
+            .filter(move |c| c.parent.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(&id)))
+    }
+
+    /// Everything under a node (not the node itself).
+    fn below(&self, n: &'a Node) -> Vec<&'a Node> {
+        let mut out = Vec::new();
+        let mut todo: Vec<&Node> = self.children(n).collect();
+        while let Some(c) = todo.pop() {
+            if out.len() > 512 || out.iter().any(|seen: &&Node| seen.id.eq_ignore_ascii_case(&c.id)) {
+                continue;
+            }
+            out.push(c);
+            todo.extend(self.children(c));
+        }
+        out
+    }
+
+    /// The physical USB device a node belongs to: the last USB node before
+    /// the first hub, walking up.
+    fn physical(&self, n: &'a Node) -> Option<&'a Node> {
+        let chain = self.up(n);
+        let mut last_usb = None;
+        for node in chain {
+            if is_hub(node) {
+                return last_usb;
+            }
+            if is_usb_node(node) {
+                last_usb = Some(node);
+            }
+        }
+        None
+    }
+
+    /// The controller over a hub chain: the parent of the root hub.
+    fn controller_of(&self, n: &'a Node) -> Option<&'a Node> {
+        let root = self.up(n).into_iter().find(|x| is_root_hub(x))?;
+        self.parent(root)
+    }
+}
+
+/// What a busy device is, in plain words, if it's busy.
+fn busy_kind(dev: &Node, below: &[&Node]) -> Option<&'static str> {
+    // A Bluetooth radio lists a "network" under it (Personal Area Network)
+    // that's idle on nearly every PC, so the radio never counts as busy.
+    if dev.class.eq_ignore_ascii_case("Bluetooth") || lower(&dev.service) == "bthusb" {
+        return None;
+    }
+    let all: Vec<&Node> = std::iter::once(dev).chain(below.iter().copied()).collect();
+    let has = |class: &str| all.iter().any(|n| n.class.eq_ignore_ascii_case(class));
+    let named = |words: &[&str]| {
+        all.iter().any(|n| {
+            let text = lower(&format!("{} {}", n.name, n.bus_name));
+            words.iter().any(|w| text.contains(w))
+        })
+    };
+    if named(&["capture", "elgato", "cam link", "hd60"]) {
+        Some("capture card")
+    } else if has("Camera") || has("Image") {
+        Some("webcam")
+    } else if has("DiskDrive") || lower(&dev.service) == "usbstor" || lower(&dev.service) == "uaspstor" {
+        Some("USB drive")
+    } else if has("Net") {
+        Some("USB network adapter")
+    } else if named(&["oculus", "quest", "vive", "index hmd", "valve index"]) {
+        Some("VR headset")
+    } else {
+        None
+    }
+}
+
+/// Polls per second from the interval a device asks for.
+fn poll_hz(ms: f64) -> Option<u32> {
+    (ms.is_finite() && ms > 0.0).then(|| (1000.0 / ms).round() as u32)
+}
+
+fn speed_words(s: Speed) -> &'static str {
+    match s {
+        Speed::Low => "USB 1.0 speed",
+        Speed::Full => "USB 1.1 speed",
+        Speed::High => "USB 2.0 speed",
+        Speed::Super => "USB 3 speed",
+    }
+}
+
+/// Turns the device list into the USB screen: every mouse, keyboard and
+/// wireless receiver, the controllers, and a badge for each device.
+pub fn report(nodes: &[Node]) -> UsbReport {
+    let tree = Tree { nodes };
+
+    // Controllers, in the order Windows lists them.
+    let mut controller_nodes: Vec<&Node> = Vec::new();
+    for root in nodes.iter().filter(|n| is_root_hub(n)) {
+        if let Some(c) = tree.parent(root) {
+            if !controller_nodes.iter().any(|x| x.id.eq_ignore_ascii_case(&c.id)) {
+                controller_nodes.push(c);
+            }
+        }
+    }
+    let label_of = |c: &Node| -> String {
+        let i = controller_nodes.iter().position(|x| x.id.eq_ignore_ascii_case(&c.id)).unwrap_or(0);
+        format!("Controller {}", i + 1)
+    };
+
+    // Every physical USB device straight under a hub, with its controller.
+    let physical: Vec<&Node> = nodes
+        .iter()
+        .filter(|n| is_usb_node(n) && !is_hub(n) && tree.parent(n).is_some_and(is_hub))
+        .collect();
+
+    let mut controllers: Vec<Controller> = controller_nodes
+        .iter()
+        .map(|c| {
+            let maker = Maker::from_controller_id(&c.id);
+            Controller {
+                label: label_of(c),
+                name: display_name(c),
+                maker: maker.label(),
+                main: maker.is_main(),
+                devices: Vec::new(),
+                busy: Vec::new(),
+            }
+        })
+        .collect();
+    for dev in &physical {
+        let Some(c) = tree.controller_of(dev) else { continue };
+        let label = label_of(c);
+        let Some(slot) = controllers.iter_mut().find(|x| x.label == label) else {
+            continue;
+        };
+        slot.devices.push(display_name(dev));
+        if let Some(kind) = busy_kind(dev, &tree.below(dev)) {
+            slot.busy.push(format!("{} ({kind})", display_name(dev)));
+        }
+    }
+    let has_main_controller = controllers.iter().any(|c| c.main);
+    let has_quiet_main = controllers.iter().any(|c| c.main && c.busy.is_empty());
+
+    // Mice and keyboards, grouped by the physical device they belong to.
+    let mut devices: Vec<Device> = Vec::new();
+    let input_nodes = nodes
+        .iter()
+        .filter(|n| n.class.eq_ignore_ascii_case("Mouse") || n.class.eq_ignore_ascii_case("Keyboard"));
+    for input in input_nodes {
+        let is_mouse = input.class.eq_ignore_ascii_case("Mouse");
+        let chain = tree.up(input);
+        let ids: Vec<String> = chain.iter().map(|n| lower(&n.id)).collect();
+        // Bluetooth first: the radio is often a USB device itself (most
+        // desktop and laptop radios are), so a Bluetooth mouse has USB above it.
+        let bluetooth = ids.iter().any(|id| {
+            id.starts_with("bthenum") || id.starts_with("bthledevice") || id.starts_with("bthle\\") || id.starts_with("bthhfenum")
+        }) || chain.iter().skip(1).any(|n| lower(&n.service).starts_with("bth"));
+        let on_usb = !bluetooth && chain.iter().any(|n| is_usb_node(n));
+        if !on_usb {
+            // Bluetooth or PS/2 still count; virtual ones (remote desktop,
+            // virtual machines) don't.
+            let ps2 = ids.iter().any(|id| id.starts_with("acpi\\pnp03") || id.starts_with("acpi\\pnp0f"))
+                || matches!(lower(&input.service).as_str(), "i8042prt");
+            if !(bluetooth || ps2) {
+                continue;
+            }
+            // One Bluetooth device: the highest Bluetooth node that's still its
+            // own (BTHENUM\... or BTHLE\Dev_...), not the radio's shared
+            // BTH\MS_BTHLE root, which every device on the radio sits under.
+            let top = chain
+                .iter()
+                .take_while(|n| !lower(&n.id).starts_with("bth\\") && !lower(&n.id).starts_with("usb\\"))
+                .filter(|n| lower(&n.id).starts_with("bth"))
+                .last()
+                .copied()
+                .unwrap_or(input);
+            let key = if bluetooth { top.id.clone() } else { input.id.clone() };
+            if let Some(d) = devices.iter_mut().find(|d| d.id.eq_ignore_ascii_case(&key)) {
+                d.mouse |= is_mouse;
+                d.keyboard |= !is_mouse;
+                continue;
+            }
+            let name = if bluetooth { display_name(top) } else { display_name(input) };
+            devices.push(Device {
+                model: key.clone(),
+                place: key.clone(),
+                id: key,
+                name: if name.is_empty() { "Bluetooth device".into() } else { name },
+                mouse: is_mouse,
+                keyboard: !is_mouse,
+                wireless: bluetooth,
+                controller: None,
+                port: None,
+                hubs: Vec::new(),
+                speed: None,
+                poll_hz: None,
+                verdict: Verdict::NotUsb,
+                reasons: vec![if bluetooth {
+                    "Connected by Bluetooth, so it doesn't use a USB port.".into()
+                } else {
+                    "Plugged into the round PS/2 port, not USB.".into()
+                }],
+                tip: None,
+            });
+            continue;
+        }
+
+        let Some(dev) = tree.physical(input) else { continue };
+        if let Some(d) = devices.iter_mut().find(|d| d.id.eq_ignore_ascii_case(&dev.id)) {
+            d.mouse |= is_mouse;
+            d.keyboard |= !is_mouse;
+            continue;
+        }
+
+        let up = tree.up(dev);
+        let hubs: Vec<String> = up
+            .iter()
+            .skip(1)
+            .take_while(|n| !is_root_hub(n))
+            .filter(|n| is_hub(n))
+            .map(|n| display_name(n))
+            .collect();
+        let controller = tree.controller_of(dev);
+        let maker = controller.map(|c| Maker::from_controller_id(&c.id)).unwrap_or(Maker::Unknown);
+        let label = controller.map(&label_of);
+        let busy: Vec<String> = label
+            .as_ref()
+            .and_then(|l| controllers.iter().find(|c| &c.label == l))
+            .map(|c| c.busy.clone())
+            .unwrap_or_default();
+        let name = display_name(dev);
+        let below = tree.below(dev);
+        let names: Vec<&str> = std::iter::once(name.as_str())
+            .chain(below.iter().map(|n| n.bus_name.as_str()))
+            .chain(below.iter().map(|n| n.name.as_str()))
+            .collect();
+        let wireless = sounds_wireless(&names);
+
+        let place = {
+            let above: Vec<&str> = up.iter().skip(1).map(|n| n.id.as_str()).collect();
+            format!("{}#{}", above.join("|"), dev.port.map_or(String::new(), |p| p.to_string()))
+        };
+        devices.push(Device {
+            id: dev.id.clone(),
+            model: model_of(&dev.id),
+            place,
+            name: if name.is_empty() { "USB device".into() } else { name },
+            mouse: is_mouse,
+            keyboard: !is_mouse,
+            wireless,
+            controller: label,
+            port: dev.port,
+            hubs,
+            speed: dev.speed,
+            poll_hz: dev.poll_ms.and_then(poll_hz),
+            verdict: Verdict::Best,
+            reasons: Vec::new(),
+            tip: None,
+        });
+        let d = devices.last_mut().expect("just pushed");
+        judge(d, &maker, &busy, has_main_controller, has_quiet_main);
+    }
+
+    // Mice first, then keyboards, then by name, so the list stays put.
+    devices.sort_by(|a, b| b.mouse.cmp(&a.mouse).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    UsbReport { devices, controllers }
+}
+
+fn judge(d: &mut Device, maker: &Maker, busy: &[String], has_main: bool, has_quiet_main: bool) {
+    let what = match (d.mouse, d.keyboard) {
+        (true, true) => "it",
+        (true, false) => "your mouse",
+        _ => "your keyboard",
+    };
+    let mut reasons = Vec::new();
+    let mut verdict = Verdict::Best;
+    let mut tip = None;
+
+    if let Some(first) = d.hubs.first() {
+        verdict = Verdict::Move;
+        let more = if d.hubs.len() > 1 {
+            format!(" and {} more", d.hubs.len() - 1)
+        } else {
+            String::new()
+        };
+        reasons.push(format!(
+            "It goes through a hub ({first}{more}), which adds a step and shares its bandwidth."
+        ));
+        tip = Some(format!(
+            "Plug {what} straight into a port on the back of the PC, then press Refresh."
+        ));
+    } else {
+        reasons.push("It's plugged straight into the PC, with no hub in between.".into());
+    }
+
+    if !maker.is_main() && has_main {
+        if verdict == Verdict::Best {
+            verdict = Verdict::Good;
+        }
+        let chip = match maker {
+            Maker::Extra(n) => format!("an extra {n} chip"),
+            _ => "a controller FrameForge doesn't know".into(),
+        };
+        reasons.push(format!("That port is run by {chip}, not your Intel or AMD controller."));
+        tip.get_or_insert_with(|| format!("Most PCs have both kinds of port on the back. Try {what} in another one and press Refresh to see if it's on the main controller."));
+    } else if maker.is_main() {
+        reasons.push(format!("That port is run by your {} controller.", maker.label()));
+    }
+
+    if !busy.is_empty() {
+        if verdict == Verdict::Best {
+            verdict = Verdict::Good;
+        }
+        reasons.push(format!("It shares its controller with {}.", join_words(busy)));
+        if has_quiet_main {
+            tip.get_or_insert_with(|| {
+                "Another controller has nothing busy on it. Moving the busy device or this one there keeps them apart.".into()
+            });
+        }
+    }
+
+    if let Some(s) = d.speed {
+        let normal = matches!(s, Speed::Low | Speed::Full | Speed::High);
+        reasons.push(if normal {
+            format!(
+                "It runs at {}, which is normal for a {}.",
+                speed_words(s),
+                if d.mouse { "mouse" } else { "keyboard" }
+            )
+        } else {
+            format!("It runs at {}.", speed_words(s))
+        });
+    }
+    if let Some(hz) = d.poll_hz {
+        reasons.push(format!("It asks to be read {hz} times a second ({hz} Hz)."));
+        if d.mouse && hz < 500 && tip.is_none() {
+            tip = Some("If this is a gaming mouse, its own app can usually raise the rate to 1000 Hz.".into());
+        }
+    }
+    if d.wireless && tip.is_none() {
+        tip = Some("Wireless receivers can pick up noise from USB 3 devices right next to them. A short USB extension that puts the receiver near the mouse helps.".into());
+    }
+
+    d.verdict = verdict;
+    d.reasons = reasons;
+    d.tip = tip;
+}
+
+/// USB\\VID_046D&PID_C08B\\5&1A2B&0&3 -> usb\\vid_046d&pid_c08b: the part that
+/// stays the same when the device moves to another port.
+fn model_of(id: &str) -> String {
+    let id = lower(id);
+    match id.rfind('\\') {
+        Some(at) if at > 0 => id[..at].to_string(),
+        _ => id,
+    }
+}
+
+fn join_words(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
+}
+
+/// Reads Windows' answer to IOCTL_USB_GET_NODE_CONNECTION_INFORMATION_EX
+/// (USB_NODE_CONNECTION_INFORMATION_EX, packed with no padding): the speed
+/// and the fastest interval the device's interrupt IN endpoints ask for, in
+/// milliseconds. Offsets:
+///   0  ConnectionIndex u32
+///   4  DeviceDescriptor (18 bytes)
+///   22 CurrentConfigurationValue u8
+///   23 Speed u8
+///   24 DeviceIsHub u8
+///   25 DeviceAddress u16
+///   27 NumberOfOpenPipes u32
+///   31 ConnectionStatus u32 (1 = connected)
+///   35 PipeList: 11 bytes each, the 7-byte endpoint descriptor then a u32
+pub fn parse_connection(b: &[u8]) -> Option<(Speed, Option<f64>)> {
+    const HEAD: usize = 35;
+    const PIPE: usize = 11;
+    if b.len() < HEAD {
+        return None;
+    }
+    let u32_at = |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
+    if u32_at(31) != 1 {
+        return None; // nothing connected on that port
+    }
+    let speed = Speed::from_windows(b[23])?;
+    let pipes = (u32_at(27) as usize).min(32);
+    let mut fastest: Option<f64> = None;
+    for i in 0..pipes {
+        let at = HEAD + i * PIPE;
+        let Some(ep) = b.get(at..at + 7) else { break };
+        let (address, attributes, interval) = (ep[2], ep[3], ep[6]);
+        let interrupt_in = attributes & 0x03 == 0x03 && address & 0x80 != 0;
+        if !interrupt_in || interval == 0 {
+            continue;
+        }
+        let ms = match speed {
+            Speed::Low | Speed::Full => f64::from(interval),
+            // 2^(interval-1) steps of 125 microseconds.
+            Speed::High | Speed::Super => 0.125 * f64::from(1u32 << (interval.min(16) - 1)),
+        };
+        fastest = Some(fastest.map_or(ms, |f: f64| f.min(ms)));
+    }
+    Some((speed, fastest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(id: &str, parent: Option<&str>, service: &str, class: &str, name: &str) -> Node {
+        Node {
+            id: id.into(),
+            parent: parent.map(Into::into),
+            service: service.into(),
+            class: class.into(),
+            name: name.into(),
+            ..Node::default()
+        }
+    }
+
+    const INTEL: &str = r"PCI\VEN_8086&DEV_7AE0&SUBSYS_7D251462&REV_11\3&11583659&0&A0";
+    const ASM: &str = r"PCI\VEN_1B21&DEV_3242&SUBSYS_86751043&REV_00\4&2C3E5A1F&0&0008";
+
+    /// A gaming PC: an Intel controller with a mouse straight in and a
+    /// keyboard through a monitor's hub, and an ASMedia controller with a webcam.
+    fn sample() -> Vec<Node> {
+        let mut mouse = node(
+            r"USB\VID_046D&PID_C08B\0001",
+            Some(r"USB\ROOT_HUB30\4&1"),
+            "usbccgp",
+            "USB",
+            "USB Composite Device",
+        );
+        mouse.bus_name = "G502 HERO Gaming Mouse".into();
+        mouse.port = Some(3);
+        mouse.speed = Some(Speed::Full);
+        mouse.poll_ms = Some(1.0);
+        let mut kb = node(
+            r"USB\VID_1532&PID_0084\0002",
+            Some(r"USB\VID_05E3&PID_0610\HUB"),
+            "usbccgp",
+            "USB",
+            "USB Composite Device",
+        );
+        kb.bus_name = "Razer Huntsman".into();
+        kb.port = Some(1);
+        let mut hub = node(
+            r"USB\VID_05E3&PID_0610\HUB",
+            Some(r"USB\ROOT_HUB30\4&1"),
+            "USBHUB3",
+            "USB",
+            "Generic USB Hub",
+        );
+        hub.bus_name = "USB2.1 Hub".into();
+        let mut cam = node(
+            r"USB\VID_046D&PID_085E\CAM",
+            Some(r"USB\ROOT_HUB30\5&2"),
+            "usbccgp",
+            "USB",
+            "USB Composite Device",
+        );
+        cam.bus_name = "Logitech BRIO".into();
+        vec![
+            node(INTEL, None, "USBXHCI", "USB", "Intel(R) USB 3.20 eXtensible Host Controller"),
+            node(r"USB\ROOT_HUB30\4&1", Some(INTEL), "USBHUB3", "USB", "USB Root Hub (USB 3.0)"),
+            mouse,
+            node(
+                r"USB\VID_046D&PID_C08B&MI_00\IF0",
+                Some(r"USB\VID_046D&PID_C08B\0001"),
+                "HidUsb",
+                "HIDClass",
+                "USB Input Device",
+            ),
+            node(
+                r"HID\VID_046D&PID_C08B&MI_00\M",
+                Some(r"USB\VID_046D&PID_C08B&MI_00\IF0"),
+                "mouhid",
+                "Mouse",
+                "HID-compliant mouse",
+            ),
+            // The G502's macro keys show up as a keyboard too. Same device.
+            node(
+                r"USB\VID_046D&PID_C08B&MI_01\IF1",
+                Some(r"USB\VID_046D&PID_C08B\0001"),
+                "HidUsb",
+                "HIDClass",
+                "USB Input Device",
+            ),
+            node(
+                r"HID\VID_046D&PID_C08B&MI_01\K",
+                Some(r"USB\VID_046D&PID_C08B&MI_01\IF1"),
+                "kbdhid",
+                "Keyboard",
+                "HID Keyboard Device",
+            ),
+            hub,
+            kb,
+            node(
+                r"USB\VID_1532&PID_0084&MI_00\IF0",
+                Some(r"USB\VID_1532&PID_0084\0002"),
+                "HidUsb",
+                "HIDClass",
+                "USB Input Device",
+            ),
+            node(
+                r"HID\VID_1532&PID_0084&MI_00\K",
+                Some(r"USB\VID_1532&PID_0084&MI_00\IF0"),
+                "kbdhid",
+                "Keyboard",
+                "HID Keyboard Device",
+            ),
+            node(ASM, None, "USBXHCI", "USB", "ASMedia USB 3.20 eXtensible Host Controller"),
+            node(r"USB\ROOT_HUB30\5&2", Some(ASM), "USBHUB3", "USB", "USB Root Hub (USB 3.0)"),
+            cam,
+            node(
+                r"USB\VID_046D&PID_085E&MI_00\V",
+                Some(r"USB\VID_046D&PID_085E\CAM"),
+                "usbvideo",
+                "Camera",
+                "Logitech BRIO",
+            ),
+            // Remote desktop's mouse: not real, never listed.
+            node(
+                r"TS_INPT\TS_MOU\1&2",
+                Some(r"ROOT\RDP_MOU\0000"),
+                "TerminPT",
+                "Mouse",
+                "Terminal Server Mouse Driver",
+            ),
+            node(r"ROOT\RDP_MOU\0000", None, "", "System", "Remote Desktop Mouse"),
+        ]
+    }
+
+    #[test]
+    fn finds_each_device_once() {
+        let r = report(&sample());
+        let names: Vec<&str> = r.devices.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["G502 HERO Gaming Mouse", "Razer Huntsman"]);
+        let mouse = &r.devices[0];
+        assert!(mouse.mouse && mouse.keyboard, "the macro keys merge into the mouse");
+        assert_eq!(r.controllers.len(), 2);
+    }
+
+    #[test]
+    fn straight_into_intel_is_best() {
+        let r = report(&sample());
+        let mouse = &r.devices[0];
+        assert_eq!(mouse.verdict, Verdict::Best);
+        assert_eq!(mouse.controller.as_deref(), Some("Controller 1"));
+        assert_eq!(mouse.port, Some(3));
+        assert_eq!(mouse.poll_hz, Some(1000));
+        assert!(mouse.hubs.is_empty());
+        assert!(mouse.tip.is_none());
+        assert!(mouse.reasons.iter().any(|r| r.contains("Intel controller")));
+    }
+
+    #[test]
+    fn through_a_hub_says_move() {
+        let r = report(&sample());
+        let kb = &r.devices[1];
+        assert_eq!(kb.verdict, Verdict::Move);
+        assert_eq!(kb.hubs, ["USB2.1 Hub"]);
+        assert!(kb.tip.as_deref().unwrap().contains("straight into a port"));
+    }
+
+    #[test]
+    fn controllers_name_their_busy_devices() {
+        let r = report(&sample());
+        let asm = &r.controllers[1];
+        assert!(!asm.main);
+        assert_eq!(asm.maker, "ASMedia (extra chip)");
+        assert_eq!(asm.busy, ["Logitech BRIO (webcam)"]);
+        assert!(r.controllers[0].busy.is_empty());
+        assert_eq!(r.controllers[0].devices, ["G502 HERO Gaming Mouse", "Razer Huntsman"]);
+    }
+
+    #[test]
+    fn extra_chip_and_busy_neighbour_make_it_good() {
+        let mut nodes = sample();
+        // Move the mouse onto the ASMedia controller, beside the webcam.
+        let m = nodes.iter_mut().find(|n| n.id == r"USB\VID_046D&PID_C08B\0001").unwrap();
+        m.parent = Some(r"USB\ROOT_HUB30\5&2".into());
+        let r = report(&nodes);
+        let mouse = &r.devices[0];
+        assert_eq!(mouse.verdict, Verdict::Good);
+        assert!(mouse.reasons.iter().any(|r| r.contains("extra ASMedia chip")));
+        assert!(mouse.reasons.iter().any(|r| r.contains("Logitech BRIO (webcam)")));
+        assert!(mouse.tip.is_some());
+    }
+
+    #[test]
+    fn slow_polling_gets_a_tip() {
+        let mut nodes = sample();
+        nodes.iter_mut().find(|n| n.id == r"USB\VID_046D&PID_C08B\0001").unwrap().poll_ms = Some(8.0);
+        let r = report(&nodes);
+        assert_eq!(r.devices[0].poll_hz, Some(125));
+        assert!(r.devices[0].tip.as_deref().unwrap().contains("1000 Hz"));
+    }
+
+    #[test]
+    fn wireless_receiver_gets_the_noise_tip() {
+        let mut nodes = sample();
+        nodes.iter_mut().find(|n| n.id == r"USB\VID_046D&PID_C08B\0001").unwrap().bus_name = "USB Receiver".into();
+        let r = report(&nodes);
+        let d = r.devices.iter().find(|d| d.name == "USB Receiver").unwrap();
+        assert!(d.wireless);
+        assert!(d.tip.as_deref().unwrap().contains("extension"));
+    }
+
+    #[test]
+    fn bluetooth_and_ps2_have_no_port() {
+        let mut nodes = sample();
+        nodes.push(node(
+            r"BTHENUM\{00001124}_VID&0002046D_PID&B023\7&BT",
+            None,
+            "HidBth",
+            "HIDClass",
+            "MX Master 3",
+        ));
+        nodes.push(node(
+            r"HID\{00001124}_VID&0002046D_PID&B023\8&M",
+            Some(r"BTHENUM\{00001124}_VID&0002046D_PID&B023\7&BT"),
+            "mouhid",
+            "Mouse",
+            "HID-compliant mouse",
+        ));
+        nodes.push(node(r"ACPI\PNP0303\4&PS2", None, "i8042prt", "Keyboard", "Standard PS/2 Keyboard"));
+        let r = report(&nodes);
+        let bt = r.devices.iter().find(|d| d.name == "MX Master 3").unwrap();
+        assert_eq!(bt.verdict, Verdict::NotUsb);
+        assert!(bt.wireless);
+        let ps2 = r.devices.iter().find(|d| d.name == "Standard PS/2 Keyboard").unwrap();
+        assert_eq!(ps2.verdict, Verdict::NotUsb);
+        assert!(!r.devices.iter().any(|d| d.name.contains("Terminal")));
+    }
+
+    /// A Bluetooth radio is a USB device itself on most PCs. Mice and
+    /// keyboards on it are still Bluetooth: no port, one card each.
+    #[test]
+    fn bluetooth_on_a_usb_radio_stays_bluetooth() {
+        let mut nodes = sample();
+        let mut radio = node(
+            r"USB\VID_8087&PID_0029\5&RADIO",
+            Some(r"USB\ROOT_HUB30\4&1"),
+            "BTHUSB",
+            "Bluetooth",
+            "Intel Wireless Bluetooth",
+        );
+        radio.port = Some(14);
+        nodes.push(radio);
+        nodes.push(node(
+            r"BTH\MS_BTHLE\6&LE",
+            Some(r"USB\VID_8087&PID_0029\5&RADIO"),
+            "BthLEEnum",
+            "Bluetooth",
+            "Microsoft Bluetooth LE Enumerator",
+        ));
+        nodes.push(node(
+            r"BTH\MS_BTHPAN\6&PAN",
+            Some(r"USB\VID_8087&PID_0029\5&RADIO"),
+            "BthPan",
+            "Net",
+            "Bluetooth Device (Personal Area Network)",
+        ));
+        for (dev, name, class, hid) in [
+            ("AAAA", "MX Keys", "Keyboard", "kbdhid"),
+            ("BBBB", "MX Anywhere 3", "Mouse", "mouhid"),
+        ] {
+            let top = format!(r"BTHLE\DEV_{dev}\7&{dev}");
+            nodes.push(node(&top, Some(r"BTH\MS_BTHLE\6&LE"), "BthLEEnum", "Bluetooth", name));
+            let hog = format!(r"BTHLEDEVICE\{{00001812}}_DEV_{dev}\8&{dev}");
+            nodes.push(node(
+                &hog,
+                Some(&top),
+                "HidBthLE",
+                "HIDClass",
+                "Bluetooth Low Energy GATT compliant HID device",
+            ));
+            nodes.push(node(
+                &format!(r"HID\{{00001812}}_DEV_{dev}\9&{dev}"),
+                Some(&hog),
+                hid,
+                class,
+                "HID device",
+            ));
+        }
+        let r = report(&nodes);
+        let keys = r
+            .devices
+            .iter()
+            .find(|d| d.name == "MX Keys")
+            .expect("the keyboard has its own card");
+        let mouse = r
+            .devices
+            .iter()
+            .find(|d| d.name == "MX Anywhere 3")
+            .expect("the mouse has its own card");
+        for d in [keys, mouse] {
+            assert_eq!(d.verdict, Verdict::NotUsb);
+            assert!(d.wireless);
+        }
+        assert!(keys.keyboard && !keys.mouse && mouse.mouse && !mouse.keyboard);
+        assert!(
+            !r.devices.iter().any(|d| d.name.contains("Intel Wireless")),
+            "the radio isn't a mouse or keyboard"
+        );
+        let intel = r
+            .controllers
+            .iter()
+            .find(|c| c.devices.iter().any(|d| d.contains("Intel Wireless")))
+            .unwrap();
+        assert!(
+            !intel.busy.iter().any(|b| b.contains("Intel Wireless")),
+            "an idle Bluetooth radio isn't busy"
+        );
+    }
+
+    /// Most mice have no serial number, so Windows names them by port. The
+    /// model stays the same across ports, and the place changes even when two
+    /// hubs share a name.
+    #[test]
+    fn model_and_place_follow_a_move() {
+        let r = report(&sample());
+        let mouse = r.devices.iter().find(|d| d.mouse).unwrap();
+        assert_eq!(mouse.model, r"usb\vid_046d&pid_c08b");
+        let hub = |id: &str| {
+            let mut h = node(id, Some(r"USB\ROOT_HUB30\4&1"), "USBHUB3", "USB", "Generic USB Hub");
+            h.port = Some(1);
+            h
+        };
+        let on = |hub_id: &str, mouse_id: &str| {
+            let mut nodes = sample();
+            nodes.retain(|n| !n.id.starts_with(r"USB\VID_046D"));
+            nodes.push(hub(r"USB\VID_05E3&PID_0610\HUB_A"));
+            nodes.push(hub(r"USB\VID_05E3&PID_0610\HUB_B"));
+            let mut m = node(mouse_id, Some(hub_id), "HidUsb", "HIDClass", "USB Input Device");
+            m.bus_name = "G502".into();
+            m.port = Some(2);
+            nodes.push(m);
+            nodes.push(node(
+                r"HID\VID_046D&PID_C08B\M",
+                Some(mouse_id),
+                "mouhid",
+                "Mouse",
+                "HID-compliant mouse",
+            ));
+            report(&nodes).devices.into_iter().find(|d| d.name == "G502").unwrap()
+        };
+        let a = on(r"USB\VID_05E3&PID_0610\HUB_A", r"USB\VID_046D&PID_C08B\6&A&0&2");
+        let b = on(r"USB\VID_05E3&PID_0610\HUB_B", r"USB\VID_046D&PID_C08B\6&B&0&2");
+        assert_eq!(a.hubs, b.hubs, "same hub names");
+        assert_eq!(a.port, b.port);
+        assert_ne!(a.place, b.place, "but a different place");
+        assert_eq!(a.model, b.model);
+    }
+
+    #[test]
+    fn empty_pc_and_loops_are_safe() {
+        assert_eq!(report(&[]), UsbReport::default());
+        let a = node(r"USB\A", Some(r"USB\B"), "", "Mouse", "a");
+        let b = node(r"USB\B", Some(r"USB\A"), "", "USB", "b");
+        let r = report(&[a, b]);
+        assert!(r.devices.is_empty());
+    }
+
+    fn connection(speed: u8, status: u32, pipes: &[(u8, u8, u8)]) -> Vec<u8> {
+        let mut b = vec![0u8; 35];
+        b[23] = speed;
+        b[27..31].copy_from_slice(&(pipes.len() as u32).to_le_bytes());
+        b[31..35].copy_from_slice(&status.to_le_bytes());
+        for &(addr, attr, interval) in pipes {
+            b.extend_from_slice(&[7, 5, addr, attr, 8, 0, interval, 0, 0, 0, 0]);
+        }
+        b
+    }
+
+    #[test]
+    fn reads_speed_and_polling() {
+        // Full speed, interrupt IN every 1 ms, plus an OUT pipe that's ignored.
+        let b = connection(1, 1, &[(0x81, 0x03, 1), (0x02, 0x03, 1)]);
+        assert_eq!(parse_connection(&b), Some((Speed::Full, Some(1.0))));
+        // High speed 8000 Hz mouse: interval 1 = 125 microseconds.
+        let b = connection(2, 1, &[(0x81, 0x03, 1)]);
+        assert_eq!(parse_connection(&b), Some((Speed::High, Some(0.125))));
+        // Keyboard at 125 Hz on two endpoints: the faster one counts.
+        let b = connection(1, 1, &[(0x81, 0x03, 8), (0x82, 0x03, 4)]);
+        assert_eq!(parse_connection(&b), Some((Speed::Full, Some(4.0))));
+        // Nothing connected, cut short, or an unknown speed.
+        assert_eq!(parse_connection(&connection(1, 0, &[])), None);
+        assert_eq!(parse_connection(&[0u8; 20]), None);
+        assert_eq!(parse_connection(&connection(9, 1, &[])), None);
+        // A pipe count bigger than the buffer stops at the end.
+        let mut b = connection(1, 1, &[(0x81, 0x03, 2)]);
+        b[27..31].copy_from_slice(&50u32.to_le_bytes());
+        assert_eq!(parse_connection(&b), Some((Speed::Full, Some(2.0))));
+    }
+}

@@ -680,3 +680,24 @@ instance of Sensor { Identifier = "/gpu-nvidia/0/temperature/0"; Name = "GPU Cor
     assert_eq!(home, Some((47.5, Source::LibreHardwareMonitor)));
     assert_eq!(ask(), None, "gone once LibreHardwareMonitor closes");
 }
+
+/// The USB port finder only reads, so this just checks it runs and saves what
+/// it saw. GitHub's machines are virtual, so they usually have no USB mouse.
+#[test]
+#[ignore = "reads the PC; run on CI with --ignored"]
+fn live_usb_ports_read_this_pc() {
+    let nodes = super::usb::nodes();
+    assert!(nodes.len() > 10, "Windows lists more than 10 devices, got {}", nodes.len());
+    assert!(nodes.iter().all(|n| !n.id.is_empty()));
+    let with_parent = nodes.iter().filter(|n| n.parent.is_some()).count();
+    assert!(with_parent * 2 > nodes.len(), "most devices have a parent");
+    let report = super::usb_ports();
+    println!("USB: {} devices, {} controllers", report.devices.len(), report.controllers.len());
+    for c in &report.controllers {
+        println!("  {}: {} ({}), {} devices", c.label, c.name, c.maker, c.devices.len());
+    }
+    for d in &report.devices {
+        println!("  {} -> {:?} {:?} {:?}Hz {:?}", d.name, d.verdict, d.speed, d.poll_hz, d.reasons);
+    }
+    save_json("usb-ports.json", &report);
+}

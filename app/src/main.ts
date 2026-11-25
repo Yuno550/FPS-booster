@@ -11,6 +11,7 @@ import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.j
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
+import { renderPorts } from './views/ports.js';
 import { renderPresets } from './views/presets.js';
 import { renderResults } from './views/results.js';
 import { renderSettings } from './views/settings.js';
@@ -26,11 +27,12 @@ interface Screen {
   render: (s: AppState) => SafeHtml;
 }
 
-// Five places only. Each screen puts its own big title at the top.
+// Six places only. Each screen puts its own big title at the top.
 const screens: Record<Route, Screen> = {
   home: { label: 'nav.home', icon: 'home', render: renderHome },
   fixes: { label: 'nav.fixes', icon: 'fixes', render: renderFixes },
   presets: { label: 'nav.presets', icon: 'gpu', render: renderPresets },
+  ports: { label: 'nav.ports', icon: 'usb', render: renderPorts },
   results: { label: 'nav.results', icon: 'benchmark', render: renderResults },
   settings: { label: 'nav.settings', icon: 'settings', render: renderSettings },
 };
@@ -275,6 +277,7 @@ function blankState(s: AppState): void {
   s.live.cpuTempFrom = '';
   s.live.ramUsed = [];
   s.live.ramTotal = 0;
+  s.usb = { phase: 'idle', report: null, before: null, checkedAt: '', error: '' };
 }
 
 // Inside the app, hide the sample numbers straight away so they never flash

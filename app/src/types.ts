@@ -2,8 +2,8 @@
 // "type" and "interface" only exist while coding. TypeScript checks them,
 // then removes them, so they cost nothing when the app runs.
 
-/** The five screens. Fewer places to look means the app is easier to learn. */
-export type Route = 'home' | 'fixes' | 'presets' | 'results' | 'settings';
+/** The six screens. Few places to look means the app is easier to learn. */
+export type Route = 'home' | 'fixes' | 'presets' | 'ports' | 'results' | 'settings';
 
 /** How risky a fix is. Risky fixes are shown as info only and never applied by the app. */
 export type Risk = 'safe' | 'moderate' | 'risky';
@@ -250,6 +250,54 @@ export interface LiveReading {
 /** The parts of Settings, in the list on its left. */
 export type SettingsArea = 'general' | 'safety' | 'gameMode' | 'display' | 'sample' | 'pc';
 
+/** USB port finder (core/src/usb.rs). */
+export type UsbSpeed = 'low' | 'full' | 'high' | 'super';
+export type UsbVerdict = 'best' | 'good' | 'move' | 'notusb';
+
+export interface UsbController {
+  label: string;
+  name: string;
+  maker: string;
+  /** Run by the Intel or AMD chipset, not an extra chip. */
+  main: boolean;
+  devices: string[];
+  busy: string[];
+}
+
+export interface UsbDevice {
+  id: string;
+  /** Maker and model ids, the same in every port. */
+  model: string;
+  /** Exactly where it is (hub and controller ids and the port), to spot a move. */
+  place: string;
+  name: string;
+  mouse: boolean;
+  keyboard: boolean;
+  wireless: boolean;
+  controller: string | null;
+  port: number | null;
+  hubs: string[];
+  speed: UsbSpeed | null;
+  pollHz: number | null;
+  verdict: UsbVerdict;
+  reasons: string[];
+  tip: string | null;
+}
+
+export interface UsbReport {
+  devices: UsbDevice[];
+  controllers: UsbController[];
+}
+
+export interface UsbState {
+  phase: 'idle' | 'running' | 'done';
+  report: UsbReport | null;
+  /** The report before the last Refresh, to say what changed. */
+  before: UsbReport | null;
+  checkedAt: string;
+  error: string;
+}
+
 export interface AppState {
   route: Route;
   /** True when the real Rust side is connected (the Windows app). False = sample data. */
@@ -296,4 +344,5 @@ export interface AppState {
   history: HistoryEntry[];
   settings: Settings;
   live: LiveStats;
+  usb: UsbState;
 }

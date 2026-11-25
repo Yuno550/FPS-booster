@@ -8,13 +8,14 @@ In a normal browser (`npm run preview`) there's no Rust side, so the app shows s
 
 ## Screens
 
-Five screens, so there's never much to hunt for. The first time the app opens, a welcome card explains it in one sentence with a single **Check my PC** button.
+Six screens, so there's never much to hunt for. The first time the app opens, a welcome card explains it in one sentence with a single **Check my PC** button.
 
 | Screen | What it shows |
 | --- | --- |
 | Home | Your score with one plain sentence about it, a **See fixes** button, Game mode switch, live CPU and memory, the problems found (passed checks hidden until you ask) |
 | Fixes | Three groups: **Recommended** (safe, picked for you), **Optional** (read first), **Do it yourself** (BIOS, drivers and laptop settings, explained but never applied by the app) |
 | GPU presets | Max FPS, Balanced and Best Quality for NVIDIA and AMD, in-game settings (with extra advice for built-in graphics), **Game profiles**, and community **Game guides** |
+| USB ports | Every mouse and keyboard, where it's plugged in, and a badge: **Right port**, **Good** or **Move it**, with a **Refresh** button |
 | Results | The real fps test (Intel PresentMon), your past tests, and your score over time |
 | Settings | Switches, **Undo all changes**, restore point, this PC's specs and **Copy my report** |
 
@@ -118,6 +119,16 @@ Windows has no safe way to read CPU heat by itself. The apps that show it load a
 
 FrameForge only reads what those apps already share. It doesn't start, install or change them, and the CPU heat box goes away when they close. Windows' own thermal zone reading (MSAcpi_ThermalZoneTemperature) isn't used: it is usually a motherboard sensor, often missing or stuck at one value. Graphics card heat needs none of this: it shows when the card's driver reports it to Windows, the same as Task Manager.
 
+### USB ports
+
+The USB ports screen lists each mouse, keyboard and wireless receiver and says whether it's in a good port. It only reads, the same way Device Manager's "Devices by connection" view does, and asks each USB hub what speed its devices run at and how often they ask to be read.
+
+- **Right port:** straight into a port run by the Intel or AMD controller on the motherboard, with nothing busy beside it.
+- **Good:** fine, with one small thing: the port is on an extra chip (like ASMedia), or a webcam, capture card or USB drive shares the controller.
+- **Move it:** it goes through a hub (a monitor's ports, a desk hub, a keyboard's own port), which adds a step and shares bandwidth.
+
+Windows knows the controller and port number, not which hole on the case that is. So the screen shows where each device is now: move it, press **Refresh**, and the badge updates and says what changed. It can't measure the real delay from a click to the screen; that needs a camera or a special tester. The rules are in `core/src/usb.rs`.
+
 ### Not built yet
 
 - Start with Windows.
@@ -178,7 +189,8 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 | Screens (TypeScript) | Built. `npm test` checks the screens, the report, and simulates the buttons and game profiles against a pretend Windows side |
 | The full Windows app | Compiled, linted and packaged into an installer by GitHub Actions on Windows (`.github/workflows`) |
 | Live on a Windows machine (GitHub's, every push) | Scan, every safe fix, Undo all (every value back exactly), Game mode, game profile process check, install, start and uninstall all pass |
-| NVIDIA and AMD settings, a real fps test, restore points | **Not tested yet.** GitHub's machine has no graphics card and no System Restore |
+| USB ports | Rules tested with sample device trees. Live test reads the device list on GitHub's machine, which has no USB mouse or keyboard |
+| NVIDIA and AMD settings, a real fps test, restore points, the USB ports screen with real devices | **Not tested yet.** GitHub's machine has no graphics card and no System Restore |
 | Running it on a real gaming PC | **Not done yet** |
 
 So test on a PC you don't mind fixing by hand, and run the scan before your first Apply.
@@ -194,5 +206,6 @@ cargo test
 
 1. Run the installer from a pull request's build on a real PC and compare the scan with `fps-booster.ps1 -ScanOnly`.
 2. Try game profiles and the fps test with a real game.
-3. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.
-4. Move the other screens to `src/i18n/` and add languages.
+3. Open USB ports with a real mouse and keyboard, move one through a hub and back, and press Refresh.
+4. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.
+5. Move the other screens to `src/i18n/` and add languages.

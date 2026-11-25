@@ -6,7 +6,7 @@
 //
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
-import type { ApplyReport, FpsRun, GameModeOptions, GameModeReport, GpuChoice, LiveReading, PresentMonStatus, ScanReport, UndoReport } from './types.js';
+import type { ApplyReport, FpsRun, GameModeOptions, GameModeReport, GpuChoice, LiveReading, PresentMonStatus, ScanReport, UndoReport, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
@@ -59,6 +59,7 @@ export const backend = {
     call<GameModeReport>('set_game_mode', { on, powerPlan: opts.powerPlan, calmApps: opts.calmApps, game: opts.game ?? null }),
   gameModeIsOn: () => call<boolean>('game_mode_is_on'),
   live: () => call<LiveReading>('live_stats'),
+  usbPorts: () => call<UsbReport>('usb_ports'),
   applyPreset: (id: string) => call<ApplyReport>('apply_preset', { id }),
   undoPreset: () => call<UndoReport>('undo_preset'),
   runningGames: (exes: string[]) => call<string[]>('running_games', { exes }),

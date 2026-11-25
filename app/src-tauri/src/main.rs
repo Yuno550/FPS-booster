@@ -92,6 +92,12 @@ fn live_stats() -> LiveStats {
     platform::live()
 }
 
+/// The USB port finder. On a background thread: it asks every hub in turn.
+#[tauri::command]
+async fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
+    in_background(|| Ok(platform::usb_ports())).await
+}
+
 /// Game profiles: which of these game programs are running now.
 /// On a background thread like the others, so the window never waits on it.
 #[tauri::command]
@@ -133,6 +139,7 @@ fn main() {
             set_game_mode,
             game_mode_is_on,
             live_stats,
+            usb_ports,
             apply_preset,
             undo_preset,
             running_games,

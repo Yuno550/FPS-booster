@@ -2,6 +2,7 @@
 // The checks and fixes copy the ones in fps-booster.ps1, so when we wire the
 // real scan in, the UI already knows how to show them.
 import { samplePresets } from './samplePresets.js';
+import { sampleUsb } from './sampleUsb.js';
 import type { AppState, Check, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
 
 /**
@@ -188,5 +189,6 @@ export function initialState(): AppState {
       language: 'en',
     },
     live: makeLive(),
+    usb: { phase: 'done', report: sampleUsb(), before: null, checkedAt: hoursAgo(0), error: '' },
   };
 }
