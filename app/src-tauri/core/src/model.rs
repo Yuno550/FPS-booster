@@ -324,8 +324,10 @@ pub struct Readings {
     pub device_guard: Option<DeviceGuardReading>,
     /// The main graphics card's PCIe link and memory window.
     pub gpu_bus: Option<crate::hw::GpuBusReading>,
-    /// Xbox Game Bar's own switch (UseNexusForGameBarEnabled): 0 = off.
-    pub game_bar_on: Option<u32>,
+    /// The Xbox Game Bar app is installed for this user. None when Windows'
+    /// app list can't be read. (Settings' Game Bar switch only stops a
+    /// controller from opening it, so it isn't used here.)
+    pub game_bar_app: Option<bool>,
     /// AMD's 3D V-Cache driver is installed (its service is listed).
     /// Only read on dual-CCD Ryzen X3D chips.
     pub x3d_driver: Option<bool>,
@@ -374,7 +376,7 @@ impl Readings {
             memory_integrity: None,
             device_guard: None,
             gpu_bus: None,
-            game_bar_on: None,
+            game_bar_app: None,
             x3d_driver: None,
             network: NetworkKind::Unknown,
             gpu_api_found: false,

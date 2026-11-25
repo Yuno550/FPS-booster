@@ -13,6 +13,14 @@ use super::{display, files, pcie, power, presets, registry as reg, wmi_reads};
 
 // Registry places, written the script's way.
 pub const GAMEBAR: &str = r"HKCU:\Software\Microsoft\GameBar";
+/// The apps installed for this user, one subkey per app package.
+const APP_PACKAGES: &str = r"HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+
+/// Whether the Xbox Game Bar app is installed. Read only.
+pub fn game_bar_installed() -> Option<bool> {
+    let names = reg::subkey_names(APP_PACKAGES)?;
+    Some(names.iter().any(|n| n.to_ascii_lowercase().starts_with("microsoft.xboxgamingoverlay_")))
+}
 pub const GAMEDVR: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR";
 pub const GAMECONFIG: &str = r"HKCU:\System\GameConfigStore";
 pub const GRAPHICS: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
@@ -247,7 +255,7 @@ pub fn read_all() -> Readings {
         memory_integrity: reg::read_u32(MEMORY_INTEGRITY, "Enabled"),
         device_guard: wmi_reads::device_guard(),
         gpu_bus,
-        game_bar_on: reg::read_u32(GAMEBAR, "UseNexusForGameBarEnabled"),
+        game_bar_app: x3d.then(game_bar_installed).flatten(),
         // Every service key has a Type. Only asked on the chips that need it.
         x3d_driver: x3d.then(|| reg::read_u32(X3D_DRIVER, "Type").is_some()),
         network: wmi_reads::network(),

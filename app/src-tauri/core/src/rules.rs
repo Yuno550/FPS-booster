@@ -248,14 +248,14 @@ pub fn build_report(r: &Readings) -> ScanReport {
     // --- Ryzen X3D with two core groups: Game Bar and AMD's driver --------
     // Read only. AMD's driver decides which cores a game gets, using Game
     // Bar to tell games from other apps.
-    let game_bar_off = x3d && r.game_bar_on == Some(0);
-    if game_bar_off {
+    let game_bar_missing = x3d && r.game_bar_app == Some(false);
+    if game_bar_missing {
         checks.push(Check::new(
             "Xbox Game Bar",
             Status::Warn,
-            "Game Bar is off",
+            "Game Bar isn't installed",
             4,
-            "AMD's X3D driver uses Game Bar to spot games. Turn it on in Settings > Gaming > Xbox Game Bar. FrameForge's capture fix leaves it on",
+            "AMD's X3D driver uses Game Bar to spot games. Install Xbox Game Bar from the Microsoft Store yourself. FrameForge's capture fix leaves it on",
         ));
     }
     let x3d_driver_missing = x3d && r.x3d_driver == Some(false);
@@ -2055,7 +2055,7 @@ mod tests {
         if let Ok(p) = &mut r.power {
             p.active_guid = HIGH_PERF_GUID.into();
         }
-        r.game_bar_on = Some(0);
+        r.game_bar_app = Some(false);
         r.x3d_driver = Some(false);
         let rep = build_report(&r);
         assert_eq!(check(&rep, "Power plan").status, Status::Warn);
@@ -2067,7 +2067,7 @@ mod tests {
         assert!(driver.info_only && driver.how_to.as_deref().unwrap().contains("never downloads"));
 
         r.x3d_driver = Some(true);
-        r.game_bar_on = Some(1);
+        r.game_bar_app = Some(true);
         let rep = build_report(&r);
         assert_eq!(check(&rep, "X3D driver").status, Status::Good);
         assert!(!has(&rep, "Xbox Game Bar"));
@@ -2077,7 +2077,7 @@ mod tests {
         if let Ok(p) = &mut r.power {
             p.active_guid = BALANCED_GUID.into();
         }
-        r.game_bar_on = Some(0);
+        r.game_bar_app = Some(false);
         let rep = build_report(&r);
         assert!(rep.fixes.iter().any(|f| f.id == "power"));
         assert!(!has(&rep, "Xbox Game Bar") && !has(&rep, "X3D driver"));
