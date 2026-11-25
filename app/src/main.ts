@@ -345,7 +345,8 @@ function blankState(s: AppState): void {
 }
 
 // Inside the app, hide the sample numbers straight away so they never flash
-// up as if they were your PC. connect() then decides for sure.
+// up as if they were your PC. connect() then decides for sure. A click in
+// between waits for it (see backend.ts), so it reaches the Windows side.
 const insideApp = '__TAURI__' in globalThis;
 if (insideApp) blankState(getState());
 render();
@@ -356,7 +357,9 @@ void connect().then((real) => {
     if (insideApp) update((s) => Object.assign(s, { ...initialState(), welcome: s.welcome, settings: s.settings, route: s.route }));
     return;
   }
-  update(blankState);
+  // The real app is always insideApp, so the state is already blank. It
+  // isn't blanked again: that would undo what a click in between read,
+  // like a USB look that failed, which then showed a loading row forever.
   backend.gameModeIsOn().then((on) => update((s) => { s.gameMode = on; })).catch(() => { /* leave it off */ });
   watchGames();
   actions.checkPresentMon('');

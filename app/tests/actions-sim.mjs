@@ -80,12 +80,16 @@ globalThis.__TAURI__ = {
   },
 };
 
-const { connect } = await import(`${dist}/js/backend.js`);
+const { backend, connect } = await import(`${dist}/js/backend.js`);
 const { getState, update } = await import(`${dist}/js/store.js`);
 const { actions } = await import(`${dist}/js/actions.js`);
 const settle = () => new Promise((r) => setTimeout(r, 80));
 const calls = () => win.calls.splice(0);
 
+// A call made before connect() has its answer waits for it, instead of
+// failing with "Not connected" (a click in the first moment after start-up).
+assert.equal(await backend.gameModeIsOn(), false, 'an early call reaches the Windows side');
+assert.deepEqual(calls(), ['game_mode_is_on']);
 assert.equal(await connect(), true);
 // Like main.ts's blankState: nothing read yet.
 update((s) => { s.real = true; s.welcome = false; s.busy = null; s.driver = { phase: 'idle', panel: null, error: '', busyKey: '' }; });
