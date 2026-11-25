@@ -748,3 +748,15 @@ select.field option { background: var(--surface); color: var(--text); }
   .ab-table th, .ab-table td { padding: var(--s-1); }
   .ab-verdict { white-space: normal; }
 }
+
+/* Phase 4: the ask before "Start with Windows", and shared profiles. */
+.ask { border-left: 2px solid var(--blue); padding-left: var(--s-3); }
+.ask-buttons { display: flex; gap: var(--s-2); flex-wrap: wrap; flex-shrink: 0; }
+.share-row { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
+.share-box { display: grid; gap: var(--s-2); margin-top: var(--s-3); }
+.share-box textarea {
+  width: 100%; resize: vertical; font: var(--t-xs)/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color: var(--text); background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-small); padding: var(--s-2) var(--s-3);
+}
+.share-box textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }

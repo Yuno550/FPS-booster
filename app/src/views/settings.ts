@@ -22,6 +22,35 @@ function row(s: AppState, key: BoolSetting, titleKey: TextKey, descKey: TextKey,
     </li>`;
 }
 
+/** "Start with Windows": in the app, the switch shows Windows' startup list,
+ *  and turning it on asks first. The preview flips a saved setting only. */
+function startupRow(s: AppState): SafeHtml {
+  const title = t('settings.startWithWindows');
+  const on = s.real ? s.startup?.on === true : s.settings.startWithWindows;
+  const busy = s.real && (s.busy !== null || s.scan.phase === 'running');
+  const notes: string[] = [];
+  if (s.real && s.startup?.otherCopy) notes.push(t('settings.startWithWindows.otherCopy'));
+  if (s.real && s.startup?.on && s.startup.offInTaskManager) notes.push(t('settings.startWithWindows.offInTm'));
+  return html`
+    <li class="row">
+      <div class="row-text">
+        <p class="row-title">${title}</p>
+        <p class="row-sub">${s.busy === 'startup' ? t('settings.startWithWindows.busy') : t('settings.startWithWindows.sub')}</p>
+        ${notes.map((n) => html`<p class="row-sub">${n}</p>`)}
+      </div>
+      ${toggle({ on, label: title, action: 'toggleSetting', arg: 'startWithWindows', key: 'set-startWithWindows', busy })}
+    </li>
+    ${s.startupAsk ? html`
+      <li class="row row-top ask" role="group" aria-label="${title}">
+        <div class="row-text"><p class="row-sub">${t('settings.startWithWindows.ask')}</p></div>
+        <div class="ask-buttons">
+          <button class="btn btn-small btn-primary" data-action="setStartup" data-arg="on" data-key="startup-on"
+            ${busy ? html`aria-disabled="true"` : ''}>${t('settings.startWithWindows.turnOn')}</button>
+          <button class="btn btn-small" data-action="cancelStartup" data-key="startup-cancel">${t('settings.cancel')}</button>
+        </div>
+      </li>` : ''}`;
+}
+
 function undoRow(s: AppState): SafeHtml {
   const busy = s.busy === 'undo';
   return html`
@@ -84,7 +113,8 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
           <h2 class="group-title" id="set-general">${t('settings.general')}</h2>
           <ul class="list">
             ${row(s, 'scanOnLaunch', 'settings.scanOnLaunch', 'settings.scanOnLaunch.sub')}
-            ${row(s, 'startWithWindows', 'settings.startWithWindows', 'settings.startWithWindows.sub', true)}
+            ${startupRow(s)}
+            ${row(s, 'closeToTray', 'settings.closeToTray', 'settings.closeToTray.sub')}
             ${languageRow(s)}
           </ul>
         </section>`;

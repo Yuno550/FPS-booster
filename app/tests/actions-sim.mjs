@@ -130,7 +130,7 @@ assert.equal(getState().lastScan.score, 80);
 // 4. Undo all puts it back and checks again.
 actions.undoAll('');
 await settle();
-assert.deepEqual(calls(), ['undo_all', 'game_mode_is_on', 'run_scan']);
+assert.deepEqual(calls(), ['undo_all', 'game_mode_is_on', 'run_scan', 'start_with_windows_status']);
 assert.equal(win.choiceReads, 1, 'Undo all reads the graphics card list again');
 assert.equal(win.busyAtGameModeRead, 'undo', 'Undo all stays busy until its check starts');
 assert.equal(getState().busy, null);
@@ -159,7 +159,7 @@ assert.ok(getState().gameModeNote);
 calls(); win.gameModeArgs.splice(0);
 actions.undoAll('');
 await settle();
-assert.deepEqual(calls(), ['undo_all', 'game_mode_is_on', 'run_scan']);
+assert.deepEqual(calls(), ['undo_all', 'game_mode_is_on', 'run_scan', 'start_with_windows_status']);
 assert.equal(getState().gameMode, false, 'Home shows Game mode off after Undo');
 assert.equal(getState().gameModeNote, '', 'the old note is gone');
 

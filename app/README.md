@@ -101,6 +101,8 @@ The screens stay in TypeScript and HTML. Tauri draws them with the WebView that'
 | `driver_panel`, `driver_set`, `driver_put_back` | The driver panel: reads each setting, changes one (old value saved first, then read back), puts one back. |
 | `running_games` | Which of your game profile programs are running (for game profiles). |
 | `presentmon_status`, `open_tools_folder`, `fps_test` | The real fps test with Intel PresentMon. |
+| `start_with_windows_status`, `set_start_with_windows` | Start with Windows: reads your startup list, or adds or removes FrameForge's own line (old value saved first, then read back). |
+| `set_close_to_tray`, `started_in_tray` | The tray: closing hides the window when that setting is on; started from Windows, the window stays hidden. |
 
 Same safety rules as the script:
 
@@ -139,9 +141,18 @@ Under the presets, the Presets screen lists the NVIDIA Control Panel or AMD Soft
 
 Same rules as the presets: the old value goes in `gpu-backup.json` first, the new one is read back from the driver before it counts as done, **Put back** restores one setting, and Undo restores them all. Changing a preset's setting by hand means that preset isn't shown as on any more. Shader Cache Size, Threaded optimization and Enhanced Sync are panel only, so switching presets never touches them. Every id and value comes from NVIDIA's `NvApiDriverSettings.h` and AMD's ADLX `I3DSettings.h`; settings without a documented value, like Low Latency Mode "Ultra", are left out. The rules are in `core/src/driver_panel.rs`.
 
+### Start with Windows and the tray
+
+**Start with Windows** is off by default. Turning it on asks first, then writes one line, `FrameForge`, to your own account's startup list (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, no administrator needed). The old value is saved to `backup.json` first, so **Undo all changes** and the script's `-Undo` both take it off again, and the line is read back before it counts as done. Turning it off in Settings puts back what was there before. FrameForge never changes Task Manager's own on/off switch for it; when that's off, Settings says so. The scan never offers to turn FrameForge's own line off: that's this switch's job.
+
+Started from that line (`--tray`), the window stays hidden in the tray and the startup check waits until you open it. With game profiles, the check runs a minute later anyway, because profiles need the presets it reads. The tray menu has **Open FrameForge**, **Revert all now** (the same Undo all as Settings) and **Quit FrameForge**. **Keep running in the tray when closed** is off by default. A second copy of FrameForge brings the open window forward and closes.
+
+### Shared game profiles
+
+**Copy to share** puts JSON like `{"frameforge":"profiles","version":1,"profiles":[{"exe":"cs2.exe","preset":"maxfps","gameMode":true}]}` on the clipboard. Only the game file name, the preset and the two switches go in: no folder paths, PC names or hardware IDs. **Add shared profiles** reads pasted text, refuses any name with a folder path or drive letter, drops keys it doesn't know, reads 50 at most, and shows a preview. Nothing is added until you press Add. The rules are in `src/share.ts`.
+
 ### Not built yet
 
-- Start with Windows.
 - Translations beyond English. The setup is in `src/i18n/`; the frame, welcome card and Settings use it so far, and the other screens still need moving over.
 - Signed installer and auto-update. These need the project's own code-signing certificate and update key. See the root README.
 
@@ -207,14 +218,16 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 
 | Part | Status |
 | --- | --- |
-| `core` (rules, score, backup, Undo plan, temp and shader cache safety, device type, presets, previews, PresentMon reader, stutter spikes, CPU or GPU limit, heat and power notes, run tags, game profile matching, USB) | Compiled and tested: 162 tests pass |
+| `core` (rules, score, backup, Undo plan, temp and shader cache safety, device type, presets, previews, PresentMon reader, stutter spikes, CPU or GPU limit, heat and power notes, run tags, game profile matching, USB, startup line) | Compiled and tested: 166 tests pass |
 | Windows structs (display, power status, process list, NVIDIA and AMD) | Size and layout tested against Microsoft's and the vendors' headers |
-| Screens (TypeScript) | Built. `npm test` checks the screens, the report, Compare two tests, and simulates the buttons and game profiles against a pretend Windows side |
+| Screens (TypeScript) | Built. `npm test` checks the screens, the report, Compare two tests, shared profiles, Start with Windows, and simulates the buttons and game profiles against a pretend Windows side |
 | The full Windows app | Compiled, linted and packaged into an installer by GitHub Actions on Windows (`.github/workflows`) |
 | Live on a Windows machine (GitHub's, every push) | Scan, every safe fix, Undo all (every value back exactly), Game mode, game profile process check, install, start and uninstall all pass |
 | USB ports | Rules tested with sample device trees. Live test reads the device list on GitHub's machine, which has no USB mouse or keyboard |
 | Driver panel | Choices, suggestions and reading values tested with sample readings; the AMD side against a fake ADLX. Live test reads the panel on GitHub's machine, which has no NVIDIA or AMD card |
 | Heat and power readings during an fps test | NVIDIA's and AMD's call numbers checked against their own headers and tested on fake drivers. The live test checks the readings change nothing on Windows. GitHub's machine has no graphics card, so real NVIDIA and AMD readings are **not tested yet** |
+| Start with Windows | Live test on GitHub's machine: on, read back, the scan leaves it alone, off, then Undo all and the script's `-Undo` each take it off |
+| The tray icon and its menu, starting from Windows after a real sign-in | **Not tested yet.** These need a real desktop session |
 | NVIDIA and AMD settings, a real fps test, restore points, the USB ports screen with real devices | **Not tested yet.** GitHub's machine has no graphics card and no System Restore |
 | Running it on a real gaming PC | **Not done yet** |
 

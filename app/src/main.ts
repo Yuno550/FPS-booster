@@ -1,7 +1,7 @@
 // Starting point of the app. It draws the frame (sidebar + page), picks
 // the screen for the current route, and listens for clicks.
-import { actions } from './actions.js';
-import { backend, connect } from './backend.js';
+import { actions, refreshStartup } from './actions.js';
+import { backend, connect, onEvent } from './backend.js';
 import { t, setLanguage } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
 import { icon, IconName } from './icons.js';
@@ -225,6 +225,12 @@ let lastRecovery = false;
 /** What screen readers should hear while it lasts: a notice or something running. */
 function liveMessage(s: AppState): News | null {
   if (s.notice) return { text: [s.notice.title, ...s.notice.lines].map((p) => (/[.!?:]$/.test(p) ? p : `${p}.`)).join(' '), key: s.notice };
+  if (s.startupAsk) return { text: `${t('settings.startWithWindows.ask')} ${t('settings.startWithWindows.askNext')}`, key: 'startupAsk' };
+  if (s.busy === 'startup') return { text: t('settings.startWithWindows.busy'), key: 'startup' };
+  if (s.share.preview) {
+    const n = s.share.preview.profiles.length;
+    return { text: `${n} shared ${n === 1 ? 'profile' : 'profiles'} ready. Nothing is added until you press the Add button.`, key: s.share.preview };
+  }
   if (s.scan.phase === 'running') return { text: 'Checking your PC. Nothing on your PC changes.', key: 'scan' };
   if (s.fpsTest === 'running') return { text: `Recording ${s.drafts.fpsSeconds} seconds. Keep the game in front.`, key: 'fps' };
   if (s.bench.phase === 'running') return { text: 'Recording the sample fps test.', key: 'bench' };
@@ -307,6 +313,7 @@ app.addEventListener('input', (event) => {
   const key = box.dataset?.model;
   if (key === 'fpsGame' || key === 'profileExe') getState().drafts[key] = box.value.slice(0, 120);
   if (key === 'fpsName') getState().drafts.fpsName = box.value.slice(0, 40);
+  if (key === 'sharePaste') getState().drafts.sharePaste = box.value.slice(0, 20000);
 });
 
 // Drop-down lists with data-change="name" run actions.name(the picked value).
@@ -380,10 +387,42 @@ void connect().then((real) => {
   watchGames();
   actions.checkPresentMon('');
   const s = getState();
+  void backend.setCloseToTray(s.settings.closeToTray).catch(() => { /* stays off */ });
+  refreshStartup();
+  // The tray menu's "Revert all now" opens the window, then runs the same
+  // Undo all as Settings, with its notice on screen.
+  onEvent('tray-revert-all', () => {
+    const now = getState();
+    if (now.busy || now.scan.phase === 'running') {
+      update((x) => { x.notice = { tone: 'bad', title: 'FrameForge is busy', lines: ['Wait for the current check or change to finish, then choose Revert all now again.'] }; });
+      return;
+    }
+    actions.undoAll('');
+  });
   // Game profiles need the GPU presets that a check reads, so they also
   // start one (a check only reads, it never changes anything).
-  if (!s.welcome && (s.settings.scanOnLaunch || s.settings.profiles.length > 0)) actions.startScan('');
+  if (s.welcome || !(s.settings.scanOnLaunch || s.settings.profiles.length > 0)) return;
+  void backend.startedInTray().catch(() => false).then((hidden) => {
+    if (!hidden) {
+      actions.startScan('');
+      return;
+    }
+    // Started with Windows, hidden in the tray: the check waits until the
+    // window is opened, so signing in stays quick. With game profiles it runs
+    // a minute later anyway, because profiles need what it reads.
+    let started = false;
+    const start = (): void => {
+      if (started) return;
+      started = true;
+      actions.startScan('');
+    };
+    onEvent('tauri://focus', start);
+    if (s.settings.profiles.length > 0) window.setTimeout(start, TRAY_SCAN_DELAY_MS);
+  });
 });
+
+/** With game profiles, how long after starting in the tray the first check runs. */
+const TRAY_SCAN_DELAY_MS = 60_000;
 
 /** Adds one reading to a series and keeps the last LIVE_POINTS. */
 function push(series: number[], value: number): void {

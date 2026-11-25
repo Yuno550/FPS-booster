@@ -708,7 +708,9 @@ function Get-StartupItems {
         if ($state -is [byte[]] -and $state.Length -ge 1) { $enabled = (($state[0] -band 1) -eq 0) }
         $text = "$($item.Name) $($item.Command)"
         $item | Add-Member -NotePropertyName Enabled     -NotePropertyValue $enabled
-        $item | Add-Member -NotePropertyName Protected   -NotePropertyValue ($text -match $ProtectedStartup)
+        # FrameForge's own "Start with Windows" line is switched in the app, never offered here.
+        $isFrameForge = ($item.Scope -eq 'User') -and ($item.Name -eq 'FrameForge') -and ($item.Command -match '(?i)\\frameforge\.exe"?(\s|$)')
+        $item | Add-Member -NotePropertyName Protected   -NotePropertyValue (($text -match $ProtectedStartup) -or $isFrameForge)
         $item | Add-Member -NotePropertyName UsuallySafe -NotePropertyValue ($text -match $UsuallySafeStartup)
     }
     return , $items.ToArray()

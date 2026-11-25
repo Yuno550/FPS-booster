@@ -86,6 +86,8 @@ pub fn startup_offer(items: &[StartupItem]) -> Vec<&StartupItem> {
         .iter()
         .filter(|i| parse::startup_enabled(i.approved_bytes.as_deref()))
         .filter(|i| !parse::is_protected_startup(&i.name, &i.command))
+        // FrameForge's own line: its switch is in Settings.
+        .filter(|i| !crate::startup::is_frameforge(i))
         .collect()
 }
 

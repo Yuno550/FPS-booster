@@ -13,6 +13,7 @@ import { buildReport } from './report.js';
 import { gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
 import { languages } from './i18n/index.js';
 import { nameForRun, newRunId } from './compare.js';
+import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Notice, Route, Settings } from './types.js';
 
@@ -21,6 +22,15 @@ let scanTimer: number | undefined;
 /** A driver panel read asked for while one was running: it runs once that
  *  one ends, so a change made meanwhile never shows the older values. */
 let driverReadAgain = false;
+
+/** Reads "Start with Windows" from Windows again. Only reads. Real app only. */
+export function refreshStartup(): void {
+  if (!getState().real) return;
+  backend
+    .startWithWindowsStatus()
+    .then((st) => update((s) => { s.startup = st; }))
+    .catch(() => update((s) => { s.startup = null; }));
+}
 
 /** Preview only: each sample driver setting as it was before you changed it. */
 const sampleOriginals = new Map<string, { now?: string; nowText: string }>();
@@ -618,6 +628,9 @@ export const actions: Record<string, (arg: string) => void> = {
           // check is running before anything else can start.
           // The check afterwards reads the driver panel again (Undo all puts it back too).
           await realScan('Undo', 0, true);
+          // Undo all takes FrameForge off the startup list too, if it put
+          // it there. Read after the check, so the check starts first.
+          refreshStartup();
         }
       })
       .catch((e) => update((s) => {
@@ -817,9 +830,121 @@ export const actions: Record<string, (arg: string) => void> = {
   },
 
   toggleSetting(key) {
+    if (key === 'startWithWindows') {
+      const s0 = getState();
+      const on = s0.real ? s0.startup?.on === true : s0.settings.startWithWindows;
+      if (on) actions.setStartup('off');
+      // Turning it on changes Windows' startup list, so it asks first.
+      else update((s) => { s.startupAsk = true; });
+      return;
+    }
     update((s) => {
       const k = key as keyof Settings;
       if (typeof s.settings[k] === 'boolean') (s.settings as unknown as Record<string, boolean>)[k] = !s.settings[k];
+    });
+    saveSettings();
+    if (key === 'closeToTray' && getState().real) {
+      void backend.setCloseToTray(getState().settings.closeToTray).catch(() => { /* stays as it was */ });
+    }
+  },
+
+  cancelStartup() {
+    update((s) => { s.startupAsk = false; });
+  },
+
+  /** "Start with Windows". 'on' only after the person pressed Turn on in the ask. */
+  setStartup(arg) {
+    if (arg !== 'on' && arg !== 'off') return;
+    const on = arg === 'on';
+    const s0 = getState();
+    if (!s0.real) {
+      update((s) => {
+        s.startupAsk = false;
+        s.settings.startWithWindows = on;
+        s.notice = { tone: 'good', title: on ? 'FrameForge starts with Windows' : "FrameForge won't start with Windows", lines: ['In this preview nothing on this PC was changed.'] };
+      });
+      saveSettings();
+      return;
+    }
+    if (s0.busy || s0.scan.phase === 'running') return;
+    update((s) => { s.busy = 'startup'; s.startupAsk = false; s.notice = null; });
+    backend
+      .setStartWithWindows(on)
+      .then((st) => update((s) => {
+        s.busy = null;
+        s.startup = st;
+        const lines = on
+          ? ['It starts in the tray, next to the clock, after you sign in to Windows. Undo all changes takes it off the list again.']
+          : ['It was taken off your Windows startup list.'];
+        if (on && st.offInTaskManager) lines.push("Task Manager's Startup tab has FrameForge switched off, so Windows skips it. Switch it on there if you want it to start.");
+        s.notice = { tone: 'good', title: on ? 'FrameForge starts with Windows' : "FrameForge won't start with Windows", lines };
+      }))
+      .catch((e) => {
+        update((s) => {
+          s.busy = null;
+          s.notice = { tone: 'bad', title: on ? "FrameForge wasn't added to startup" : "FrameForge wasn't taken off startup", lines: [errorText(e)] };
+        });
+        refreshStartup();
+      });
+  },
+
+  /** Shared profiles: puts your profiles on the clipboard as text. */
+  copyShare() {
+    const s0 = getState();
+    if (s0.settings.profiles.length === 0) return;
+    const text = exportProfiles(s0.settings.profiles);
+    const n = s0.settings.profiles.length;
+    const done = (): void => update((s) => {
+      s.share.text = '';
+      s.notice = { tone: 'good', title: `${n} game ${n === 1 ? 'profile' : 'profiles'} copied`, lines: ['Paste the text to a friend. It holds only the game file names, presets and switches.'] };
+    });
+    const failed = (): void => update((s) => { s.share.text = text; });
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, failed);
+    else failed();
+  },
+
+  /** Opens or closes the paste box for shared profiles. */
+  toggleSharePaste() {
+    update((s) => {
+      s.share.open = !s.share.open;
+      s.share.preview = null;
+      if (!s.share.open) s.drafts.sharePaste = '';
+    });
+  },
+
+  /** Reads the pasted text and shows what it would add. Adds nothing. */
+  previewShare() {
+    const r = readSharedProfiles(getState().drafts.sharePaste);
+    update((s) => {
+      if ('error' in r) {
+        s.share.preview = null;
+        s.notice = { tone: 'bad', title: "Those profiles couldn't be read", lines: [r.error] };
+      } else if (r.profiles.length === 0) {
+        s.share.preview = null;
+        s.notice = { tone: 'bad', title: 'No profiles to add', lines: r.skipped.length ? r.skipped : ['The paste has no game profiles in it.'] };
+      } else {
+        s.share.preview = r;
+        s.notice = null;
+      }
+    });
+  },
+
+  /** Adds the previewed profiles, after the person pressed Add. */
+  addShared() {
+    const s0 = getState();
+    const preview = s0.share.preview;
+    if (!preview) return;
+    const merged = mergeProfiles(s0.settings.profiles, preview.profiles);
+    if (!merged) {
+      update((s) => { s.notice = { tone: 'bad', title: 'That makes too many game profiles', lines: ['FrameForge keeps up to 30. Remove some you no longer play, then add these.'] }; });
+      return;
+    }
+    const n = preview.profiles.length;
+    update((s) => {
+      s.settings.profiles = merged;
+      s.share = { text: '', open: false, preview: null };
+      s.drafts.sharePaste = '';
+      s.notice = { tone: 'good', title: `${n} game ${n === 1 ? 'profile' : 'profiles'} added`, lines: [s.real ? 'They turn on when the game starts, while FrameForge is open.' : 'In this preview no games are watched.'] };
     });
     saveSettings();
   },

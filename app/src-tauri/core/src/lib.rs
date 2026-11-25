@@ -21,6 +21,7 @@
 //! - `paths`  : the registry places FrameForge reads and changes.
 //! - `preview`: "What will this change?" before a fix runs.
 //! - `runs`   : what an fps test means: the likely limit, slowdowns, run tags.
+//! - `startup`: FrameForge's own "Start with Windows" line in the Run list.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -43,6 +44,7 @@ pub mod preview;
 pub mod profiles;
 pub mod rules;
 pub mod runs;
+pub mod startup;
 pub mod temp;
 pub mod usb;
 

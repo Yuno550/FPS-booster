@@ -206,7 +206,10 @@ export interface GameGuide {
 }
 
 export interface Settings {
+  /** Browser preview only. In the app, Windows' startup list is the truth (AppState.startup). */
   startWithWindows: boolean;
+  /** Closing the window keeps FrameForge running in the tray (game profiles keep working). */
+  closeToTray: boolean;
   scanOnLaunch: boolean;
   restorePoint: boolean;
   /** Game mode runs browsers, launchers and sync apps in efficiency mode. */
@@ -220,6 +223,23 @@ export interface Settings {
 }
 
 export type Phase = 'idle' | 'running' | 'done';
+
+/** "Start with Windows" as Windows has it, from the Rust side. */
+export interface StartupStatus {
+  /** Windows' startup list starts this copy of FrameForge. */
+  on: boolean;
+  /** The list starts another copy (an older folder). */
+  otherCopy: boolean;
+  /** Task Manager's Startup tab has it switched off. */
+  offInTaskManager: boolean;
+}
+
+/** Profiles pasted into "Add shared profiles", read but not added yet. */
+export interface SharePreview {
+  profiles: GameProfile[];
+  /** Lines that were left out, and why. */
+  skipped: string[];
+}
 
 /** A short message after something finishes, like "3 fixes applied". */
 export interface Notice {
@@ -430,7 +450,7 @@ export interface AppState {
   /** Running as administrator. Some startup apps need it. */
   isAdmin: boolean;
   /** Applying fixes or undoing, so buttons can say "Applying...". */
-  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'profile' | 'driver' | null;
+  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'profile' | 'driver' | 'startup' | null;
   /** GPU presets from the last check. Null before the first one. */
   presets: PresetsInfo | null;
   /** The last check found built-in graphics and a graphics card. */
@@ -442,7 +462,14 @@ export interface AppState {
   /** Shown in Settings when copying the report to the clipboard failed. */
   reportText: string;
   /** Text typed into boxes, kept here so a redraw doesn't wipe it. */
-  drafts: { profileExe: string; profilePreset: string; fpsGame: string; fpsSeconds: number; fpsName: string };
+  drafts: { profileExe: string; profilePreset: string; fpsGame: string; fpsSeconds: number; fpsName: string; sharePaste: string };
+  /** "Start with Windows" as Windows has it. Null in the preview or before the first read. */
+  startup: StartupStatus | null;
+  /** The ask before turning "Start with Windows" on is showing. */
+  startupAsk: boolean;
+  /** Shared profiles: the copy text (shown when the clipboard failed), the
+   *  paste box being open, and what a paste would add. */
+  share: { text: string; open: boolean; preview: SharePreview | null };
   /** The game whose profile is on right now, or ''. */
   activeProfile: string;
   /** Which community guide is open on the Presets screen. */

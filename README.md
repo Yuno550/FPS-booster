@@ -22,6 +22,9 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 - **Real fps test:** average fps, 1% and 0.1% lows and stutter spikes (frames that took over twice as long as usual), measured with Intel's free PresentMon tool.
 - **Compare two tests:** name your tests (Baseline, After Max FPS) and see them side by side. Changes under 3% are marked too close to call, and it warns when the game, test length or graphics driver differ.
 - **What held fps back:** with PresentMon 2, each test says whether the graphics card or the CPU was the likely limit, or vsync or a frame cap. During the test it also reads NVIDIA's heat and power slowdown reasons and the AMD card's hottest spot. Each test saves the preset, the fixes that were on and the driver version, never the PC's name.
+- **Start with Windows (optional):** off by default. Turning it on asks first, adds FrameForge to your own account's startup list (backed up, so Undo all takes it off) and starts it hidden in the tray.
+- **Tray icon:** open FrameForge, revert every change in one click, or quit. Turn on **Keep running in the tray when closed** so game profiles keep working with the window closed. Opening FrameForge a second time brings the open window forward.
+- **Share game profiles:** **Copy to share** puts your profiles on the clipboard as short text with only game file names, presets and switches. **Add shared profiles** reads a friend's text, shows what it would add, and adds nothing until you press Add.
 - **Game guides** from the community, each with sources.
 
 ## How it's different from other FPS boosters
