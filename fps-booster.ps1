@@ -375,6 +375,8 @@ function Switch-PowerPlanChecked([string]$Guid) {
 
 # Switch power plan, remembering the old one first.
 function Set-PowerPlan([string]$Guid, [string]$OldGuid, [string]$OldName) {
+    # Without the plan running now, Undo would have nothing to go back to.
+    if ($OldGuid -notmatch "^$($script:GuidRx)$") { throw "Windows didn't say which power plan is active, so the plan wasn't switched." }
     if (-not $script:BackupIds.ContainsKey('powerplan')) {
         [void]$script:BackupEntries.Add([pscustomobject]@{ Id = 'powerplan'; Type = 'PowerPlan'; Guid = $OldGuid; Label = $OldName })
         $script:BackupIds['powerplan'] = $true
@@ -620,6 +622,8 @@ function Invoke-Scan {
             }
         }
         $activeGuid = [regex]::Match((powercfg /getactivescheme | Out-String), $guidRx).Value.ToLower()
+        # No plan id means nothing to go back to, so no power fix is offered.
+        if ($activeGuid -notmatch "^$guidRx$") { throw "Windows didn't say which power plan is active" }
         $active = $plans | Where-Object { $_.Guid -eq $activeGuid } | Select-Object -First 1
         $scan.ActivePowerGuid = $activeGuid
         $scan.ActivePowerName = if ($active) { $active.Name } else { $activeGuid }
@@ -970,7 +974,7 @@ function Show-LowEndTips {
 
 function Get-FixList($Scan) {
     $fixes = New-Object System.Collections.ArrayList
-    if ($Scan.PowerTarget) {
+    if ($Scan.PowerTarget -and ([string]$Scan.ActivePowerGuid -match "^$($script:GuidRx)$")) {
         $why = 'Keeps your CPU at full speed instead of saving power.'
         if ($Scan.IsLaptop) { $why += ' On a laptop this drains the battery faster.' }
         [void]$fixes.Add([pscustomobject]@{ Id = 'power'; Title = "Switch power plan to $($Scan.PowerTarget.Name)"; Why = $why; Admin = $false; Undoable = $true })
