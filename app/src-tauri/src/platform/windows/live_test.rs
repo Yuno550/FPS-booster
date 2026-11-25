@@ -921,9 +921,11 @@ fn live_start_with_windows_on_off_and_undo() {
     assert_eq!(reg::read_text(RUN_KEY, RUN_NAME).as_deref(), Some(run_command(&exe).as_str()));
     assert!(files::load_backup().expect("backup").has(&id), "the old value (none) is saved");
     assert_eq!(super::startup::status().expect("status"), s, "status reads the same");
+    // The scan reads the exact line. (That it never offers to turn it off is
+    // tested in core, startup::tests: this test program isn't frameforge.exe.)
     let items = startup_items().expect("startup list");
-    assert!(items.iter().any(|i| i.name == RUN_NAME), "the scan sees the line");
-    assert!(!frameforge_core::rules::startup_offer(&items).iter().any(|i| i.name == RUN_NAME), "...but never offers to turn it off");
+    let line = items.iter().find(|i| i.name == RUN_NAME && !i.machine).expect("the scan sees the line");
+    assert_eq!(line.command, run_command(&exe));
 
     // Off: put back from the backup, and the entry leaves the backup.
     let s = super::startup::set(false).expect("turns off");
