@@ -273,5 +273,11 @@ assert.equal(getState().notice.tone, 'bad');
 assert.equal(getState().notice.title, "Low Latency Mode didn't change", 'a setting the driver didn\'t keep is never shown as done');
 win.failSet = false;
 assert.equal(getState().busy, null);
+// A new check can change the suggestions (laptop, low-end PC), so the panel is read again.
+calls();
+actions.startScan('');
+await settle();
+assert.deepEqual(calls(), ['run_scan', 'driver_panel'], 'a check reads the panel again');
+assert.deepEqual(win.panelArgs, { laptop: false, lowEnd: false }, 'with what the new check found');
 
 console.log('button simulation passes (scan, fixes, restore point, Undo, Game mode, report, driver panel)');

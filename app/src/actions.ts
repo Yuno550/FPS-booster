@@ -79,6 +79,12 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
       else s.notice = { tone: 'bad', title: "The check didn't finish", lines: [errorText(e)] };
     });
     return null;
+  } finally {
+    // Every change runs a check afterwards, and the driver panel's suggestions
+    // come from the check (laptop, low-end PC, which card). So read the panel
+    // again here when it's showing or was read before.
+    const st = getState();
+    if (st.driver.phase !== 'idle' || st.route === 'presets') actions.loadDriver('');
   }
 }
 
@@ -517,8 +523,7 @@ export const actions: Record<string, (arg: string) => void> = {
               s.gameModeNote = '';
             }
           });
-          // Undo all puts the driver settings back too.
-          if (getState().driver.phase !== 'idle') actions.loadDriver('');
+          // The check afterwards reads the driver panel again (Undo all puts it back too).
           await realScan('Undo', 0, true);
         }
       })
@@ -562,7 +567,6 @@ export const actions: Record<string, (arg: string) => void> = {
             lines: [...r.problems, ...r.notes],
           };
         });
-        actions.loadDriver('');
         await realScan(`${card.name} preset`, r.applied.length, true);
       })
       .catch((e) => update((s) => {
@@ -598,7 +602,6 @@ export const actions: Record<string, (arg: string) => void> = {
           }
         });
         if (!r.nothingToUndo) {
-          actions.loadDriver('');
           await realScan('Undo preset', 0, true);
         }
       })
