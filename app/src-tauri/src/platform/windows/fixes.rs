@@ -286,11 +286,18 @@ pub fn undo_all() -> Result<UndoReport, String> {
         }
     }
     // Background apps Game mode calmed, if it is still on.
+    // An empty calm file (Game mode on with nothing to calm) isn't a change.
     if calm::is_on() {
-        report.nothing_to_undo = false;
         match calm::stop() {
-            Ok(n) => report.restored += n as u32,
-            Err(e) => report.left.push(format!("Background apps: {e}")),
+            Ok(0) => {}
+            Ok(n) => {
+                report.nothing_to_undo = false;
+                report.restored += n as u32;
+            }
+            Err(e) => {
+                report.nothing_to_undo = false;
+                report.left.push(format!("Background apps: {e}"));
+            }
         }
     }
     Ok(report)
