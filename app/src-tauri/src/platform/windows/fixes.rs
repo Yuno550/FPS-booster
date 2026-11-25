@@ -19,7 +19,7 @@ use frameforge_core::parse::{self, split_reg_path, Hive};
 use frameforge_core::{rules, temp};
 
 use super::scan::*;
-use super::{apply_now, calm, files, power, presets, processes, registry as reg};
+use super::{apply_now, calm, files, power, presets, processes, registry as reg, temp_clean};
 
 /// The order fixes run in. Anything not on this list is refused.
 const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx", "transparency", "bgapps", "startup", "temp"];
@@ -29,7 +29,7 @@ const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx
 /// disable".
 pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, String> {
     // Held until every fix has saved, so an Undo can't run in between.
-    let _lock = files::lock_backup();
+    let _lock = files::lock_backup()?;
     // A damaged backup file stops everything, like the script.
     let mut backup = files::load_backup()?;
     let admin = is_admin();
@@ -242,7 +242,9 @@ fn fix_startup(backup: &mut Backup, ids: &[String], admin: bool, report: &mut Ap
 /// Deleting can't be undone, so the folder is checked again right before.
 fn fix_temp() -> FixResult {
     let root = safe_temp_root().ok_or("the temp folder didn't pass the safety check, so nothing was deleted")?;
-    let (count, bytes) = temp::clean(&root, temp::default_cutoff());
+    // Each file is deleted through an open file, after checking where it
+    // really is (see temp_clean.rs).
+    let (count, bytes) = temp_clean::clean(&root, temp::default_cutoff());
     // Count again: files that couldn't be deleted should be said, not
     // hidden. We can't tell why each one stayed, so don't claim a reason.
     let left = temp::old_files(&root, temp::default_cutoff()).len();
@@ -288,10 +290,17 @@ pub fn undo_all() -> Result<UndoReport, String> {
         }
     }
     // Background apps Game mode calmed, if it is still on.
-    // An empty calm file (Game mode on with nothing to calm) isn't a change.
+    // An empty calm file (Game mode on with nothing to calm) restores nothing,
+    // but it is Game mode's "on" mark, so removing it can still turn Game
+    // mode off. Then it is a change, so the screen reads Game mode again.
     if calm::is_on() {
         match calm::stop() {
-            Ok(0) => {}
+            Ok(0) => {
+                if !game_mode_is_on() {
+                    report.nothing_to_undo = false;
+                    report.notes.push("Game mode is off now.".into());
+                }
+            }
             Ok(n) => {
                 report.nothing_to_undo = false;
                 report.restored += n as u32;
@@ -321,7 +330,7 @@ pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
     if parse::directx_setting(now.as_deref(), "GpuPreference") == Some("2") {
         return Ok(GpuChoice { path, changed: false });
     }
-    let _lock = files::lock_backup();
+    let _lock = files::lock_backup()?;
     let mut backup = files::load_backup()?;
     let new = parse::with_directx_setting(now.as_deref(), "GpuPreference", "2");
     reg::set_with_backup(&mut backup, DIRECTX_USER, &path, RegData::Str(new))?;
@@ -331,7 +340,7 @@ pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
 /// Puts back everything in backup.json.
 fn undo_backup_file() -> Result<UndoReport, String> {
     // Held until the file is saved or retired, so a fix can't run in between.
-    let _lock = files::lock_backup();
+    let _lock = files::lock_backup()?;
     if !files::backup_path()?.exists() {
         return Ok(UndoReport {
             nothing_to_undo: true,
@@ -347,15 +356,16 @@ fn undo_backup_file() -> Result<UndoReport, String> {
         let result = match &step {
             UndoStep::PowerPlan { guid, label, .. } => {
                 let plan = PowerPlan { guid: guid.clone(), name: label.clone() };
-                // If Game mode is on, it goes back to this plan too, so
-                // turning it off doesn't bring the fix back.
-                power::set_active(&plan).and_then(|_| {
-                    if files::game_mode_saved() {
-                        files::replace_game_mode_plan(&plan)
-                    } else {
-                        Ok(())
+                match undo_power_plan(&plan) {
+                    Ok(None) => Ok(()),
+                    // The saved plan is gone: dealt with as well as it can
+                    // be, so the step is dropped, with a note.
+                    Ok(Some(note)) => {
+                        report.notes.push(note);
+                        continue;
                     }
-                })
+                    Err(e) => Err(e),
+                }
             }
             UndoStep::SetRegistry { path, .. } | UndoStep::DeleteRegistry { path, .. } if !parse::undo_may_write(path) => {
                 // Not a key FrameForge changes, so someone else put it in the
@@ -398,6 +408,45 @@ fn undo_backup_file() -> Result<UndoReport, String> {
     }
     Ok(report)
 }
+
+/// Puts the saved power plan back. If Game mode is on, it goes back to that
+/// plan too, so turning it off doesn't bring the fix back.
+///
+/// The plan may have been deleted since (an OEM or custom plan, or a reset).
+/// Switching to it would then fail on every Undo and the backup could never
+/// be finished, so, like turning Game mode off, it goes to Balanced instead,
+/// or is left as it is when Balanced is gone too. Ok(Some) is the note to
+/// show then. If Windows can't list the plans, the saved one is tried as
+/// before.
+fn undo_power_plan(plan: &PowerPlan) -> Result<Option<String>, String> {
+    let plans = power::read().map(|now| now.plans).ok();
+    let gone = plans.as_ref().is_some_and(|list| !list.iter().any(|p| p.guid.eq_ignore_ascii_case(&plan.guid)));
+    if !gone {
+        power::set_active(plan)?;
+        if files::game_mode_saved() {
+            files::replace_game_mode_plan(plan)?;
+        }
+        return Ok(None);
+    }
+    let balanced = plans.unwrap_or_default().into_iter().find(|p| p.guid.eq_ignore_ascii_case(BALANCED));
+    let Some(balanced) = balanced else {
+        return Ok(Some(format!(
+            "Your {} power plan isn't on this PC any more, and neither is Balanced, so the power plan was left as it is. Pick one in Windows' power settings.",
+            plan.name
+        )));
+    };
+    power::set_active(&balanced)?;
+    if files::game_mode_saved() {
+        files::replace_game_mode_plan(&balanced)?;
+    }
+    Ok(Some(format!(
+        "Your {} power plan isn't on this PC any more, so it's back to {} instead.",
+        plan.name, balanced.name
+    )))
+}
+
+/// Windows' own Balanced plan, the same id on every PC.
+const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 
 /// After Undo, makes what's running match the restored registry, so window
 /// animations and transparency come back now, not only after a sign-out.
@@ -460,7 +509,6 @@ pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>
                     files::clear_game_mode_plan()?;
                     return Ok(format!("Back to {}.", plan.name));
                 }
-                const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
                 let balanced = plans.unwrap_or_default().into_iter().find(|p| p.guid.eq_ignore_ascii_case(BALANCED));
                 let Some(balanced) = balanced else {
                     // Nothing safe to switch to: leave the plan as it is.
@@ -516,7 +564,13 @@ fn plan_on() -> Result<String, String> {
         return Ok("Your power plan is already set for speed.".into());
     };
     if let Err(e) = power::set_active(&target) {
-        if !was_on {
+        // set_active reads the plan back after switching, so an error can
+        // mean the switch took and only that read failed. Forget the plan to
+        // go back to only when the old plan is still the one running;
+        // otherwise keep it, so turning Game mode off can still go back.
+        let old = rules::active_plan(&now).guid;
+        let still_old = power::read().is_ok_and(|after| after.active_guid.eq_ignore_ascii_case(&old));
+        if !was_on && still_old {
             let _ = files::clear_game_mode_plan();
         }
         return Err(e);

@@ -67,11 +67,55 @@ pub(super) fn check_signed(exe: &Path) -> Result<(), String> {
     }
 }
 
-/// What Windows says about the file's signature: the status, then the signer.
+/// What Windows says about the file's signature: the status, the signer, and
+/// whether the signer's chain ends in a root trusted for the whole PC (see
+/// `fps::signed_by_intel`).
+///
+/// Elevated, this PowerShell must not run anything your own account can
+/// plant. With PSModulePath removed, Windows PowerShell still looks in your
+/// Documents\WindowsPowerShell\Modules first when it loads a command's module
+/// by itself. So the one module it needs is loaded by full path from
+/// Windows PowerShell's own folder ($PSHOME) and the command is called by its
+/// module-qualified name, and everything else is plain .NET, which never
+/// loads a module.
+///
+/// The chain is built with the PC's own (machine) stores, not your account's,
+/// and its root must be in the machine-wide Root or AuthRoot store, which
+/// only administrators can add to. Intel's certificate isn't pinned, so a
+/// newer PresentMon signed with a renewed certificate still passes. The
+/// signing time was already checked by Windows (signatures are time
+/// stamped), so an expired leaf doesn't fail the chain here. Revocation was
+/// already checked by Windows too, so this check doesn't ask about it again.
+/// The certificates inside the file are offered for the middle of the chain,
+/// so it builds without Intel's issuing certificate being on the PC.
 pub(super) fn signature(exe: &Path) -> Result<String, String> {
     // The path goes in through a variable, so no file name can change the command.
-    const CHECK: &str = "$s = Get-AuthenticodeSignature -LiteralPath $env:FRAMEFORGE_CHECK; \
-        $s.Status.ToString(); $s.SignerCertificate.Subject";
+    const CHECK: &str = "$ErrorActionPreference = 'Stop'; \
+        Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1'); \
+        $s = Microsoft.PowerShell.Security\\Get-AuthenticodeSignature -LiteralPath $env:FRAMEFORGE_CHECK; \
+        $s.Status.ToString(); \
+        $c = $s.SignerCertificate; \
+        if ($null -eq $c) { ''; 'NoMachineRoot'; return }; \
+        $c.Subject; \
+        $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new($true); \
+        $p = $chain.ChainPolicy; \
+        $p.RevocationMode = 'NoCheck'; \
+        $p.VerificationFlags = 'IgnoreNotTimeValid, IgnoreCtlNotTimeValid'; \
+        [void]$p.ApplicationPolicy.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3')); \
+        $extra = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new(); \
+        try { $extra.Import($env:FRAMEFORGE_CHECK) } catch { }; \
+        $p.ExtraStore.AddRange($extra); \
+        $built = $chain.Build($c); \
+        $root = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate; \
+        $trusted = $false; \
+        foreach ($name in @('Root', 'AuthRoot')) { \
+            $store = [System.Security.Cryptography.X509Certificates.X509Store]::new($name, 'LocalMachine'); \
+            try { \
+                $store.Open('ReadOnly, OpenExistingOnly'); \
+                if ($store.Certificates.Find('FindByThumbprint', $root.Thumbprint, $false).Count -gt 0) { $trusted = $true } \
+            } catch { } finally { $store.Close() } \
+        }; \
+        if ($built -and $trusted -and $root.Subject -eq $root.Issuer) { 'MachineRoot' } else { 'NoMachineRoot' }";
     let out = Command::new(super::restore::powershell())
         .args(["-NoProfile", "-NonInteractive", "-Command", CHECK])
         .env("FRAMEFORGE_CHECK", exe)
