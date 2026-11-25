@@ -84,6 +84,26 @@ s.real = false;
   h.live.cpuTemp = [61.2]; h.live.cpuTempFrom = 'HWiNFO';
   home = renderHome(h).value;
   assert.ok(home.includes('data-live="temp"') && home.includes('CPU heat') && home.includes('from HWiNFO'), 'CPU heat says where it came from');
+  // Before and after: never the sample fps in the real app, only real tests.
+  h.fpsRuns = [];
+  home = renderHome(h).value;
+  assert.ok(!home.includes('Before and after') && !home.includes('sample numbers') && home.includes('cards-3'), 'no fps card before a real test');
+  h.fpsRuns = [{ date: '2026-11-24T10:00:00Z', game: 'cs2.exe', frames: 6000, seconds: 60, avgFps: 140.4, low1Fps: 80, low01Fps: 60 }];
+  home = renderHome(h).value;
+  assert.ok(home.includes('Before and after') && home.includes('140 <span class="card-unit">fps') && home.includes('cs2.exe, your latest test'), 'one real test');
+  assert.ok(!home.includes('class="delta"'), 'one test: nothing to compare');
+  h.fpsRuns.push({ date: '2026-11-24T11:00:00Z', game: 'valorant.exe', frames: 6000, seconds: 60, avgFps: 200, low1Fps: 90, low01Fps: 70 },
+    { date: '2026-11-24T12:00:00Z', game: 'cs2.exe', frames: 7000, seconds: 60, avgFps: 161, low1Fps: 95, low01Fps: 70 });
+  home = renderHome(h).value;
+  assert.ok(home.includes('cs2.exe, first test and latest') && home.includes('+15%') && !home.includes('cards-3'), 'first and latest of the same game');
+  // Game mode switch while busy: aria-disabled, so it keeps focus.
+  h.busy = 'gameMode';
+  home = renderHome(h).value;
+  const gm = home.slice(home.indexOf('data-key="gm"'), home.indexOf('>', home.indexOf('data-key="gm"')));
+  assert.ok(gm.includes('aria-disabled="true"') && !/\sdisabled/.test(gm), 'busy switch keeps focus');
+  h.busy = null;
+  home = renderHome(h).value;
+  assert.ok(!home.slice(home.indexOf('data-key="gm"'), home.indexOf('>', home.indexOf('data-key="gm"'))).includes('disabled'), 'not busy: a normal switch');
 }
 // Driver panel: each setting with its value now, choices, the suggestion,
 // Put back on changed rows, escaping, and nothing for a card it can't set.

@@ -386,6 +386,7 @@ h1 {
 .switch[aria-checked="true"]:hover { background: var(--blue-hover); }
 .switch[aria-checked="true"] .switch-thumb { transform: translateX(16px); }
 .switch[aria-checked="true"]:active .switch-thumb { transform: translateX(12px); }
+.switch[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 
 /* ---------- Home: strip of chips and live numbers ---------- */
 
@@ -415,6 +416,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 /* ---------- Cards (Home) ---------- */
 
 .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-4); }
+.cards-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .card {
   display: flex; flex-direction: column; gap: var(--s-2); min-width: 0;
   padding: var(--s-4);
