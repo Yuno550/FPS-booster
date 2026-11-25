@@ -64,6 +64,16 @@ out = renderSettings(s).value;
 const calmRow = out.slice(out.indexOf('Calm background apps'));
 assert.ok(calmRow.includes('efficiency mode') && !out.includes('Not built yet'), 'calming is a real switch now');
 assert.ok(!/data-key="set-gameModeCalmApps"[^>]*disabled/.test(out), 'and it can be switched');
+// Undo all greys out during a check (the action ignores it then).
+s.settingsArea = 'safety';
+s.busy = null;
+s.scan.phase = 'done';
+const undoBtn = () => renderSettings(s).value.match(/<button[^>]*data-key="undo"[^>]*>/)[0];
+assert.ok(!undoBtn().includes('aria-disabled'), 'Undo all can be pressed');
+s.scan.phase = 'running';
+assert.ok(undoBtn().includes('aria-disabled="true"'), 'but not during a check');
+s.scan.phase = 'done';
+s.settingsArea = 'general';
 s.real = false;
 
 // Home in the real app: the graphics card box shows only once Windows counts it.
