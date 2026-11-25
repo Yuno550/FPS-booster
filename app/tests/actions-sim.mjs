@@ -14,7 +14,7 @@ const dist = process.argv[2];
 const { initialState } = await import(`${dist}/js/mock.js`);
 const sample = initialState();
 
-const win = { calls: [], score: 60, failRestore: false, fixed: false, gameMode: false, partly: false, gameModeArgs: [] };
+const win = { latency: 'off', calls: [], score: 60, failRestore: false, fixed: false, gameMode: false, partly: false, gameModeArgs: [] };
 const report = () => ({
   checks: sample.scan.found,
   score: win.score,
@@ -50,6 +50,20 @@ globalThis.__TAURI__ = {
           if (win.score === 60 && !win.gameMode) return { restored: 0, left: [], nothingToUndo: true };
           win.score = 60; win.gameMode = false; return { restored: 15, left: [], nothingToUndo: false };
         case 'game_mode_is_on': return win.gameMode;
+        case 'driver_panel':
+          win.panelArgs = args;
+          return { app: 'NVIDIA Control Panel', rows: [
+            { key: 'nv-latency', label: 'Low Latency Mode', why: 'w', source: 's', choices: [{ id: 'off', label: 'Off' }, { id: 'on', label: 'On' }],
+              suggested: 'on', now: win.latency, nowText: win.latency === 'on' ? 'On' : 'Off (driver default)', changed: win.latency === 'on', supported: true, presetManaged: true },
+            { key: 'nv-shader', label: 'Shader Cache Size', why: 'w', source: 's', choices: [{ id: '100gb', label: '100 GB' }],
+              suggested: '100gb', nowText: 'Driver default', changed: false, supported: true, presetManaged: false },
+          ] };
+        case 'driver_set':
+          win.setArgs = args;
+          if (win.failSet) return { applied: [], problems: ["Low Latency Mode: the NVIDIA driver didn't keep this setting."], notes: [] };
+          win.latency = args.choice;
+          return { applied: ['Low Latency Mode: On'], problems: [], notes: ["Balanced isn't marked as on any more, since you changed one of its settings by hand."] };
+        case 'driver_put_back': win.latency = 'off'; return { applied: ['Low Latency Mode: put back'], problems: [], notes: [] };
         case 'set_game_mode': win.gameMode = args.on; win.gameModeArgs.push(args); return { on: args.on, note: args.on ? 'Using High performance while you play.' : 'Back to Balanced.' };
         default: throw new Error(`unexpected ${cmd}`);
       }
@@ -64,7 +78,8 @@ const settle = () => new Promise((r) => setTimeout(r, 80));
 const calls = () => win.calls.splice(0);
 
 assert.equal(await connect(), true);
-update((s) => { s.real = true; s.welcome = false; s.busy = null; });
+// Like main.ts's blankState: nothing read yet.
+update((s) => { s.real = true; s.welcome = false; s.busy = null; s.driver = { phase: 'idle', panel: null, error: '', busyKey: '' }; });
 
 // 1. Scan reads the pretend PC.
 actions.startScan('');
@@ -221,4 +236,42 @@ await settle();
 assert.deepEqual(calls(), [], 'nothing runs during a check');
 update((s) => { s.scan = { phase: 'done', found: [] }; });
 
-console.log('button simulation passes (scan, fixes, restore point, Undo, Game mode, report)');
+// 11. The driver panel: read once when Presets opens, change one, put it back.
+update((s) => { s.busy = null; s.presets.applied = 'balanced'; s.pc.kind = 'Gaming laptop'; s.lowEnd = true; });
+calls();
+actions.go('presets');
+await settle();
+assert.deepEqual(calls(), ['driver_panel'], 'Presets reads the panel the first time');
+assert.deepEqual(win.panelArgs, { laptop: true, lowEnd: true });
+assert.equal(getState().driver.panel.rows[0].now, 'off');
+actions.go('home');
+actions.go('presets');
+await settle();
+assert.deepEqual(calls(), [], 'and not every time');
+actions.setDriver('nv-latency:off');
+actions.setDriver('nv-latency:nope');
+actions.setDriver('nv-nothing:on');
+await settle();
+assert.deepEqual(calls(), [], 'the value it already has, or one it doesn\'t know, changes nothing');
+actions.setDriver('nv-latency:on');
+actions.setDriver('nv-latency:on'); // a double click
+await settle();
+assert.deepEqual(calls(), ['driver_set', 'driver_panel'], 'one change, then a fresh read');
+assert.equal(win.setArgs.key, 'nv-latency');
+assert.equal(getState().notice.title, 'Low Latency Mode: On');
+assert.equal(getState().presets.applied, undefined, 'a preset setting changed by hand: the preset is no longer on');
+assert.ok(getState().driver.panel.rows[0].changed);
+actions.putBackDriver('nv-latency');
+await settle();
+assert.deepEqual(calls(), ['driver_put_back', 'driver_panel']);
+assert.equal(getState().notice.title, 'Low Latency Mode is back how it was');
+assert.equal(getState().driver.panel.rows[0].now, 'off');
+win.failSet = true;
+actions.setDriver('nv-latency:on');
+await settle();
+assert.equal(getState().notice.tone, 'bad');
+assert.equal(getState().notice.title, "Low Latency Mode didn't change", 'a setting the driver didn\'t keep is never shown as done');
+win.failSet = false;
+assert.equal(getState().busy, null);
+
+console.log('button simulation passes (scan, fixes, restore point, Undo, Game mode, report, driver panel)');

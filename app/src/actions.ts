@@ -4,6 +4,7 @@
 // Most actions have two paths:
 //   real   = inside the Windows app. Calls the Rust side through backend.ts.
 //   sample = the browser preview. Plays pretend with sample data.
+import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { backend, connect, errorText } from './backend.js';
 import { initialState, sampleChecks, scoreFrom } from './mock.js';
@@ -16,6 +17,14 @@ import type { Fix, Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'results', 'settings'];
 let scanTimer: number | undefined;
+/** Preview only: each sample driver setting as it was before you changed it. */
+const sampleOriginals = new Map<string, { now?: string; nowText: string }>();
+
+/** What the driver panel picks its suggestions from. */
+function panelFacts(): { laptop: boolean; lowEnd: boolean } {
+  const s = getState();
+  return { laptop: /laptop/i.test(s.pc.kind), lowEnd: s.lowEnd };
+}
 let benchTimer: number | undefined;
 
 /**
@@ -55,6 +64,7 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
       s.isAdmin = report.isAdmin;
       s.presets = report.presets;
       s.twoGpus = report.twoGpus;
+      s.lowEnd = report.looksLowEnd;
       if (!report.presets.presets.some((p) => p.id === s.openPreset)) s.openPreset = '';
       s.lastScan = { date, score: report.score };
       s.history.push({ date, score: report.score, fixesApplied, note });
@@ -104,6 +114,108 @@ export const actions: Record<string, (arg: string) => void> = {
     update((s) => { s.route = arg as Route; });
     // The USB screen looks the first time it opens. Looking only reads.
     if (arg === 'ports' && getState().usb.phase === 'idle') actions.checkPorts('');
+    // So does the driver panel on the Presets screen. Also only reads.
+    if (arg === 'presets' && getState().driver.phase === 'idle') actions.loadDriver('');
+  },
+
+  /** Reads each NVIDIA or AMD driver setting as it is now. Only reads. */
+  loadDriver() {
+    const s0 = getState();
+    if (s0.driver.phase === 'running') return;
+    if (!s0.real) {
+      sampleOriginals.clear();
+      update((s) => {
+        s.driver = { phase: 'done', panel: sampleDriverPanel(s.presets?.vendor ?? '', s.presets?.maxRefreshHz ?? 0), error: '', busyKey: '' };
+      });
+      return;
+    }
+    // The driver can only be read once a check has found an NVIDIA or AMD card.
+    if (!s0.presets?.canApply) return;
+    update((s) => { s.driver.phase = 'running'; s.driver.error = ''; });
+    const f = panelFacts();
+    backend
+      .driverPanel(f.laptop, f.lowEnd)
+      .then((panel) => update((s) => { s.driver = { phase: 'done', panel, error: '', busyKey: '' }; }))
+      .catch((e) => update((s) => { s.driver = { phase: 'done', panel: s.driver.panel, error: errorText(e), busyKey: '' }; }));
+  },
+
+  /** Changes one driver setting ("nv-power:max"). The old value is saved first (Rust side). */
+  setDriver(arg) {
+    const [key = '', choice = ''] = arg.split(':');
+    const s0 = getState();
+    const row = s0.driver.panel?.rows.find((r) => r.key === key);
+    const pick = row?.choices.find((c) => c.id === choice);
+    if (!row || !pick || !row.supported || row.now === choice || s0.busy || s0.scan.phase === 'running') return;
+    if (!s0.real) {
+      update((s) => {
+        const r = s.driver.panel?.rows.find((x) => x.key === key);
+        if (!r) return;
+        if (!sampleOriginals.has(key)) sampleOriginals.set(key, { now: r.now, nowText: r.nowText });
+        r.now = choice;
+        r.nowText = pick.label;
+        r.changed = true;
+        if (r.presetManaged && s.presets) delete s.presets.applied;
+        s.notice = { tone: 'good', title: `${row.label}: ${pick.label} (preview)`, lines: ['In the app this changes the setting in your driver. Nothing changed on this computer.'] };
+      });
+      return;
+    }
+    update((s) => { s.busy = 'driver'; s.driver.busyKey = key; s.notice = null; });
+    const f = panelFacts();
+    backend
+      .driverSet(key, choice, f.laptop, f.lowEnd)
+      .then((r) => {
+        const ok = r.problems.length === 0 && r.applied.length > 0;
+        update((s) => {
+          s.busy = null;
+          s.driver.busyKey = '';
+          s.notice = { tone: ok ? 'good' : 'bad', title: ok ? `${row.label}: ${pick.label}` : `${row.label} didn't change`, lines: [...r.problems, ...r.notes] };
+          if (ok && row.presetManaged && s.presets) delete s.presets.applied;
+        });
+        actions.loadDriver('');
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.driver.busyKey = '';
+        s.notice = { tone: 'bad', title: `${row.label} didn't change`, lines: [errorText(e)] };
+      }));
+  },
+
+  /** Puts one driver setting back to how it was before FrameForge changed it. */
+  putBackDriver(key) {
+    const s0 = getState();
+    const row = s0.driver.panel?.rows.find((r) => r.key === key);
+    if (!row || !row.changed || s0.busy || s0.scan.phase === 'running') return;
+    if (!s0.real) {
+      update((s) => {
+        const r = s.driver.panel?.rows.find((x) => x.key === key);
+        const old = sampleOriginals.get(key);
+        if (!r || !old) return;
+        r.now = old.now;
+        r.nowText = old.nowText;
+        r.changed = false;
+        sampleOriginals.delete(key);
+        s.notice = { tone: 'good', title: `${row.label} is back how it was (preview)`, lines: [] };
+      });
+      return;
+    }
+    update((s) => { s.busy = 'driver'; s.driver.busyKey = key; s.notice = null; });
+    const f = panelFacts();
+    backend
+      .driverPutBack(key, f.laptop, f.lowEnd)
+      .then((r) => {
+        const ok = r.problems.length === 0;
+        update((s) => {
+          s.busy = null;
+          s.driver.busyKey = '';
+          s.notice = { tone: ok ? 'good' : 'bad', title: ok ? `${row.label} is back how it was` : `${row.label} wasn't put back`, lines: [...r.problems, ...r.notes] };
+        });
+        actions.loadDriver('');
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.driver.busyKey = '';
+        s.notice = { tone: 'bad', title: `${row.label} wasn't put back`, lines: [errorText(e)] };
+      }));
   },
 
   /** USB port finder: looks at where each mouse and keyboard is plugged in. Only reads. */
@@ -238,6 +350,7 @@ export const actions: Record<string, (arg: string) => void> = {
     const base = initialState();
     const pc = samplePcs[arg];
     if (arg !== 'desktop' && !pc) return;
+    sampleOriginals.clear();
     update((s) => {
       s.samplePc = arg;
       s.openPreset = '';
@@ -246,12 +359,14 @@ export const actions: Record<string, (arg: string) => void> = {
         s.scan = { phase: 'done', found: pc.checks.map((c) => ({ ...c })) };
         s.fixes = pc.fixes.map((f) => ({ ...f }));
         s.presets = structuredClone(pc.presets);
+        s.driver = { phase: 'done', panel: sampleDriverPanel(pc.presets.vendor, pc.presets.maxRefreshHz), error: '', busyKey: '' };
         s.twoGpus = pc.twoGpus;
         s.pc = { ...base.pc, name: 'LAPTOP-SAMPLE', kind: pc.kind, cpu: pc.cpu, gpu: pc.gpu, ram: pc.ram, storage: '512 GB NVMe SSD' };
       } else {
         s.scan = base.scan;
         s.fixes = base.fixes;
         s.presets = base.presets;
+        s.driver = base.driver;
         s.twoGpus = base.twoGpus;
         s.pc = base.pc;
       }
@@ -402,6 +517,8 @@ export const actions: Record<string, (arg: string) => void> = {
               s.gameModeNote = '';
             }
           });
+          // Undo all puts the driver settings back too.
+          if (getState().driver.phase !== 'idle') actions.loadDriver('');
           await realScan('Undo', 0, true);
         }
       })
@@ -445,6 +562,7 @@ export const actions: Record<string, (arg: string) => void> = {
             lines: [...r.problems, ...r.notes],
           };
         });
+        actions.loadDriver('');
         await realScan(`${card.name} preset`, r.applied.length, true);
       })
       .catch((e) => update((s) => {
@@ -462,6 +580,7 @@ export const actions: Record<string, (arg: string) => void> = {
         if (s.presets) delete s.presets.applied;
         s.notice = { tone: 'good', title: 'Preset undone (preview)', lines: ['In the app this puts back your old driver settings and refresh rate.'] };
       });
+      actions.loadDriver('');
       return;
     }
     update((s) => { s.busy = 'undoPreset'; s.notice = null; });
@@ -478,7 +597,10 @@ export const actions: Record<string, (arg: string) => void> = {
             s.notice = { tone: 'bad', title: 'Some graphics settings still need putting back', lines: ['They stay in the backup, so Undo can try again:', ...r.left] };
           }
         });
-        if (!r.nothingToUndo) await realScan('Undo preset', 0, true);
+        if (!r.nothingToUndo) {
+          actions.loadDriver('');
+          await realScan('Undo preset', 0, true);
+        }
       })
       .catch((e) => update((s) => {
         s.busy = null;

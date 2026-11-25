@@ -298,6 +298,47 @@ export interface UsbState {
   error: string;
 }
 
+/** One choice in the driver panel, like "Prefer maximum performance". */
+export interface PanelChoice {
+  id: string;
+  label: string;
+}
+
+/** One NVIDIA Control Panel or AMD Software setting (see core/src/driver_panel.rs). */
+export interface PanelRow {
+  key: string;
+  label: string;
+  why: string;
+  source: string;
+  choices: PanelChoice[];
+  suggested: string;
+  /** The choice the driver holds now, if it matches one. */
+  now?: string;
+  /** The value now in words, like "Off (driver default)" or "117 fps". */
+  nowText: string;
+  /** FrameForge changed it and holds the old value. */
+  changed: boolean;
+  /** False when this card or driver doesn't have it. */
+  supported: boolean;
+  /** A preset changes this one too. */
+  presetManaged: boolean;
+}
+
+export interface DriverPanel {
+  /** "NVIDIA Control Panel" or "AMD Software". */
+  app: string;
+  rows: PanelRow[];
+  problem?: string;
+}
+
+export interface DriverState {
+  phase: 'idle' | 'running' | 'done';
+  panel: DriverPanel | null;
+  error: string;
+  /** The row being changed right now, or ''. */
+  busyKey: string;
+}
+
 export interface AppState {
   route: Route;
   /** True when the real Rust side is connected (the Windows app). False = sample data. */
@@ -305,7 +346,7 @@ export interface AppState {
   /** Running as administrator. Some startup apps need it. */
   isAdmin: boolean;
   /** Applying fixes or undoing, so buttons can say "Applying...". */
-  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'profile' | null;
+  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'profile' | 'driver' | null;
   /** GPU presets from the last check. Null before the first one. */
   presets: PresetsInfo | null;
   /** The last check found built-in graphics and a graphics card. */
@@ -345,4 +386,8 @@ export interface AppState {
   settings: Settings;
   live: LiveStats;
   usb: UsbState;
+  /** The driver panel on the Presets screen. */
+  driver: DriverState;
+  /** The last check said this PC looks low-end, so the panel suggests the faster choices. */
+  lowEnd: boolean;
 }

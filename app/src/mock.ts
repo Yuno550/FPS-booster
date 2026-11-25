@@ -2,6 +2,7 @@
 // The checks and fixes copy the ones in fps-booster.ps1, so when we wire the
 // real scan in, the UI already knows how to show them.
 import { samplePresets } from './samplePresets.js';
+import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import type { AppState, Check, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
 
@@ -190,5 +191,7 @@ export function initialState(): AppState {
     },
     live: makeLive(),
     usb: { phase: 'done', report: sampleUsb(), before: null, checkedAt: hoursAgo(0), error: '' },
+    driver: { phase: 'done', panel: sampleDriverPanel(samplePresets.vendor, samplePresets.maxRefreshHz), error: '', busyKey: '' },
+    lowEnd: false,
   };
 }

@@ -83,7 +83,7 @@ impl Drop for Owned {
     }
 }
 
-/// The settings FrameForge's AMD presets touch.
+/// The settings FrameForge's AMD presets and driver panel touch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Feature {
     AntiLag,
@@ -94,6 +94,7 @@ pub enum Feature {
     /// Frame Rate Target Control.
     FrameCap,
     Sharpening,
+    EnhancedSync,
 }
 
 impl Feature {
@@ -104,6 +105,7 @@ impl Feature {
             Feature::Chill => 4,
             Feature::Boost => 5,
             Feature::Sharpening => 6,
+            Feature::EnhancedSync => 7,
             Feature::VSync => 8,
             Feature::FrameCap => 9,
         }
@@ -112,7 +114,7 @@ impl Feature {
     /// The setting's own SetEnabled, where it has one.
     fn set_enabled(self) -> Option<usize> {
         match self {
-            Feature::AntiLag => Some(5),
+            Feature::AntiLag | Feature::EnhancedSync => Some(5),
             Feature::Chill => Some(8),
             Feature::Boost | Feature::Sharpening | Feature::FrameCap => Some(7),
             Feature::VSync => None, // V-Sync has modes instead
@@ -304,6 +306,7 @@ impl Feature {
             Feature::VSync => "Wait for Vertical Refresh",
             Feature::FrameCap => "Frame Rate Target Control",
             Feature::Sharpening => "Image Sharpening",
+            Feature::EnhancedSync => "Enhanced Sync",
         }
     }
 }
@@ -338,6 +341,7 @@ mod tests {
         chill: bool,
         boost: bool,
         sharpening: bool,
+        enhanced_sync: bool,
         vsync_mode: i32,
         cap_on: bool,
         cap_fps: i32,
@@ -393,6 +397,7 @@ mod tests {
             Feature::Chill => s.chill,
             Feature::Boost => s.boost,
             Feature::Sharpening => s.sharpening,
+            Feature::EnhancedSync => s.enhanced_sync,
             Feature::VSync => s.vsync_mode >= 2,
             Feature::FrameCap => s.cap_on,
         }) as u8;
@@ -405,6 +410,7 @@ mod tests {
             Feature::Chill => s.chill = on,
             Feature::Boost => s.boost = on,
             Feature::Sharpening => s.sharpening = on,
+            Feature::EnhancedSync => s.enhanced_sync = on,
             Feature::FrameCap => s.cap_on = on,
             Feature::VSync => unreachable!(),
         });
@@ -439,7 +445,7 @@ mod tests {
         let set = set_enabled as *const () as usize;
         let int = get_int as *const () as usize;
         match f {
-            Feature::AntiLag => t.push(set), // 5
+            Feature::AntiLag | Feature::EnhancedSync => t.push(set), // 5
             Feature::Chill => t.extend([n, n, n, set, n, n]), // 5..10, SetEnabled at 8
             Feature::Boost | Feature::Sharpening => t.extend([n, n, set, n]), // SetEnabled at 7
             Feature::VSync => t.extend([int, set_mode as *const () as usize]), // GetMode 5, SetMode 6
@@ -465,6 +471,7 @@ mod tests {
     getter!(get_sharp, Feature::Sharpening);
     getter!(get_vsync, Feature::VSync);
     getter!(get_cap, Feature::FrameCap);
+    getter!(get_esync, Feature::EnhancedSync);
 
     unsafe extern "system" fn gpu_name(_: Obj, out: *mut *const c_char) -> i32 {
         *out = c"AMD Radeon RX 7800 XT".as_ptr();
@@ -503,7 +510,7 @@ mod tests {
             get_chill as *const () as usize,
             get_boost as *const () as usize,
             get_sharp as *const () as usize,
-            n,
+            get_esync as *const () as usize,
             get_vsync as *const () as usize,
             get_cap as *const () as usize,
         ]);
@@ -558,6 +565,11 @@ mod tests {
             let s = with(|s| *s);
             assert!(!s.anti_lag && !s.cap_on);
             assert_eq!(s.vsync_mode, 1);
+
+            // Enhanced Sync sits at its own place in the table (getter 7).
+            assert!(adlx.write(g, Feature::EnhancedSync, State { on: true, value: None }).unwrap());
+            assert!(with(|s| s.enhanced_sync));
+            assert_eq!(adlx.read(g, Feature::EnhancedSync).unwrap(), Some(State { on: true, value: None }));
 
             with(|s| s.boost_supported_off = true);
             assert_eq!(adlx.read(g, Feature::Boost).unwrap(), None);

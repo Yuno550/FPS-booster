@@ -12,6 +12,7 @@ mod fps_test;
 mod live_test;
 mod live;
 mod nvapi;
+mod panel;
 mod power;
 mod presets;
 mod processes;
@@ -71,6 +72,21 @@ pub fn apply_preset(id: &str) -> Result<ApplyReport, String> {
 /// Puts back the GPU settings and refresh rate from before any preset.
 pub fn undo_preset() -> Result<UndoReport, String> {
     presets::undo()
+}
+
+/// The driver panel: each NVIDIA or AMD setting and its value now. Only reads.
+pub fn driver_panel(laptop: bool, low_end: bool) -> Result<frameforge_core::driver_panel::DriverPanel, String> {
+    panel::read(laptop, low_end)
+}
+
+/// Changes one driver panel setting, after saving the old value.
+pub fn driver_set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
+    panel::set(key, choice, laptop, low_end)
+}
+
+/// Puts one driver panel setting back to how it was before FrameForge.
+pub fn driver_put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
+    panel::put_back(key, laptop, low_end)
 }
 
 /// Which of the given game programs are running now (for game profiles).

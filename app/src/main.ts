@@ -278,6 +278,8 @@ function blankState(s: AppState): void {
   s.live.ramUsed = [];
   s.live.ramTotal = 0;
   s.usb = { phase: 'idle', report: null, before: null, checkedAt: '', error: '' };
+  s.driver = { phase: 'idle', panel: null, error: '', busyKey: '' };
+  s.lowEnd = false;
 }
 
 // Inside the app, hide the sample numbers straight away so they never flash

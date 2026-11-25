@@ -6,7 +6,7 @@
 //
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
-import type { ApplyReport, FpsRun, GameModeOptions, GameModeReport, GpuChoice, LiveReading, PresentMonStatus, ScanReport, UndoReport, UsbReport } from './types.js';
+import type { ApplyReport, DriverPanel, FpsRun, GameModeOptions, GameModeReport, GpuChoice, LiveReading, PresentMonStatus, ScanReport, UndoReport, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
@@ -62,6 +62,10 @@ export const backend = {
   usbPorts: () => call<UsbReport>('usb_ports'),
   applyPreset: (id: string) => call<ApplyReport>('apply_preset', { id }),
   undoPreset: () => call<UndoReport>('undo_preset'),
+  driverPanel: (laptop: boolean, lowEnd: boolean) => call<DriverPanel>('driver_panel', { laptop, lowEnd }),
+  driverSet: (key: string, choice: string, laptop: boolean, lowEnd: boolean) =>
+    call<ApplyReport>('driver_set', { key, choice, laptop, lowEnd }),
+  driverPutBack: (key: string, laptop: boolean, lowEnd: boolean) => call<ApplyReport>('driver_put_back', { key, laptop, lowEnd }),
   runningGames: (exes: string[]) => call<string[]>('running_games', { exes }),
   useGraphicsCard: (exe: string) => call<GpuChoice>('use_graphics_card', { exe }),
   presentMonStatus: () => call<PresentMonStatus>('presentmon_status'),

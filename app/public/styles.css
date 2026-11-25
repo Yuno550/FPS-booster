@@ -487,6 +487,12 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .tag-pick { color: var(--blue); background: rgba(63, 184, 242, 0.12); }
 .tag-on { color: var(--green); background: rgba(76, 195, 138, 0.12); }
 .plan-value { max-width: 40%; text-align: right; font-size: var(--t-sm); font-weight: 600; }
+/* Driver panel: one row per NVIDIA or AMD setting, choices as pills. */
+.drv-choices { margin-top: var(--s-2); }
+.drv-row .pill { display: inline-flex; align-items: center; gap: var(--s-2); }
+.pill-mark { font-size: var(--t-xs); font-weight: 600; color: var(--blue); }
+.pill.is-active .pill-mark { color: inherit; opacity: 0.75; }
+.pill[aria-disabled="true"] { opacity: 0.5; cursor: default; }
 .callout {
   display: flex; gap: var(--s-3); align-items: flex-start;
   padding: var(--s-3) var(--s-4); border-radius: var(--radius);
