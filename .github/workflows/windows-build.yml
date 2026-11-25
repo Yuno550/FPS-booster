@@ -10,7 +10,7 @@ name: Windows build
 # repo's own branch already runs on push, so it isn't built twice).
 on:
   push:
-    branches: [main, "claude/**"]
+    branches: [main, "claude/**", "feat/**"]
   pull_request:
   workflow_dispatch:
 
@@ -44,6 +44,13 @@ jobs:
         # Reports only, so a new advisory doesn't block every build.
         continue-on-error: true
         run: npm audit --audit-level=moderate
+
+      - name: Check the PowerShell script parses
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/../fps-booster.ps1", [ref]$null, [ref]$errors)
+          if ($errors) { $errors | ForEach-Object { Write-Host "$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
 
       - name: Build the screens
         run: npm run build

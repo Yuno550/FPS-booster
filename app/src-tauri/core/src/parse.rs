@@ -5,6 +5,7 @@ use crate::model::PowerPlan;
 
 pub const HIGH_PERF_GUID: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 pub const ULTIMATE_GUID: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
+pub const BALANCED_GUID: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 
 /// Finds the first GUID (8-4-4-4-12 hex digits) in a line, in lower case.
 pub fn find_guid(text: &str) -> Option<String> {
@@ -356,6 +357,12 @@ pub fn windowed_optimizations(settings: Option<&str>) -> Option<bool> {
     directx_setting(settings, "SwapEffectUpgradeEnable").map(|v| v == "1")
 }
 
+/// Windows' "Variable refresh rate" for games (Settings > System > Display >
+/// Graphics): Some(true) on, Some(false) off, None when nothing is saved.
+pub fn variable_refresh(settings: Option<&str>) -> Option<bool> {
+    directx_setting(settings, "VRROptimizeEnable").map(|v| v == "1")
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -457,6 +464,9 @@ mod tests {
         assert_eq!(windowed_optimizations(Some("")), None);
         assert_eq!(windowed_optimizations(Some("SwapEffectUpgradeEnable=1;")), Some(true));
         assert_eq!(windowed_optimizations(Some("AutoHDREnable=1;SwapEffectUpgradeEnable=0;")), Some(false));
+        assert_eq!(variable_refresh(Some("SwapEffectUpgradeEnable=1;VRROptimizeEnable=1;")), Some(true));
+        assert_eq!(variable_refresh(Some("VRROptimizeEnable=0;")), Some(false));
+        assert_eq!(variable_refresh(Some("SwapEffectUpgradeEnable=1;")), None);
         assert_eq!(with_directx_setting(None, "SwapEffectUpgradeEnable", "1"), "SwapEffectUpgradeEnable=1;");
         assert_eq!(
             with_directx_setting(Some("AutoHDREnable=1;SwapEffectUpgradeEnable=0;VRROptimizeEnable=0"), "SwapEffectUpgradeEnable", "1"),

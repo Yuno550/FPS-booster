@@ -93,7 +93,13 @@ fn title(id: &str) -> &'static str {
 
 type FixResult = Result<Option<String>, String>;
 
+/// What Game mode and the power fix say on Ryzen X3D chips, where they keep the plan.
+const X3D_KEPT: &str = "Kept your power plan: Ryzen X3D chips need Balanced to put games on the cache cores.";
+
 fn fix_power(backup: &mut Backup) -> FixResult {
+    if is_x3d() {
+        return Ok(Some(X3D_KEPT.into()));
+    }
     let now = power::read()?;
     // While Game mode is on, the plan it goes back to is the one to fix, or
     // turning Game mode off would undo this fix.
@@ -133,6 +139,11 @@ fn fix_game_mode(backup: &mut Backup) -> FixResult {
 fn fix_dvr(backup: &mut Backup) -> FixResult {
     reg::set_with_backup(backup, GAMEDVR, "AppCaptureEnabled", RegData::Dword(0))?;
     reg::set_with_backup(backup, GAMEDVR, "HistoricalCaptureEnabled", RegData::Dword(0))?;
+    // On Ryzen X3D chips, AMD's driver uses Game Bar to tell when a game
+    // runs, so only background recording is switched off there.
+    if is_x3d() {
+        return Ok(Some("Background recording is off. Game Bar stays on, because your Ryzen X3D chip uses it to spot games.".into()));
+    }
     reg::set_with_backup(backup, GAMECONFIG, "GameDVR_Enabled", RegData::Dword(0))?;
     Ok(None)
 }
@@ -560,6 +571,9 @@ fn plan_on() -> Result<String, String> {
     // Save the plan to go back to even when it is already the fastest,
     // so the switch still reads as on after the app restarts.
     files::save_game_mode_plan(&rules::active_plan(&now))?;
+    if is_x3d() {
+        return Ok(X3D_KEPT.into());
+    }
     let Some(target) = rules::power_target(&now) else {
         return Ok("Your power plan is already set for speed.".into());
     };

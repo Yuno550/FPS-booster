@@ -11,7 +11,8 @@
 
 use crate::device::{self, DeviceKind};
 use crate::model::*;
-use crate::parse::{self, gb, mb, thousands, HIGH_PERF_GUID, ULTIMATE_GUID};
+use crate::hw;
+use crate::parse::{self, gb, mb, thousands, BALANCED_GUID, HIGH_PERF_GUID, ULTIMATE_GUID};
 
 /// The fastest plan this PC has that isn't active yet: Ultimate Performance
 /// first, then High performance. None if a fast plan is already on, or if
@@ -31,6 +32,16 @@ pub fn power_target(power: &PowerReading) -> Option<PowerPlan> {
         .iter()
         .find(|p| p.guid == HIGH_PERF_GUID || lower(p) == "high performance");
     ultimate.or(high).cloned()
+}
+
+/// The plan FrameForge would switch to on this CPU. None on a dual-CCD
+/// Ryzen X3D chip: AMD's driver parks its cores without 3D V-Cache in games
+/// only with Balanced, so the power fix and Game mode leave the plan alone.
+pub fn plan_target(power: &PowerReading, cpu_name: &str) -> Option<PowerPlan> {
+    if hw::is_dual_ccd_x3d(cpu_name) {
+        return None;
+    }
+    power_target(power)
 }
 
 pub fn active_plan(power: &PowerReading) -> PowerPlan {
@@ -125,7 +136,15 @@ struct Facts {
     ram_slow: bool,
     /// (now, top) refresh rate, when the screen runs below its top rate.
     refresh_low: Option<(u32, u32)>,
-    memory_integrity_on: bool,
+    /// Dual-CCD Ryzen X3D on a plan other than Balanced.
+    /// A Ryzen chip with 3D V-Cache on one of two core groups.
+    x3d: bool,
+    x3d_plan_wrong: bool,
+    x3d_driver_missing: bool,
+    /// (lanes now, lanes the card can use) on a desktop.
+    pcie_narrow: Option<(u32, u32)>,
+    /// Resizable BAR is off on a card that supports it.
+    rebar_off: Option<hw::RebarCard>,
 }
 
 impl Facts {
@@ -157,8 +176,31 @@ pub fn build_report(r: &Readings) -> ScanReport {
     let low_end = (ram_gb > 0 && ram_gb < 12) || r.cores <= 4 || !device::is_dedicated(&gpu_name);
 
     // --- Power plan -----------------------------------------------------
+    let x3d = hw::is_dual_ccd_x3d(&r.cpu_name);
     let mut target = None;
+    let mut x3d_plan_wrong = false;
     match &r.power {
+        Ok(power) if x3d => {
+            let active = active_plan(power);
+            if active.guid.eq_ignore_ascii_case(BALANCED_GUID) {
+                checks.push(Check::new(
+                    "Power plan",
+                    Status::Good,
+                    format!("{} is active, which AMD's X3D driver needs", active.name),
+                    0,
+                    "",
+                ));
+            } else {
+                x3d_plan_wrong = true;
+                checks.push(Check::new(
+                    "Power plan",
+                    Status::Warn,
+                    format!("{} is active", active.name),
+                    4,
+                    "On your Ryzen X3D chip, AMD's driver only steers games to the cores with 3D V-Cache on Balanced (steps in Fixes)",
+                ));
+            }
+        }
         Ok(power) => {
             let active = active_plan(power);
             target = power_target(power);
@@ -193,10 +235,42 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Status::Bad,
             "Off",
             10,
-            "Turn it on so Windows puts your game first (fix available)",
+            if x3d {
+                "Turn it on so Windows puts your game first. AMD's X3D driver also needs it to spot games (fix available)"
+            } else {
+                "Turn it on so Windows puts your game first (fix available)"
+            },
         ));
     } else {
         checks.push(Check::new("Game Mode", Status::Good, "On", 0, ""));
+    }
+
+    // --- Ryzen X3D with two core groups: Game Bar and AMD's driver --------
+    // Read only. AMD's driver decides which cores a game gets, using Game
+    // Bar to tell games from other apps.
+    let game_bar_off = x3d && r.game_bar_on == Some(0);
+    if game_bar_off {
+        checks.push(Check::new(
+            "Xbox Game Bar",
+            Status::Warn,
+            "Game Bar is off",
+            4,
+            "AMD's X3D driver uses Game Bar to spot games. Turn it on in Settings > Gaming > Xbox Game Bar. FrameForge's capture fix leaves it on",
+        ));
+    }
+    let x3d_driver_missing = x3d && r.x3d_driver == Some(false);
+    if x3d {
+        match r.x3d_driver {
+            Some(true) => checks.push(Check::new("X3D driver", Status::Good, "AMD 3D V-Cache driver is installed", 0, "")),
+            Some(false) => checks.push(Check::new(
+                "X3D driver",
+                Status::Warn,
+                "AMD 3D V-Cache driver not found",
+                5,
+                "It comes with AMD's chipset driver, which you install yourself (steps in Fixes)",
+            )),
+            None => {}
+        }
     }
 
     // --- Xbox Game Bar capture ------------------------------------------
@@ -358,7 +432,11 @@ pub fn build_report(r: &Readings) -> ScanReport {
             let xmp = "Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. FrameForge never touches the BIOS.";
             if let Some(actual) = actual {
                 let below_rated = rated.is_some_and(|rated| (actual as f64) < rated as f64 * 0.9);
-                let default_speed = (kind == 26 && actual <= 2666) || (kind == 34 && actual <= 4800);
+                // JEDEC's standard speeds, which RAM runs at until XMP or
+                // EXPO is on. DDR4-2666 is both a standard speed and a real
+                // rated speed for many kits, so it only gets a note.
+                let default_speed = (kind == 26 && actual <= 2400) || (kind == 34 && actual <= 4800);
+                let maybe_default = kind == 26 && (2401..=2666).contains(&actual);
                 if below_rated {
                     let rated = rated.unwrap_or(0);
                     checks.push(Check::new(
@@ -381,11 +459,19 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     checks.push(Check::new(
                         "RAM speed",
                         Status::Warn,
-                        format!("{type_name} at {actual} MT/s, which is the default speed"),
+                        format!("{type_name} at {actual} MT/s, the default speed, so XMP or EXPO is likely off"),
                         6,
                         format!("If your RAM box says a higher speed: {xmp}"),
                     ));
                     ram_slow = true;
+                } else if maybe_default && !is_laptop {
+                    checks.push(Check::new(
+                        "RAM speed",
+                        Status::Info,
+                        format!("{type_name} at {actual} MT/s, which may be the default speed"),
+                        0,
+                        format!("If your RAM box says a higher speed: {xmp}"),
+                    ));
                 } else {
                     checks.push(Check::new(
                         "RAM speed",
@@ -611,7 +697,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Some(d) if d.current_hz > 0 => checks.push(Check::new(
                 "Refresh rate",
                 Status::Good,
-                format!("{} Hz, the top rate your screen offers", d.max_hz.max(d.current_hz)),
+                format!("{} Hz, the top rate Windows offers for it", d.max_hz.max(d.current_hz)),
                 0,
                 "",
             )),
@@ -620,15 +706,60 @@ pub fn build_report(r: &Readings) -> ScanReport {
         Err(e) => checks.push(could_not_read("Refresh rate", e)),
     }
 
-    // --- Memory Integrity (read only) ---------------------------------------
-    let memory_integrity_on = r.memory_integrity == Some(1);
-    if memory_integrity_on {
+    // --- The screen's own top rate, from its EDID ----------------------------
+    // Windows only offers rates the cable, port and driver can carry. When
+    // the screen itself lists a faster one at this resolution, something on
+    // the way is holding it back. Nothing to switch, so explained only.
+    let main_screen = r.displays.as_ref().ok().and_then(|l| crate::gpu::main_display(l));
+    if let Some(d) = main_screen {
+        if let Some(edid) = d.edid_max_hz.filter(|hz| *hz >= d.max_hz + 5 && d.max_hz > 0) {
+            checks.push(Check::new(
+                "Screen max",
+                Status::Warn,
+                format!("Your screen lists {edid} Hz, but Windows only offers {} Hz", d.max_hz),
+                6,
+                "Usually the cable or port: use DisplayPort or an HDMI 2.0 or newer cable, in a port on the graphics card. Some screens also need a high refresh or overclock option on in their own menu",
+            ));
+        }
+    }
+
+    // --- Variable refresh rate (read only) -----------------------------------
+    let vrr_windows = parse::variable_refresh(r.directx_settings.as_deref());
+    if let Some(d) = main_screen {
+        let range = d.vrr_range.filter(|(lo, hi)| hi > lo).map(|(lo, hi)| format!(" Your screen's range is {lo} to {hi} Hz."));
+        if d.vrr_capable == Some(true) || vrr_windows.is_some() {
+            let range = range.unwrap_or_default();
+            let (detail, tip) = match vrr_windows {
+                Some(true) => (format!("Windows' variable refresh rate for games is on.{range}"), String::new()),
+                Some(false) => (
+                    format!("Windows' variable refresh rate for games is off.{range}"),
+                    "To try it: Settings > System > Display > Graphics > Change default graphics settings > Variable refresh rate. G-SYNC or FreeSync also needs to be on in the NVIDIA or AMD app".to_string(),
+                ),
+                None => (
+                    format!("Your screen supports variable refresh.{range}"),
+                    "Check that G-SYNC or FreeSync is on in the NVIDIA or AMD app and in the screen's own menu".to_string(),
+                ),
+            };
+            checks.push(Check::new("Variable refresh", Status::Info, detail.trim_end().to_string(), 0, tip));
+        }
+    }
+
+    // --- Memory Integrity and VBS (read only, never changed) -----------------
+    let integrity = match (r.device_guard, r.memory_integrity) {
+        (Some(g), _) if g.hvci_running => Some("On"),
+        (Some(g), _) if g.vbs_running => Some("Off, Virtualization-based security is on"),
+        (Some(_), _) => Some("Off"),
+        (None, Some(1)) => Some("On"),
+        (None, Some(0)) => Some("Off"),
+        _ => None,
+    };
+    if let Some(state) = integrity {
         checks.push(Check::new(
             "Memory Integrity",
             Status::Info,
-            "On. Tests found it costs up to about 5% fps, more in a few games",
+            state,
             0,
-            "It protects Windows from attacks, so FrameForge never turns it off",
+            "A Windows security feature. FrameForge only shows it and never changes it",
         ));
     }
 
@@ -681,7 +812,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             .iter()
             .find(|d| d.primary)
             .or(displays.first())
-            .filter(|d| device::is_built_in(&d.adapter))
+            .filter(|d| screen_is_on_built_in(d))
             .map(|d| d.adapter.clone()),
         _ => None,
     };
@@ -693,6 +824,83 @@ pub fn build_report(r: &Readings) -> ScanReport {
             20,
             "The cable is probably in the motherboard's port. Move it to a port on the graphics card (steps in Fixes)",
         ));
+    }
+    // Other screens on the built-in chip: fine for a browser or chat, but a
+    // game moved there runs on the built-in chip too.
+    if let (Some(_), DeviceKind::Desktop, Ok(displays)) = (&card, kind, &r.displays) {
+        if !device::is_all_in_one(&r.device) {
+            let main = displays.iter().find(|d| d.primary).or(displays.first()).map(|d| d.device.clone());
+            let others: Vec<&DisplayReading> =
+                displays.iter().filter(|d| Some(&d.device) != main.as_ref() && screen_is_on_built_in(d)).collect();
+            if let Some(d) = others.first() {
+                let n = others.len();
+                let which = if n == 1 { "Another screen runs".to_string() } else { format!("{n} other screens run") };
+                checks.push(Check::new(
+                    "Other screens",
+                    Status::Info,
+                    format!("{which} on {}", d.adapter),
+                    0,
+                    "Fine for a browser or chat. A game on that screen runs on the built-in chip",
+                ));
+            }
+        }
+    }
+
+    // --- Graphics card's PCIe lanes and Resizable BAR (read only) -----------
+    let bus = r.gpu_bus.as_ref().filter(|b| device::is_dedicated(&b.gpu));
+    let mut pcie_narrow = None;
+    if let Some(b) = bus {
+        match hw::link_verdict(&b.link) {
+            hw::LinkVerdict::Narrow { width, max_width } if !is_laptop => {
+                pcie_narrow = Some((width, max_width));
+                checks.push(Check::new(
+                    "PCIe lanes",
+                    Status::Warn,
+                    format!("Your graphics card runs on {} of its {max_width} lanes ({})", width, hw::link_text(&b.link)),
+                    if width <= 4 { 8 } else { 4 },
+                    "It may be in a smaller slot, or sharing lanes with an M.2 drive (steps in Fixes)",
+                ));
+            }
+            hw::LinkVerdict::Narrow { max_width, .. } => checks.push(Check::new(
+                "PCIe lanes",
+                Status::Info,
+                format!("{} of {max_width}", hw::link_text(&b.link)),
+                0,
+                "Laptops often give the graphics chip fewer lanes by design",
+            )),
+            hw::LinkVerdict::Full { .. } => {
+                checks.push(Check::new("PCIe lanes", Status::Good, hw::link_text(&b.link), 0, ""));
+            }
+            hw::LinkVerdict::Unknown => {}
+        }
+    }
+    let mut rebar_off = None;
+    if let Some(b) = bus {
+        let card = hw::rebar_card(&b.gpu);
+        match (hw::rebar_state(b.largest_bar), card) {
+            (_, hw::RebarCard::Older) | (hw::RebarState::Unknown, _) => {}
+            (hw::RebarState::On, _) => checks.push(Check::new("Resizable BAR", Status::Good, "On", 0, "")),
+            (hw::RebarState::Off, hw::RebarCard::Arc) => {
+                rebar_off = Some(card);
+                checks.push(Check::new(
+                    "Resizable BAR",
+                    Status::Warn,
+                    "Off",
+                    8,
+                    "Intel says Arc cards need it. It's a BIOS setting, and FrameForge never changes the BIOS (steps in Fixes)",
+                ));
+            }
+            (hw::RebarState::Off, hw::RebarCard::Supported) => {
+                rebar_off = Some(card);
+                checks.push(Check::new(
+                    "Resizable BAR",
+                    Status::Info,
+                    "Off",
+                    0,
+                    "Your card supports it. It's a BIOS setting, and FrameForge never changes the BIOS (steps in Fixes)",
+                ));
+            }
+        }
     }
 
     // --- Network --------------------------------------------------------------
@@ -794,7 +1002,11 @@ pub fn build_report(r: &Readings) -> ScanReport {
         gpu_name: gpu_name.clone(),
         ram_slow,
         refresh_low,
-        memory_integrity_on,
+        x3d,
+        x3d_plan_wrong,
+        x3d_driver_missing,
+        pcie_narrow,
+        rebar_off,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
 
@@ -821,6 +1033,18 @@ pub fn build_report(r: &Readings) -> ScanReport {
         built_in_graphics: built_in,
         two_gpus: device::has_two_gpus(gpu_list),
     }
+}
+
+/// The screen is plugged into a built-in chip. The name decides when we know
+/// it. DirectX's video memory breaks the tie for a name we don't know:
+/// built-in chips have almost none of their own (a streaming app's virtual
+/// screen has none either, so those are left out by name).
+fn screen_is_on_built_in(d: &DisplayReading) -> bool {
+    if device::is_built_in(&d.adapter) {
+        return true;
+    }
+    let unknown = !device::is_dedicated(&d.adapter) && !device::is_virtual(&d.adapter) && !d.adapter.is_empty();
+    unknown && d.adapter_vram.is_some_and(|v| v > 0 && v < 1 << 30)
 }
 
 fn could_not_read(area: &str, error: &str) -> Check {
@@ -929,7 +1153,11 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         fixes.push(fix(
             "dvr",
             "Turn off Xbox Game Bar capture".into(),
-            "Stops background recording. Win+Alt+R recording stops working until you undo.",
+            if f.x3d {
+                "Stops background recording. Game Bar itself stays on, because AMD's X3D driver uses it to spot games."
+            } else {
+                "Stops background recording. Win+Alt+R recording stops working until you undo."
+            },
             Risk::Safe,
             f.penalty("Game Bar capture"),
         ));
@@ -1108,18 +1336,50 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the GPU presets screen.",
         ));
     }
-    if f.memory_integrity_on {
+    if f.x3d_plan_wrong {
+        fixes.push(diy(
+            "x3d-balanced",
+            "Use the Balanced power plan".into(),
+            "Your Ryzen X3D chip has 3D V-Cache on one of its two core groups. AMD's driver moves games onto those cores only with Balanced.".into(),
+            f.penalty("Power plan"),
+            "Open Control Panel > Hardware and Sound > Power Options and pick Balanced. Keep Game Mode and Xbox Game Bar on too, since AMD's driver uses them to spot games.",
+        ));
+    }
+    if f.x3d_driver_missing {
+        fixes.push(diy(
+            "x3d-driver",
+            "Install AMD's chipset driver".into(),
+            "It includes the 3D V-Cache driver that steers games to the right cores on your Ryzen X3D chip.".into(),
+            f.penalty("X3D driver"),
+            "Go to AMD's driver page yourself, pick Chipsets and your motherboard's socket and chipset (like AM5 X670), then install it and restart. FrameForge never downloads or installs drivers.",
+        ));
+    }
+    if let Some((now, max)) = f.pcie_narrow {
+        fixes.push(diy(
+            "pcie-slot",
+            "Check your graphics card's slot".into(),
+            format!("Your card can use {max} lanes but runs on {now}."),
+            f.penalty("PCIe lanes"),
+            "Turn the PC off and unplug it. Check the card is in the top long slot, the one nearest the CPU, and pushed fully in. Your motherboard manual says if an M.2 drive or a second card shares that slot's lanes. FrameForge can't change this.",
+        ));
+    }
+    if let Some(card) = f.rebar_off {
+        let why = if card == hw::RebarCard::Arc {
+            "It lets the CPU reach all of the card's memory at once. Intel says Arc cards need it to run well."
+        } else {
+            "It lets the CPU reach all of the card's memory at once. How much it helps depends on the game."
+        };
         fixes.push(Fix {
-            id: "vbs".into(),
-            title: "Memory Integrity (your choice)".into(),
-            why: "Tom's Hardware measured up to about 5% fewer fps with it on, and around 10% in a few games. It also blocks some attacks, so the safest choice is to leave it on.".into(),
+            id: "rebar".into(),
+            title: "Turn on Resizable BAR in BIOS".into(),
+            why: why.into(),
             risk: Risk::Risky,
             undoable: true,
             needs_admin: true,
             info_only: true,
-            gain: 0,
+            gain: f.penalty("Resizable BAR"),
             how_to: Some(
-                "Only if you accept the risk: Windows Security > Device security > Core isolation > Memory integrity > Off, then restart. Turn it back on the same way. FrameForge never changes it."
+                "Update your BIOS and graphics driver first. Restart, open BIOS (often the Del or F2 key), turn on Above 4G Decoding and Re-Size BAR Support (some AMD boards call it Smart Access Memory), save and exit. Windows has to start in UEFI mode, with CSM off. FrameForge never changes the BIOS."
                     .into(),
             ),
             selected: false,
@@ -1366,8 +1626,8 @@ mod tests {
         r.ram = Ok(RamReading {
             sticks: vec![RamStick {
                 capacity_bytes: 8 << 30,
-                speed: Some(2666),
-                configured: Some(2666),
+                speed: Some(2400),
+                configured: Some(2400),
                 smbios_type: 26,
             }],
             total_bytes_fallback: 0,
@@ -1375,6 +1635,7 @@ mod tests {
         let rep = build_report(&r);
         assert_eq!(check(&rep, "RAM size").status, Status::Warn);
         assert_eq!(check(&rep, "RAM speed").penalty, 6);
+        assert!(check(&rep, "RAM speed").detail.contains("XMP or EXPO is likely off"));
         assert_eq!(check(&rep, "RAM channels").penalty, 5);
         assert!(rep.looks_low_end, "8 GB counts as low-end");
 
@@ -1572,8 +1833,8 @@ mod tests {
     fn refresh_rate_memory_integrity_and_network() {
         let mut r = gaming_pc();
         r.displays = Ok(vec![
-            DisplayReading { device: "D2".into(), name: "Side".into(), current_hz: 60, max_hz: 75, primary: false, adapter: String::new() },
-            DisplayReading { device: "D1".into(), name: "Main".into(), current_hz: 60, max_hz: 144, primary: true, adapter: String::new() },
+            DisplayReading { device: "D2".into(), name: "Side".into(), current_hz: 60, max_hz: 75, primary: false, adapter: String::new(), ..Default::default() },
+            DisplayReading { device: "D1".into(), name: "Main".into(), current_hz: 60, max_hz: 144, primary: true, adapter: String::new(), ..Default::default() },
         ]);
         r.memory_integrity = Some(1);
         r.network = NetworkKind::WiFi;
@@ -1582,17 +1843,32 @@ mod tests {
         assert!(check(&rep, "Refresh rate").detail.contains("144"), "uses the main screen");
         let fix = rep.fixes.iter().find(|f| f.id == "refresh").expect("refresh fix");
         assert!(fix.selected && !fix.info_only);
-        assert_eq!(check(&rep, "Memory Integrity").penalty, 0);
-        let vbs = rep.fixes.iter().find(|f| f.id == "vbs").expect("vbs info");
-        assert!(vbs.info_only && !vbs.selected);
+        let mi = check(&rep, "Memory Integrity");
+        assert_eq!((mi.status, mi.penalty, mi.detail.as_str()), (Status::Info, 0, "On"));
+        assert!(mi.tip.as_deref().unwrap().contains("never changes it"));
+        // Info only: no steps to turn it off, anywhere.
+        assert!(!rep.fixes.iter().any(|f| f.id == "vbs"));
+        assert!(!rep.fixes.iter().any(|f| f.how_to.as_deref().unwrap_or("").contains("Core isolation")));
         assert_eq!(check(&rep, "Connection").status, Status::Info);
         assert_eq!(rep.presets.max_refresh_hz, 144);
 
-        r.displays = Ok(vec![DisplayReading { device: "D1".into(), name: "Main".into(), current_hz: 144, max_hz: 144, primary: true, adapter: String::new() }]);
+        r.displays = Ok(vec![DisplayReading { device: "D1".into(), name: "Main".into(), current_hz: 144, max_hz: 144, primary: true, adapter: String::new(), ..Default::default() }]);
         r.memory_integrity = Some(0);
         let rep = build_report(&r);
         assert_eq!(check(&rep, "Refresh rate").status, Status::Good);
         assert!(!rep.fixes.iter().any(|f| f.id == "refresh" || f.id == "vbs"));
+        assert_eq!(check(&rep, "Memory Integrity").detail, "Off");
+
+        // Win32_DeviceGuard wins over the registry switch.
+        r.device_guard = Some(DeviceGuardReading { vbs_running: true, hvci_running: false });
+        r.memory_integrity = Some(1);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Memory Integrity").detail, "Off, Virtualization-based security is on");
+        r.device_guard = Some(DeviceGuardReading { vbs_running: true, hvci_running: true });
+        assert_eq!(check(&build_report(&r), "Memory Integrity").detail, "On");
+        r.device_guard = None;
+        r.memory_integrity = None;
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Memory Integrity"));
     }
 
     #[test]
@@ -1646,6 +1922,7 @@ mod tests {
             max_hz: 144,
             primary: true,
             adapter: adapter.into(),
+            ..Default::default()
         };
         r.displays = Ok(vec![screen("Intel(R) UHD Graphics 770")]);
         let rep = build_report(&r);
@@ -1752,5 +2029,254 @@ mod tests {
         assert!(!rep.built_in_graphics);
         assert!(!rep.presets.built_in);
         assert_eq!(check(&rep, "GPU driver").status, Status::Bad);
+    }
+
+    fn has(rep: &ScanReport, area: &str) -> bool {
+        rep.checks.iter().any(|c| c.area == area)
+    }
+
+    #[test]
+    fn dual_ccd_x3d_keeps_balanced() {
+        let mut r = gaming_pc();
+        r.cpu_name = "AMD Ryzen 9 7950X3D 16-Core Processor".into();
+        let rep = build_report(&r);
+        let plan = check(&rep, "Power plan");
+        assert_eq!(plan.status, Status::Good, "Balanced is right here");
+        assert!(plan.detail.contains("X3D"));
+        assert!(!rep.fixes.iter().any(|f| f.id == "power"), "no High performance push");
+        assert!(plan_target(r.power.as_ref().unwrap(), &r.cpu_name).is_none());
+        assert!(check(&rep, "Game Mode").tip.as_deref().unwrap().contains("X3D"));
+        r.app_capture = Some(1);
+        r.dvr_store = Some(1);
+        let dvr = build_report(&r).fixes.into_iter().find(|f| f.id == "dvr").expect("capture fix");
+        assert!(dvr.why.contains("Game Bar itself stays on"), "{}", dvr.why);
+
+        // High performance on: explain, never switch.
+        if let Ok(p) = &mut r.power {
+            p.active_guid = HIGH_PERF_GUID.into();
+        }
+        r.game_bar_on = Some(0);
+        r.x3d_driver = Some(false);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Power plan").status, Status::Warn);
+        let fix = rep.fixes.iter().find(|f| f.id == "x3d-balanced").expect("steps to Balanced");
+        assert!(fix.info_only);
+        assert_eq!(check(&rep, "Xbox Game Bar").status, Status::Warn);
+        assert_eq!(check(&rep, "X3D driver").status, Status::Warn);
+        let driver = rep.fixes.iter().find(|f| f.id == "x3d-driver").expect("driver steps");
+        assert!(driver.info_only && driver.how_to.as_deref().unwrap().contains("never downloads"));
+
+        r.x3d_driver = Some(true);
+        r.game_bar_on = Some(1);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "X3D driver").status, Status::Good);
+        assert!(!has(&rep, "Xbox Game Bar"));
+
+        // A one-CCD X3D chip still gets the usual advice.
+        r.cpu_name = "AMD Ryzen 7 7800X3D 8-Core Processor".into();
+        if let Ok(p) = &mut r.power {
+            p.active_guid = BALANCED_GUID.into();
+        }
+        r.game_bar_on = Some(0);
+        let rep = build_report(&r);
+        assert!(rep.fixes.iter().any(|f| f.id == "power"));
+        assert!(!has(&rep, "Xbox Game Bar") && !has(&rep, "X3D driver"));
+        assert!(plan_target(r.power.as_ref().unwrap(), &r.cpu_name).is_some());
+    }
+
+    #[test]
+    fn ram_2666_is_only_a_note() {
+        let mut r = gaming_pc();
+        let stick = RamStick {
+            capacity_bytes: 8 << 30,
+            speed: Some(2666),
+            configured: Some(2666),
+            smbios_type: 26,
+        };
+        r.ram = Ok(RamReading {
+            sticks: vec![stick.clone(), stick],
+            total_bytes_fallback: 0,
+        });
+        let rep = build_report(&r);
+        let c = check(&rep, "RAM speed");
+        assert_eq!((c.status, c.penalty), (Status::Info, 0));
+        assert!(!rep.fixes.iter().any(|f| f.id == "xmp"));
+        // DDR5 at 4800 is the JEDEC default.
+        let stick = RamStick {
+            capacity_bytes: 16 << 30,
+            speed: Some(4800),
+            configured: Some(4800),
+            smbios_type: 34,
+        };
+        r.ram = Ok(RamReading {
+            sticks: vec![stick.clone(), stick],
+            total_bytes_fallback: 0,
+        });
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "RAM speed").status, Status::Warn);
+        assert!(rep.fixes.iter().any(|f| f.id == "xmp" && f.info_only));
+    }
+
+    fn bus(gpu: &str, width: u32, max_width: u32, bar: Option<u64>) -> crate::hw::GpuBusReading {
+        crate::hw::GpuBusReading {
+            gpu: gpu.into(),
+            link: crate::hw::PcieLink {
+                width: Some(width),
+                max_width: Some(max_width),
+                generation: Some(1),
+                max_generation: Some(4),
+            },
+            largest_bar: bar,
+        }
+    }
+
+    #[test]
+    fn pcie_lanes() {
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        r.gpu_bus = Some(bus("NVIDIA GeForce RTX 3060", 16, 16, None));
+        let rep = build_report(&r);
+        let c = check(&rep, "PCIe lanes");
+        assert_eq!(c.status, Status::Good);
+        assert!(c.detail.contains("slows down when idle"), "a slow idle link is not a problem");
+        assert!(!has(&rep, "Resizable BAR"), "unknown BAR says nothing");
+
+        r.gpu_bus = Some(bus("NVIDIA GeForce RTX 3060", 4, 16, None));
+        let rep = build_report(&r);
+        let c = check(&rep, "PCIe lanes");
+        assert_eq!((c.status, c.penalty), (Status::Warn, 8));
+        let fix = rep.fixes.iter().find(|f| f.id == "pcie-slot").expect("slot steps");
+        assert!(fix.info_only && fix.why.contains("16 lanes but runs on 4"));
+
+        r.gpu_bus = Some(bus("NVIDIA GeForce RTX 3060", 8, 16, None));
+        assert_eq!(check(&build_report(&r), "PCIe lanes").penalty, 4);
+
+        // Laptops are often wired with fewer lanes.
+        r.device.chassis_types = vec![10];
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "PCIe lanes").status, Status::Info);
+        assert!(!rep.fixes.iter().any(|f| f.id == "pcie-slot"));
+
+        // Built-in graphics has no slot to check.
+        r.gpu_bus = Some(bus("Intel(R) UHD Graphics 770", 1, 16, None));
+        assert!(!has(&build_report(&r), "PCIe lanes"));
+    }
+
+    #[test]
+    fn resizable_bar() {
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        r.gpu_bus = Some(bus("NVIDIA GeForce RTX 3060", 16, 16, Some(12 << 30)));
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Resizable BAR").status, Status::Good);
+        assert!(!rep.fixes.iter().any(|f| f.id == "rebar"));
+
+        r.gpu_bus = Some(bus("NVIDIA GeForce RTX 3060", 16, 16, Some(256 << 20)));
+        let rep = build_report(&r);
+        let c = check(&rep, "Resizable BAR");
+        assert_eq!((c.status, c.penalty), (Status::Info, 0));
+        let fix = rep.fixes.iter().find(|f| f.id == "rebar").expect("BIOS steps");
+        assert!(fix.info_only && fix.risk == Risk::Risky && !fix.selected);
+        assert!(fix.how_to.as_deref().unwrap().contains("never changes the BIOS"));
+
+        r.gpu_bus = Some(bus("Intel(R) Arc(TM) A770 Graphics", 16, 16, Some(256 << 20)));
+        r.gpus = Ok(vec![GpuReading {
+            name: "Intel(R) Arc(TM) A770 Graphics".into(),
+            driver_version: "32.0.101.6083".into(),
+            driver_date: Some((2026, 10, 1)),
+        }]);
+        let rep = build_report(&r);
+        let c = check(&rep, "Resizable BAR");
+        assert_eq!((c.status, c.penalty), (Status::Warn, 8));
+
+        // Cards without support get nothing.
+        r.gpu_bus = Some(bus("NVIDIA GeForce GTX 1660", 16, 16, Some(256 << 20)));
+        assert!(!has(&build_report(&r), "Resizable BAR"));
+    }
+
+    fn screen(device: &str, primary: bool, adapter: &str) -> DisplayReading {
+        DisplayReading {
+            device: device.into(),
+            name: "Screen".into(),
+            current_hz: 144,
+            max_hz: 144,
+            primary,
+            adapter: adapter.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn screen_max_from_edid() {
+        let mut r = gaming_pc();
+        let mut d = screen("D1", true, "NVIDIA GeForce RTX 3060");
+        d.current_hz = 60;
+        d.max_hz = 60;
+        d.edid_max_hz = Some(165);
+        r.displays = Ok(vec![d.clone()]);
+        let rep = build_report(&r);
+        let c = check(&rep, "Screen max");
+        assert_eq!(c.status, Status::Warn);
+        assert!(c.detail.contains("165 Hz") && c.detail.contains("60 Hz"));
+        assert!(!rep.fixes.iter().any(|f| f.id == "refresh"), "Windows has nothing faster to switch to");
+
+        // Windows already offers the screen's top rate.
+        d.max_hz = 165;
+        r.displays = Ok(vec![d.clone()]);
+        assert!(!has(&build_report(&r), "Screen max"));
+        d.edid_max_hz = None;
+        r.displays = Ok(vec![d]);
+        assert!(!has(&build_report(&r), "Screen max"));
+    }
+
+    #[test]
+    fn variable_refresh_is_info_only() {
+        let mut r = gaming_pc();
+        let mut d = screen("D1", true, "NVIDIA GeForce RTX 3060");
+        r.displays = Ok(vec![d.clone()]);
+        assert!(!has(&build_report(&r), "Variable refresh"), "nothing known, nothing said");
+
+        d.vrr_capable = Some(true);
+        d.vrr_range = Some((48, 144));
+        r.displays = Ok(vec![d]);
+        r.directx_settings = Some("SwapEffectUpgradeEnable=1;VRROptimizeEnable=0;".into());
+        let rep = build_report(&r);
+        let c = check(&rep, "Variable refresh");
+        assert_eq!((c.status, c.penalty), (Status::Info, 0));
+        assert!(c.detail.contains("off") && c.detail.contains("48 to 144 Hz"));
+        assert!(c.tip.as_deref().unwrap().contains("Variable refresh rate"));
+
+        r.directx_settings = Some("VRROptimizeEnable=1;".into());
+        let c = build_report(&r).checks.into_iter().find(|c| c.area == "Variable refresh").unwrap();
+        assert!(c.detail.contains("is on") && c.tip.is_none());
+    }
+
+    #[test]
+    fn every_screen_on_the_built_in_chip() {
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        r.displays = Ok(vec![
+            screen("D1", true, "NVIDIA GeForce RTX 3060"),
+            screen("D2", false, "Intel(R) UHD Graphics 770"),
+        ]);
+        let rep = build_report(&r);
+        assert!(!has(&rep, "Screen cable"), "the main screen is on the card");
+        let c = check(&rep, "Other screens");
+        assert_eq!((c.status, c.penalty), (Status::Info, 0));
+        assert!(c.detail.contains("Intel(R) UHD Graphics 770"));
+
+        // A chip name we don't know, with almost no video memory of its own.
+        let mut odd = screen("D1", true, "Some Future iGPU");
+        odd.adapter_vram = Some(128 << 20);
+        r.displays = Ok(vec![odd.clone()]);
+        assert_eq!(check(&build_report(&r), "Screen cable").status, Status::Bad);
+        odd.adapter_vram = Some(8 << 30);
+        r.displays = Ok(vec![odd]);
+        assert!(!has(&build_report(&r), "Screen cable"));
+        // A streaming app's virtual screen is never a cable to move.
+        let mut virt = screen("D1", true, "Parsec Virtual Display Adapter");
+        virt.adapter_vram = Some(0);
+        r.displays = Ok(vec![virt]);
+        assert!(!has(&build_report(&r), "Screen cable"));
     }
 }

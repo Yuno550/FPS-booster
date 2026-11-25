@@ -2,6 +2,7 @@
 // gaming laptop or a laptop with built-in graphics. Made by running the real
 // Rust rules (core/src/rules.rs) on made-up readings, then trimming the
 // checks a blank sample can't fill in. Regenerate rather than hand-edit.
+import { samplePresets } from './samplePresets.js';
 import type { Check, Fix, PresetsInfo } from './types.js';
 
 export interface SamplePc {
@@ -99,6 +100,45 @@ export const samplePcs: Record<string, SamplePc> = {
       ],
     },
   },
+  // Written from the rule texts in core/src/rules.rs (the tests in
+  // tests/views-test.mjs check the X3D wording stays in step).
+  x3d: {
+    label: 'Ryzen X3D desktop',
+    cpu: 'AMD Ryzen 9 7950X3D 16-Core Processor (32 threads)',
+    gpu: 'NVIDIA GeForce RTX 4070 SUPER',
+    ram: '32 GB DDR5 (2 × 16 GB)',
+    checks: [
+      { area: "Power plan", status: 'good', detail: "Balanced is active, which AMD's X3D driver needs", penalty: 0 },
+      { area: "Game Mode", status: 'good', detail: "On", penalty: 0 },
+      { area: "X3D driver", status: 'warn', detail: "AMD 3D V-Cache driver not found", penalty: 5, tip: "It comes with AMD's chipset driver, which you install yourself (steps in Fixes)" },
+      { area: "Game Bar capture", status: 'warn', detail: "Capture is enabled", penalty: 4, tip: "Turn off Game Bar capture if you record with something else (fix available)" },
+      { area: "GPU scheduling", status: 'good', detail: "Hardware-accelerated GPU scheduling is on", penalty: 0 },
+      { area: "GPU driver", status: 'good', detail: "NVIDIA GeForce RTX 4070 SUPER, driver 566.36 (41 days old)", penalty: 0 },
+      { area: "RAM size", status: 'good', detail: "32 GB installed", penalty: 0 },
+      { area: "RAM speed", status: 'warn', detail: "DDR5 at 4800 MT/s, the default speed, so XMP or EXPO is likely off", penalty: 6, tip: "If your RAM box says a higher speed: Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. FrameForge never touches the BIOS." },
+      { area: "Refresh rate", status: 'bad', detail: "Your screen runs at 60 Hz but can do 144 Hz", penalty: 10, tip: "Switch to the top rate (fix available)" },
+      { area: "Screen max", status: 'warn', detail: "Your screen lists 165 Hz, but Windows only offers 144 Hz", penalty: 6, tip: "Usually the cable or port: use DisplayPort or an HDMI 2.0 or newer cable, in a port on the graphics card. Some screens also need a high refresh or overclock option on in their own menu" },
+      { area: "Variable refresh", status: 'info', detail: "Windows' variable refresh rate for games is off. Your screen's range is 48 to 165 Hz.", penalty: 0, tip: "To try it: Settings > System > Display > Graphics > Change default graphics settings > Variable refresh rate. G-SYNC or FreeSync also needs to be on in the NVIDIA or AMD app" },
+      { area: "Memory Integrity", status: 'info', detail: "On", penalty: 0, tip: "A Windows security feature. FrameForge only shows it and never changes it" },
+      { area: "PC type", status: 'info', detail: "Desktop PC with NVIDIA GeForce RTX 4070 SUPER", penalty: 0 },
+      { area: "PCIe lanes", status: 'warn', detail: "Your graphics card runs on 8 of its 16 lanes (x8, PCIe 1.0 now (up to 4.0, it slows down when idle))", penalty: 4, tip: "It may be in a smaller slot, or sharing lanes with an M.2 drive (steps in Fixes)" },
+      { area: "Resizable BAR", status: 'good', detail: "On", penalty: 0 },
+      { area: "Connection", status: 'good', detail: "Online with a cable", penalty: 0 },
+      { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 2, tip: "Matters most on weaker PCs (fix available)" },
+      { area: "Windowed games", status: 'good', detail: "Optimizations for windowed games are on", penalty: 0 },
+    ],
+    fixes: [
+      { id: "refresh", title: "Set your screen to 144 Hz", why: "It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
+      { id: "dvr", title: "Turn off Xbox Game Bar capture", why: "Stops background recording. Game Bar itself stays on, because AMD's X3D driver uses it to spot games.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
+      { id: "vfx", title: "Visual effects: best performance", why: "Turns off window animations, taskbar animations and shadows. Sign out and back in to see it.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
+      { id: "x3d-driver", title: "Install AMD's chipset driver", why: "It includes the 3D V-Cache driver that steers games to the right cores on your Ryzen X3D chip.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 5, howTo: "Go to AMD's driver page yourself, pick Chipsets and your motherboard's socket and chipset (like AM5 X670), then install it and restart. FrameForge never downloads or installs drivers.", selected: false },
+      { id: "pcie-slot", title: "Check your graphics card's slot", why: "Your card can use 16 lanes but runs on 8.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 4, howTo: "Turn the PC off and unplug it. Check the card is in the top long slot, the one nearest the CPU, and pushed fully in. Your motherboard manual says if an M.2 drive or a second card shares that slot's lanes. FrameForge can't change this.", selected: false },
+      { id: "xmp", title: "Turn on XMP in BIOS", why: "Your RAM runs at its slow default speed. XMP (or EXPO on AMD) runs it at the speed on the box.", risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 6, howTo: "Restart, open BIOS (often the Del or F2 key), find XMP or EXPO, pick Profile 1, save and exit. If the PC won't start, clearing CMOS puts it back.", selected: false },
+    ],
+    kind: "Desktop PC", device: 'desktop', builtIn: false, twoGpus: false,
+    // Same plan as the desktop sample: an NVIDIA card on a 144 Hz screen set to 60 Hz.
+    presets: { ...samplePresets, gpu: "NVIDIA GeForce RTX 4070 SUPER" },
+  },
   builtin: {
     label: 'Laptop with built-in graphics',
     cpu: 'Intel Core i5-1235U (12 threads)',
@@ -113,7 +153,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "RAM size", status: 'warn', detail: "8 GB installed", penalty: 4, tip: "Close browsers and launchers while gaming." },
       { area: "RAM speed", status: 'good', detail: "DDR4 at 3200 MT/s", penalty: 0 },
       { area: "RAM channels", status: 'warn', detail: "One stick = single channel", penalty: 10, tip: "Built-in graphics uses your RAM as video memory. If your laptop has a free slot, a second matching stick (dual channel) adds the most fps of any upgrade." },
-      { area: "Refresh rate", status: 'good', detail: "60 Hz, the top rate your screen offers", penalty: 0 },
+      { area: "Refresh rate", status: 'good', detail: "60 Hz, the top rate Windows offers for it", penalty: 0 },
       { area: "PC type", status: 'info', detail: "Laptop with built-in graphics (Intel(R) Iris(R) Xe Graphics)", penalty: 0, tip: "Laptop advice is on: plug in to play, and the fixes focus on freeing up CPU and RAM" },
       { area: "Charger", status: 'good', detail: "Plugged in", penalty: 0 },
       { area: "Battery saver", status: 'warn', detail: "Battery saver is on", penalty: 8, tip: "It lowers CPU speed and pauses background work. Turn it off while you play (steps in Fixes)" },

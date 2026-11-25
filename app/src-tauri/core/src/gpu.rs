@@ -979,6 +979,7 @@ mod tests {
             max_hz: max,
             primary: true,
             adapter: String::new(),
+            ..Default::default()
         }
     }
 

@@ -405,7 +405,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.presets = structuredClone(pc.presets);
         s.driver = { phase: 'done', panel: sampleDriverPanel(pc.presets.vendor, pc.presets.maxRefreshHz), error: '', busyKey: '' };
         s.twoGpus = pc.twoGpus;
-        s.pc = { ...base.pc, name: 'LAPTOP-SAMPLE', kind: pc.kind, cpu: pc.cpu, gpu: pc.gpu, ram: pc.ram, storage: '512 GB NVMe SSD' };
+        s.pc = { ...base.pc, name: pc.device === 'desktop' ? 'DESKTOP-SAMPLE' : 'LAPTOP-SAMPLE', kind: pc.kind, cpu: pc.cpu, gpu: pc.gpu, ram: pc.ram, storage: '512 GB NVMe SSD' };
       } else {
         s.scan = base.scan;
         s.fixes = base.fixes;
