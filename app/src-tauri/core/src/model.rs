@@ -69,6 +69,9 @@ pub enum Risk {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct StartupChoice {
+    /// Where it starts from plus its name (see `rules::startup_id`), because
+    /// two places can each hold an app with the same name.
+    pub id: String,
     pub name: String,
     /// The program it runs. Shown small, so people can tell apps apart.
     pub command: String,
@@ -302,6 +305,8 @@ pub struct Readings {
     pub gpu_api_found: bool,
     /// Preset id from the GPU backup file, if one is applied.
     pub preset_applied: Option<String>,
+    /// The GPU backup holds originals, so Undo has something to put back.
+    pub gpu_backup_held: bool,
 }
 
 impl Readings {
@@ -341,6 +346,7 @@ impl Readings {
             network: NetworkKind::Unknown,
             gpu_api_found: false,
             preset_applied: None,
+            gpu_backup_held: false,
         }
     }
 }
@@ -359,6 +365,9 @@ pub struct ApplyReport {
     pub problems: Vec<String>,
     /// Extra things worth knowing, like "Sign out to see the change".
     pub notes: Vec<String>,
+    /// Only for a GPU preset: whether it's now marked as on.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub marked_on: Option<bool>,
 }
 
 /// The result of "Undo all changes".
@@ -369,6 +378,9 @@ pub struct UndoReport {
     /// Settings that still need restoring. They stay in the backup file.
     pub left: Vec<String>,
     pub nothing_to_undo: bool,
+    /// Plain sentences worth knowing, like what was left as it is on purpose.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub notes: Vec<String>,
 }
 
 /// The result of switching FrameForge's Game mode on or off.

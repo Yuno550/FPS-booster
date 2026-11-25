@@ -76,10 +76,21 @@ function deviceCard(d: UsbDevice, r: UsbReport, before: UsbReport | null): SafeH
       </div>
       <p class="port-where">${whereText(d, r.controllers)}</p>
       ${facts.length > 0 ? html`<p class="row-meta">${facts.join(' · ')}</p>` : ''}
-      ${change ? html`<p class="port-change" role="status">${icon('refresh')}${change}</p>` : ''}
+      ${change ? html`<p class="port-change">${icon('refresh')}${change}</p>` : ''}
       ${d.verdict === 'notusb' ? '' : html`<ul class="port-reasons">${d.reasons.map((x) => html`<li>${x}</li>`)}</ul>`}
       ${d.tip ? html`<p class="callout port-tip">${icon('info')}<span>${d.tip}</span></p>` : ''}
     </article>`;
+}
+
+/** What changed at the last Refresh, as plain sentences for screen readers.
+ *  (The page is redrawn each time, so main.ts announces these itself.) */
+export function usbChanges(s: AppState): string[] {
+  const r = s.usb.report;
+  if (!r) return [];
+  return r.devices.flatMap((d) => {
+    const change = changeText(d, s.usb.before, r);
+    return change ? [`${d.name}: ${change}`] : [];
+  });
 }
 
 function controllerRow(c: UsbController): SafeHtml {
@@ -120,9 +131,12 @@ export function renderPorts(s: AppState): SafeHtml {
       </div>
     </div>`;
 
-  const error = u.error ? html`<p class="callout">${icon('warn')}<span>Couldn't look at the USB ports: ${u.error}</span></p>` : '';
+  const error = u.error ? html`<p class="callout">${icon('warn')}<span>Couldn't look at the USB ports: ${u.error}${r || running ? '' : ' Press Refresh to try again.'}</span></p>` : '';
   if (!r) {
-    return html`${head}${error}${running || u.phase === 'idle' ? html`<ul class="list"><li class="row row-loading"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li></ul>` : ''}`;
+    // A first look that failed leaves the phase idle with an error: show the
+    // error and the Refresh button, not a loading row that never finishes.
+    const loading = running || (u.phase === 'idle' && !u.error);
+    return html`${head}${error}${loading ? html`<ul class="list"><li class="row row-loading"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li></ul>` : ''}`;
   }
 
   const usbDevices = r.devices.filter((d) => d.verdict !== 'notusb');

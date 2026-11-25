@@ -44,7 +44,8 @@ async fn run_scan() -> Result<ScanReport, String> {
 }
 
 /// Applies the fixes the person switched on. `ids` are fix ids like "power";
-/// `startup` holds the names of the startup apps they picked.
+/// `startup` holds the ids of the startup apps they picked (where each
+/// starts from plus its name, see `rules::startup_id`).
 #[tauri::command]
 async fn apply_fixes(ids: Vec<String>, startup: Vec<String>) -> Result<ApplyReport, String> {
     in_background(move || platform::apply(&ids, &startup)).await
@@ -104,16 +105,18 @@ async fn driver_put_back(key: String, laptop: bool, low_end: bool) -> Result<App
     in_background(move || platform::driver_put_back(&key, laptop, low_end)).await
 }
 
-/// CPU and memory right now. Quick, so no background thread needed.
+/// CPU, memory and graphics card right now, asked for every second.
+/// On a background thread: a sync command would run on the main thread and
+/// the GPU counters and HWiNFO's shared memory can be slow to answer.
 #[tauri::command]
-fn live_stats() -> LiveStats {
-    platform::live()
+async fn live_stats() -> Result<LiveStats, String> {
+    in_background(|| Ok(platform::live())).await
 }
 
 /// The USB port finder. On a background thread: it asks every hub in turn.
 #[tauri::command]
 async fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
-    in_background(|| Ok(platform::usb_ports())).await
+    in_background(platform::usb_ports).await
 }
 
 /// Game profiles: which of these game programs are running now.

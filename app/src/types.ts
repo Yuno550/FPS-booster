@@ -22,6 +22,9 @@ export interface Check {
 
 /** One startup app the person can switch off (only on the startup fix). */
 export interface StartupApp {
+  /** Where it starts from plus its name, from the Rust side. Two places can
+   *  each hold an app with the same name, so this is what picks one. */
+  id: string;
   name: string;
   /** The program it runs, shown small so people can tell apps apart. */
   command: string;
@@ -191,6 +194,8 @@ export interface PresetsInfo {
   reason: string;
   /** The preset applied last, until Undo runs. */
   applied?: string;
+  /** Driver settings were changed and Undo can put them back. */
+  hasBackup?: boolean;
   presets: PresetCard[];
 }
 
@@ -213,12 +218,16 @@ export interface ApplyReport {
   applied: string[];
   problems: string[];
   notes: string[];
+  /** Only for a GPU preset: whether it's now marked as on. */
+  markedOn?: boolean;
 }
 
 export interface UndoReport {
   restored: number;
   left: string[];
   nothingToUndo: boolean;
+  /** Plain sentences, like settings left as they are on purpose. */
+  notes?: string[];
 }
 
 /** What Game mode does, from Settings. `game` (a game profile's program) is never calmed. */

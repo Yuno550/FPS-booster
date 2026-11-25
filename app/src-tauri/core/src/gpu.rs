@@ -76,7 +76,9 @@ fn amd_new_apu(upper: &str) -> bool {
             && w[3] == b'M'
             && matches!(w[0], b'7' | b'8')
             && w[2] == b'0'
-    }) || b.windows(5).any(|w| w[0] == b'8' && w[1..4].iter().all(u8::is_ascii_digit) && w[4] == b'S')
+    }) || b
+        .windows(5)
+        .any(|w| w[0] == b'8' && w[1..4].iter().all(u8::is_ascii_digit) && w[4] == b'S')
 }
 
 /// First run of digits right after `word` in `name`, like 4070 after "RTX ".
@@ -115,7 +117,12 @@ pub fn detect(name: &str) -> GpuCaps {
             Some(n) if (1000..10000).contains(&n) => n / 100,
             _ => 0,
         };
-        // RTX A4000 and friends have no number right after "RTX".
+        // RTX A4000 and friends have no number right after "RTX". Quadro and
+        // the "RTX 5000 Ada" style workstation cards reuse GeForce numbers
+        // for other chips, so claim nothing for them.
+        if upper.contains("QUADRO") || upper.contains(" ADA") || upper.contains("TESLA") {
+            caps.generation = 0;
+        }
         let g = caps.generation;
         // Reflex: GTX 900 and newer (NVIDIA Reflex page).
         caps.reflex = g >= 9;
@@ -130,10 +137,16 @@ pub fn detect(name: &str) -> GpuCaps {
             Some(n) if (1000..10000).contains(&n) => n / 1000 * 1000,
             _ => 0,
         };
-        if upper.contains("RX VEGA") {
+        // "Vega 8" or "RX Vega 11" is the graphics inside a Ryzen chip.
+        // "RX Vega 56" and "64" are cards.
+        let apu_vega = matches!(number_after(&upper, "VEGA"), Some(n) if n < 20);
+        if upper.contains("RX VEGA") && !apu_vega {
             caps.generation = 500; // Same feature level as RX 500 for our purposes.
         }
-        caps.integrated = model.is_none() && !upper.contains("RX ") && !upper.contains("PRO");
+        // Older cards like the R9 390 or HD 7970 have no "RX" but aren't
+        // built in. "Radeon R7 Graphics" is the built-in kind.
+        let old_card = [" R9 ", " R7 ", " R5 ", " HD "].iter().any(|w| upper.contains(w)) && !upper.contains("GRAPHICS");
+        caps.integrated = apu_vega || (model.is_none() && !upper.contains("RX VEGA") && !upper.contains("PRO") && !old_card);
         // Radeon 700M and 800M (RDNA 3 and newer) and the 8000S chips are
         // built-in but get AFMF and HYPR-RX (AMD's AFMF and HYPR-RX pages).
         let new_apu = caps.integrated && amd_new_apu(&upper);
@@ -368,11 +381,21 @@ pub mod amd_vsync {
 /// One change FrameForge makes. The Windows side turns each into a driver call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
-    Nvidia { id: u32, value: u32 },
+    Nvidia {
+        id: u32,
+        value: u32,
+    },
     /// `value`: VSync mode, or the fps for the frame cap. `on` for the rest.
-    Amd { setting: AmdSetting, on: bool, value: Option<i32> },
+    Amd {
+        setting: AmdSetting,
+        on: bool,
+        value: Option<i32>,
+    },
     /// Windows display refresh rate (Settings > Display > Advanced display).
-    Refresh { device: String, hz: u32 },
+    Refresh {
+        device: String,
+        hz: u32,
+    },
 }
 
 /// Everything one preset does on this PC.
@@ -505,7 +528,11 @@ fn nvidia_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
             "The fastest texture setting. The difference is small but free.",
         ),
         Balanced => (nv::TEXTURE_QUALITY_DEFAULT, "Quality", "NVIDIA's default, a good middle."),
-        Quality => (nv::TEXTURE_HIGH_QUALITY, "High quality", "The sharpest textures, for a small fps cost."),
+        Quality => (
+            nv::TEXTURE_HIGH_QUALITY,
+            "High quality",
+            "The sharpest textures, for a small fps cost.",
+        ),
     };
     nv(p, nv::TEXTURE_QUALITY, tq, tq_text, tq_why, Source::NvidiaControlPanelHelp);
 
@@ -565,12 +592,7 @@ fn nvidia_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
         } else {
             "The biggest latency cut you can get, in every game that has it."
         };
-        p.in_game.push(item(
-            "NVIDIA Reflex",
-            value,
-            why,
-            Source::NvidiaLatencyGuide,
-        ));
+        p.in_game.push(item("NVIDIA Reflex", value, why, Source::NvidiaLatencyGuide));
     }
     if gpu.dlss {
         let value = match preset {
@@ -592,7 +614,11 @@ fn nvidia_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
             Quality => "On",
         };
         p.in_game.push(item(
-            if gpu.multi_frame_gen { "DLSS Multi Frame Generation" } else { "DLSS Frame Generation" },
+            if gpu.multi_frame_gen {
+                "DLSS Multi Frame Generation"
+            } else {
+                "DLSS Frame Generation"
+            },
             value,
             "Adds made-up frames between real ones. Looks smoother but adds some latency. Needs Hardware-accelerated GPU scheduling on.",
             Source::NvidiaLatencyGuide,
@@ -650,10 +676,26 @@ fn amd_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
             "Always off",
             "V-Sync makes frames wait for the screen. Off is fastest, but you may see tearing.",
         ),
-        Balanced => (amd_vsync::OFF_UNLESS_APP, "Off, unless the game asks", "Each game can still turn it on."),
-        Quality => (amd_vsync::ON_UNLESS_APP, "On, unless the game asks", "No tearing, for a little more latency."),
+        Balanced => (
+            amd_vsync::OFF_UNLESS_APP,
+            "Off, unless the game asks",
+            "Each game can still turn it on.",
+        ),
+        Quality => (
+            amd_vsync::ON_UNLESS_APP,
+            "On, unless the game asks",
+            "No tearing, for a little more latency.",
+        ),
     };
-    amd(p, AmdSetting::VSync, mode != amd_vsync::ALWAYS_OFF, Some(mode), text, why, Source::AmdSoftwareHelp);
+    amd(
+        p,
+        AmdSetting::VSync,
+        mode >= amd_vsync::ON_UNLESS_APP,
+        Some(mode),
+        text,
+        why,
+        Source::AmdSoftwareHelp,
+    );
 
     match (preset, cap) {
         (Balanced, Some(c)) => amd(
@@ -726,7 +768,11 @@ fn amd_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
 /// Game settings for built-in graphics. With no card, the game's own
 /// settings decide most of the fps, so this list comes first.
 fn built_in_in_game(p: &mut Plan, gpu: &GpuCaps) {
-    let source = if gpu.vendor == Vendor::Amd { Source::AmdSoftwareHelp } else { Source::IntelGraphicsHelp };
+    let source = if gpu.vendor == Vendor::Amd {
+        Source::AmdSoftwareHelp
+    } else {
+        Source::IntelGraphicsHelp
+    };
     let upscaler = match gpu.vendor {
         Vendor::Intel => "XeSS or FSR",
         _ => "FSR",
@@ -754,7 +800,12 @@ fn built_in_in_game(p: &mut Plan, gpu: &GpuCaps) {
         "Fewer pixels is the biggest fps gain on built-in graphics. Upscaling keeps text sharp.",
         source,
     ));
-    p.in_game.push(item("Graphics preset", preset, "Then turn off shadows and anti-aliasing first, they cost the most.", source));
+    p.in_game.push(item(
+        "Graphics preset",
+        preset,
+        "Then turn off shadows and anti-aliasing first, they cost the most.",
+        source,
+    ));
     p.in_game.push(item(
         "Frame cap",
         cap,
@@ -836,6 +887,9 @@ pub struct PresetsInfo {
     /// The preset FrameForge applied last, if Undo hasn't run since.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub applied: Option<String>,
+    /// FrameForge changed driver settings and Undo can put them back, even
+    /// when no preset is fully on (one that only partly took, or the panel).
+    pub has_backup: bool,
     pub presets: Vec<PresetCard>,
 }
 
@@ -896,6 +950,7 @@ pub fn presets_info(r: &Readings, gpu_name: &str, low_end: bool) -> PresetsInfo 
         recommended: rec.id().into(),
         reason,
         applied: r.preset_applied.clone(),
+        has_backup: r.gpu_backup_held || r.preset_applied.is_some(),
         presets: Preset::ALL
             .iter()
             .map(|&p| {
@@ -937,6 +992,9 @@ mod tests {
         assert_eq!(g("NVIDIA GeForce RTX 4060 Laptop GPU"), 40);
         assert_eq!(g("NVIDIA GeForce RTX 5070 Ti"), 50);
         assert_eq!(g("NVIDIA RTX A4000"), 0);
+        assert_eq!(g("NVIDIA Quadro RTX 4000"), 0);
+        assert_eq!(g("NVIDIA RTX 5000 Ada Generation"), 0);
+        assert!(!detect("NVIDIA Quadro RTX 4000").frame_gen);
         let c = detect("NVIDIA GeForce RTX 2060");
         assert!(c.reflex && c.dlss && !c.frame_gen);
         let c = detect("NVIDIA GeForce RTX 5070 Ti");
@@ -958,15 +1016,35 @@ mod tests {
         assert!(c.hypr_rx);
         let c = detect("AMD Radeon(TM) Graphics");
         assert!(c.integrated && c.anti_lag);
+        let c = detect("AMD Radeon(TM) RX Vega 11 Graphics");
+        assert!(c.integrated && c.generation == 0);
+        let c = detect("Radeon RX Vega 56");
+        assert!(!c.integrated && c.generation == 500);
+        assert!(!detect("AMD Radeon R9 390 Series").integrated);
+        assert!(!detect("AMD Radeon HD 7970").integrated);
+        assert!(detect("AMD Radeon R7 Graphics").integrated);
+        assert!(!detect("AMD Radeon PRO W7800").integrated);
+        assert!(detect("AMD Radeon 780M Graphics").integrated);
         assert_eq!(detect("Intel(R) UHD Graphics 770").vendor, Vendor::Intel);
         assert!(!detect("Intel(R) Arc(TM) A770 Graphics").integrated);
     }
 
     #[test]
     fn top_rate_keeps_resolution() {
-        let m = |width, height, hz, interlaced| DisplayMode { width, height, bits: 32, hz, interlaced };
+        let m = |width, height, hz, interlaced| DisplayMode {
+            width,
+            height,
+            bits: 32,
+            hz,
+            interlaced,
+        };
         let now = m(1920, 1080, 60, false);
-        let modes = [m(1920, 1080, 60, false), m(1920, 1080, 144, false), m(1280, 720, 240, false), m(1920, 1080, 165, true)];
+        let modes = [
+            m(1920, 1080, 60, false),
+            m(1920, 1080, 144, false),
+            m(1280, 720, 240, false),
+            m(1920, 1080, 165, true),
+        ];
         assert_eq!(top_refresh_rate(&modes, &now), 144);
         assert_eq!(top_refresh_rate(&[], &now), 60);
     }
@@ -1024,7 +1102,10 @@ mod tests {
         let fine = plan(Preset::Balanced, &gpu, Some(&screen(165, 165)));
         assert!(!fine.changes.iter().any(|c| matches!(c, Change::Refresh { .. })));
         let ntsc = plan(Preset::Balanced, &gpu, Some(&screen(59, 60)));
-        assert!(!ntsc.changes.iter().any(|c| matches!(c, Change::Refresh { .. })), "59 vs 60 Hz is not a problem");
+        assert!(
+            !ntsc.changes.iter().any(|c| matches!(c, Change::Refresh { .. })),
+            "59 vs 60 Hz is not a problem"
+        );
         let unknown = plan(Preset::Balanced, &gpu, None);
         assert_eq!(nv_value(&unknown, nv::FRAME_CAP), None, "no cap without a known refresh rate");
     }
@@ -1035,7 +1116,9 @@ mod tests {
         let d = screen(165, 165);
         let max = plan(Preset::MaxFps, &gpu, Some(&d));
         let has = |p: &Plan, s: AmdSetting, on: bool| {
-            p.changes.iter().any(|c| matches!(c, Change::Amd { setting, on: o, .. } if *setting == s && *o == on))
+            p.changes
+                .iter()
+                .any(|c| matches!(c, Change::Amd { setting, on: o, .. } if *setting == s && *o == on))
         };
         assert!(has(&max, AmdSetting::AntiLag, true));
         assert!(has(&max, AmdSetting::Boost, true));
@@ -1050,8 +1133,15 @@ mod tests {
         assert!(bal.in_game.iter().any(|i| i.label == "AMD Anti-Lag 2"));
         for p in [&max, &bal] {
             assert_eq!(p.auto.len(), p.changes.len());
-            let at = |s: AmdSetting| p.changes.iter().position(|c| matches!(c, Change::Amd { setting, .. } if *setting == s));
-            assert!(at(AmdSetting::Chill) < at(AmdSetting::AntiLag), "Chill must go off before Anti-Lag goes on");
+            let at = |s: AmdSetting| {
+                p.changes
+                    .iter()
+                    .position(|c| matches!(c, Change::Amd { setting, .. } if *setting == s))
+            };
+            assert!(
+                at(AmdSetting::Chill) < at(AmdSetting::AntiLag),
+                "Chill must go off before Anti-Lag goes on"
+            );
         }
     }
 

@@ -126,11 +126,26 @@ pub fn startup_items() -> Result<Vec<StartupItem>, String> {
 
 /// Your own temp folder, only if it passes every safety check.
 pub fn safe_temp_root() -> Option<PathBuf> {
-    let local = std::env::var("LOCALAPPDATA").ok()?;
-    let profile = std::env::var("USERPROFILE").ok()?;
+    // Both asked of Windows itself, not read from the LOCALAPPDATA and
+    // USERPROFILE settings, which any program you run can change for you.
+    // Your profile folder comes from the PC's own list of profiles.
+    let local = super::sys::known_folder(&super::sys::FOLDERID_LOCAL_APP_DATA)?;
+    let profile = super::sys::known_folder(&super::sys::FOLDERID_PROFILE)?;
+    let folder = local.join("Temp");
+    // canonicalize follows a junction to wherever it points, so first look
+    // at the Temp folder itself. Unreadable counts as a link: refuse.
+    let root_is_link = std::fs::symlink_metadata(&folder).map(|m| temp::is_link(&m)).unwrap_or(true);
     // canonicalize = the real full path on disk, with any short "NAME~1" bits expanded.
-    let resolved = std::fs::canonicalize(PathBuf::from(&local).join("Temp")).ok()?;
-    temp::safe_temp_root(&local, &profile, &resolved.to_string_lossy()).map(PathBuf::from)
+    let local_resolved = std::fs::canonicalize(&local).ok()?;
+    let profile_resolved = std::fs::canonicalize(&profile).ok()?;
+    let resolved = std::fs::canonicalize(&folder).ok()?;
+    temp::safe_temp_root(
+        &local_resolved.to_string_lossy(),
+        &profile_resolved.to_string_lossy(),
+        &resolved.to_string_lossy(),
+        root_is_link,
+    )
+    .map(PathBuf::from)
 }
 
 fn temp_bytes() -> Result<Option<u64>, String> {
@@ -216,6 +231,7 @@ pub fn read_all() -> Readings {
         network: wmi_reads::network(),
         gpu_api_found: presets::driver_found(&gpu_name),
         preset_applied: files::applied_preset(),
+        gpu_backup_held: files::load_gpu_backup().is_ok_and(|b| b.preset_held()),
     }
 }
 

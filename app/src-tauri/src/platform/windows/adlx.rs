@@ -16,10 +16,22 @@ type Obj = *mut c_void;
 
 pub type Initialize = unsafe extern "C" fn(u64, *mut Obj) -> i32;
 pub type Terminate = unsafe extern "C" fn() -> i32;
+/// ADLXQueryFullVersion: the ADLX version inside the installed driver.
+pub type QueryFullVersion = unsafe extern "C" fn(*mut u64) -> i32;
 
 /// The ADLX version these vtable numbers come from: 2.0.0.125.
 /// ADLX_MAKE_FULL_VER = major << 48 | minor << 32 | release << 16 | build.
 pub const SDK_VERSION: u64 = (2 << 48) | 125;
+
+/// The version to ask ADLX for. A driver refuses a version newer than its
+/// own ADLX, so ask for the older of the two. Every function used here has
+/// been in ADLX since 1.0, and ADLX only ever adds to the end of a table.
+pub fn version_to_ask(driver: Option<u64>) -> u64 {
+    match driver {
+        Some(v) if v > 0 && v < SDK_VERSION => v,
+        _ => SDK_VERSION,
+    }
+}
 
 // ADLX_RESULT values.
 const OK: i32 = 0;
@@ -125,9 +137,12 @@ impl Feature {
 // IADLX3DWaitForVerticalRefresh
 const VSYNC_GET_MODE: usize = 5;
 const VSYNC_SET_MODE: usize = 6;
-// IADLX3DFrameRateTargetControl
-const CAP_GET_RANGE: usize = 5;
-const CAP_GET_FPS: usize = 6;
+// IADLX3DFrameRateTargetControl: IsSupported, IsEnabled, GetFPS,
+// GetFPSRange, SetEnabled, SetFPS (value before range, like Boost and
+// Sharpening; only Chill puts its range first). Both getters write into a
+// buffer the size of a range, so a mix-up could never write past it.
+const CAP_GET_FPS: usize = 5;
+const CAP_GET_RANGE: usize = 6;
 const CAP_SET_FPS: usize = 8;
 
 #[repr(C)]
@@ -164,9 +179,13 @@ pub struct Adlx {
 impl Adlx {
     /// Safety: `init` and `terminate` must be amdadlx64.dll's ADLXInitialize
     /// and ADLXTerminate (or test fakes that follow the same rules).
-    pub unsafe fn open(init: Initialize, terminate: Terminate) -> Result<Adlx, String> {
+    pub unsafe fn open(init: Initialize, terminate: Terminate, query: Option<QueryFullVersion>) -> Result<Adlx, String> {
+        let driver = query.and_then(|q| {
+            let mut v = 0u64;
+            ok(q(&mut v)).then_some(v)
+        });
         let mut system: Obj = std::ptr::null_mut();
-        check(init(SDK_VERSION, &mut system), "starting")?;
+        check(init(version_to_ask(driver), &mut system), "starting")?;
         if system.is_null() {
             terminate();
             return Err("AMD Software didn't start".into());
@@ -208,7 +227,12 @@ impl Adlx {
                 };
                 let id_fn: unsafe extern "system" fn(Obj, *mut i32) -> i32 = method(gpu.0, GPU_UNIQUE_ID);
                 let mut id = 0i32;
-                let id = if ok(id_fn(gpu.0, &mut id)) { id.to_string() } else { i.to_string() };
+                // A made-up id can't clash with a real one, which is a plain number.
+                let id = if ok(id_fn(gpu.0, &mut id)) {
+                    id.to_string()
+                } else {
+                    format!("list-{i}")
+                };
                 out.push(Gpu { obj: gpu, id, name });
             }
             Ok(out)
@@ -223,7 +247,11 @@ impl Adlx {
         let mut obj: Obj = std::ptr::null_mut();
         let code = get(services, gpu.obj.0, &mut obj);
         if obj.is_null() {
-            return if code == NOT_SUPPORTED || ok(code) { Ok(None) } else { Err(format!("AMD Software said no (code {code})")) };
+            return if code == NOT_SUPPORTED || ok(code) {
+                Ok(None)
+            } else {
+                Err(format!("AMD Software said no (code {code})"))
+            };
         }
         let obj = Owned(obj); // released even if the next line fails
         if code == NOT_SUPPORTED {
@@ -253,10 +281,10 @@ impl Adlx {
                     Some(mode)
                 }
                 Feature::FrameCap => {
-                    let get: unsafe extern "system" fn(Obj, *mut i32) -> i32 = method(obj.0, CAP_GET_FPS);
-                    let mut fps = 0;
+                    let get: unsafe extern "system" fn(Obj, *mut IntRange) -> i32 = method(obj.0, CAP_GET_FPS);
+                    let mut fps = IntRange::default();
                     check(get(obj.0, &mut fps), f.name())?;
-                    Some(fps)
+                    Some(fps.min)
                 }
                 _ => None,
             };
@@ -275,7 +303,9 @@ impl Adlx {
                 check(set(obj.0, mode), f.name())?;
                 return Ok(true);
             }
-            if f == Feature::FrameCap && state.on {
+            // The fps is written even when the cap goes off, so Undo brings
+            // back the number the user had, not just the switch.
+            if f == Feature::FrameCap {
                 if let Some(fps) = state.value {
                     // Keep the cap inside what this driver accepts.
                     let range_fn: unsafe extern "system" fn(Obj, *mut IntRange) -> i32 = method(obj.0, CAP_GET_RANGE);
@@ -429,7 +459,11 @@ mod tests {
         OK
     }
     unsafe extern "system" fn range(_: Obj, r: *mut IntRange) -> i32 {
-        *r = IntRange { min: 30, max: 300, step: 1 };
+        *r = IntRange {
+            min: 30,
+            max: 300,
+            step: 1,
+        };
         OK
     }
 
@@ -445,11 +479,11 @@ mod tests {
         let set = set_enabled as *const () as usize;
         let int = get_int as *const () as usize;
         match f {
-            Feature::AntiLag | Feature::EnhancedSync => t.push(set), // 5
-            Feature::Chill => t.extend([n, n, n, set, n, n]), // 5..10, SetEnabled at 8
-            Feature::Boost | Feature::Sharpening => t.extend([n, n, set, n]), // SetEnabled at 7
+            Feature::AntiLag | Feature::EnhancedSync => t.push(set),           // 5
+            Feature::Chill => t.extend([n, n, n, set, n, n]),                  // 5..10, SetEnabled at 8
+            Feature::Boost | Feature::Sharpening => t.extend([n, n, set, n]),  // SetEnabled at 7
             Feature::VSync => t.extend([int, set_mode as *const () as usize]), // GetMode 5, SetMode 6
-            Feature::FrameCap => t.extend([range as *const () as usize, int, set, set_fps as *const () as usize]),
+            Feature::FrameCap => t.extend([int, range as *const () as usize, set, set_fps as *const () as usize]),
         }
         leak_table(t)
     }
@@ -518,12 +552,15 @@ mod tests {
         OK
     }
     unsafe extern "C" fn init(version: u64, out: *mut Obj) -> i32 {
-        assert_eq!(version, SDK_VERSION);
+        assert!(version == SDK_VERSION || version == OLDER, "asked for {version:x}");
         let n = nothing as *const () as usize;
         // IADLXSystem has no Acquire/Release: GetGPUs is at 1, Get3DSettingsServices at 7.
         let t = vec![n, get_gpus as *const () as usize, n, n, n, n, n, get_services as *const () as usize];
         // The system object is never released, so don't count it.
-        *out = Box::into_raw(Box::new(Fake { table: leak_table(t), feature: None })) as Obj;
+        *out = Box::into_raw(Box::new(Fake {
+            table: leak_table(t),
+            feature: None,
+        })) as Obj;
         OK
     }
     unsafe extern "C" fn terminate() -> i32 {
@@ -533,11 +570,17 @@ mod tests {
     unsafe extern "C" fn old_driver(_: u64, _: *mut Obj) -> i32 {
         BAD_VER
     }
+    /// A driver with ADLX 1.4.0.0 inside.
+    const OLDER: u64 = (1 << 48) | (4 << 32);
+    unsafe extern "C" fn query_older(v: *mut u64) -> i32 {
+        *v = OLDER;
+        OK
+    }
 
     #[test]
     fn apply_and_undo_like_a_preset() {
         {
-            let adlx = unsafe { Adlx::open(init, terminate) }.unwrap();
+            let adlx = unsafe { Adlx::open(init, terminate, None) }.unwrap();
             let gpus = adlx.gpus().unwrap();
             assert_eq!(gpus.len(), 1);
             assert_eq!(gpus[0].name, "AMD Radeon RX 7800 XT");
@@ -548,12 +591,27 @@ mod tests {
             let before_vs = adlx.read(g, Feature::VSync).unwrap().unwrap();
             let before_cap = adlx.read(g, Feature::FrameCap).unwrap().unwrap();
             assert_eq!(before_vs.value, Some(1));
-            assert_eq!(before_cap, State { on: false, value: Some(60) });
+            assert_eq!(
+                before_cap,
+                State {
+                    on: false,
+                    value: Some(60)
+                }
+            );
 
             assert!(adlx.write(g, Feature::AntiLag, State { on: true, value: None }).unwrap());
             assert!(adlx.write(g, Feature::Chill, State { on: false, value: None }).unwrap());
             assert!(adlx.write(g, Feature::VSync, State { on: false, value: Some(0) }).unwrap());
-            assert!(adlx.write(g, Feature::FrameCap, State { on: true, value: Some(1000) }).unwrap());
+            assert!(adlx
+                .write(
+                    g,
+                    Feature::FrameCap,
+                    State {
+                        on: true,
+                        value: Some(1000)
+                    }
+                )
+                .unwrap());
             let s = with(|s| *s);
             assert!(s.anti_lag && !s.chill && s.cap_on);
             assert_eq!(s.vsync_mode, 0);
@@ -565,6 +623,7 @@ mod tests {
             let s = with(|s| *s);
             assert!(!s.anti_lag && !s.cap_on);
             assert_eq!(s.vsync_mode, 1);
+            assert_eq!(s.cap_fps, 60, "the old fps comes back with the switch");
 
             // Enhanced Sync sits at its own place in the table (getter 7).
             assert!(adlx.write(g, Feature::EnhancedSync, State { on: true, value: None }).unwrap());
@@ -581,8 +640,19 @@ mod tests {
     }
 
     #[test]
+    fn asks_an_older_driver_for_its_own_version() {
+        assert_eq!(version_to_ask(None), SDK_VERSION);
+        assert_eq!(version_to_ask(Some(0)), SDK_VERSION);
+        assert_eq!(version_to_ask(Some(OLDER)), OLDER);
+        assert_eq!(version_to_ask(Some(SDK_VERSION + 5)), SDK_VERSION);
+        // `init` checks it was asked for OLDER or SDK_VERSION.
+        let adlx = unsafe { Adlx::open(init, terminate, Some(query_older)) }.unwrap();
+        drop(adlx);
+    }
+
+    #[test]
     fn old_driver_says_update() {
-        let e = unsafe { Adlx::open(old_driver, terminate) }.err().unwrap();
+        let e = unsafe { Adlx::open(old_driver, terminate, None) }.err().unwrap();
         assert!(e.contains("too old"), "{e}");
     }
 }

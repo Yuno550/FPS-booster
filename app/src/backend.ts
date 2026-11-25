@@ -43,8 +43,11 @@ export function connect(): Promise<boolean> {
   return ready;
 }
 
-function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  if (!invoke) return Promise.reject(new Error('Not connected to the Windows app.'));
+/** A click in the first moment after start-up, before connect() has its
+ *  answer, waits for it instead of failing. */
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (!invoke) await connect();
+  if (!invoke) throw new Error('Not connected to the Windows app.');
   return invoke<T>(command, args);
 }
 

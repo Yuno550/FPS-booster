@@ -27,6 +27,9 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Nothing here pushes, so don't leave the token in .git/config.
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:

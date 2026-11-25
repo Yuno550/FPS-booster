@@ -31,6 +31,9 @@ pub fn start(game: Option<&str>) -> Result<Calmed, String> {
 /// `pick` chooses the programs by file name. The live test uses its own.
 pub(super) fn start_with(pick: impl Fn(&str) -> bool, game: Option<&str>) -> Result<Calmed, String> {
     let mut state = files::load_calm()?;
+    // Programs saved earlier that have closed since, or whose id now belongs
+    // to another program: nothing of them is left to put back.
+    state.processes.retain(|p| !matches!(find(p), Found::Gone));
     let front = foreground_pid();
     let own = std::process::id();
     let mut all: Vec<(String, u32)> = Vec::new();
@@ -55,11 +58,11 @@ pub(super) fn start_with(pick: impl Fn(&str) -> bool, game: Option<&str>) -> Res
     // Read and save every original first, then change.
     let mut fresh: Vec<CalmedProcess> = Vec::new();
     for pid in targets {
-        if state.processes.iter().any(|p| p.pid == pid) {
-            continue; // Already calmed (Game mode turned on twice).
-        }
         let Some(h) = Handle::open(pid) else { continue };
         let Some(before) = h.read(pid) else { continue };
+        if state.has(pid, before.started) {
+            continue; // Already calmed (Game mode turned on twice).
+        }
         // Already in efficiency mode on its own (Edge does this to its tabs):
         // nothing to gain, and leaving it keeps the put-back exact.
         if before.throttle.is_some_and(|(c, s)| c & s & sys::PROCESS_POWER_THROTTLING_EXECUTION_SPEED != 0)
@@ -71,6 +74,9 @@ pub(super) fn start_with(pick: impl Fn(&str) -> bool, game: Option<&str>) -> Res
         fresh.push(before);
     }
     if fresh.is_empty() {
+        // Saved even with nothing in it: calm.json is also the mark that
+        // Game mode is on, so it still reads as on after a restart.
+        files::save_calm(&state)?;
         return Ok(Calmed { count: 0, freed: 0 });
     }
     state.processes.extend(fresh.iter().cloned());
@@ -83,17 +89,14 @@ pub(super) fn start_with(pick: impl Fn(&str) -> bool, game: Option<&str>) -> Res
             Some((false, h)) => {
                 // Didn't take: put back what did, and forget it once it's back.
                 if h.put_back(p) {
-                    state.processes.retain(|x| x.pid != p.pid);
+                    state.forget(p.pid, p.started);
                 }
             }
-            None => state.processes.retain(|x| x.pid != p.pid),
+            None => state.forget(p.pid, p.started),
         }
     }
-    if state.processes.is_empty() {
-        files::clear_calm()?;
-    } else {
-        files::save_calm(&state)?;
-    }
+    // Kept even when empty, as the mark that Game mode is on (see above).
+    files::save_calm(&state)?;
 
     // RAM: only once, only when it's tight (see core/src/calm.rs).
     let mut freed = 0;

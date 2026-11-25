@@ -2,43 +2,61 @@
 //!
 //! Deleting files is the one fix that can't be undone, so it has the most
 //! guard rails:
-//! 1. The folder must be `%LOCALAPPDATA%\Temp`, inside your own profile.
+//! 1. The folder must be exactly `%LOCALAPPDATA%\Temp`, inside your own
+//!    profile, and must not itself be a link or junction to somewhere else.
 //! 2. We walk the folder ourselves and never follow links or junctions,
 //!    so a link can't lead the cleanup somewhere else.
-//! 3. Only files older than one day (not in use). Locked files are skipped.
+//! 3. Only files made AND last changed more than one day ago (not in use).
+//!    Locked files are skipped.
+//! 4. Right before each delete, every folder from the temp folder down to
+//!    the file is looked at again, so a folder swapped for a junction after
+//!    the walk can't send the delete somewhere else. The app goes further on
+//!    Windows: it opens the file itself and checks where Windows says that
+//!    file really is before deleting it through that open file.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+/// Drops Windows' "long path" prefix and any ending backslash. Neither
+/// changes where the folder is.
+fn plain(path: &str) -> &str {
+    path.strip_prefix(r"\\?\").unwrap_or(path).trim_end_matches('\\')
+}
+
 /// Checks the temp folder path before we touch anything in it.
-/// `resolved` is the real full path of `%LOCALAPPDATA%\Temp` on disk.
+/// - `local_app_data` is the real full path of `%LOCALAPPDATA%` on disk.
+/// - `resolved` is the real full path of `%LOCALAPPDATA%\Temp` on disk.
+/// - `root_is_link` says whether `%LOCALAPPDATA%\Temp` itself is a link or
+///   junction. Resolving a junction lands wherever it points, so such a
+///   folder is refused before any path is compared.
+///
 /// Returns the folder only if it passes every check.
-pub fn safe_temp_root(local_app_data: &str, user_profile: &str, resolved: &str) -> Option<String> {
-    if local_app_data.trim().is_empty() || user_profile.trim().is_empty() {
+pub fn safe_temp_root(local_app_data: &str, user_profile: &str, resolved: &str, root_is_link: bool) -> Option<String> {
+    if local_app_data.trim().is_empty() || user_profile.trim().is_empty() || root_is_link {
         return None;
     }
-    // Windows' "long path" prefix doesn't change where the folder is.
-    let full = resolved.strip_prefix(r"\\?\").unwrap_or(resolved).trim_end_matches('\\');
-    let profile = user_profile.trim_end_matches('\\');
+    let full = plain(resolved);
+    let profile = plain(user_profile);
     let lower = full.to_lowercase();
+    // No ".." tricks anywhere in the path.
+    if full.split('\\').any(|part| part == "..") || local_app_data.split('\\').any(|part| part == "..") {
+        return None;
+    }
     // Must be inside your profile folder...
     if !lower.starts_with(&format!("{}\\", profile.to_lowercase())) {
         return None;
     }
-    // ...and the folder itself must be called Temp.
-    if !lower.ends_with("\\temp") {
-        return None;
-    }
-    // No ".." tricks anywhere in the path.
-    if full.split('\\').any(|part| part == "..") {
+    // ...and be exactly your app data folder's Temp, not any folder that
+    // happens to be called Temp (Documents\Temp, C:\Users\You\Temp...).
+    if lower != format!("{}\\temp", plain(local_app_data).to_lowercase()) {
         return None;
     }
     Some(full.to_string())
 }
 
 /// True for links and junctions (Windows "reparse points").
-fn is_link(meta: &fs::Metadata) -> bool {
+pub fn is_link(meta: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
@@ -50,9 +68,25 @@ fn is_link(meta: &fs::Metadata) -> bool {
     meta.file_type().is_symlink()
 }
 
-/// Every file under `root` last changed before `cutoff`, with its size.
+/// Made and last changed before `cutoff`. A file copied or unpacked today
+/// keeps an old "changed" time, so that alone doesn't make it old.
+pub fn is_old(meta: &fs::Metadata, cutoff: SystemTime) -> bool {
+    let changed_old = meta.modified().map(|t| t < cutoff).unwrap_or(false);
+    // Windows always knows when a file was made. Other systems (only used
+    // for the tests) may not; there the changed time decides.
+    let made_old = meta.created().map(|t| t < cutoff).unwrap_or(!cfg!(windows));
+    changed_old && made_old
+}
+
+/// Every file under `root` made and last changed before `cutoff`, with its size.
 pub fn old_files(root: &Path, cutoff: SystemTime) -> Vec<(PathBuf, u64)> {
     let mut found = Vec::new();
+    // Checked again here: the folder itself must never be a link, even if
+    // it was swapped for one after the safety check.
+    match fs::symlink_metadata(root) {
+        Ok(meta) if !is_link(&meta) && meta.is_dir() => {}
+        _ => return found,
+    }
     // A "stack" of folders still to look in, instead of a function that calls
     // itself. Very deep folders can't crash it this way.
     let mut to_visit = vec![root.to_path_buf()];
@@ -66,7 +100,7 @@ pub fn old_files(root: &Path, cutoff: SystemTime) -> Vec<(PathBuf, u64)> {
             }
             if meta.is_dir() {
                 to_visit.push(entry.path());
-            } else if meta.modified().map(|t| t < cutoff).unwrap_or(false) {
+            } else if is_old(&meta, cutoff) {
                 found.push((entry.path(), meta.len()));
             }
         }
@@ -79,18 +113,121 @@ pub fn default_cutoff() -> SystemTime {
     SystemTime::now() - Duration::from_secs(24 * 60 * 60)
 }
 
+/// The folders a file found under `root` sits in, from `root` itself down to
+/// the file's own folder. None if the path isn't plainly under `root` (no
+/// "..", ".", or a drive or root of its own on the way), so nothing outside
+/// can be reached through it.
+pub fn folders_between(root: &Path, file: &Path) -> Option<Vec<PathBuf>> {
+    use std::path::Component;
+    let rest = file.strip_prefix(root).ok()?;
+    let parts: Vec<&std::ffi::OsStr> = rest
+        .components()
+        .map(|c| match c {
+            Component::Normal(name) => Some(name),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    // The last part is the file itself.
+    let (_, folders) = parts.split_last()?;
+    let mut out = vec![root.to_path_buf()];
+    let mut at = root.to_path_buf();
+    for name in folders {
+        at.push(name);
+        out.push(at.clone());
+    }
+    Some(out)
+}
+
+/// True when every folder between `root` and `file` is still a real folder,
+/// not a link or junction. Looked at right before a delete, since a program
+/// can swap a folder for a junction after the walk found the file.
+pub fn folders_still_plain(root: &Path, file: &Path) -> bool {
+    folders_between(root, file).is_some_and(|folders| {
+        folders
+            .iter()
+            .all(|dir| fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir() && !is_link(&meta)))
+    })
+}
+
+/// True when `file`, a full path Windows gave for an open file (like
+/// `\\?\C:\Users\Sam\AppData\Local\Temp\a.tmp`), is inside `root`, the
+/// temp folder's own full path asked the same way. Case doesn't matter on
+/// Windows. Any ".." refuses it.
+pub fn final_path_is_under(root: &str, file: &str) -> bool {
+    let root = plain(root).to_lowercase();
+    let file = plain(file).to_lowercase();
+    if root.is_empty() || file.split('\\').any(|part| part == "..") || root.split('\\').any(|part| part == "..") {
+        return false;
+    }
+    file.len() > root.len() + 1 && file.starts_with(&format!("{root}\\"))
+}
+
 /// Deletes the old files. Returns (files deleted, bytes freed).
 /// Files that are in use just stay where they are.
 pub fn clean(root: &Path, cutoff: SystemTime) -> (u64, u64) {
+    clean_with(root, cutoff, |path| remove(root, path))
+}
+
+/// `clean` with the delete done by `remove`, which gets each file's path and
+/// says whether it deleted it. The app passes its own, which deletes through
+/// an open file on Windows.
+pub fn clean_with(root: &Path, cutoff: SystemTime, mut remove: impl FnMut(&Path) -> bool) -> (u64, u64) {
     let mut deleted = 0;
     let mut freed = 0;
     for (path, size) in old_files(root, cutoff) {
-        if fs::remove_file(&path).is_ok() {
+        if remove(&path) {
             deleted += 1;
             freed += size;
         }
     }
     (deleted, freed)
+}
+
+/// Deletes one file found by `old_files`, after checking again that no
+/// folder on the way has become a link. On Windows a read-only file can't
+/// be deleted until that mark is cleared (the script's `Remove-Item -Force`
+/// does the same), and that only happens after the check.
+fn remove(root: &Path, path: &Path) -> bool {
+    if !folders_still_plain(root, path) {
+        return false;
+    }
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !is_link(&meta) && meta.is_file() => {}
+        _ => return false,
+    }
+    match fs::remove_file(path) {
+        Ok(()) => true,
+        #[cfg(windows)]
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => remove_read_only(root, path),
+        Err(_) => false,
+    }
+}
+
+// On Windows this only clears the file's read-only mark; it doesn't open the
+// file to other users the way it would on Unix.
+#[cfg(windows)]
+#[allow(clippy::permissions_set_readonly_false)]
+fn remove_read_only(root: &Path, path: &Path) -> bool {
+    // Look again right before: only a plain read-only file, never a link,
+    // with no link on the way.
+    if !folders_still_plain(root, path) {
+        return false;
+    }
+    let Ok(meta) = fs::symlink_metadata(path) else { return false };
+    if is_link(&meta) || !meta.is_file() || !meta.permissions().readonly() {
+        return false;
+    }
+    let mut writable = meta.permissions();
+    writable.set_readonly(false);
+    if fs::set_permissions(path, writable).is_err() {
+        return false;
+    }
+    if fs::remove_file(path).is_ok() {
+        return true;
+    }
+    // Still there (often an open app is using it): put the mark back.
+    let _ = fs::set_permissions(path, meta.permissions());
+    false
 }
 
 #[cfg(test)]
@@ -101,23 +238,38 @@ mod tests {
     fn root_checks() {
         let p = r"C:\Users\Sam";
         let l = r"C:\Users\Sam\AppData\Local";
+        let ok = |resolved: &str| safe_temp_root(l, p, resolved, false);
         assert_eq!(
-            safe_temp_root(l, p, r"C:\Users\Sam\AppData\Local\Temp").as_deref(),
+            ok(r"C:\Users\Sam\AppData\Local\Temp").as_deref(),
             Some(r"C:\Users\Sam\AppData\Local\Temp")
         );
-        assert!(safe_temp_root(l, p, r"\\?\C:\Users\Sam\AppData\Local\Temp\").is_some());
+        assert!(ok(r"\\?\C:\Users\Sam\AppData\Local\Temp\").is_some());
+        assert!(ok(r"c:\users\sam\appdata\local\temp").is_some(), "case doesn't matter on Windows");
         assert!(
-            safe_temp_root(l, p, r"c:\users\sam\appdata\local\temp").is_some(),
-            "case doesn't matter on Windows"
+            safe_temp_root(r"\\?\C:\Users\Sam\AppData\Local\", p, r"\\?\C:\Users\Sam\AppData\Local\Temp", false).is_some(),
+            "both resolved the long way"
         );
-        assert!(safe_temp_root(l, p, r"C:\Windows\Temp").is_none(), "outside your profile");
-        assert!(
-            safe_temp_root(l, p, r"C:\Users\Sammy\AppData\Local\Temp").is_none(),
-            "a different profile"
-        );
-        assert!(safe_temp_root(l, p, r"C:\Users\Sam\Documents").is_none(), "not a Temp folder");
-        assert!(safe_temp_root(l, p, r"C:\Users\Sam\..\Bob\Temp").is_none());
-        assert!(safe_temp_root("", p, r"C:\Users\Sam\AppData\Local\Temp").is_none());
+        assert!(ok(r"C:\Windows\Temp").is_none(), "outside your profile");
+        assert!(ok(r"C:\Users\Sammy\AppData\Local\Temp").is_none(), "a different profile");
+        assert!(ok(r"C:\Users\Sam\Documents").is_none(), "not a Temp folder");
+        assert!(ok(r"C:\Users\Sam\..\Bob\Temp").is_none());
+        assert!(safe_temp_root("", p, r"C:\Users\Sam\AppData\Local\Temp", false).is_none());
+    }
+
+    #[test]
+    fn only_the_app_data_temp_folder_counts() {
+        let p = r"C:\Users\Sam";
+        let l = r"C:\Users\Sam\AppData\Local";
+        let ok = |resolved: &str| safe_temp_root(l, p, resolved, false);
+        // Inside the profile and called Temp, but not the real one: a
+        // junctioned Temp folder resolves to places like these.
+        assert!(ok(r"C:\Users\Sam\Documents\Temp").is_none());
+        assert!(ok(r"C:\Users\Sam\Temp").is_none());
+        assert!(ok(r"C:\Users\Sam\AppData\Local\Other\Temp").is_none());
+        assert!(ok(r"C:\Users\Sam\AppData\Local\Temp\Temp").is_none());
+        // The Temp folder itself is a link or junction: refused, even though
+        // the path looks right.
+        assert!(safe_temp_root(l, p, r"C:\Users\Sam\AppData\Local\Temp", true).is_none());
     }
 
     #[cfg(unix)]
@@ -150,6 +302,104 @@ mod tests {
         let (deleted, freed) = clean(&temp, future);
         assert_eq!((deleted, freed), (2, 8));
         assert!(outside.join("keep.txt").exists(), "the link target must survive");
+
+        // A Temp folder that is itself a link is never walked.
+        let linked = base.join("LinkedTemp");
+        symlink(&outside, &linked).unwrap();
+        assert!(old_files(&linked, future).is_empty());
+        assert!(outside.join("keep.txt").exists());
         fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn folders_between_the_root_and_a_file() {
+        let root = Path::new("/home/sam/Temp");
+        let got = folders_between(root, Path::new("/home/sam/Temp/a/b/old.tmp")).unwrap();
+        assert_eq!(
+            got,
+            [
+                PathBuf::from("/home/sam/Temp"),
+                PathBuf::from("/home/sam/Temp/a"),
+                PathBuf::from("/home/sam/Temp/a/b")
+            ]
+        );
+        assert_eq!(
+            folders_between(root, Path::new("/home/sam/Temp/old.tmp")).unwrap(),
+            [PathBuf::from("/home/sam/Temp")]
+        );
+        // Not under the root, the root itself, or a ".." on the way.
+        assert!(folders_between(root, Path::new("/home/sam/Other/old.tmp")).is_none());
+        assert!(folders_between(root, Path::new("/home/sam/TempX/old.tmp")).is_none());
+        assert!(folders_between(root, root).is_none());
+        assert!(folders_between(root, Path::new("/home/sam/Temp/../Other/old.tmp")).is_none());
+        assert!(folders_between(root, Path::new("/home/sam/Temp/a/../../x.tmp")).is_none());
+    }
+
+    #[test]
+    fn final_path_must_stay_under_the_root() {
+        let root = r"\\?\C:\Users\Sam\AppData\Local\Temp";
+        assert!(final_path_is_under(root, r"\\?\C:\Users\Sam\AppData\Local\Temp\sub\a.tmp"));
+        assert!(
+            final_path_is_under(root, r"\\?\c:\users\sam\appdata\local\temp\a.tmp"),
+            "case doesn't matter"
+        );
+        assert!(final_path_is_under(
+            r"C:\Users\Sam\AppData\Local\Temp\",
+            r"\\?\C:\Users\Sam\AppData\Local\Temp\a.tmp"
+        ));
+        // A junction in Temp led the open somewhere else.
+        assert!(!final_path_is_under(root, r"\\?\C:\Windows\System32\kernel32.dll"));
+        assert!(!final_path_is_under(root, r"\\?\C:\Users\Sam\AppData\Local\TempX\a.tmp"));
+        assert!(!final_path_is_under(root, root), "the folder itself isn't a file in it");
+        assert!(!final_path_is_under(root, r"\\?\C:\Users\Sam\AppData\Local\Temp\..\x.tmp"));
+        assert!(!final_path_is_under("", r"\\?\C:\a.tmp"));
+        assert!(
+            !final_path_is_under(root, r"\\?\D:\Users\Sam\AppData\Local\Temp\a.tmp"),
+            "another drive"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_swapped_for_a_link_after_the_walk_is_not_followed() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("frameforge-swap-{}", std::process::id()));
+        let temp = base.join("Temp");
+        let precious = base.join("Precious");
+        fs::create_dir_all(temp.join("sub")).unwrap();
+        fs::create_dir_all(&precious).unwrap();
+        fs::write(temp.join("sub").join("same.name"), b"old").unwrap();
+        fs::write(precious.join("same.name"), b"keep me").unwrap();
+        let future = SystemTime::now() + Duration::from_secs(60);
+        let found = old_files(&temp, future);
+        assert_eq!(found.len(), 1);
+        // Between the walk and the delete, sub becomes a link to Precious.
+        fs::remove_dir_all(temp.join("sub")).unwrap();
+        symlink(&precious, temp.join("sub")).unwrap();
+        assert!(!folders_still_plain(&temp, &found[0].0));
+        assert!(!remove(&temp, &found[0].0));
+        assert!(precious.join("same.name").exists(), "the file behind the link must survive");
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_new_file_with_an_old_changed_time_stays() {
+        let dir = std::env::temp_dir().join(format!("frameforge-age-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("unpacked.tmp");
+        fs::write(&file, b"x").unwrap();
+        // Unpacked or copied just now, but stamped as changed long ago.
+        let two_days_ago = SystemTime::now() - Duration::from_secs(2 * 24 * 60 * 60);
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(two_days_ago)
+            .unwrap();
+        let made_known = fs::metadata(&file).unwrap().created().is_ok();
+        if made_known {
+            assert!(old_files(&dir, default_cutoff()).is_empty(), "made today, so not old");
+        }
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

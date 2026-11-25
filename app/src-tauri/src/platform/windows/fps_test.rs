@@ -3,6 +3,8 @@
 //! and puts it in FrameForge's tools folder. We run it for a set time on the
 //! game they name, then read the CSV it writes.
 
+use std::ffi::c_void;
+use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,11 +67,55 @@ pub(super) fn check_signed(exe: &Path) -> Result<(), String> {
     }
 }
 
-/// What Windows says about the file's signature: the status, then the signer.
+/// What Windows says about the file's signature: the status, the signer, and
+/// whether the signer's chain ends in a root trusted for the whole PC (see
+/// `fps::signed_by_intel`).
+///
+/// Elevated, this PowerShell must not run anything your own account can
+/// plant. With PSModulePath removed, Windows PowerShell still looks in your
+/// Documents\WindowsPowerShell\Modules first when it loads a command's module
+/// by itself. So the one module it needs is loaded by full path from
+/// Windows PowerShell's own folder ($PSHOME) and the command is called by its
+/// module-qualified name, and everything else is plain .NET, which never
+/// loads a module.
+///
+/// The chain is built with the PC's own (machine) stores, not your account's,
+/// and its root must be in the machine-wide Root or AuthRoot store, which
+/// only administrators can add to. Intel's certificate isn't pinned, so a
+/// newer PresentMon signed with a renewed certificate still passes. The
+/// signing time was already checked by Windows (signatures are time
+/// stamped), so an expired leaf doesn't fail the chain here. Revocation was
+/// already checked by Windows too, so this check doesn't ask about it again.
+/// The certificates inside the file are offered for the middle of the chain,
+/// so it builds without Intel's issuing certificate being on the PC.
 pub(super) fn signature(exe: &Path) -> Result<String, String> {
     // The path goes in through a variable, so no file name can change the command.
-    const CHECK: &str = "$s = Get-AuthenticodeSignature -LiteralPath $env:FRAMEFORGE_CHECK; \
-        $s.Status.ToString(); $s.SignerCertificate.Subject";
+    const CHECK: &str = "$ErrorActionPreference = 'Stop'; \
+        Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Security\\Microsoft.PowerShell.Security.psd1'); \
+        $s = Microsoft.PowerShell.Security\\Get-AuthenticodeSignature -LiteralPath $env:FRAMEFORGE_CHECK; \
+        $s.Status.ToString(); \
+        $c = $s.SignerCertificate; \
+        if ($null -eq $c) { ''; 'NoMachineRoot'; return }; \
+        $c.Subject; \
+        $chain = [System.Security.Cryptography.X509Certificates.X509Chain]::new($true); \
+        $p = $chain.ChainPolicy; \
+        $p.RevocationMode = 'NoCheck'; \
+        $p.VerificationFlags = 'IgnoreNotTimeValid, IgnoreCtlNotTimeValid'; \
+        [void]$p.ApplicationPolicy.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3')); \
+        $extra = [System.Security.Cryptography.X509Certificates.X509Certificate2Collection]::new(); \
+        try { $extra.Import($env:FRAMEFORGE_CHECK) } catch { }; \
+        $p.ExtraStore.AddRange($extra); \
+        $built = $chain.Build($c); \
+        $root = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate; \
+        $trusted = $false; \
+        foreach ($name in @('Root', 'AuthRoot')) { \
+            $store = [System.Security.Cryptography.X509Certificates.X509Store]::new($name, 'LocalMachine'); \
+            try { \
+                $store.Open('ReadOnly, OpenExistingOnly'); \
+                if ($store.Certificates.Find('FindByThumbprint', $root.Thumbprint, $false).Count -gt 0) { $trusted = $true } \
+            } catch { } finally { $store.Close() } \
+        }; \
+        if ($built -and $trusted -and $root.Subject -eq $root.Issuer) { 'MachineRoot' } else { 'NoMachineRoot' }";
     let out = Command::new(super::restore::powershell())
         .args(["-NoProfile", "-NonInteractive", "-Command", CHECK])
         .env("FRAMEFORGE_CHECK", exe)
@@ -89,20 +135,134 @@ pub(super) fn signature(exe: &Path) -> Result<String, String> {
     Ok(text)
 }
 
+/// SECURITY_ATTRIBUTES, for making a folder with its own permissions.
+// Mirrors a Windows structure: Windows reads the fields, Rust never does.
+#[allow(dead_code)]
+#[repr(C)]
+struct SecurityAttributes {
+    length: u32,
+    descriptor: *mut c_void,
+    inherit: i32,
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl: *const u16,
+        revision: u32,
+        descriptor: *mut *mut c_void,
+        size: *mut u32,
+    ) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateDirectoryW(path: *const u16, attributes: *const SecurityAttributes) -> i32;
+    fn LocalFree(memory: *mut c_void) -> *mut c_void;
+}
+
+const SDDL_REVISION_1: u32 = 1;
+
+/// Who may change the run folder: only SYSTEM and Administrators (full
+/// control). "P" stops the folder taking any permissions from the one above.
+/// The owner-rights entry (OW, read and run only) means whoever owns a file
+/// in there can't hand themselves write access either.
+const ADMINS_ONLY: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;OW)";
+
+/// A new, empty folder made for one fps test: PresentMon is copied in, its
+/// signature is checked there, it runs from there and writes its CSV there.
+/// The whole folder is deleted when this is dropped.
+///
+/// Why a copy: the tools folder is in your own profile, so any program you
+/// run could swap the file between the signature check and the start, or
+/// put a DLL next to it for PresentMon to load. When FrameForge runs as
+/// administrator the run folder goes in Windows' own Temp folder with only
+/// SYSTEM and Administrators allowed to write, so nothing that isn't
+/// administrator can change the checked copy or add files beside it. When
+/// FrameForge isn't administrator, PresentMon runs with the same rights as
+/// everything else you run, so a plain new folder is used: there is no
+/// higher right to protect, and the folder still holds nothing but PresentMon.
+struct RunFolder(PathBuf);
+
+impl RunFolder {
+    fn new() -> Result<RunFolder, String> {
+        // A new name each time, so nothing can be waiting at that path already.
+        // Making the folder fails if the name is taken.
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        let name = format!("FrameForge-PresentMon-{}-{stamp}", std::process::id());
+        if super::scan::is_admin() {
+            let path = super::sys::windows_folder().join("Temp").join(name);
+            make_admins_only_folder(&path)?;
+            Ok(RunFolder(path))
+        } else {
+            let parent = super::files::folder()?.join("runs");
+            std::fs::create_dir_all(&parent).map_err(|e| format!("Couldn't make a folder for PresentMon: {e}"))?;
+            let path = parent.join(name);
+            std::fs::create_dir(&path).map_err(|e| format!("Couldn't make a folder for PresentMon: {e}"))?;
+            Ok(RunFolder(path))
+        }
+    }
+}
+
+impl Drop for RunFolder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Makes a new folder that only SYSTEM and Administrators can write to.
+/// Fails if anything is at that path already.
+fn make_admins_only_folder(path: &Path) -> Result<(), String> {
+    let sddl = super::sys::wide(ADMINS_ONLY);
+    let mut descriptor: *mut c_void = std::ptr::null_mut();
+    // Safety: a null-ended string, and a place for Windows to put the
+    // permissions it builds. The size isn't needed, so it's null.
+    let built = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut descriptor, std::ptr::null_mut())
+    };
+    if built == 0 || descriptor.is_null() {
+        return Err(format!("Couldn't make a locked folder for PresentMon: {}", std::io::Error::last_os_error()));
+    }
+    let attributes = SecurityAttributes {
+        length: std::mem::size_of::<SecurityAttributes>() as u32,
+        descriptor,
+        inherit: 0,
+    };
+    let wide_path: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // Safety: a null-ended path and the attributes above, both alive for the call.
+    let made = unsafe { CreateDirectoryW(wide_path.as_ptr(), &attributes) } != 0;
+    // Read the error before LocalFree can change it.
+    let error = (!made).then(std::io::Error::last_os_error);
+    // Safety: Windows allocated the descriptor with LocalAlloc; freed once.
+    unsafe { LocalFree(descriptor) };
+    match error {
+        None => Ok(()),
+        Some(e) => Err(format!("Couldn't make a locked folder for PresentMon: {e}")),
+    }
+}
+
 pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
     let game = normalize_exe(game).ok_or("Type the game's program name, like cs2.exe.")?;
     let seconds = seconds.clamp(10, 300);
-    let (dir, exe) = find()?;
+    let (_, exe) = find()?;
     let exe = exe.ok_or("PresentMon isn't in FrameForge's tools folder yet. Use Open tools folder, then put PresentMon's .exe file there.")?;
     if !super::processes::running().iter().any(|r| r.eq_ignore_ascii_case(&game)) {
         return Err(format!("{game} isn't running. Start the game, get into a match or level, then run the test."));
     }
-    check_signed(&exe)?;
-    // A new name each time, so nothing can be waiting at that path already.
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let csv = dir.join(format!("fps-test-{}-{stamp}.csv", std::process::id()));
+    // Copy first, then check and run the copy, so the file that was checked
+    // is the file that runs (see RunFolder).
+    let run_dir = RunFolder::new()?;
+    let copy = run_dir.0.join("PresentMon.exe");
+    let bytes = std::fs::read(&exe).map_err(|e| format!("Couldn't read PresentMon from the tools folder: {e}"))?;
+    std::fs::write(&copy, bytes).map_err(|e| format!("Couldn't copy PresentMon to run it: {e}"))?;
+    check_signed(&copy)?;
+    let csv = run_dir.0.join("frames.csv");
     let secs = seconds.to_string();
-    let mut child = Command::new(&exe)
+    // Only Windows' own folders on the DLL path, so a DLL left in a folder
+    // on your PATH can't be picked up. Started inside the run folder, so
+    // FrameForge's own current folder isn't searched either.
+    let dll_path = format!("{};{}", super::sys::system32().display(), super::sys::windows_folder().display());
+    let mut child = Command::new(&copy)
         .args([
             "--process_name", &game,
             "--output_file",
@@ -115,6 +275,8 @@ pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
             "--session_name", "FrameForge",
             "--no_console_stats",
         ])
+        .current_dir(&run_dir.0)
+        .env("PATH", &dll_path)
         .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .map_err(|e| format!("PresentMon didn't start: {e}"))?;
@@ -138,6 +300,6 @@ pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
             "PresentMon couldn't record. Run FrameForge as administrator, or add your account to the Performance Log Users group.".to_string()
         }
     })?;
-    let _ = std::fs::remove_file(&csv);
+    // The run folder, with the copy and the CSV, is deleted when `run_dir` drops.
     fps::parse_presentmon(&text, &game)
 }

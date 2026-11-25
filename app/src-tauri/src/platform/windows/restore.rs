@@ -11,8 +11,15 @@ use std::process::Command;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// The fixed script. Nothing from the screens or the scan goes into it.
+///
+/// It runs as administrator, so it must not load anything your own account
+/// can plant. Left to itself, Windows PowerShell finds Checkpoint-Computer's
+/// module by looking in your Documents\WindowsPowerShell\Modules folder
+/// first. So the module is loaded by full path from Windows PowerShell's own
+/// folder ($PSHOME), and the command is called by its module-qualified name.
 const SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
-    Checkpoint-Computer -Description 'FrameForge: before fixes' -RestorePointType MODIFY_SETTINGS \
+    Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Management\\Microsoft.PowerShell.Management.psd1'); \
+    Microsoft.PowerShell.Management\\Checkpoint-Computer -Description 'FrameForge: before fixes' -RestorePointType MODIFY_SETTINGS \
     -WarningVariable w -WarningAction SilentlyContinue; \
     if ($w) { 'SKIPPED' } else { 'MADE' }";
 

@@ -6,7 +6,8 @@ const { renderResults } = await import(`${dist}/js/views/results.js`);
 const { renderPresets } = await import(`${dist}/js/views/presets.js`);
 const { renderSettings } = await import(`${dist}/js/views/settings.js`);
 const { renderHome } = await import(`${dist}/js/views/home.js`);
-const { renderPorts } = await import(`${dist}/js/views/ports.js`);
+const { renderPorts, usbChanges } = await import(`${dist}/js/views/ports.js`);
+const { renderFixes } = await import(`${dist}/js/views/fixes.js`);
 const { sampleUsb } = await import(`${dist}/js/sampleUsb.js`);
 
 const s = initialState();
@@ -63,7 +64,34 @@ out = renderSettings(s).value;
 const calmRow = out.slice(out.indexOf('Calm background apps'));
 assert.ok(calmRow.includes('efficiency mode') && !out.includes('Not built yet'), 'calming is a real switch now');
 assert.ok(!/data-key="set-gameModeCalmApps"[^>]*disabled/.test(out), 'and it can be switched');
+// Undo all greys out during a check (the action ignores it then).
+s.settingsArea = 'safety';
+s.busy = null;
+s.scan.phase = 'done';
+const undoBtn = () => renderSettings(s).value.match(/<button[^>]*data-key="undo"[^>]*>/)[0];
+assert.ok(!undoBtn().includes('aria-disabled'), 'Undo all can be pressed');
+s.scan.phase = 'running';
+assert.ok(undoBtn().includes('aria-disabled="true"'), 'but not during a check');
+s.scan.phase = 'done';
+s.settingsArea = 'general';
 s.real = false;
+
+// Home counts the same safe fixes as the Fixes plan: not "Startup apps" with
+// no app ticked, and one fix is "1 safe fix".
+{
+  const f = initialState();
+  const lead = () => renderHome(f).value.match(/<p class="lead">([^<]*)</)[1];
+  const startup = { id: 'startup', title: 'Turn off startup apps', why: 'w', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true,
+    apps: [{ id: 'HKCU:\\Run|A', name: 'A', command: '', needsAdmin: false, usuallySafe: true, selected: false }] };
+  const power = { id: 'power', title: 'Power plan', why: 'w', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 5, selected: true };
+  f.fixes = [power, startup];
+  f.lastScan.score = 50;
+  assert.equal(lead(), '1 safe fix could add about 5 points.', 'no app ticked: Startup apps not counted');
+  const plan = renderFixes(f).value;
+  assert.ok(plan.includes('>1 fix<'), 'the Fixes plan says the same');
+  startup.apps[0].selected = true;
+  assert.equal(lead(), '2 safe fixes could add about 9 points.');
+}
 
 // Home in the real app: the graphics card box shows only once Windows counts it.
 {
@@ -84,6 +112,26 @@ s.real = false;
   h.live.cpuTemp = [61.2]; h.live.cpuTempFrom = 'HWiNFO';
   home = renderHome(h).value;
   assert.ok(home.includes('data-live="temp"') && home.includes('CPU heat') && home.includes('from HWiNFO'), 'CPU heat says where it came from');
+  // Before and after: never the sample fps in the real app, only real tests.
+  h.fpsRuns = [];
+  home = renderHome(h).value;
+  assert.ok(!home.includes('Before and after') && !home.includes('sample numbers') && home.includes('cards-3'), 'no fps card before a real test');
+  h.fpsRuns = [{ date: '2026-11-24T10:00:00Z', game: 'cs2.exe', frames: 6000, seconds: 60, avgFps: 140.4, low1Fps: 80, low01Fps: 60 }];
+  home = renderHome(h).value;
+  assert.ok(home.includes('Before and after') && home.includes('140 <span class="card-unit">fps') && home.includes('cs2.exe, your latest test'), 'one real test');
+  assert.ok(!home.includes('class="delta"'), 'one test: nothing to compare');
+  h.fpsRuns.push({ date: '2026-11-24T11:00:00Z', game: 'valorant.exe', frames: 6000, seconds: 60, avgFps: 200, low1Fps: 90, low01Fps: 70 },
+    { date: '2026-11-24T12:00:00Z', game: 'cs2.exe', frames: 7000, seconds: 60, avgFps: 161, low1Fps: 95, low01Fps: 70 });
+  home = renderHome(h).value;
+  assert.ok(home.includes('cs2.exe, first test and latest') && home.includes('+15%') && !home.includes('cards-3'), 'first and latest of the same game');
+  // Game mode switch while busy: aria-disabled, so it keeps focus.
+  h.busy = 'gameMode';
+  home = renderHome(h).value;
+  const gm = home.slice(home.indexOf('data-key="gm"'), home.indexOf('>', home.indexOf('data-key="gm"')));
+  assert.ok(gm.includes('aria-disabled="true"') && !/\sdisabled/.test(gm), 'busy switch keeps focus');
+  h.busy = null;
+  home = renderHome(h).value;
+  assert.ok(!home.slice(home.indexOf('data-key="gm"'), home.indexOf('>', home.indexOf('data-key="gm"'))).includes('disabled'), 'not busy: a normal switch');
 }
 // Driver panel: each setting with its value now, choices, the suggestion,
 // Put back on changed rows, escaping, and nothing for a card it can't set.
@@ -128,6 +176,21 @@ s.real = false;
   assert.ok(intel.problem.includes('NVIDIA and AMD'));
 }
 
+// Startup apps with the same name: each its own switch, with its command.
+{
+  const f = initialState();
+  const startup = f.fixes.find((x) => x.id === 'startup');
+  startup.selected = true;
+  startup.apps = [
+    { id: 'HKCU|Updater', name: 'Updater', command: 'C:\\Users\\a\\updater.exe', needsAdmin: false, usuallySafe: false, selected: false },
+    { id: 'HKLM32|Updater', name: 'Updater', command: '<b>C:\\x86\\updater.exe</b>', needsAdmin: true, usuallySafe: false, selected: false },
+  ];
+  const o = renderFixes(f).value;
+  assert.ok(o.includes('data-arg="HKCU|Updater"') && o.includes('data-arg="HKLM32|Updater"'), 'one switch per place');
+  assert.ok(o.includes('data-key="app-HKCU|Updater"') && o.includes('data-key="app-HKLM32|Updater"'), 'focus keys differ too');
+  assert.ok(o.includes('C:\\Users\\a\\updater.exe') && o.includes('&lt;b&gt;C:'), 'commands show, escaped');
+}
+
 // USB ports: badges, what changed after Refresh, empty PC, escaping.
 {
   const u = initialState();
@@ -139,6 +202,10 @@ s.real = false;
   u.usb.report = sampleUsb(true);
   o = renderPorts(u).value;
   assert.ok(o.includes('Moved. It was &quot;Move it&quot;, now &quot;Right port&quot;') && o.includes('All in good ports'), 'refresh says what changed');
+  assert.ok(!o.includes('role="status"'), 'no live region inside the redrawn page');
+  const said = usbChanges(u);
+  assert.equal(said.length, 1);
+  assert.ok(said[0].endsWith('Moved. It was "Move it", now "Right port".'), 'the move is given to the announcer as plain text');
   // Between two hubs with the same name, same port number: still a move.
   u.usb.before = sampleUsb(false);
   u.usb.report = sampleUsb(false);
@@ -146,6 +213,7 @@ s.real = false;
   assert.ok(renderPorts(u).value.includes('Moved to another port. Same result as before.'), 'a move between same-named hubs shows');
   u.usb.report = sampleUsb(false);
   assert.ok(!renderPorts(u).value.includes('port-change'), 'no move, no message');
+  assert.deepEqual(usbChanges(u), [], 'and nothing to announce');
   // Two of the same model with new ids: can't tell which is which, so say nothing.
   u.usb.report = sampleUsb(true);
   u.usb.report.devices.push({ ...u.usb.report.devices[1], id: 'USB\\VID_1532&PID_0084\\7&9&0&6', place: 'x#6' });
@@ -160,6 +228,15 @@ s.real = false;
   u.usb = { phase: 'running', report: null, before: null, checkedAt: '', error: '' };
   o = renderPorts(u).value;
   assert.ok(o.includes('Looking') && o.includes('skeleton'));
+  // The first look failed: the error and Refresh, no loading row forever.
+  u.usb = { phase: 'idle', report: null, before: null, checkedAt: '', error: 'Windows didn\'t list its devices (code 3).' };
+  o = renderPorts(u).value;
+  assert.ok(o.includes("Couldn't look at the USB ports") && o.includes('Press Refresh to try again'), 'the error shows');
+  assert.ok(o.includes('data-action="checkPorts"') && !o.includes('aria-disabled'), 'Refresh can be pressed');
+  assert.ok(!o.includes('skeleton'), 'no loading row after a failed first look');
+  // Not looked yet: the loading row, as the look starts on its own.
+  u.usb = { phase: 'idle', report: null, before: null, checkedAt: '', error: '' };
+  assert.ok(renderPorts(u).value.includes('skeleton'));
 }
 
 console.log('view tests pass');

@@ -44,8 +44,8 @@ pub fn live() -> LiveStats {
     LiveStats::default()
 }
 
-pub fn usb_ports() -> frameforge_core::usb::UsbReport {
-    frameforge_core::usb::UsbReport::default()
+pub fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
+    Ok(frameforge_core::usb::UsbReport::default())
 }
 
 pub fn apply_preset(_id: &str) -> Result<ApplyReport, String> {

@@ -2,6 +2,7 @@
 // Views read from it. Actions change it through update(), which then tells
 // everyone listening to draw again. Keeping data in one place makes bugs
 // easier to find than having little copies spread around the page.
+import { normalizeExe } from './exe.js';
 import { initialState } from './mock.js';
 import type { AppState, FpsRun, GameProfile, HistoryEntry, Settings } from './types.js';
 
@@ -35,27 +36,39 @@ export function subscribe(fn: () => void): void {
 
 // Settings are saved in the WebView's local storage so they survive a restart.
 // Storage can be blocked or full, so every read and write is inside try/catch.
+// The saved file can be edited by hand, so each field is only taken when it
+// has the same type as its default (and a known value where there's a list).
 function loadSettings(): void {
   try {
-    const saved = localStorage.getItem(SETTINGS_KEY);
-    if (saved) Object.assign(state.settings, JSON.parse(saved) as Partial<Settings>);
-    // The file can be edited by hand, so keep only profiles with the right shape.
-    const profiles: unknown = state.settings.profiles;
-    state.settings.profiles = Array.isArray(profiles)
-      ? profiles.filter(
-          (p): p is GameProfile =>
-            typeof p === 'object' && p !== null && typeof p.exe === 'string' && p.exe === p.exe.toLowerCase() && /^[^\\/:*?"<>|]+\.exe$/.test(p.exe) &&
-            ['maxfps', 'balanced', 'quality'].includes(p.preset) && typeof p.gameMode === 'boolean' &&
-            (p.graphicsCard === undefined || typeof p.graphicsCard === 'boolean'),
-        ).slice(0, 30)
-      : [];
-    if (typeof state.settings.language !== 'string') state.settings.language = 'en';
-    if (typeof state.settings.gameModeCalmApps !== 'boolean') state.settings.gameModeCalmApps = true;
-    // The old "Pause background apps" switch was never built.
-    delete (state.settings as Partial<Settings> & { gameModePausesApps?: unknown }).gameModePausesApps;
+    const saved: unknown = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
+    if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return;
+    const from = saved as Record<string, unknown>;
+    const into = state.settings as unknown as Record<string, unknown>;
+    for (const key of Object.keys(state.settings) as (keyof Settings)[]) {
+      if (key === 'profiles' || !Object.prototype.hasOwnProperty.call(from, key)) continue;
+      const value = from[key];
+      if (typeof value !== typeof into[key]) continue;
+      if (key === 'tempUnit' && value !== 'C' && value !== 'F') continue;
+      into[key] = value;
+    }
+    state.settings.profiles = loadProfiles(from.profiles);
   } catch {
     /* keep the defaults */
   }
+}
+
+/** Keeps only profiles with the right shape and a clean file name. */
+function loadProfiles(profiles: unknown): GameProfile[] {
+  if (!Array.isArray(profiles)) return [];
+  return profiles
+    .filter(
+      (p): p is GameProfile =>
+        typeof p === 'object' && p !== null && typeof p.exe === 'string' && normalizeExe(p.exe) === p.exe &&
+        ['maxfps', 'balanced', 'quality'].includes(p.preset) && typeof p.gameMode === 'boolean' &&
+        (p.graphicsCard === undefined || typeof p.graphicsCard === 'boolean'),
+    )
+    .map((p) => ({ exe: p.exe, preset: p.preset, gameMode: p.gameMode, ...(p.graphicsCard === undefined ? {} : { graphicsCard: p.graphicsCard }) }))
+    .slice(0, 30);
 }
 
 export function saveSettings(): void {

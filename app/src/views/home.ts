@@ -9,6 +9,7 @@ import { percentChange, scoreLabel, temp, timeAgo } from '../format.js';
 import { sampleChecks } from '../mock.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Check } from '../types.js';
+import { fixesThatDoSomething } from './fixes.js';
 
 interface Stat {
   key: string;
@@ -99,7 +100,7 @@ function head(s: AppState): SafeHtml {
     const current = sampleChecks[Math.min(found.length, total - 1)];
     const pct = Math.round((found.length / total) * 100);
     return html`
-      <header class="page-head" aria-live="polite">
+      <header class="page-head">
         <div class="head-text">
           <h1>Checking your PC</h1>
           <p class="lead">${s.real
@@ -112,15 +113,16 @@ function head(s: AppState): SafeHtml {
       </header>`;
   }
 
-  // Same list the Fixes screen picks for you, so the two screens agree.
-  const recommended = s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly);
+  // The safe fixes the Fixes screen picks for you, by its own rule (so
+  // "Startup apps" with no app ticked isn't counted), so the two screens agree.
+  const recommended = fixesThatDoSomething(s.fixes).filter((f) => f.risk === 'safe');
   const gain = Math.min(100 - score, recommended.reduce((sum, f) => sum + f.gain, 0));
   return html`
     <header class="page-head">
       <div class="head-text">
         <h1>${scoreLabel(score)}</h1>
         <p class="lead">${recommended.length > 0
-          ? `${recommended.length} safe fixes could add about ${gain} points.`
+          ? `${recommended.length} safe ${recommended.length === 1 ? 'fix' : 'fixes'} could add about ${gain} points.`
           : 'Nothing left to fix right now.'}</p>
       </div>
       <div class="head-actions">
@@ -162,7 +164,7 @@ function gameModeCard(s: AppState): SafeHtml {
     <article class="card">
       <div class="card-top">
         <p class="card-title" id="gm-label">Game mode</p>
-        ${toggle({ on: s.gameMode, label: 'Game mode', action: 'toggleGameMode', key: 'gm', disabled: s.busy === 'gameMode' })}
+        ${toggle({ on: s.gameMode, label: 'Game mode', action: 'toggleGameMode', key: 'gm', busy: s.real && s.busy !== null })}
       </div>
       <p class="card-value">${s.gameMode ? 'On' : 'Off'}</p>
       <p class="card-sub">${gameModeText(s)}</p>
@@ -188,7 +190,29 @@ function presetCard(s: AppState): SafeHtml {
     </article>`;
 }
 
+/** Before and after fps. The real app only shows its own fps tests, never
+ *  the sample numbers, so the card is left out until there is one. */
 function resultsCard(s: AppState): SafeHtml {
+  if (s.real) {
+    const latest = s.fpsRuns[s.fpsRuns.length - 1];
+    if (!latest) return html``;
+    const first = s.fpsRuns.find((r) => r.game === latest.game) ?? latest;
+    const before = Math.round(first.avgFps);
+    const after = Math.round(latest.avgFps);
+    const compare = first !== latest && before > 0;
+    return html`
+      <article class="card">
+        <p class="card-title">Before and after</p>
+        <p class="card-value">${compare
+          ? html`${before} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only"> to </span> ${after} <span class="card-unit">fps</span>
+            <span class="delta">${percentChange(before, after)}</span>`
+          : html`${after} <span class="card-unit">fps</span>`}</p>
+        <p class="card-sub">${compare ? `${latest.game}, first test and latest` : `${latest.game}, your latest test`}</p>
+        <div class="card-actions">
+          <button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">See results</button>
+        </div>
+      </article>`;
+  }
   const avg = (k: 'before' | 'after') => Math.round(s.games.reduce((sum, g) => sum + g[k].avg, 0) / s.games.length);
   return html`
     <article class="card">
@@ -227,16 +251,17 @@ export function renderHome(s: AppState): SafeHtml {
   const found = s.scan.found;
   const problems = found.filter((c) => c.status === 'bad' || c.status === 'warn').sort((a, b) => b.penalty - a.penalty);
   const passed = found.filter((c) => !problems.includes(c));
+  const results = resultsCard(s);
 
   return html`
     ${head(s)}
     ${strip(s, problems)}
 
-    <section class="cards" aria-label="At a glance">
+    <section class="cards ${results.value ? '' : 'cards-3'}" aria-label="At a glance">
       ${scoreCard(s)}
       ${gameModeCard(s)}
       ${presetCard(s)}
-      ${resultsCard(s)}
+      ${results}
     </section>
 
     <section class="group" aria-labelledby="found-title">

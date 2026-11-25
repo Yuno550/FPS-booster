@@ -1,9 +1,10 @@
 // Game profiles: "when cs2.exe starts, turn on Max FPS. When it closes, put
 // things back." Every few seconds, while FrameForge is open, we ask Windows
 // which of the listed games are running.
+import { reloadDriverIfShown } from './actions.js';
 import { backend, errorText } from './backend.js';
 import { getState, update } from './store.js';
-import type { GameModeOptions, GameProfile } from './types.js';
+import type { ApplyReport, GameModeOptions, GameProfile } from './types.js';
 
 const ACTIVE_KEY = 'frameforge.activeProfile';
 const EVERY_MS = 5000;
@@ -15,18 +16,19 @@ export interface ActiveProfile {
   presetBefore: string | null;
   /** The preset this profile turned on, or null if it changed none. */
   presetSet: string | null;
+  /** True when the profile's preset changed at least one GPU setting, even
+   *  if not all of them took (then presetSet stays null). Those are put back
+   *  when the game closes too. */
+  gpuTouched: boolean;
   /** True when the profile turned Game mode on (so it also turns it off). */
   turnedOnGameMode: boolean;
 }
 
 export type Step = { kind: 'start'; profile: GameProfile } | { kind: 'stop' } | null;
 
-/** Same cleanup as the Rust side: "C:\Games\CS2.EXE" becomes "cs2.exe". */
-export function normalizeExe(input: string): string | null {
-  const name = (input.trim().replace(/^"+|"+$/g, '').split(/[\\/]/).pop() ?? '').trim().toLowerCase();
-  if (!name.endsWith('.exe') || name.length <= 4 || name.length > 100) return null;
-  return /^[\p{L}\p{N} ._\-+()[\]]+$/u.test(name) ? name : null;
-}
+import { normalizeExe } from './exe.js';
+
+export { normalizeExe };
 
 /** What Game mode should do, from Settings. */
 export function gameModeOptions(game?: string): GameModeOptions {
@@ -42,32 +44,77 @@ export function decide(active: ActiveProfile | null, running: string[], profiles
   return profile ? { kind: 'start', profile } : null;
 }
 
-export function loadActive(): ActiveProfile | null {
+/** The profile whose game is running, kept here first. Storage only holds
+ *  the copy that survives a restart, so blocked storage can't make a profile
+ *  start again every 5 seconds or never put things back. `undefined` means
+ *  not read from storage yet. */
+let current: ActiveProfile | null | undefined;
+
+function readStored(): ActiveProfile | null {
   try {
     const a = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? 'null') as ActiveProfile | null;
     if (!a || typeof a.exe !== 'string' || normalizeExe(a.exe) !== a.exe) return null;
     // Older saves had no presetSet: treat it as "this profile set nothing".
-    return { exe: a.exe, presetBefore: a.presetBefore ?? null, presetSet: a.presetSet ?? null, turnedOnGameMode: a.turnedOnGameMode === true };
+    // Nor gpuTouched: a preset it set did touch the GPU.
+    const presetSet = a.presetSet ?? null;
+    return { exe: a.exe, presetBefore: a.presetBefore ?? null, presetSet, gpuTouched: a.gpuTouched === true || presetSet !== null, turnedOnGameMode: a.turnedOnGameMode === true };
   } catch {
     return null;
   }
 }
 
+/** A copy, so changing it does nothing until saveActive. */
+export function loadActive(): ActiveProfile | null {
+  if (current === undefined) current = readStored();
+  return current ? { ...current } : null;
+}
+
 function saveActive(a: ActiveProfile | null): void {
+  current = a ? { ...a } : null;
   try {
     if (a) localStorage.setItem(ACTIVE_KEY, JSON.stringify(a));
     else localStorage.removeItem(ACTIVE_KEY);
   } catch {
-    /* not fatal: only matters if FrameForge closes mid-game */
+    /* not fatal: the copy above still works while FrameForge stays open */
   }
 }
 
 let checking = false;
 
+/**
+ * Whether the Rust side marked the preset as on after Apply. It marks it only
+ * when every driver setting took (see presets.rs). When some didn't, it says
+ * so in a note and leaves no preset marked, so FrameForge mustn't show one.
+ */
+export function presetMarkedOn(r: ApplyReport): boolean {
+  if (r.markedOn !== undefined) return r.markedOn;
+  return r.applied.length > 0 && !r.notes.some((n) => n.includes("isn't marked as on"));
+}
+
+/** Game mode was switched by hand while a game runs: the profile mustn't
+ *  turn it off when the game closes, so it forgets that it turned it on. */
+export function gameModeSwitchedByHand(): void {
+  const active = loadActive();
+  if (!active?.turnedOnGameMode) return;
+  active.turnedOnGameMode = false;
+  saveActive(active);
+}
+
+/** GPU settings were changed by hand while a game runs (a preset, Undo, or
+ *  a preset's setting in the driver panel): that choice stays when the game
+ *  closes, so the profile forgets what it changed there. */
+export function gpuChangedByHand(): void {
+  const active = loadActive();
+  if (!active || (!active.gpuTouched && active.presetSet === null)) return;
+  active.gpuTouched = false;
+  active.presetSet = null;
+  saveActive(active);
+}
+
 async function start(profile: GameProfile): Promise<void> {
   const s0 = getState();
   const card = s0.presets?.presets.find((p) => p.id === profile.preset);
-  const active: ActiveProfile = { exe: profile.exe, presetBefore: s0.presets?.applied ?? null, presetSet: null, turnedOnGameMode: false };
+  const active: ActiveProfile = { exe: profile.exe, presetBefore: s0.presets?.applied ?? null, presetSet: null, gpuTouched: false, turnedOnGameMode: false };
   // Saved first, so a failed step below isn't retried every 5 seconds while
   // the game runs, and whatever did change is still put back when it closes.
   saveActive(active);
@@ -77,13 +124,27 @@ async function start(profile: GameProfile): Promise<void> {
   try {
     if (card && s0.presets?.canApply && s0.presets.applied !== profile.preset) {
       const r = await backend.applyPreset(profile.preset);
-      if (r.applied.length > 0) {
-        active.presetSet = profile.preset;
+      const marked = presetMarkedOn(r);
+      const touched = r.applied.length > 0;
+      if (marked || touched) {
+        // Even a preset that only partly took is put back when the game closes.
+        if (marked) active.presetSet = profile.preset;
+        active.gpuTouched = touched || marked;
         saveActive(active);
-        update((s) => { if (s.presets) s.presets.applied = profile.preset; });
       }
+      // Shown the way the Rust side now has it. A preset that didn't fully
+      // take isn't marked as on there, and the one before it isn't either.
+      update((s) => {
+        if (!s.presets) return;
+        s.presets.applied = marked ? profile.preset : undefined;
+        // The old values are saved now, so Undo preset has something to do.
+        if (touched) s.presets.hasBackup = true;
+      });
+      // The driver panel shows the values from before otherwise.
+      if (touched) reloadDriverIfShown();
       ok = r.problems.length === 0;
       lines.push(ok ? `${card.name} is on.` : `${card.name} is ${r.applied.length > 0 ? 'partly on' : 'not on'}: ${r.problems.join(' ')}`);
+      if (r.applied.length > 0 && !marked) lines.push('Use Undo on the Presets screen to put those graphics settings back.');
     }
     if (profile.graphicsCard && getState().twoGpus) {
       // Its own try, so a game Windows won't say the path of still gets
@@ -132,20 +193,33 @@ async function stop(active: ActiveProfile): Promise<void> {
   });
 }
 
+/** Whether closing the game should put the GPU settings back. */
+export function shouldPutBackGpu(active: ActiveProfile, now: string | null): boolean {
+  // Only when it's still the preset this profile turned on. If you picked
+  // another one while playing, that choice stays.
+  if (active.presetSet !== null) return now === active.presetSet;
+  // A preset that only partly took: nothing is marked as on, and stays so
+  // unless you picked one since (a choice by hand also clears gpuTouched).
+  return active.gpuTouched && now === null;
+}
+
 async function putBack(active: ActiveProfile, lines: string[]): Promise<void> {
   const now = getState().presets?.applied ?? null;
-  // Only put the preset back when it's still the one this profile turned on.
-  // If you picked another one while playing, that choice stays.
-  if (active.presetSet !== null && now === active.presetSet) {
+  if (shouldPutBackGpu(active, now)) {
     if (active.presetBefore) {
       const r = await backend.applyPreset(active.presetBefore);
-      if (r.applied.length > 0) update((s) => { if (s.presets) s.presets.applied = active.presetBefore ?? undefined; });
-      lines.push('Your earlier preset is back on.');
+      const marked = presetMarkedOn(r);
+      update((s) => { if (s.presets) s.presets.applied = marked ? active.presetBefore ?? undefined : undefined; });
+      lines.push(marked ? 'Your earlier preset is back on.' : `Your earlier preset didn't fully go back on. ${r.problems.join(' ')}`.trim());
     } else {
       const r = await backend.undoPreset();
       update((s) => { if (s.presets) delete s.presets.applied; });
-      lines.push(r.left.length === 0 ? 'Graphics settings are back how they were.' : `Some settings still need Undo: ${r.left.join(', ')}`);
+      if (!r.nothingToUndo) {
+        lines.push(r.left.length === 0 ? 'Graphics settings are back how they were.' : `Some settings still need Undo: ${r.left.join(', ')}`);
+      }
+      lines.push(...(r.notes ?? []));
     }
+    reloadDriverIfShown();
   }
   if (active.turnedOnGameMode && getState().gameMode) {
     const r = await backend.gameMode(false, gameModeOptions());
@@ -165,8 +239,14 @@ async function tick(): Promise<void> {
   let step: Step = null;
   try {
     const exes = [...new Set([...s.settings.profiles.map((p) => p.exe), ...(active ? [active.exe] : [])])];
-    step = decide(active, await backend.runningGames(exes), s.settings.profiles);
-    if (!step || getState().busy) return;
+    const running = await backend.runningGames(exes);
+    // Things may have moved on while Windows listed the games: a check or a
+    // change started, or Game mode was switched by hand. Then wait for the
+    // next tick, so this one doesn't act on an old picture.
+    const now = getState();
+    if (now.busy || now.scan.phase === 'running' || JSON.stringify(loadActive()) !== JSON.stringify(active)) return;
+    step = decide(active, running, now.settings.profiles);
+    if (!step) return;
     // Lock the other buttons only while something changes.
     update((s2) => { s2.busy = 'profile'; });
     if (step.kind === 'start') await start(step.profile);

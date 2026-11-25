@@ -25,8 +25,12 @@ function appList(s: AppState, f: Fix): SafeHtml {
         const note = locked ? 'Installed for all users. Open FrameForge as admin to change it.' : a.usuallySafe ? 'Usually safe to turn off' : 'Only turn off if you know what it is';
         return html`
           <li>
-            <div class="row-text"><p class="row-title">${a.name}</p><p class="row-sub">${note}</p></div>
-            ${toggle({ on: a.selected && !locked, label: `Turn off ${a.name} at startup`, action: 'toggleStartupApp', arg: a.name, key: `app-${a.name}`, disabled: locked })}
+            <div class="row-text">
+              <p class="row-title">${a.name}</p>
+              <p class="row-sub">${note}</p>
+              ${a.command ? html`<p class="row-meta mono">${a.command}</p>` : ''}
+            </div>
+            ${toggle({ on: a.selected && !locked, label: `Turn off ${a.name} at startup${a.needsAdmin ? ' (all users)' : ''}`, action: 'toggleStartupApp', arg: a.id, key: `app-${a.id}`, disabled: locked })}
           </li>`;
       })}
     </ul>`;
@@ -56,10 +60,16 @@ function group(s: AppState, id: string, title: string, note: string, fixes: Fix[
     </section>`;
 }
 
+/** Fixes FrameForge can apply that would change something. Same rule as
+ *  applyFixes: "Startup apps" with no app ticked does nothing, so it's left
+ *  out. Home counts from this list too, so the two screens agree. */
+export function fixesThatDoSomething(fixes: Fix[]): Fix[] {
+  const noStartupApps = !fixes.find((f) => f.id === 'startup')?.apps?.some((a) => a.selected);
+  return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps));
+}
+
 export function renderFixes(s: AppState): SafeHtml {
-  // Same rule as applyFixes: "Startup apps" with no app ticked does nothing.
-  const noStartupApps = !s.fixes.find((f) => f.id === 'startup')?.apps?.some((a) => a.selected);
-  const picked = s.fixes.filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && noStartupApps));
+  const picked = fixesThatDoSomething(s.fixes).filter((f) => f.selected);
   const gain = Math.min(100 - s.lastScan.score, picked.reduce((sum, f) => sum + f.gain, 0));
   const applying = s.busy === 'apply';
   const blocked = s.busy !== null || s.scan.phase === 'running';

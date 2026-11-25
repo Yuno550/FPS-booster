@@ -61,9 +61,20 @@ if ($PSVersionTable.PSVersion.Major -lt 5) {
     Write-Host 'Please use Windows PowerShell 5.1 or newer.' -ForegroundColor Red
     return
 }
+# The 32-bit PowerShell on 64-bit Windows sees a different, 32-bit copy of
+# the machine-wide registry, so it would read and change the wrong startup
+# app settings.
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    Write-Host 'This is the 32-bit PowerShell, which this script can''t use on 64-bit Windows.' -ForegroundColor Red
+    Write-Host 'Open the normal Windows PowerShell (in the Start menu, "Windows PowerShell", not the one marked x86) and run it again.' -ForegroundColor Red
+    return
+}
 if ([string]::IsNullOrEmpty($BackupPath)) {
     $BackupPath = Join-Path $env:LOCALAPPDATA 'FpsBooster\backup.json'
 }
+# A full path, so the .NET file calls below (which don't know PowerShell's
+# current folder) use the same file as everything else.
+$BackupPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupPath)
 
 # ===========================================================================
 # 1. SMALL HELPERS
@@ -113,14 +124,119 @@ function New-Check([string]$Area, [string]$Status, [string]$Detail, [int]$Penalt
 #    Every change goes through Set-RegValue or Set-PowerPlan, which save the
 #    ORIGINAL value first. If you run the script twice, the first original
 #    is kept, so -Undo always goes back to how the PC was before.
+#    Every change is read back afterwards, so "done" means Windows kept it.
 # ===========================================================================
 
 $script:BackupEntries = New-Object System.Collections.ArrayList
 $script:BackupIds = @{}
+$script:GuidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+
+# The FrameForge app keeps its Game mode file next to the backup.
+$script:GameModePath = Join-Path $env:LOCALAPPDATA 'FpsBooster\gamemode.json'
+
+# The app reads and writes these files as UTF-8 without the invisible "BOM"
+# mark. Windows PowerShell 5.1 reads a file without that mark as the old
+# ANSI code page unless told it's UTF-8, which garbles any name with an
+# accent or a non-English letter, and saving it again spreads the damage.
+$script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Read-JsonFile([string]$Path) {
+    $text = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    if ([string]::IsNullOrWhiteSpace($text)) { throw "$Path is empty" }
+    return ($text | ConvertFrom-Json)
+}
+
+# Writes the whole file next to the real one, makes sure it's on the disk,
+# then swaps it in. A crash halfway can't leave a half-written backup.
+function Write-FileSafely([string]$Path, [string]$Text) {
+    [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $Path))
+    $tmp = "$Path.script.tmp"
+    $bytes = $script:Utf8NoBom.GetBytes($Text)
+    $stream = [System.IO.File]::Open($tmp, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    try {
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+    }
+    finally { $stream.Dispose() }
+    if ([System.IO.File]::Exists($Path)) {
+        # One step: the old file is swapped for the new one, never deleted
+        # first. (Move-Item -Force deletes the old file, then moves the new
+        # one in, so a crash or a failed move in between left no file.)
+        # NullString passes a real null: PowerShell turns $null into an empty
+        # name for .NET, and an empty name isn't "no backup copy".
+        [System.IO.File]::Replace($tmp, $Path, [System.Management.Automation.Language.NullString]::Value)
+    }
+    else {
+        [System.IO.File]::Move($tmp, $Path)
+    }
+}
+
+# --- Taking turns with the FrameForge app -----------------------------------
+# The app holds a lock named Local\FrameForgeBackup while it changes
+# backup.json or the Game mode files. This script takes the same lock from
+# loading the backup until the last save, so the two never write over each
+# other's originals.
+
+$script:FilesLock = $null
+
+function Enter-FilesLock {
+    $name = 'Local\FrameForgeBackup'
+    # Only enough to wait for it and let it go, the same as the app.
+    $rights = [System.Security.AccessControl.MutexRights]'Synchronize, Modify'
+    $mutex = $null
+    try {
+        if (-not [System.Threading.Mutex]::TryOpenExisting($name, $rights, [ref]$mutex)) {
+            # Nobody has made it yet. Made with the same permissions the app
+            # uses, so a copy running as administrator and one that isn't can
+            # both open it.
+            $security = New-Object System.Security.AccessControl.MutexSecurity
+            foreach ($who in @('AuthenticatedUserSid', 'LocalSystemSid', 'BuiltinAdministratorsSid')) {
+                $sid = New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]$who, $null)
+                $security.AddAccessRule((New-Object System.Security.AccessControl.MutexAccessRule($sid, $rights, 'Allow')))
+            }
+            $created = $false
+            try { $mutex = [System.Threading.Mutex]::new($false, $name, [ref]$created, $security) }
+            catch {
+                # The app made it in between: open that one.
+                $mutex = $null
+                [void][System.Threading.Mutex]::TryOpenExisting($name, $rights, [ref]$mutex)
+            }
+        }
+    }
+    catch { $mutex = $null }
+    if ($null -eq $mutex) { return $false }
+    $got = $false
+    try { $got = $mutex.WaitOne(15000) }
+    catch {
+        # One left behind by a closed program counts as free: the files it
+        # guards are only ever swapped in whole.
+        $err = $_.Exception
+        if ($null -ne $err.InnerException) { $err = $err.InnerException }
+        $got = ($err -is [System.Threading.AbandonedMutexException])
+    }
+    if (-not $got) {
+        $mutex.Dispose()
+        return $false
+    }
+    $script:FilesLock = $mutex
+    return $true
+}
+
+function Exit-FilesLock {
+    if ($null -eq $script:FilesLock) { return }
+    try { $script:FilesLock.ReleaseMutex() } catch { }
+    $script:FilesLock.Dispose()
+    $script:FilesLock = $null
+}
+
+function Write-LockBusy {
+    Write-Host '  The FrameForge app is changing settings right now, so this script stopped before changing anything.' -ForegroundColor Yellow
+    Write-Host '  Let it finish (or close it), then run this again.' -ForegroundColor Yellow
+}
 
 function Import-Backup {
     if (-not (Test-Path -LiteralPath $BackupPath)) { return }
-    $data = Get-Content -LiteralPath $BackupPath -Raw | ConvertFrom-Json
+    $data = Read-JsonFile $BackupPath
     foreach ($entry in @($data.Entries)) {
         if ($null -eq $entry) { continue }
         [void]$script:BackupEntries.Add($entry)
@@ -129,15 +245,152 @@ function Import-Backup {
 }
 
 function Save-Backup {
-    $folder = Split-Path -Parent $BackupPath
-    if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
     $data = [pscustomobject]@{
         Tool     = 'FpsBooster'
         Computer = $env:COMPUTERNAME
         Saved    = (Get-Date).ToString('s')
         Entries  = $script:BackupEntries.ToArray()
     }
-    $data | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $BackupPath -Encoding UTF8
+    Write-FileSafely -Path $BackupPath -Text ($data | ConvertTo-Json -Depth 6)
+}
+
+# --- Registry, through .NET ------------------------------------------------
+# .NET takes a value's name exactly as written. (PowerShell's *-ItemProperty
+# commands treat [ and ] in a name as wildcards.)
+
+# The kinds of value this script can save and put back.
+$script:RegKinds = @('String', 'ExpandString', 'Binary', 'DWord', 'MultiString', 'QWord')
+
+# The only machine-wide (HKLM) keys FrameForge or this script ever change:
+# the on/off switches for startup apps. The app's Undo uses the same list.
+$script:UndoMachineKeys = @(
+    'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
+    'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32',
+    'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
+)
+
+# 'HKCU:\Software\X' -> the hive and 'Software\X'. Only the two parts of the
+# registry this script uses; anything else gives $null.
+function Split-RegPath([string]$Path) {
+    if ($Path -match '^HKCU:\\(.*)$') { return @([Microsoft.Win32.Registry]::CurrentUser, $Matches[1].TrimEnd('\')) }
+    if ($Path -match '^HKLM:\\(.*)$') { return @([Microsoft.Win32.Registry]::LocalMachine, $Matches[1].TrimEnd('\')) }
+    return $null
+}
+
+# Whether Undo may write this key. The backup file sits in a folder any
+# program you run can edit, and -Undo may run as administrator, so a planted
+# machine-wide entry must never be written. Your own (HKCU) keys are fine:
+# any program you run can already change those.
+function Test-UndoMayWrite([string]$Path) {
+    if ($Path -match '^HKCU:\\') { return $true }
+    if ($Path -match '^HKLM:\\(.*)$') {
+        $rest = $Matches[1].TrimEnd('\')
+        foreach ($k in $script:UndoMachineKeys) { if ($rest -ieq $k) { return $true } }
+    }
+    return $false
+}
+
+function Test-RegValuePresent([string]$Path, [string]$Name) {
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { return $false }
+    $key = $parts[0].OpenSubKey($parts[1])
+    if ($null -eq $key) { return $false }
+    $present = $false
+    try { $present = ($key.GetValueNames() -contains $Name) } finally { $key.Close() }
+    return $present
+}
+
+# True only if the value is there, with this kind and exactly this data.
+function Test-RegValueIs([string]$Path, [string]$Name, $Expected, [string]$Kind) {
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { return $false }
+    $key = $parts[0].OpenSubKey($parts[1])
+    if ($null -eq $key) { return $false }
+    $found = $false; $nowKind = ''; $now = $null
+    try {
+        if ($key.GetValueNames() -contains $Name) {
+            $found = $true
+            $nowKind = $key.GetValueKind($Name).ToString()
+            $now = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        }
+    }
+    finally { $key.Close() }
+    if (-not $found -or $nowKind -ne $Kind) { return $false }
+    $a = @($now); $b = @($Expected)
+    if ($a.Count -ne $b.Count) { return $false }
+    for ($i = 0; $i -lt $a.Count; $i++) {
+        if (-not ($a[$i] -ceq $b[$i])) { return $false }
+    }
+    return $true
+}
+
+# Writes one value, then reads it back. Throws unless Windows kept it.
+function Write-RegValueChecked([string]$Path, [string]$Name, $Value, [string]$Kind) {
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { throw "$Path is not a registry path this script uses" }
+    if ($script:RegKinds -cnotcontains $Kind) { throw "$Kind is not a kind of value this script writes" }
+    # CreateSubKey opens the key if it's there (it never wipes it) and only
+    # makes it if it's missing.
+    $key = $parts[0].CreateSubKey($parts[1])
+    if ($null -eq $key) { throw "could not open $Path" }
+    try { $key.SetValue($Name, $Value, [Microsoft.Win32.RegistryValueKind]$Kind) } finally { $key.Close() }
+    if (-not (Test-RegValueIs -Path $Path -Name $Name -Expected $Value -Kind $Kind)) {
+        throw "Windows didn't keep the new value for $Path\$Name"
+    }
+}
+
+# Removes one value, then checks it's really gone. Already gone is fine.
+# Access denied is shown, not hidden.
+function Remove-RegValueChecked([string]$Path, [string]$Name) {
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { throw "$Path is not a registry path this script uses" }
+    $key = $parts[0].OpenSubKey($parts[1], $true)
+    if ($null -ne $key) {
+        try { $key.DeleteValue($Name, $false) } finally { $key.Close() }
+    }
+    if (Test-RegValuePresent -Path $Path -Name $Name) { throw "Windows didn't remove $Path\$Name" }
+}
+
+function Test-WholeNumber($n) { return ($n -is [int] -or $n -is [long]) }
+
+# Turns a value saved in the backup file back into what the registry needs,
+# or throws if it doesn't look right. The app checks the same way, so both
+# refuse a damaged entry instead of guessing.
+function ConvertFrom-BackupValue([string]$Kind, $Value) {
+    if ($null -eq $Value) { throw 'the saved value is missing' }
+    $bad = "a $Kind value in the backup file doesn't look right"
+    switch -CaseSensitive ($Kind) {
+        'DWord' {
+            if (-not (Test-WholeNumber $Value)) { throw $bad }
+            $n = [int64]$Value
+            # Saved signed (-1) by both tools; the unsigned form is read too.
+            if ($n -ge 2147483648 -and $n -le 4294967295) { $n -= 4294967296 }
+            if ($n -lt -2147483648 -or $n -gt 2147483647) { throw $bad }
+            return [int32]$n
+        }
+        'QWord' {
+            if (-not (Test-WholeNumber $Value)) { throw $bad }
+            return [int64]$Value
+        }
+        'String' { if ($Value -isnot [string]) { throw $bad }; return $Value }
+        'ExpandString' { if ($Value -isnot [string]) { throw $bad }; return $Value }
+        'MultiString' {
+            $list = @($Value)
+            foreach ($t in $list) { if ($t -isnot [string]) { throw $bad } }
+            return , ([string[]]$list)
+        }
+        'Binary' {
+            $list = @($Value)
+            $bytes = New-Object byte[] $list.Count
+            for ($i = 0; $i -lt $list.Count; $i++) {
+                $n = $list[$i]
+                if (-not ((Test-WholeNumber $n) -and $n -ge 0 -and $n -le 255)) { throw $bad }
+                $bytes[$i] = [byte]$n
+            }
+            return , $bytes
+        }
+    }
+    throw "unknown kind of value in the backup file: $Kind"
 }
 
 # Remember the current value of a registry setting before we change it.
@@ -148,8 +401,11 @@ function Backup-RegValue([string]$Path, [string]$Name) {
     $entry = [ordered]@{ Id = $id; Type = 'Registry'; Path = $Path; Name = $Name; Existed = $false; Kind = $null; Value = $null }
     $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
     if ($key -and ($key.GetValueNames() -contains $Name)) {
+        $kind = $key.GetValueKind($Name).ToString()     # DWord, String, Binary...
+        # A kind we can't put back would make -Undo fail later. Leave it alone.
+        if ($script:RegKinds -cnotcontains $kind) { throw "$Path\$Name holds a kind of value this script can't back up, so it was left alone." }
         $entry.Existed = $true
-        $entry.Kind = $key.GetValueKind($Name).ToString()     # DWord, String, Binary...
+        $entry.Kind = $kind
         $value = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         if ($value -is [byte[]]) { $value = [int[]]$value }     # JSON-friendly
         $entry.Value = $value
@@ -159,24 +415,66 @@ function Backup-RegValue([string]$Path, [string]$Name) {
     Save-Backup   # write the backup to disk BEFORE the change happens
 }
 
-# Change a registry value, with a backup first.
+# Change a registry value, with a backup first and a read-back after.
 function Set-RegValue([string]$Path, [string]$Name, $Value, [string]$Kind) {
     Backup-RegValue -Path $Path -Name $Name
-    # Only create the key if it is missing. (New-Item -Force on an existing
-    # registry key would wipe it, so we never do that.)
-    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
-    New-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -PropertyType $Kind -Force | Out-Null
+    Write-RegValueChecked -Path $Path -Name $Name -Value $Value -Kind $Kind
+}
+
+# --- Power plan ------------------------------------------------------------
+
+function Get-ActivePowerGuid {
+    $out = powercfg /getactivescheme | Out-String
+    return [regex]::Match($out, $script:GuidRx).Value.ToLower()
+}
+
+# Switches plan, then asks Windows which plan is active. Throws unless it took.
+function Switch-PowerPlanChecked([string]$Guid) {
+    if ($Guid -notmatch "^$($script:GuidRx)$") { throw "'$Guid' is not a power plan id" }
+    powercfg /setactive $Guid | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "powercfg could not switch to $Guid" }
+    if ((Get-ActivePowerGuid) -ne $Guid.ToLower()) { throw "Windows didn't switch the power plan to $Guid" }
 }
 
 # Switch power plan, remembering the old one first.
 function Set-PowerPlan([string]$Guid, [string]$OldGuid, [string]$OldName) {
+    # Without the plan running now, Undo would have nothing to go back to.
+    if ($OldGuid -notmatch "^$($script:GuidRx)$") { throw "Windows didn't say which power plan is active, so the plan wasn't switched." }
     if (-not $script:BackupIds.ContainsKey('powerplan')) {
         [void]$script:BackupEntries.Add([pscustomobject]@{ Id = 'powerplan'; Type = 'PowerPlan'; Guid = $OldGuid; Label = $OldName })
         $script:BackupIds['powerplan'] = $true
         Save-Backup
     }
-    powercfg /setactive $Guid | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "powercfg could not switch to $Guid" }
+    Switch-PowerPlanChecked $Guid
+}
+
+# Windows' own Balanced plan, the same id on every PC.
+$script:BalancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
+
+# The power plans Windows lists, or $null when powercfg can't list them.
+function Get-PowerPlanList {
+    try { $out = @(powercfg /list) } catch { return $null }
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $plans = New-Object System.Collections.ArrayList
+    foreach ($line in $out) {
+        $m = [regex]::Match([string]$line, $script:GuidRx)
+        if ($m.Success) {
+            $nameMatch = [regex]::Match([string]$line, '\(([^)]*)\)')
+            [void]$plans.Add([pscustomobject]@{ Guid = $m.Value.ToLower(); Name = $nameMatch.Groups[1].Value })
+        }
+    }
+    if ($plans.Count -eq 0) { return $null }
+    return , $plans.ToArray()
+}
+
+# While the FrameForge app's Game mode is on, gamemode.json holds the plan to
+# go back to when it turns off. Undo changes that too (the app's own Undo
+# does the same), or turning Game mode off later would switch away from the
+# plan Undo just put back.
+function Update-GameModePlan([string]$Guid, [string]$Name) {
+    if (-not (Test-Path -LiteralPath $script:GameModePath)) { return }
+    $json = [pscustomobject]@{ guid = $Guid.ToLower(); name = $Name } | ConvertTo-Json -Compress
+    Write-FileSafely -Path $script:GameModePath -Text $json
 }
 
 function Invoke-Undo {
@@ -184,7 +482,12 @@ function Invoke-Undo {
         Write-Host "  No backup found at $BackupPath, so there is nothing to undo." -ForegroundColor Yellow
         return
     }
-    Import-Backup
+    try { Import-Backup }
+    catch {
+        Write-Host "  The backup file at $BackupPath can't be read, so nothing was changed." -ForegroundColor Red
+        Write-Host '  Keep that file: it holds your original settings.' -ForegroundColor Red
+        return
+    }
     $isAdmin = Test-IsAdmin
     $notRestored = New-Object System.Collections.ArrayList
 
@@ -192,29 +495,72 @@ function Invoke-Undo {
     foreach ($e in $script:BackupEntries) {
         try {
             if ($e.Type -eq 'PowerPlan') {
-                powercfg /setactive $e.Guid | Out-Null
-                if ($LASTEXITCODE -ne 0) { throw 'powercfg failed' }
-                Write-Host "  [ OK ] Power plan back to $($e.Label)" -ForegroundColor Green
+                $label = [string]$e.Label
+                if ([string]::IsNullOrEmpty($label)) { $label = [string]$e.Guid }
+                if ([string]::IsNullOrEmpty($label)) { $label = 'saved' }
+                # The saved plan may have been deleted since (an OEM or custom
+                # plan, or a reset). Switching to it would then fail on every
+                # Undo, so, like the app, go to Balanced instead, or leave the
+                # plan as it is when Balanced is gone too. If Windows can't
+                # list the plans, try the saved one as before.
+                $plans = Get-PowerPlanList
+                $gone = $false
+                if ($null -ne $plans) {
+                    $gone = $true
+                    foreach ($p in $plans) { if ($p.Guid -eq ([string]$e.Guid).ToLower()) { $gone = $false } }
+                }
+                if (-not $gone) {
+                    Switch-PowerPlanChecked ([string]$e.Guid)
+                    Update-GameModePlan -Guid ([string]$e.Guid) -Name $label
+                    Write-Host "  [ OK ] Power plan back to $label" -ForegroundColor Green
+                }
+                else {
+                    $balanced = $null
+                    foreach ($p in $plans) { if ($p.Guid -eq $script:BalancedGuid) { $balanced = $p } }
+                    if ($null -ne $balanced) {
+                        Switch-PowerPlanChecked $balanced.Guid
+                        Update-GameModePlan -Guid $balanced.Guid -Name $balanced.Name
+                        Write-Host "  [NOTE] Your $label power plan isn't on this PC any more, so it's back to $($balanced.Name) instead." -ForegroundColor Yellow
+                    }
+                    else {
+                        Write-Host "  [NOTE] Your $label power plan isn't on this PC any more, and neither is Balanced, so the power plan was left as it is. Pick one in Windows' power settings." -ForegroundColor Yellow
+                    }
+                }
             }
             elseif ($e.Type -eq 'Registry') {
-                if ($e.Path -like 'HKLM:*' -and -not $isAdmin) {
-                    Write-Host "  [SKIP] $($e.Path)\$($e.Name) needs admin. Run -Undo as administrator." -ForegroundColor Yellow
+                $path = [string]$e.Path
+                $where = "$path\$($e.Name)"
+                if ($null -eq $e.Name -or $null -eq (Split-RegPath $path)) {
+                    throw "the saved registry path isn't one this script uses"
+                }
+                if (-not (Test-UndoMayWrite $path)) {
+                    # Not a key FrameForge or this script changes, so something
+                    # else put it in the file. Skipped, and dropped from the
+                    # backup, the same as the app's Undo.
+                    Write-Host "  [SKIP] $where is not a setting FrameForge changes, so Undo left it alone." -ForegroundColor Yellow
+                    continue
+                }
+                if ($path -like 'HKLM:*' -and -not $isAdmin) {
+                    Write-Host "  [SKIP] $where needs admin. Run -Undo as administrator." -ForegroundColor Yellow
                     [void]$notRestored.Add($e)
                     continue
                 }
+                # Only a clear "it wasn't there" may delete a value. A missing
+                # answer is a damaged entry: it's kept, never guessed at.
+                if ($e.Existed -isnot [bool]) {
+                    throw "the backup doesn't say whether the value was there before"
+                }
                 if ($e.Existed) {
-                    $value = $e.Value
-                    if ($e.Kind -eq 'Binary') { $value = [byte[]]@($e.Value) }
-                    elseif ($e.Kind -eq 'MultiString') { $value = [string[]]@($e.Value) }
-                    if (-not (Test-Path -LiteralPath $e.Path)) { New-Item -Path $e.Path -Force | Out-Null }
-                    New-ItemProperty -LiteralPath $e.Path -Name $e.Name -Value $value -PropertyType $e.Kind -Force | Out-Null
+                    $value = ConvertFrom-BackupValue -Kind ([string]$e.Kind) -Value $e.Value
+                    Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $value -Kind ([string]$e.Kind)
                 }
                 else {
                     # The value did not exist before we started, so remove it.
-                    Remove-ItemProperty -LiteralPath $e.Path -Name $e.Name -ErrorAction SilentlyContinue
+                    Remove-RegValueChecked -Path $path -Name ([string]$e.Name)
                 }
-                Write-Host "  [ OK ] $($e.Path)\$($e.Name)" -ForegroundColor Green
+                Write-Host "  [ OK ] $where" -ForegroundColor Green
             }
+            else { throw 'unknown kind of entry' }
         }
         catch {
             Write-Host "  [FAIL] $($e.Id): $($_.Exception.Message)" -ForegroundColor Red
@@ -314,22 +660,87 @@ function Disable-StartupItem($Item) {
 # ===========================================================================
 
 function Get-SafeTempRoot {
-    # We use %LOCALAPPDATA%\Temp (your normal user temp folder) instead of
-    # %TEMP%, because %TEMP% is sometimes a short "NAME~1" path that is hard
-    # to check safely.
-    if ([string]::IsNullOrEmpty($env:LOCALAPPDATA) -or [string]::IsNullOrEmpty($env:USERPROFILE)) { return $null }
-    $temp = Join-Path $env:LOCALAPPDATA 'Temp'
-    if (-not (Test-Path -LiteralPath $temp)) { return $null }
-    $full = (Get-Item -LiteralPath $temp -Force).FullName.TrimEnd('\')
-    $profileDir = $env:USERPROFILE.TrimEnd('\')
-    # Must be inside your user profile and end in \Temp, otherwise we refuse.
+    # We use your app data folder's Temp (your normal user temp folder)
+    # instead of %TEMP%, because %TEMP% is sometimes a short "NAME~1" path
+    # that is hard to check safely. Both folders are asked of Windows itself,
+    # not read from the LOCALAPPDATA and USERPROFILE settings, which any
+    # program you run can change.
+    $localDir = [Environment]::GetFolderPath('LocalApplicationData')
+    $profileDir = [Environment]::GetFolderPath('UserProfile')
+    if ([string]::IsNullOrEmpty($localDir) -or [string]::IsNullOrEmpty($profileDir)) { return $null }
+    $localDir = $localDir.TrimEnd('\')
+    $temp = Join-Path $localDir 'Temp'
+    if (-not (Test-Path -LiteralPath $temp -PathType Container)) { return $null }
+    $localItem = Get-Item -LiteralPath $localDir -Force
+    $item = Get-Item -LiteralPath $temp -Force
+    # A junction or link here would point the cleanup at another folder.
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
+    if ($localItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
+    $full = $item.FullName.TrimEnd('\')
+    $profileDir = $profileDir.TrimEnd('\')
+    # Must be inside your user profile...
     if (-not $full.StartsWith($profileDir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $null }
-    if (-not $full.EndsWith('\Temp', [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    # ...and be exactly %LOCALAPPDATA%\Temp, not any folder called Temp.
+    if (-not [string]::Equals($full, $localItem.FullName.TrimEnd('\') + '\Temp', [StringComparison]::OrdinalIgnoreCase)) { return $null }
     return $full
 }
 
+# Right before a delete: every folder from the temp folder down to the file
+# must still be a real folder, not a link or junction, and the file itself a
+# plain file. A program can swap a folder for a junction after the walk, and
+# a delete through it would land somewhere else. (GetAttributes looks at a
+# link itself, never where it points.) The app goes further and deletes
+# through the open file; this narrows the gap as far as plain PowerShell can.
+function Test-TempPathStillPlain([string]$Root, [string]$Path) {
+    $rootDir = $Root.TrimEnd('\')
+    if (-not $Path.StartsWith($rootDir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    $parts = $Path.Substring($rootDir.Length + 1).Split('\')
+    foreach ($part in $parts) {
+        if ($part -eq '' -or $part -eq '.' -or $part -eq '..') { return $false }
+    }
+    $dirs = New-Object System.Collections.ArrayList
+    [void]$dirs.Add($rootDir)
+    $at = $rootDir
+    for ($i = 0; $i -lt $parts.Count - 1; $i++) {
+        $at = $at + '\' + $parts[$i]
+        [void]$dirs.Add($at)
+    }
+    $link = [IO.FileAttributes]::ReparsePoint
+    $folder = [IO.FileAttributes]::Directory
+    foreach ($dir in $dirs) {
+        try { $attr = [System.IO.File]::GetAttributes($dir) } catch { return $false }
+        if (($attr -band $link) -or -not ($attr -band $folder)) { return $false }
+    }
+    try { $attr = [System.IO.File]::GetAttributes($Path) } catch { return $false }
+    if (($attr -band $link) -or ($attr -band $folder)) { return $false }
+    return $true
+}
+
+# Deletes one file Get-OldTempFiles found, after Test-TempPathStillPlain and
+# a fresh look at its age. The read-only mark is only cleared after those
+# checks. True if it's gone.
+function Remove-OldTempFile([string]$Root, [string]$Path, [datetime]$Cutoff) {
+    if (-not (Test-TempPathStillPlain -Root $Root -Path $Path)) { return $false }
+    $info = New-Object System.IO.FileInfo($Path)
+    if (-not $info.Exists -or $info.LastWriteTime -ge $Cutoff -or $info.CreationTime -ge $Cutoff) { return $false }
+    $attr = $info.Attributes
+    $readOnly = [bool]($attr -band [IO.FileAttributes]::ReadOnly)
+    if ($readOnly) {
+        [System.IO.File]::SetAttributes($Path, [IO.FileAttributes]([int]$attr -band (-bnot [int][IO.FileAttributes]::ReadOnly)))
+    }
+    try { [System.IO.File]::Delete($Path) }
+    catch {
+        # Still there (often an open app is using it): put the mark back.
+        if ($readOnly) { try { [System.IO.File]::SetAttributes($Path, $attr) } catch { } }
+        return $false
+    }
+    return (-not [System.IO.File]::Exists($Path))
+}
+
 function Get-OldTempFiles([string]$Root) {
-    $cutoff = (Get-Date).AddDays(-1)        # only files older than 1 day (not in use)
+    # Only files made AND last changed more than 1 day ago (not in use). A
+    # file unpacked or copied today can carry an old "changed" time.
+    $cutoff = (Get-Date).AddDays(-1)
     $found = New-Object System.Collections.ArrayList
     $stack = New-Object System.Collections.Stack
     $stack.Push($Root)
@@ -338,7 +749,7 @@ function Get-OldTempFiles([string]$Root) {
         foreach ($entry in Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue) {
             if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }   # skip links
             if ($entry.PSIsContainer) { $stack.Push($entry.FullName) }
-            elseif ($entry.LastWriteTime -lt $cutoff) { [void]$found.Add($entry) }
+            elseif ($entry.LastWriteTime -lt $cutoff -and $entry.CreationTime -lt $cutoff) { [void]$found.Add($entry) }
         }
     }
     return , $found.ToArray()
@@ -375,6 +786,8 @@ function Invoke-Scan {
             }
         }
         $activeGuid = [regex]::Match((powercfg /getactivescheme | Out-String), $guidRx).Value.ToLower()
+        # No plan id means nothing to go back to, so no power fix is offered.
+        if ($activeGuid -notmatch "^$guidRx$") { throw "Windows didn't say which power plan is active" }
         $active = $plans | Where-Object { $_.Guid -eq $activeGuid } | Select-Object -First 1
         $scan.ActivePowerGuid = $activeGuid
         $scan.ActivePowerName = if ($active) { $active.Name } else { $activeGuid }
@@ -725,7 +1138,7 @@ function Show-LowEndTips {
 
 function Get-FixList($Scan) {
     $fixes = New-Object System.Collections.ArrayList
-    if ($Scan.PowerTarget) {
+    if ($Scan.PowerTarget -and ([string]$Scan.ActivePowerGuid -match "^$($script:GuidRx)$")) {
         $why = 'Keeps your CPU at full speed instead of saving power.'
         if ($Scan.IsLaptop) { $why += ' On a laptop this drains the battery faster.' }
         [void]$fixes.Add([pscustomobject]@{ Id = 'power'; Title = "Switch power plan to $($Scan.PowerTarget.Name)"; Why = $why; Admin = $false; Undoable = $true })
@@ -781,8 +1194,12 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
                     continue
                 }
                 if (Read-YesNo '      Disable at startup?') {
-                    Disable-StartupItem $item
-                    Write-Host '      Disabled.' -ForegroundColor Green
+                    # One app Windows refuses doesn't stop the others.
+                    try {
+                        Disable-StartupItem $item
+                        Write-Host '      Disabled.' -ForegroundColor Green
+                    }
+                    catch { Write-Host "      Could not disable: $($_.Exception.Message)" -ForegroundColor Red }
                 }
             }
         }
@@ -803,15 +1220,19 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
         'temp' {
             $root = Get-SafeTempRoot       # check the folder again right before deleting
             if (-not $root) { throw 'Temp folder did not pass the safety check, so nothing was deleted.' }
-            $deleted = 0; $freed = 0
+            $deleted = 0; $freed = 0; $left = 0
+            $cutoff = (Get-Date).AddDays(-1)
             foreach ($f in Get-OldTempFiles $root) {
-                try {
-                    Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop
-                    $deleted++; $freed += $f.Length
-                }
-                catch { }   # in use or locked: leave it alone
+                # Each file is checked again right before it goes.
+                $gone = $false
+                try { $gone = Remove-OldTempFile -Root $root -Path $f.FullName -Cutoff $cutoff } catch { $gone = $false }
+                if ($gone) { $deleted++; $freed += $f.Length }
+                else { $left++ }   # in use, locked, or no longer safe: leave it alone
             }
             Write-Host ("    Deleted {0} files, freed {1} MB." -f $deleted, [math]::Round($freed / 1MB)) -ForegroundColor Green
+            if ($left -gt 0) {
+                Write-Host ("    {0} file(s) couldn't be deleted (often because an open app is using them), so they stayed." -f $left) -ForegroundColor DarkGray
+            }
         }
     }
 }
@@ -823,7 +1244,12 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
 Show-Banner
 
 if ($Undo) {
-    Invoke-Undo
+    if (-not (Enter-FilesLock)) {
+        Write-LockBusy
+        return
+    }
+    try { Invoke-Undo }
+    finally { Exit-FilesLock }
     return
 }
 
@@ -858,33 +1284,43 @@ else {
     Write-Host '  apps installed "for all users" need admin; those get skipped.' -ForegroundColor DarkGray
 }
 Write-Host "  Backup file: $BackupPath" -ForegroundColor DarkGray
+Write-Host '  While the questions below are open, the FrameForge app can''t change settings.' -ForegroundColor DarkGray
 Write-Host ''
 
-# Load any earlier backup so a second run never overwrites your true originals.
-# If the file is damaged we stop, instead of writing over it.
-try { Import-Backup }
-catch {
-    Write-Host "  The backup file at $BackupPath can't be read, so no fixes will run." -ForegroundColor Red
-    Write-Host '  Rename or move that file if you want to start fresh.' -ForegroundColor Red
+# Held from loading the backup until the last fix, so the app can't change
+# the backup file in between.
+if (-not (Enter-FilesLock)) {
+    Write-LockBusy
     return
 }
 $applied = New-Object System.Collections.ArrayList
-$i = 0
-foreach ($fix in $fixes) {
-    $i++
-    Write-Host ("  [{0}/{1}] {2}" -f $i, $fixes.Count, $fix.Title) -ForegroundColor White
-    Write-Host "        $($fix.Why)" -ForegroundColor DarkGray
-    if (-not (Read-YesNo '        Apply this fix?')) { Write-Host '        Skipped.' -ForegroundColor DarkGray; Write-Host ''; continue }
-    try {
-        Invoke-Fix -Fix $fix -Scan $before -IsAdmin $isAdmin
-        [void]$applied.Add($fix.Title)
-        Write-Host '        Done.' -ForegroundColor Green
-    }
+try {
+    # Load any earlier backup so a second run never overwrites your true originals.
+    # If the file is damaged we stop, instead of writing over it.
+    try { Import-Backup }
     catch {
-        Write-Host "        Could not apply: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "  The backup file at $BackupPath can't be read, so no fixes will run." -ForegroundColor Red
+        Write-Host '  Rename or move that file if you want to start fresh.' -ForegroundColor Red
+        return
     }
-    Write-Host ''
+    $i = 0
+    foreach ($fix in $fixes) {
+        $i++
+        Write-Host ("  [{0}/{1}] {2}" -f $i, $fixes.Count, $fix.Title) -ForegroundColor White
+        Write-Host "        $($fix.Why)" -ForegroundColor DarkGray
+        if (-not (Read-YesNo '        Apply this fix?')) { Write-Host '        Skipped.' -ForegroundColor DarkGray; Write-Host ''; continue }
+        try {
+            Invoke-Fix -Fix $fix -Scan $before -IsAdmin $isAdmin
+            [void]$applied.Add($fix.Title)
+            Write-Host '        Done.' -ForegroundColor Green
+        }
+        catch {
+            Write-Host "        Could not apply: $($_.Exception.Message)" -ForegroundColor Red
+        }
+        Write-Host ''
+    }
 }
+finally { Exit-FilesLock }
 
 if ($applied.Count -eq 0) {
     Write-Host '  No changes made.' -ForegroundColor Cyan

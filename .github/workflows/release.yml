@@ -7,11 +7,14 @@ on:
   push:
     tags: ["v*"]
 
+# Read-only by default. Only the publish job below can write, and it runs
+# none of the build tools, so an npm or cargo build script never sees a
+# token that can change the repo.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -19,6 +22,9 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Don't leave the token in .git/config for the build steps to read.
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:
@@ -43,6 +49,11 @@ jobs:
       - name: Build the screens
         run: npm run build
 
+      # The same screen tests as the Windows build, so a tag on a commit
+      # that never ran them can't ship. They run on the built dist/.
+      - name: Screen tests (buttons, game profiles, report)
+        run: npm test
+
       - name: Rules tests
         run: cargo test --locked --manifest-path src-tauri/core/Cargo.toml
 
@@ -59,13 +70,41 @@ jobs:
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           } | Set-Content -Encoding ascii src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
 
+      - name: Keep the installer for the publish job
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-files
+          path: |
+            app/src-tauri/target/release/bundle/nsis/*.exe
+            app/src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    # Only downloads what the build job made and makes the draft release.
+    # No checkout and no build tools run here.
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Get the installer from the build job
+        # This step runs next to the write token too, so it's pinned to one
+        # commit (the v5.0.0 tag, checked against GitHub on 2026-11-25).
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+        with:
+          name: release-files
+          path: release-files
+
       - name: Publish the release
-        # Pinned to one exact version (v2.6.2), because this step can write
-        # to the repo. A moved tag can't swap in different code.
+        # Pinned to one commit (the v2.6.2 tag, checked against GitHub on
+        # 2026-11-25), because this step can write to the repo. A moved tag
+        # can't swap in different code.
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           draft: true
           generate_release_notes: true
           files: |
-            app/src-tauri/target/release/bundle/nsis/*.exe
-            app/src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
+            release-files/*.exe
+            release-files/SHA256SUMS.txt

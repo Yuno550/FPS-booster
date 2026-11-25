@@ -32,10 +32,12 @@ globalThis.__TAURI__ = {
   core: {
     invoke: async (cmd, args = {}) => {
       if (cmd === 'app_mode') return 'windows';
+      if (cmd === 'apply_fixes') win.startupArgs = args.startup;
       win.calls.push(cmd === 'apply_fixes' ? `apply ${args.ids.join(',')}` : cmd);
       await new Promise((r) => setTimeout(r, 5));
       switch (cmd) {
         case 'run_scan':
+          if (win.duringScan) { win.duringScan(); win.duringScan = null; }
           if (win.failScan) throw new Error(win.failScan);
           return report();
         case 'make_restore_point':
@@ -48,8 +50,8 @@ globalThis.__TAURI__ = {
           return { applied: ['Power plan', 'Game Mode'], problems: [], notes: ['Restart or sign out so every change kicks in.'] };
         case 'undo_all':
           if (win.score === 60 && !win.gameMode) return { restored: 0, left: [], nothingToUndo: true };
-          win.score = 60; win.gameMode = false; return { restored: 15, left: [], nothingToUndo: false };
-        case 'game_mode_is_on': return win.gameMode;
+          win.score = 60; win.gameMode = false; return { restored: 15, left: [], nothingToUndo: false, ...(win.undoNotes ? { notes: win.undoNotes } : {}) };
+        case 'game_mode_is_on': win.busyAtGameModeRead = getState().busy; return win.gameMode;
         case 'driver_panel': {
           win.panelArgs = args;
           const latency = win.latency; // what the driver held when asked
@@ -63,9 +65,13 @@ globalThis.__TAURI__ = {
         }
         case 'driver_set':
           win.setArgs = args;
+          if (win.throwSet) throw win.throwSet;
           if (win.failSet) return { applied: [], problems: ["Low Latency Mode: the NVIDIA driver didn't keep this setting."], notes: [] };
           win.latency = args.choice;
           return { applied: ['Low Latency Mode: On'], problems: [], notes: ["Balanced isn't marked as on any more, since you changed one of its settings by hand."] };
+        case 'apply_preset':
+          if (win.failPreset) throw win.failPreset;
+          return { applied: ['Low Latency Mode: On'], problems: [], notes: [], markedOn: true };
         case 'driver_put_back': win.latency = 'off'; return { applied: ['Low Latency Mode: put back'], problems: [], notes: [] };
         case 'set_game_mode': win.gameMode = args.on; win.gameModeArgs.push(args); return { on: args.on, note: args.on ? 'Using High performance while you play.' : 'Back to Balanced.' };
         default: throw new Error(`unexpected ${cmd}`);
@@ -74,12 +80,16 @@ globalThis.__TAURI__ = {
   },
 };
 
-const { connect } = await import(`${dist}/js/backend.js`);
+const { backend, connect } = await import(`${dist}/js/backend.js`);
 const { getState, update } = await import(`${dist}/js/store.js`);
 const { actions } = await import(`${dist}/js/actions.js`);
 const settle = () => new Promise((r) => setTimeout(r, 80));
 const calls = () => win.calls.splice(0);
 
+// A call made before connect() has its answer waits for it, instead of
+// failing with "Not connected" (a click in the first moment after start-up).
+assert.equal(await backend.gameModeIsOn(), false, 'an early call reaches the Windows side');
+assert.deepEqual(calls(), ['game_mode_is_on']);
 assert.equal(await connect(), true);
 // Like main.ts's blankState: nothing read yet.
 update((s) => { s.real = true; s.welcome = false; s.busy = null; s.driver = { phase: 'idle', panel: null, error: '', busyKey: '' }; });
@@ -119,12 +129,24 @@ assert.equal(getState().lastScan.score, 80);
 actions.undoAll('');
 await settle();
 assert.deepEqual(calls(), ['undo_all', 'game_mode_is_on', 'run_scan']);
+assert.equal(win.busyAtGameModeRead, 'undo', 'Undo all stays busy until its check starts');
+assert.equal(getState().busy, null);
 assert.equal(getState().notice.title, 'Everything is back how it was');
 assert.equal(getState().lastScan.score, 60);
 actions.undoAll('');
 await settle();
 assert.deepEqual(calls(), ['undo_all'], 'nothing to undo: no extra check');
 assert.equal(getState().notice.title, 'Nothing to undo');
+
+// 4a. Undo all shows its parts' notes.
+win.score = 80;
+win.undoNotes = ['Your screen stayed at 144 Hz, as you set it.'];
+actions.undoAll('');
+await settle();
+win.undoNotes = null;
+calls();
+assert.equal(getState().notice.title, 'Everything is back how it was');
+assert.ok(getState().notice.lines.includes('Your screen stayed at 144 Hz, as you set it.'), 'the note is shown');
 
 // 4b. Undo all while Game mode is on turns it off on Home too.
 actions.toggleGameMode('');
@@ -182,6 +204,10 @@ Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true }
 actions.copyReport('');
 await settle();
 assert.equal(getState().reportText, copied, 'shown in a box to copy by hand');
+actions.startScan('');
+await settle();
+calls();
+assert.equal(getState().reportText, '', 'a new check clears the old report box');
 
 // 7. A fix Windows didn't keep is shown as not taken, never as done, and the
 // fresh check pointing at it is said out loud.
@@ -217,6 +243,29 @@ await settle();
 assert.equal(getState().notice.title, '1 fix applied');
 assert.ok(getState().notice.lines.includes('Steam: needs admin'), 'the per-app lines still show');
 
+// 8b. Two startup apps with the same name (your Run key and the all-users
+// one): each has its own switch, and Apply sends only the one you picked.
+update((s) => {
+  s.busy = null;
+  const startup = s.fixes.find((f) => f.id === 'startup');
+  startup.selected = true;
+  startup.apps = [
+    { id: 'HKCU:\\Run|Updater', name: 'Updater', command: 'C:\\Users\\a\\updater.exe', needsAdmin: false, usuallySafe: false, selected: false },
+    { id: 'HKLM:\\Run32|Updater', name: 'Updater', command: 'C:\\Program Files (x86)\\updater.exe', needsAdmin: true, usuallySafe: false, selected: false },
+  ];
+  s.fixes.forEach((f) => { if (f.id !== 'startup') f.selected = false; });
+});
+actions.toggleStartupApp('HKLM:\\Run32|Updater');
+{
+  const apps = getState().fixes.find((f) => f.id === 'startup').apps;
+  assert.deepEqual(apps.map((a) => a.selected), [false, true], 'only that one is switched');
+}
+win.applyResult = { applied: ['Startup apps'], problems: [], notes: [] };
+actions.applyFixes('');
+await settle();
+assert.deepEqual(win.startupArgs, ['HKLM:\\Run32|Updater'], 'the id goes to Windows, not the name');
+calls();
+
 // 9. A failed check after a change adds a line, and keeps what the change did.
 win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: ['Restart to finish.'] };
 win.failScan = 'WMI timed out';
@@ -229,6 +278,25 @@ assert.ok(kept.lines.includes('Restart to finish.'), kept.lines.join(' | '));
 assert.ok(kept.lines.some((l) => l.includes("check afterwards didn't finish") && l.includes('WMI timed out')), kept.lines.join(' | '));
 win.applyResult = null;
 win.failScan = null;
+
+// 9b. Another notice (an fps test) replaced Apply's during the check: the
+// score line and a failed check's line don't land in it.
+const fpsNotice = { tone: 'good', title: 'cs2.exe: 140 fps average', lines: ['Worst 1%: 80 fps, from 6000 frames.'] };
+for (const fail of [null, 'WMI timed out']) {
+  win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: [] };
+  win.failScan = fail;
+  win.duringScan = () => update((s) => { s.notice = structuredClone(fpsNotice); });
+  update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'dvr'; }); });
+  actions.applyFixes('');
+  await settle();
+  const n = getState().notice;
+  if (fail) assert.equal(n.title, "The check didn't finish", 'a failed check gets its own notice');
+  else assert.deepEqual(n, fpsNotice, 'the fps notice is left as it was');
+  assert.ok(!n.lines.some((l) => l.includes('score went')), 'no score line in another notice');
+}
+win.applyResult = null;
+win.failScan = null;
+calls();
 
 // 10. Undo waits while a check is running.
 update((s) => { s.busy = null; s.scan = { phase: 'running', found: [] }; });
@@ -299,5 +367,44 @@ actions.startScan('');
 await settle();
 assert.deepEqual(calls(), ['run_scan', 'driver_panel'], 'a check reads the panel again');
 assert.deepEqual(win.panelArgs, { laptop: false, lowEnd: false }, 'with what the new check found');
+
+// 12. A driver change is a hand change: Put back undoes it, not Undo preset.
+update((s) => { s.busy = null; s.presets.hasBackup = false; s.notice = null; });
+win.latency = 'off';
+actions.loadDriver('');
+await settle();
+calls();
+actions.setDriver('nv-latency:on');
+await settle();
+assert.deepEqual(calls(), ['driver_set', 'driver_panel']);
+assert.equal(getState().presets.hasBackup, false, 'Undo preset leaves hand changes alone, so it stays hidden');
+// A driver change that errors may still have changed the setting (the backup
+// save comes after the write): the panel is read again and nothing is claimed.
+win.latency = 'on';
+win.throwSet = "Couldn't save the backup file.";
+actions.setDriver('nv-latency:off');
+await settle();
+win.throwSet = null;
+assert.deepEqual(calls(), ['driver_set', 'driver_panel'], 'the panel is read again after an error');
+assert.equal(getState().notice.title, 'Low Latency Mode may not have changed');
+assert.ok(!/didn't change|wasn't/.test(getState().notice.title), 'no claim that nothing changed');
+
+// 13. A preset that errors: the check runs anyway, so the screen shows the PC.
+update((s) => { s.busy = null; s.notice = null; s.presets.canApply = true; delete s.presets.applied; s.presets.hasBackup = false; });
+win.failPreset = "Couldn't save the backup file.";
+actions.applyPreset('maxfps');
+await settle();
+win.failPreset = null;
+assert.deepEqual(calls().filter((c) => c !== 'driver_panel'), ['apply_preset', 'run_scan'], 'a check after the error too');
+assert.match(getState().notice.title, /may be partly applied, check below/);
+assert.ok(getState().notice.lines.includes("Couldn't save the backup file."));
+// A preset that works shows Undo straight away, even if the check after it fails.
+win.failScan = 'WMI timed out';
+update((s) => { s.busy = null; s.notice = null; s.presets.hasBackup = false; });
+actions.applyPreset('maxfps');
+await settle();
+win.failScan = null;
+calls();
+assert.equal(getState().presets.hasBackup, true, 'Undo preset shows after Apply');
 
 console.log('button simulation passes (scan, fixes, restore point, Undo, Game mode, report, driver panel)');

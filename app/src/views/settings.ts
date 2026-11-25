@@ -33,7 +33,7 @@ function undoRow(s: AppState): SafeHtml {
           : t('settings.undo.preview')}</p>
       </div>
       <button class="btn btn-small" data-action="undoAll" data-key="undo" aria-describedby="undo-note"
-        ${!s.real || s.busy !== null ? html`aria-disabled="true"` : ''}>${busy ? t('settings.undo.busy') : t('settings.undo.button')}</button>
+        ${!s.real || s.busy !== null || s.scan.phase === 'running' ? html`aria-disabled="true"` : ''}>${busy ? t('settings.undo.busy') : t('settings.undo.button')}</button>
     </li>`;
 }
 
