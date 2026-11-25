@@ -61,6 +61,14 @@ if ($PSVersionTable.PSVersion.Major -lt 5) {
     Write-Host 'Please use Windows PowerShell 5.1 or newer.' -ForegroundColor Red
     return
 }
+# The 32-bit PowerShell on 64-bit Windows sees a different, 32-bit copy of
+# the machine-wide registry, so it would read and change the wrong startup
+# app settings.
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+    Write-Host 'This is the 32-bit PowerShell, which this script can''t use on 64-bit Windows.' -ForegroundColor Red
+    Write-Host 'Open the normal Windows PowerShell (in the Start menu, "Windows PowerShell", not the one marked x86) and run it again.' -ForegroundColor Red
+    return
+}
 if ([string]::IsNullOrEmpty($BackupPath)) {
     $BackupPath = Join-Path $env:LOCALAPPDATA 'FpsBooster\backup.json'
 }
