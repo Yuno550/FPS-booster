@@ -236,8 +236,8 @@ fn fix_startup(backup: &mut Backup, names: &[String], admin: bool, report: &mut 
 fn fix_temp() -> FixResult {
     let root = safe_temp_root().ok_or("the temp folder didn't pass the safety check, so nothing was deleted")?;
     let (count, bytes) = temp::clean(&root, temp::default_cutoff());
-    // Count again: files an open app is using can't be deleted, and that
-    // should be said, not hidden.
+    // Count again: files that couldn't be deleted should be said, not
+    // hidden. We can't tell why each one stayed, so don't claim a reason.
     let left = temp::old_files(&root, temp::default_cutoff()).len();
     let mut note = format!(
         "Deleted {} old temp files and freed {} MB.",
@@ -246,9 +246,10 @@ fn fix_temp() -> FixResult {
     );
     if left > 0 {
         note.push_str(&format!(
-            " {} {} in use by an open app, so {} stayed.",
+            " {} {} couldn't be deleted (often because an open app is using {}), so {} stayed.",
             parse::thousands(left as u64),
-            if left == 1 { "was" } else { "were" },
+            if left == 1 { "file" } else { "files" },
+            if left == 1 { "it" } else { "them" },
             if left == 1 { "it" } else { "they" }
         ));
     }
