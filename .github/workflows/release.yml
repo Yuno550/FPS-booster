@@ -85,14 +85,18 @@ jobs:
       contents: write
     steps:
       - name: Get the installer from the build job
+        # This step runs next to the write token too, so it should be pinned
+        # to a full commit SHA like the release step below. Not done yet: the
+        # SHA for v5 has to be looked up on GitHub and checked first.
         uses: actions/download-artifact@v5
         with:
           name: release-files
           path: release-files
 
       - name: Publish the release
-        # Pinned to one exact version (v2.6.2), because this step can write
-        # to the repo. A moved tag can't swap in different code.
+        # Pinned to one commit (meant to be v2.6.2), because this step can
+        # write to the repo. A moved tag can't swap in different code.
+        # Check once on GitHub that this SHA really is the v2.6.2 tag.
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           draft: true
