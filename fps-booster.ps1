@@ -64,6 +64,9 @@ if ($PSVersionTable.PSVersion.Major -lt 5) {
 if ([string]::IsNullOrEmpty($BackupPath)) {
     $BackupPath = Join-Path $env:LOCALAPPDATA 'FpsBooster\backup.json'
 }
+# A full path, so the .NET file calls below (which don't know PowerShell's
+# current folder) use the same file as everything else.
+$BackupPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupPath)
 
 # ===========================================================================
 # 1. SMALL HELPERS
@@ -118,9 +121,36 @@ function New-Check([string]$Area, [string]$Status, [string]$Detail, [int]$Penalt
 $script:BackupEntries = New-Object System.Collections.ArrayList
 $script:BackupIds = @{}
 
+# The app reads and writes these files as UTF-8 without the invisible "BOM"
+# mark. Windows PowerShell 5.1 reads a file without that mark as the old
+# ANSI code page unless told it's UTF-8, which garbles any name with an
+# accent or a non-English letter, and saving it again spreads the damage.
+$script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Read-JsonFile([string]$Path) {
+    $text = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    if ([string]::IsNullOrWhiteSpace($text)) { throw "$Path is empty" }
+    return ($text | ConvertFrom-Json)
+}
+
+# Writes the whole file next to the real one, makes sure it's on the disk,
+# then swaps it in. A crash halfway can't leave a half-written backup.
+function Write-FileSafely([string]$Path, [string]$Text) {
+    [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $Path))
+    $tmp = "$Path.script.tmp"
+    $bytes = $script:Utf8NoBom.GetBytes($Text)
+    $stream = [System.IO.File]::Open($tmp, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    try {
+        $stream.Write($bytes, 0, $bytes.Length)
+        $stream.Flush($true)
+    }
+    finally { $stream.Dispose() }
+    Move-Item -LiteralPath $tmp -Destination $Path -Force
+}
+
 function Import-Backup {
     if (-not (Test-Path -LiteralPath $BackupPath)) { return }
-    $data = Get-Content -LiteralPath $BackupPath -Raw | ConvertFrom-Json
+    $data = Read-JsonFile $BackupPath
     foreach ($entry in @($data.Entries)) {
         if ($null -eq $entry) { continue }
         [void]$script:BackupEntries.Add($entry)
@@ -129,15 +159,13 @@ function Import-Backup {
 }
 
 function Save-Backup {
-    $folder = Split-Path -Parent $BackupPath
-    if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
     $data = [pscustomobject]@{
         Tool     = 'FpsBooster'
         Computer = $env:COMPUTERNAME
         Saved    = (Get-Date).ToString('s')
         Entries  = $script:BackupEntries.ToArray()
     }
-    $data | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $BackupPath -Encoding UTF8
+    Write-FileSafely -Path $BackupPath -Text ($data | ConvertTo-Json -Depth 6)
 }
 
 # Remember the current value of a registry setting before we change it.
