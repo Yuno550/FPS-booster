@@ -31,14 +31,22 @@ Settings has **Preview another PC** in the browser preview, to see each one with
 
 ## Look
 
-Based on three references:
+Dark glass, written from scratch for FrameForge:
 
-- **Apple System Settings and Apple's design guide:** big page titles, grouped lists with the label on the left and the control on the right, one main button per screen, plain words.
-- **Linear and Raycast:** near-black neutral background, thin hairline borders, gray secondary text, no glow or gradients.
+- **The stage:** your near-black `#02070A`, with a soft blue light from the top, a faint pink one from the bottom corner and a little film grain so the dark doesn't band.
+- **Panels:** frosted glass, a see-through fill with a thin rim that's brighter on top.
+- **Screen tabs:** the active one is a raised glass pill under a small beam of light.
+- **Main button:** lit blue glass with a light that runs round its edge every 5 seconds, in white, orange and pink.
+- **Live numbers:** the score ring, meters, chart lines and status dots glow softly in their color.
+- **Layout:** still the Apple System Settings pattern, big page titles, grouped lists with the label on the left and the control on the right, one main button per screen, plain words.
+
+The ideas came from looking at free dark glass dashboard designs. No code, prompts or files from anywhere else are in the app.
+
+It stays light next to games: no blur on panels (the stage behind them is still, so a see-through fill looks the same), and only the button light and page fades move.
 
 Your colors only appear where they mean something: blue (`#3FB8F2`, a lighter shade of Electric Blue `#0297DE` so it's readable on dark) for the main button, switches and good news; Cantaloupe Orange `#FC734D` for "could be better"; Hot Pink for "slowing games". The score ring turns blue, orange or pink depending on the score.
 
-Spacing uses a 4px grid and text uses six sizes (12, 13, 15, 20, 30, 48), all set as variables at the top of `public/styles.css`. Motion is small and quick: the score counts up, screens fade in, buttons and switches react to presses. All of it turns off with **Reduce motion** or the Windows animation setting.
+Spacing uses a 4px grid and text uses six sizes (12, 13, 15, 20, 30, 48), all set as variables at the top of `public/styles.css`. Motion is small and quick: the score counts up, screens fade in, buttons and switches react to presses, and the main button's light runs round. All of it turns off with **Reduce motion** or the Windows animation setting.
 
 ## Run it
 
