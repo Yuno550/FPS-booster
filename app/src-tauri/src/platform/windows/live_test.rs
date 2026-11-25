@@ -691,7 +691,7 @@ fn live_usb_ports_read_this_pc() {
     assert!(nodes.iter().all(|n| !n.id.is_empty()));
     let with_parent = nodes.iter().filter(|n| n.parent.is_some()).count();
     assert!(with_parent * 2 > nodes.len(), "most devices have a parent");
-    let report = super::usb_ports();
+    let report = super::usb_ports().expect("the USB ports read");
     println!("USB: {} devices, {} controllers", report.devices.len(), report.controllers.len());
     for c in &report.controllers {
         println!("  {}: {} ({}), {} devices", c.label, c.name, c.maker, c.devices.len());

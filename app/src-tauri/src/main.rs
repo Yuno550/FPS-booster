@@ -115,7 +115,7 @@ async fn live_stats() -> Result<LiveStats, String> {
 /// The USB port finder. On a background thread: it asks every hub in turn.
 #[tauri::command]
 async fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
-    in_background(|| Ok(platform::usb_ports())).await
+    in_background(platform::usb_ports).await
 }
 
 /// Game profiles: which of these game programs are running now.
