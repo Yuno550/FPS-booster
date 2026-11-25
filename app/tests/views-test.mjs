@@ -96,6 +96,17 @@ s.real = false;
   u.usb.report = sampleUsb(true);
   o = renderPorts(u).value;
   assert.ok(o.includes('Moved. It was &quot;Move it&quot;, now &quot;Right port&quot;') && o.includes('All in good ports'), 'refresh says what changed');
+  // Between two hubs with the same name, same port number: still a move.
+  u.usb.before = sampleUsb(false);
+  u.usb.report = sampleUsb(false);
+  u.usb.report.devices[1].place = u.usb.report.devices[1].place.replace('5&HUB', '5&OTHERHUB');
+  assert.ok(renderPorts(u).value.includes('Moved to another port. Same result as before.'), 'a move between same-named hubs shows');
+  u.usb.report = sampleUsb(false);
+  assert.ok(!renderPorts(u).value.includes('port-change'), 'no move, no message');
+  // Two of the same model with new ids: can't tell which is which, so say nothing.
+  u.usb.report = sampleUsb(true);
+  u.usb.report.devices.push({ ...u.usb.report.devices[1], id: 'USB\\VID_1532&PID_0084\\7&9&0&6', place: 'x#6' });
+  assert.ok(!renderPorts(u).value.includes('port-change'), 'two of one model: no guess');
   u.usb.report = { devices: [], controllers: [] };
   o = renderPorts(u).value;
   assert.ok(o.includes('No USB mouse or keyboard found'));

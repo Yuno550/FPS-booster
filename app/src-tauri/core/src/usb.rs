@@ -162,6 +162,13 @@ pub struct Controller {
 pub struct Device {
     /// The USB node's id, so the screen can tell devices apart between refreshes.
     pub id: String,
+    /// Maker and model ids (USB\\VID_xxxx&PID_xxxx), the same in every port.
+    /// Most mice have no serial number, so Windows gives them a new `id` in a
+    /// new port; this is how the screen still knows it's the same one.
+    pub model: String,
+    /// Where it is, exactly: every hub and controller above it and the port
+    /// number, by their ids. Two hubs can share a name, so names won't do.
+    pub place: String,
     pub name: String,
     pub mouse: bool,
     pub keyboard: bool,
@@ -304,6 +311,11 @@ impl<'a> Tree<'a> {
 
 /// What a busy device is, in plain words, if it's busy.
 fn busy_kind(dev: &Node, below: &[&Node]) -> Option<&'static str> {
+    // A Bluetooth radio lists a "network" under it (Personal Area Network)
+    // that's idle on nearly every PC, so the radio never counts as busy.
+    if dev.class.eq_ignore_ascii_case("Bluetooth") || lower(&dev.service) == "bthusb" {
+        return None;
+    }
     let all: Vec<&Node> = std::iter::once(dev).chain(below.iter().copied()).collect();
     let has = |class: &str| all.iter().any(|n| n.class.eq_ignore_ascii_case(class));
     let named = |words: &[&str]| {
@@ -402,24 +414,29 @@ pub fn report(nodes: &[Node]) -> UsbReport {
     for input in input_nodes {
         let is_mouse = input.class.eq_ignore_ascii_case("Mouse");
         let chain = tree.up(input);
-        let on_usb = chain.iter().any(|n| is_usb_node(n));
+        let ids: Vec<String> = chain.iter().map(|n| lower(&n.id)).collect();
+        // Bluetooth first: the radio is often a USB device itself (most
+        // desktop and laptop radios are), so a Bluetooth mouse has USB above it.
+        let bluetooth = ids.iter().any(|id| {
+            id.starts_with("bthenum") || id.starts_with("bthledevice") || id.starts_with("bthle\\") || id.starts_with("bthhfenum")
+        }) || chain.iter().skip(1).any(|n| lower(&n.service).starts_with("bth"));
+        let on_usb = !bluetooth && chain.iter().any(|n| is_usb_node(n));
         if !on_usb {
             // Bluetooth or PS/2 still count; virtual ones (remote desktop,
             // virtual machines) don't.
-            let ids: Vec<String> = chain.iter().map(|n| lower(&n.id)).collect();
-            let bluetooth = ids
-                .iter()
-                .any(|id| id.starts_with("bthenum") || id.starts_with("bthledevice") || id.starts_with("bthhfenum"))
-                || chain.iter().any(|n| lower(&n.service).starts_with("bth"));
             let ps2 = ids.iter().any(|id| id.starts_with("acpi\\pnp03") || id.starts_with("acpi\\pnp0f"))
                 || matches!(lower(&input.service).as_str(), "i8042prt");
             if !(bluetooth || ps2) {
                 continue;
             }
+            // One Bluetooth device: the highest Bluetooth node that's still its
+            // own (BTHENUM\... or BTHLE\Dev_...), not the radio's shared
+            // BTH\MS_BTHLE root, which every device on the radio sits under.
             let top = chain
                 .iter()
-                .rev()
-                .find(|n| lower(&n.id).starts_with("bth"))
+                .take_while(|n| !lower(&n.id).starts_with("bth\\") && !lower(&n.id).starts_with("usb\\"))
+                .filter(|n| lower(&n.id).starts_with("bth"))
+                .last()
                 .copied()
                 .unwrap_or(input);
             let key = if bluetooth { top.id.clone() } else { input.id.clone() };
@@ -430,6 +447,8 @@ pub fn report(nodes: &[Node]) -> UsbReport {
             }
             let name = if bluetooth { display_name(top) } else { display_name(input) };
             devices.push(Device {
+                model: key.clone(),
+                place: key.clone(),
                 id: key,
                 name: if name.is_empty() { "Bluetooth device".into() } else { name },
                 mouse: is_mouse,
@@ -482,8 +501,14 @@ pub fn report(nodes: &[Node]) -> UsbReport {
             .collect();
         let wireless = sounds_wireless(&names);
 
+        let place = {
+            let above: Vec<&str> = up.iter().skip(1).map(|n| n.id.as_str()).collect();
+            format!("{}#{}", above.join("|"), dev.port.map_or(String::new(), |p| p.to_string()))
+        };
         devices.push(Device {
             id: dev.id.clone(),
+            model: model_of(&dev.id),
+            place,
             name: if name.is_empty() { "USB device".into() } else { name },
             mouse: is_mouse,
             keyboard: !is_mouse,
@@ -584,6 +609,16 @@ fn judge(d: &mut Device, maker: &Maker, busy: &[String], has_main: bool, has_qui
     d.verdict = verdict;
     d.reasons = reasons;
     d.tip = tip;
+}
+
+/// USB\\VID_046D&PID_C08B\\5&1A2B&0&3 -> usb\\vid_046d&pid_c08b: the part that
+/// stays the same when the device moves to another port.
+fn model_of(id: &str) -> String {
+    let id = lower(id);
+    match id.rfind('\\') {
+        Some(at) if at > 0 => id[..at].to_string(),
+        _ => id,
+    }
 }
 
 fn join_words(items: &[String]) -> String {
@@ -868,6 +903,126 @@ mod tests {
         let ps2 = r.devices.iter().find(|d| d.name == "Standard PS/2 Keyboard").unwrap();
         assert_eq!(ps2.verdict, Verdict::NotUsb);
         assert!(!r.devices.iter().any(|d| d.name.contains("Terminal")));
+    }
+
+    /// A Bluetooth radio is a USB device itself on most PCs. Mice and
+    /// keyboards on it are still Bluetooth: no port, one card each.
+    #[test]
+    fn bluetooth_on_a_usb_radio_stays_bluetooth() {
+        let mut nodes = sample();
+        let mut radio = node(
+            r"USB\VID_8087&PID_0029\5&RADIO",
+            Some(r"USB\ROOT_HUB30\4&1"),
+            "BTHUSB",
+            "Bluetooth",
+            "Intel Wireless Bluetooth",
+        );
+        radio.port = Some(14);
+        nodes.push(radio);
+        nodes.push(node(
+            r"BTH\MS_BTHLE\6&LE",
+            Some(r"USB\VID_8087&PID_0029\5&RADIO"),
+            "BthLEEnum",
+            "Bluetooth",
+            "Microsoft Bluetooth LE Enumerator",
+        ));
+        nodes.push(node(
+            r"BTH\MS_BTHPAN\6&PAN",
+            Some(r"USB\VID_8087&PID_0029\5&RADIO"),
+            "BthPan",
+            "Net",
+            "Bluetooth Device (Personal Area Network)",
+        ));
+        for (dev, name, class, hid) in [
+            ("AAAA", "MX Keys", "Keyboard", "kbdhid"),
+            ("BBBB", "MX Anywhere 3", "Mouse", "mouhid"),
+        ] {
+            let top = format!(r"BTHLE\DEV_{dev}\7&{dev}");
+            nodes.push(node(&top, Some(r"BTH\MS_BTHLE\6&LE"), "BthLEEnum", "Bluetooth", name));
+            let hog = format!(r"BTHLEDEVICE\{{00001812}}_DEV_{dev}\8&{dev}");
+            nodes.push(node(
+                &hog,
+                Some(&top),
+                "HidBthLE",
+                "HIDClass",
+                "Bluetooth Low Energy GATT compliant HID device",
+            ));
+            nodes.push(node(
+                &format!(r"HID\{{00001812}}_DEV_{dev}\9&{dev}"),
+                Some(&hog),
+                hid,
+                class,
+                "HID device",
+            ));
+        }
+        let r = report(&nodes);
+        let keys = r
+            .devices
+            .iter()
+            .find(|d| d.name == "MX Keys")
+            .expect("the keyboard has its own card");
+        let mouse = r
+            .devices
+            .iter()
+            .find(|d| d.name == "MX Anywhere 3")
+            .expect("the mouse has its own card");
+        for d in [keys, mouse] {
+            assert_eq!(d.verdict, Verdict::NotUsb);
+            assert!(d.wireless);
+        }
+        assert!(keys.keyboard && !keys.mouse && mouse.mouse && !mouse.keyboard);
+        assert!(
+            !r.devices.iter().any(|d| d.name.contains("Intel Wireless")),
+            "the radio isn't a mouse or keyboard"
+        );
+        let intel = r
+            .controllers
+            .iter()
+            .find(|c| c.devices.iter().any(|d| d.contains("Intel Wireless")))
+            .unwrap();
+        assert!(
+            !intel.busy.iter().any(|b| b.contains("Intel Wireless")),
+            "an idle Bluetooth radio isn't busy"
+        );
+    }
+
+    /// Most mice have no serial number, so Windows names them by port. The
+    /// model stays the same across ports, and the place changes even when two
+    /// hubs share a name.
+    #[test]
+    fn model_and_place_follow_a_move() {
+        let r = report(&sample());
+        let mouse = r.devices.iter().find(|d| d.mouse).unwrap();
+        assert_eq!(mouse.model, r"usb\vid_046d&pid_c08b");
+        let hub = |id: &str| {
+            let mut h = node(id, Some(r"USB\ROOT_HUB30\4&1"), "USBHUB3", "USB", "Generic USB Hub");
+            h.port = Some(1);
+            h
+        };
+        let on = |hub_id: &str, mouse_id: &str| {
+            let mut nodes = sample();
+            nodes.retain(|n| !n.id.starts_with(r"USB\VID_046D"));
+            nodes.push(hub(r"USB\VID_05E3&PID_0610\HUB_A"));
+            nodes.push(hub(r"USB\VID_05E3&PID_0610\HUB_B"));
+            let mut m = node(mouse_id, Some(hub_id), "HidUsb", "HIDClass", "USB Input Device");
+            m.bus_name = "G502".into();
+            m.port = Some(2);
+            nodes.push(m);
+            nodes.push(node(
+                r"HID\VID_046D&PID_C08B\M",
+                Some(mouse_id),
+                "mouhid",
+                "Mouse",
+                "HID-compliant mouse",
+            ));
+            report(&nodes).devices.into_iter().find(|d| d.name == "G502").unwrap()
+        };
+        let a = on(r"USB\VID_05E3&PID_0610\HUB_A", r"USB\VID_046D&PID_C08B\6&A&0&2");
+        let b = on(r"USB\VID_05E3&PID_0610\HUB_B", r"USB\VID_046D&PID_C08B\6&B&0&2");
+        assert_eq!(a.hubs, b.hubs, "same hub names");
+        assert_eq!(a.port, b.port);
+        assert_ne!(a.place, b.place, "but a different place");
+        assert_eq!(a.model, b.model);
     }
 
     #[test]

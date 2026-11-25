@@ -33,11 +33,24 @@ function whereText(d: UsbDevice, controllers: UsbController[]): string {
   return bits.join(' · ');
 }
 
+/** The same device in the report before, if it was there. Most mice and
+ *  keyboards have no serial number, so Windows gives them a new id in a new
+ *  port: then the model ids decide, as long as only one of that model is plugged in. */
+function sameDevice(d: UsbDevice, before: UsbReport, now: UsbReport | null): UsbDevice | undefined {
+  const byId = before.devices.find((x) => x.id === d.id);
+  if (byId) return byId;
+  const was = before.devices.filter((x) => x.model === d.model);
+  const is = now?.devices.filter((x) => x.model === d.model) ?? [d];
+  return was.length === 1 && is.length === 1 ? was[0] : undefined;
+}
+
 /** What changed since the last Refresh, if this device was there before. */
-function changeText(d: UsbDevice, before: UsbReport | null): string {
-  const old = before?.devices.find((x) => x.id === d.id);
+function changeText(d: UsbDevice, before: UsbReport | null, now: UsbReport | null = null): string {
+  if (!before) return '';
+  const old = sameDevice(d, before, now);
   if (!old) return '';
-  const moved = old.port !== d.port || old.controller !== d.controller || old.hubs.join() !== d.hubs.join();
+  // Hubs can share a name, so the place (by ids) decides, not the names.
+  const moved = old.place !== d.place;
   if (!moved) return '';
   if (old.verdict !== d.verdict) return `Moved. It was "${badges[old.verdict].text}", now "${badges[d.verdict].text}".`;
   return 'Moved to another port. Same result as before.';
@@ -45,7 +58,7 @@ function changeText(d: UsbDevice, before: UsbReport | null): string {
 
 function deviceCard(d: UsbDevice, r: UsbReport, before: UsbReport | null): SafeHtml {
   const b = badges[d.verdict];
-  const change = changeText(d, before);
+  const change = changeText(d, before, r);
   const facts: string[] = [];
   if (d.pollHz !== null) facts.push(`${d.pollHz} Hz`);
   if (d.speed !== null) facts.push(speedText[d.speed]);

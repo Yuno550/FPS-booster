@@ -24,6 +24,8 @@ const controllers = (): UsbReport['controllers'] => [
 
 const mouse: UsbReport['devices'][number] = {
   id: 'USB\\VID_046D&PID_C08B\\0001',
+  model: 'usb\\vid_046d&pid_c08b',
+  place: 'USB\\ROOT_HUB30\\4&1|PCI\\VEN_8086&DEV_7AE0\\3&A0#3',
   name: 'G502 HERO Gaming Mouse',
   mouse: true,
   keyboard: true,
@@ -47,7 +49,10 @@ const mouse: UsbReport['devices'][number] = {
 export function sampleUsb(moved = false): UsbReport {
   const keyboard: UsbReport['devices'][number] = moved
     ? {
-      id: 'USB\\VID_1532&PID_0084\\0002',
+      // No serial number, so Windows gives it a new id in a new port.
+      id: 'USB\\VID_1532&PID_0084\\5&2B7C&0&5',
+      model: 'usb\\vid_1532&pid_0084',
+      place: 'USB\\ROOT_HUB30\\4&1|PCI\\VEN_8086&DEV_7AE0\\3&A0#5',
       name: 'Razer Huntsman',
       mouse: false,
       keyboard: true,
@@ -67,7 +72,9 @@ export function sampleUsb(moved = false): UsbReport {
       tip: null,
     }
     : {
-      id: 'USB\\VID_1532&PID_0084\\0002',
+      id: 'USB\\VID_1532&PID_0084\\6&1A9E&0&1',
+      model: 'usb\\vid_1532&pid_0084',
+      place: 'USB\\VID_05E3&PID_0610\\5&HUB|USB\\ROOT_HUB30\\4&1|PCI\\VEN_8086&DEV_7AE0\\3&A0#1',
       name: 'Razer Huntsman',
       mouse: false,
       keyboard: true,

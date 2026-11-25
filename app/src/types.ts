@@ -266,6 +266,10 @@ export interface UsbController {
 
 export interface UsbDevice {
   id: string;
+  /** Maker and model ids, the same in every port. */
+  model: string;
+  /** Exactly where it is (hub and controller ids and the port), to spot a move. */
+  place: string;
   name: string;
   mouse: boolean;
   keyboard: boolean;
