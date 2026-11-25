@@ -199,8 +199,8 @@ export const actions: Record<string, (arg: string) => void> = {
           s.driver.busyKey = '';
           s.notice = { tone: ok ? 'good' : 'bad', title: ok ? `${row.label}: ${pick.label}` : `${row.label} didn't change`, lines: [...r.problems, ...r.notes] };
           if (ok && row.presetManaged && s.presets) delete s.presets.applied;
-          // The old value is saved now, so Undo preset shows straight away.
-          if (r.applied.length > 0 && s.presets) s.presets.hasBackup = true;
+          // A hand change is undone with its own Put back, not Undo preset,
+          // so it doesn't show the Undo preset button.
         });
         if (r.applied.length > 0 && row.presetManaged) gpuChangedByHand();
         actions.loadDriver('');

@@ -368,7 +368,7 @@ await settle();
 assert.deepEqual(calls(), ['run_scan', 'driver_panel'], 'a check reads the panel again');
 assert.deepEqual(win.panelArgs, { laptop: false, lowEnd: false }, 'with what the new check found');
 
-// 12. A driver change shows Undo preset straight away, before any check.
+// 12. A driver change is a hand change: Put back undoes it, not Undo preset.
 update((s) => { s.busy = null; s.presets.hasBackup = false; s.notice = null; });
 win.latency = 'off';
 actions.loadDriver('');
@@ -377,7 +377,7 @@ calls();
 actions.setDriver('nv-latency:on');
 await settle();
 assert.deepEqual(calls(), ['driver_set', 'driver_panel']);
-assert.equal(getState().presets.hasBackup, true, 'the old value is saved, so Undo shows');
+assert.equal(getState().presets.hasBackup, false, 'Undo preset leaves hand changes alone, so it stays hidden');
 // A driver change that errors may still have changed the setting (the backup
 // save comes after the write): the panel is read again and nothing is claimed.
 win.latency = 'on';
