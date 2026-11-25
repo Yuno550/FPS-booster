@@ -99,7 +99,7 @@ function head(s: AppState): SafeHtml {
     const current = sampleChecks[Math.min(found.length, total - 1)];
     const pct = Math.round((found.length / total) * 100);
     return html`
-      <header class="page-head" aria-live="polite">
+      <header class="page-head">
         <div class="head-text">
           <h1>Checking your PC</h1>
           <p class="lead">${s.real

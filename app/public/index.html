@@ -14,6 +14,9 @@
   </head>
   <body>
     <div id="app" class="app"></div>
+    <!-- The one place screen readers hear news from (a notice, a check
+         starting). It stays put while #app redraws, so it's announced. -->
+    <div id="announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     <noscript>FrameForge needs JavaScript turned on.</noscript>
     <!-- type="module" lets the files import each other with import/export. -->
     <script type="module" src="js/main.js"></script>

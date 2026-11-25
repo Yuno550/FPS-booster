@@ -65,7 +65,7 @@ function fpsTest(s: AppState): SafeHtml {
         <button class="btn btn-primary" data-action="runFpsTest" data-key="fps-run" ${running ? html`aria-disabled="true"` : ''}>
           ${running ? 'Recording…' : 'Run test'}</button>
       </div>
-      ${running ? html`<p class="group-note" aria-live="polite">Recording ${s.drafts.fpsSeconds} seconds. Keep the game in front.</p>` : ''}
+      ${running ? html`<p class="group-note">Recording ${s.drafts.fpsSeconds} seconds. Keep the game in front.</p>` : ''}
       <p class="group-note">Using ${pm.found}. It needs FrameForge to run as administrator, or your account in the Performance Log Users group.</p>
     </section>
     ${fpsRuns(s.fpsRuns)}`;
@@ -130,7 +130,7 @@ export function renderResults(s: AppState): SafeHtml {
       <div class="panel">
         ${running
           ? html`
-            <div class="bench-running" aria-live="polite">
+            <div class="bench-running">
               <p>Recording ${game.game}. The sample takes 5 seconds, a real test about a minute.</p>
               <div class="progress"><span data-w="${s.bench.progress}"></span></div>
             </div>`
