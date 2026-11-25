@@ -19,6 +19,7 @@ globalThis.__TAURI__ = {
       if (cmd === 'app_mode') return 'windows';
       if (cmd === 'running_games') {
         if (win.failList) throw new Error('process list failed');
+        if (win.onList) { win.onList(); win.onList = null; }
         return args.exes.filter((e) => win.running.includes(e));
       }
       win.calls.push(cmd === 'apply_preset' ? `apply ${args.id}` : cmd === 'set_game_mode' ? `gameMode ${args.on}` : cmd === 'use_graphics_card' ? `gpu ${args.exe}` : cmd);
@@ -30,6 +31,10 @@ globalThis.__TAURI__ = {
       }
       if (cmd === 'apply_preset') {
         if (win.failApply) throw new Error('driver said no');
+        if (win.partial) {
+          win.preset = null;
+          return { applied: ['Low Latency Mode: On'], problems: ["Shader Cache Size: the NVIDIA driver didn't keep this setting."], notes: ["Some settings didn't take, so Max FPS isn't marked as on. Apply it again to retry, or use Undo to put everything back."] };
+        }
         win.preset = args.id;
         return { applied: ['GPU settings'], problems: [], notes: [] };
       }
@@ -44,6 +49,7 @@ const dist = process.argv[2];
 const { connect } = await import(`${dist}/js/backend.js`);
 const { getState, update } = await import(`${dist}/js/store.js`);
 const { watchGames } = await import(`${dist}/js/profiles.js`);
+const { actions } = await import(`${dist}/js/actions.js`);
 
 assert.equal(await connect(), true);
 update((s) => {
@@ -202,4 +208,51 @@ win.running = [];
 await tick();
 calls();
 
-console.log('game profile simulation passes (13 scenarios)');
+// 14. Some driver settings didn't take: Rust doesn't mark the preset as on,
+// so neither does FrameForge, and closing doesn't undo what it can't see.
+update((s) => { s.settings.profiles = [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: false }]; s.presets.applied = 'balanced'; s.notice = null; });
+win.partial = true;
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps']);
+assert.equal(getState().presets.applied, undefined, 'a part-applied preset is not shown as on');
+assert.equal(getState().notice.tone, 'bad');
+assert.ok(getState().notice.lines.some((l) => l.includes('Undo on the Presets screen')));
+win.running = [];
+await tick();
+assert.deepEqual(calls(), [], 'nothing marked, so nothing undone on close');
+win.partial = false;
+
+// 15. Game mode switched by hand mid-game: the profile leaves it alone.
+update((s) => { s.settings.profiles = [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: true }]; delete s.presets.applied; s.gameMode = false; });
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps', 'gameMode true']);
+actions.toggleGameMode(''); // off by hand
+await new Promise((r) => setTimeout(r, 20));
+actions.toggleGameMode(''); // and back on
+await new Promise((r) => setTimeout(r, 20));
+assert.equal(getState().gameMode, true);
+assert.equal(JSON.parse(localStorage.getItem('frameforge.activeProfile')).turnedOnGameMode, false, 'forgotten and saved');
+calls();
+win.running = [];
+await tick();
+assert.deepEqual(calls(), ['undo_preset'], 'your Game mode stays on');
+assert.equal(getState().gameMode, true);
+actions.toggleGameMode('');
+await new Promise((r) => setTimeout(r, 20));
+calls();
+
+// 16. A check starts while Windows lists the games: this tick does nothing.
+win.running = ['cs2.exe'];
+win.onList = () => update((s) => { s.scan.phase = 'running'; });
+await tick();
+assert.deepEqual(calls(), [], 'waits for the check');
+update((s) => { s.scan.phase = 'done'; });
+await tick();
+assert.deepEqual(calls(), ['apply maxfps', 'gameMode true'], 'goes ahead on the next tick');
+win.running = [];
+await tick();
+calls();
+
+console.log('game profile simulation passes (16 scenarios)');

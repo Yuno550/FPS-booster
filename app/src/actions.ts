@@ -10,7 +10,7 @@ import { backend, connect, errorText } from './backend.js';
 import { initialState, sampleChecks, scoreFrom } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
-import { gameModeOptions, normalizeExe } from './profiles.js';
+import { gameModeOptions, gameModeSwitchedByHand, normalizeExe } from './profiles.js';
 import { languages } from './i18n/index.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Route, Settings } from './types.js';
@@ -424,6 +424,8 @@ export const actions: Record<string, (arg: string) => void> = {
       return;
     }
     update((s) => { s.busy = 'gameMode'; });
+    // Your own choice now: a running game's profile won't turn it off later.
+    gameModeSwitchedByHand();
     backend
       .gameMode(turnOn, gameModeOptions())
       .then((r) => update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; }))
