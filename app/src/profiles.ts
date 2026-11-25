@@ -21,12 +21,9 @@ export interface ActiveProfile {
 
 export type Step = { kind: 'start'; profile: GameProfile } | { kind: 'stop' } | null;
 
-/** Same cleanup as the Rust side: "C:\Games\CS2.EXE" becomes "cs2.exe". */
-export function normalizeExe(input: string): string | null {
-  const name = (input.trim().replace(/^"+|"+$/g, '').split(/[\\/]/).pop() ?? '').trim().toLowerCase();
-  if (!name.endsWith('.exe') || name.length <= 4 || name.length > 100) return null;
-  return /^[\p{L}\p{N} ._\-+()[\]]+$/u.test(name) ? name : null;
-}
+import { normalizeExe } from './exe.js';
+
+export { normalizeExe };
 
 /** What Game mode should do, from Settings. */
 export function gameModeOptions(game?: string): GameModeOptions {
