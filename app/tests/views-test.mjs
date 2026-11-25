@@ -7,6 +7,7 @@ const { renderPresets } = await import(`${dist}/js/views/presets.js`);
 const { renderSettings } = await import(`${dist}/js/views/settings.js`);
 const { renderHome } = await import(`${dist}/js/views/home.js`);
 const { renderPorts } = await import(`${dist}/js/views/ports.js`);
+const { renderFixes } = await import(`${dist}/js/views/fixes.js`);
 const { sampleUsb } = await import(`${dist}/js/sampleUsb.js`);
 
 const s = initialState();
@@ -146,6 +147,21 @@ s.real = false;
   const intel = sampleDriverPanel('intel', 60);
   assert.equal(intel.rows.length, 0);
   assert.ok(intel.problem.includes('NVIDIA and AMD'));
+}
+
+// Startup apps with the same name: each its own switch, with its command.
+{
+  const f = initialState();
+  const startup = f.fixes.find((x) => x.id === 'startup');
+  startup.selected = true;
+  startup.apps = [
+    { id: 'HKCU|Updater', name: 'Updater', command: 'C:\\Users\\a\\updater.exe', needsAdmin: false, usuallySafe: false, selected: false },
+    { id: 'HKLM32|Updater', name: 'Updater', command: '<b>C:\\x86\\updater.exe</b>', needsAdmin: true, usuallySafe: false, selected: false },
+  ];
+  const o = renderFixes(f).value;
+  assert.ok(o.includes('data-arg="HKCU|Updater"') && o.includes('data-arg="HKLM32|Updater"'), 'one switch per place');
+  assert.ok(o.includes('data-key="app-HKCU|Updater"') && o.includes('data-key="app-HKLM32|Updater"'), 'focus keys differ too');
+  assert.ok(o.includes('C:\\Users\\a\\updater.exe') && o.includes('&lt;b&gt;C:'), 'commands show, escaped');
 }
 
 // USB ports: badges, what changed after Refresh, empty PC, escaping.

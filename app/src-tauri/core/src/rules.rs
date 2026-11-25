@@ -54,6 +54,20 @@ fn is_fast_plan(power: &PowerReading) -> bool {
 }
 
 /// Startup apps that are on and not protected (security, audio, drivers).
+/// One startup app's id: the key that holds its on/off switch, then its name.
+/// The same name can start from more than one place (your Run key, the
+/// all-users one, the 32-bit one, a Startup folder), and each place has its
+/// own switch key, so together they name exactly one app. The key never holds
+/// a "|", so the name is everything after the first one.
+pub fn startup_id(approved_key: &str, name: &str) -> String {
+    format!("{approved_key}|{name}")
+}
+
+/// The name part of a startup app's id, for messages.
+pub fn startup_id_name(id: &str) -> &str {
+    id.split_once('|').map_or(id, |(_, name)| name)
+}
+
 pub fn startup_offer(items: &[StartupItem]) -> Vec<&StartupItem> {
     items
         .iter()
@@ -452,6 +466,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     let usually_safe = parse::is_usually_safe_startup(&i.name, &i.command);
                     let needs_admin = i.machine;
                     StartupChoice {
+                        id: startup_id(&i.approved_key, &i.name),
                         name: i.name.clone(),
                         command: i.command.clone(),
                         needs_admin,
@@ -1391,6 +1406,38 @@ mod tests {
         assert!(apps[2].needs_admin);
         assert_eq!(fix.risk, Risk::Moderate);
         assert!(!fix.selected);
+    }
+
+    #[test]
+    fn same_name_startup_apps_get_their_own_ids() {
+        let mut r = gaming_pc();
+        let at = |key: &str, command: &str, machine: bool| StartupItem {
+            name: "Updater".into(),
+            command: command.into(),
+            machine,
+            approved_key: key.into(),
+            approved_bytes: None,
+        };
+        r.startup = Ok(vec![
+            at("HKCU:\\Approved\\Run", "C:\\Users\\a\\updater.exe", false),
+            at("HKLM:\\Approved\\Run", "C:\\Program Files\\Updater\\updater.exe", true),
+            at("HKLM:\\Approved\\Run32", "C:\\Program Files (x86)\\Updater\\updater.exe", true),
+        ]);
+        let rep = build_report(&r);
+        let apps = rep.fixes.iter().find(|f| f.id == "startup").unwrap().apps.as_ref().unwrap();
+        let ids: Vec<&str> = apps.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "HKCU:\\Approved\\Run|Updater",
+                "HKLM:\\Approved\\Run|Updater",
+                "HKLM:\\Approved\\Run32|Updater"
+            ]
+        );
+        assert!(apps[2].command.contains("(x86)"), "the command tells them apart");
+        assert_eq!(startup_id_name(ids[1]), "Updater");
+        assert_eq!(startup_id_name(&startup_id("HKCU:\\x", "a|b")), "a|b", "a | in the name is kept");
+        assert_eq!(startup_id_name("Updater"), "Updater");
     }
 
     #[test]

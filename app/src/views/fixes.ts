@@ -25,8 +25,12 @@ function appList(s: AppState, f: Fix): SafeHtml {
         const note = locked ? 'Installed for all users. Open FrameForge as admin to change it.' : a.usuallySafe ? 'Usually safe to turn off' : 'Only turn off if you know what it is';
         return html`
           <li>
-            <div class="row-text"><p class="row-title">${a.name}</p><p class="row-sub">${note}</p></div>
-            ${toggle({ on: a.selected && !locked, label: `Turn off ${a.name} at startup`, action: 'toggleStartupApp', arg: a.name, key: `app-${a.name}`, disabled: locked })}
+            <div class="row-text">
+              <p class="row-title">${a.name}</p>
+              <p class="row-sub">${note}</p>
+              ${a.command ? html`<p class="row-meta mono">${a.command}</p>` : ''}
+            </div>
+            ${toggle({ on: a.selected && !locked, label: `Turn off ${a.name} at startup${a.needsAdmin ? ' (all users)' : ''}`, action: 'toggleStartupApp', arg: a.id, key: `app-${a.id}`, disabled: locked })}
           </li>`;
       })}
     </ul>`;

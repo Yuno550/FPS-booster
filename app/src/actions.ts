@@ -452,9 +452,10 @@ export const actions: Record<string, (arg: string) => void> = {
   },
 
   /** One app under "Choose startup apps to disable". */
-  toggleStartupApp(name) {
+  toggleStartupApp(id) {
     update((s) => {
-      const app = s.fixes.find((f) => f.id === 'startup')?.apps?.find((a) => a.name === name);
+      // By id, not name: the same name can start from two places.
+      const app = s.fixes.find((f) => f.id === 'startup')?.apps?.find((a) => a.id === id);
       // Apps installed for all users can't be changed without admin, so they stay off.
       if (app && !(s.real && app.needsAdmin && !s.isAdmin)) app.selected = !app.selected;
     });
@@ -464,7 +465,7 @@ export const actions: Record<string, (arg: string) => void> = {
   applyFixes() {
     const s0 = getState();
     if (!s0.real || s0.busy || s0.scan.phase === 'running') return;
-    const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.name) ?? [];
+    const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.id) ?? [];
     // "Startup apps" with every app unticked has nothing to do, so leave it out.
     const picked = s0.fixes.filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0));
     if (picked.length === 0) return;

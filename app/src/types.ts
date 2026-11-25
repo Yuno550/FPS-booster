@@ -22,6 +22,9 @@ export interface Check {
 
 /** One startup app the person can switch off (only on the startup fix). */
 export interface StartupApp {
+  /** Where it starts from plus its name, from the Rust side. Two places can
+   *  each hold an app with the same name, so this is what picks one. */
+  id: string;
   name: string;
   /** The program it runs, shown small so people can tell apps apart. */
   command: string;

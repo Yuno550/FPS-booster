@@ -458,6 +458,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .sublist li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-2) 0; }
 .sublist li + li { border-top: 1px solid var(--line); }
 .sublist .row-sub { font-size: var(--t-xs); }
+.sublist .row-text { min-width: 0; }
 
 /* ---------- GPU presets ---------- */
 

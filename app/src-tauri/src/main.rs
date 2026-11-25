@@ -44,7 +44,8 @@ async fn run_scan() -> Result<ScanReport, String> {
 }
 
 /// Applies the fixes the person switched on. `ids` are fix ids like "power";
-/// `startup` holds the names of the startup apps they picked.
+/// `startup` holds the ids of the startup apps they picked (where each
+/// starts from plus its name, see `rules::startup_id`).
 #[tauri::command]
 async fn apply_fixes(ids: Vec<String>, startup: Vec<String>) -> Result<ApplyReport, String> {
     in_background(move || platform::apply(&ids, &startup)).await

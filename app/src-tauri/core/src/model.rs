@@ -69,6 +69,9 @@ pub enum Risk {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct StartupChoice {
+    /// Where it starts from plus its name (see `rules::startup_id`), because
+    /// two places can each hold an app with the same name.
+    pub id: String,
     pub name: String,
     /// The program it runs. Shown small, so people can tell apps apart.
     pub command: String,
