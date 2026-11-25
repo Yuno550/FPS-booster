@@ -158,7 +158,17 @@ function Write-FileSafely([string]$Path, [string]$Text) {
         $stream.Flush($true)
     }
     finally { $stream.Dispose() }
-    Move-Item -LiteralPath $tmp -Destination $Path -Force
+    if ([System.IO.File]::Exists($Path)) {
+        # One step: the old file is swapped for the new one, never deleted
+        # first. (Move-Item -Force deletes the old file, then moves the new
+        # one in, so a crash or a failed move in between left no file.)
+        # NullString passes a real null: PowerShell turns $null into an empty
+        # name for .NET, and an empty name isn't "no backup copy".
+        [System.IO.File]::Replace($tmp, $Path, [System.Management.Automation.Language.NullString]::Value)
+    }
+    else {
+        [System.IO.File]::Move($tmp, $Path)
+    }
 }
 
 function Import-Backup {
