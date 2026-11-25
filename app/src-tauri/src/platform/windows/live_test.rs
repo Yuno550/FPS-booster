@@ -142,7 +142,7 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
         .iter()
         .map(|s| s.to_string())
         .collect();
-    let report = super::apply(&ids, &[TEST_APP.to_string()]).expect("apply runs");
+    let report = super::apply(&ids, &[frameforge_core::rules::startup_id(APPROVED_RUN, TEST_APP)]).expect("apply runs");
     println!("applied: {:?}\nproblems: {:?}\nnotes: {:?}", report.applied, report.problems, report.notes);
 
     for want in ["Power plan", "Game Mode", "Game Bar capture", "Visual effects", "Transparency", "Background apps", "Startup apps", "Temp files"] {

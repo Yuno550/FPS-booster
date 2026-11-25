@@ -10,7 +10,7 @@ import { backend, connect, errorText } from './backend.js';
 import { initialState, sampleChecks, scoreFrom } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
-import { gameModeOptions, normalizeExe } from './profiles.js';
+import { gameModeOptions, gameModeSwitchedByHand, normalizeExe } from './profiles.js';
 import { languages } from './i18n/index.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Route, Settings } from './types.js';
@@ -72,6 +72,8 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
       if (!report.presets.presets.some((p) => p.id === s.openPreset)) s.openPreset = '';
       s.lastScan = { date, score: report.score };
       s.history.push({ date, score: report.score, fixesApplied, note });
+      // A report box from before this check would show old results.
+      s.reportText = '';
     });
     saveHistory();
     return report.score;
@@ -112,6 +114,7 @@ function sampleScan(): void {
         const date = new Date().toISOString();
         s.lastScan = { date, score };
         s.history.push({ date, score, fixesApplied: 0, note: 'Scan from this session' });
+        s.reportText = '';
       }
     });
   }, 300);
@@ -391,6 +394,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.pc = base.pc;
       }
       s.lastScan = { date: new Date().toISOString(), score: scoreFrom(s.scan.found) };
+      s.reportText = '';
     });
   },
 
@@ -420,6 +424,8 @@ export const actions: Record<string, (arg: string) => void> = {
       return;
     }
     update((s) => { s.busy = 'gameMode'; });
+    // Your own choice now: a running game's profile won't turn it off later.
+    gameModeSwitchedByHand();
     backend
       .gameMode(turnOn, gameModeOptions())
       .then((r) => update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; }))
@@ -446,9 +452,10 @@ export const actions: Record<string, (arg: string) => void> = {
   },
 
   /** One app under "Choose startup apps to disable". */
-  toggleStartupApp(name) {
+  toggleStartupApp(id) {
     update((s) => {
-      const app = s.fixes.find((f) => f.id === 'startup')?.apps?.find((a) => a.name === name);
+      // By id, not name: the same name can start from two places.
+      const app = s.fixes.find((f) => f.id === 'startup')?.apps?.find((a) => a.id === id);
       // Apps installed for all users can't be changed without admin, so they stay off.
       if (app && !(s.real && app.needsAdmin && !s.isAdmin)) app.selected = !app.selected;
     });
@@ -458,7 +465,7 @@ export const actions: Record<string, (arg: string) => void> = {
   applyFixes() {
     const s0 = getState();
     if (!s0.real || s0.busy || s0.scan.phase === 'running') return;
-    const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.name) ?? [];
+    const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.id) ?? [];
     // "Startup apps" with every app unticked has nothing to do, so leave it out.
     const picked = s0.fixes.filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0));
     if (picked.length === 0) return;
@@ -515,7 +522,9 @@ export const actions: Record<string, (arg: string) => void> = {
       .undo()
       .then(async (r) => {
         update((s) => {
-          s.busy = null;
+          // Stays busy until the check afterwards has started, so no other
+          // change or check can slip in between.
+          if (r.nothingToUndo) s.busy = null;
           if (r.nothingToUndo) {
             s.notice = { tone: 'good', title: 'Nothing to undo', lines: ["FrameForge hasn't changed any settings yet."] };
           } else if (r.left.length === 0) {
@@ -532,11 +541,14 @@ export const actions: Record<string, (arg: string) => void> = {
           // Undo can turn Game mode's parts off too: show what the PC says now.
           const on = await backend.gameModeIsOn().catch(() => getState().gameMode);
           update((s) => {
+            s.busy = null;
             if (s.gameMode !== on) {
               s.gameMode = on;
               s.gameModeNote = '';
             }
           });
+          // Started straight away, with nothing awaited in between, so the
+          // check is running before anything else can start.
           // The check afterwards reads the driver panel again (Undo all puts it back too).
           await realScan('Undo', 0, true);
         }

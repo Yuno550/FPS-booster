@@ -3,7 +3,7 @@
 // which of the listed games are running.
 import { backend, errorText } from './backend.js';
 import { getState, update } from './store.js';
-import type { GameModeOptions, GameProfile } from './types.js';
+import type { ApplyReport, GameModeOptions, GameProfile } from './types.js';
 
 const ACTIVE_KEY = 'frameforge.activeProfile';
 const EVERY_MS = 5000;
@@ -21,12 +21,9 @@ export interface ActiveProfile {
 
 export type Step = { kind: 'start'; profile: GameProfile } | { kind: 'stop' } | null;
 
-/** Same cleanup as the Rust side: "C:\Games\CS2.EXE" becomes "cs2.exe". */
-export function normalizeExe(input: string): string | null {
-  const name = (input.trim().replace(/^"+|"+$/g, '').split(/[\\/]/).pop() ?? '').trim().toLowerCase();
-  if (!name.endsWith('.exe') || name.length <= 4 || name.length > 100) return null;
-  return /^[\p{L}\p{N} ._\-+()[\]]+$/u.test(name) ? name : null;
-}
+import { normalizeExe } from './exe.js';
+
+export { normalizeExe };
 
 /** What Game mode should do, from Settings. */
 export function gameModeOptions(game?: string): GameModeOptions {
@@ -64,6 +61,24 @@ function saveActive(a: ActiveProfile | null): void {
 
 let checking = false;
 
+/**
+ * Whether the Rust side marked the preset as on after Apply. It marks it only
+ * when every driver setting took (see presets.rs). When some didn't, it says
+ * so in a note and leaves no preset marked, so FrameForge mustn't show one.
+ */
+export function presetMarkedOn(r: ApplyReport): boolean {
+  return r.applied.length > 0 && !r.notes.some((n) => n.includes("isn't marked as on"));
+}
+
+/** Game mode was switched by hand while a game runs: the profile mustn't
+ *  turn it off when the game closes, so it forgets that it turned it on. */
+export function gameModeSwitchedByHand(): void {
+  const active = loadActive();
+  if (!active?.turnedOnGameMode) return;
+  active.turnedOnGameMode = false;
+  saveActive(active);
+}
+
 async function start(profile: GameProfile): Promise<void> {
   const s0 = getState();
   const card = s0.presets?.presets.find((p) => p.id === profile.preset);
@@ -77,13 +92,17 @@ async function start(profile: GameProfile): Promise<void> {
   try {
     if (card && s0.presets?.canApply && s0.presets.applied !== profile.preset) {
       const r = await backend.applyPreset(profile.preset);
-      if (r.applied.length > 0) {
+      const marked = presetMarkedOn(r);
+      if (marked) {
         active.presetSet = profile.preset;
         saveActive(active);
-        update((s) => { if (s.presets) s.presets.applied = profile.preset; });
       }
+      // Shown the way the Rust side now has it. A preset that didn't fully
+      // take isn't marked as on there, and the one before it isn't either.
+      update((s) => { if (s.presets) s.presets.applied = marked ? profile.preset : undefined; });
       ok = r.problems.length === 0;
       lines.push(ok ? `${card.name} is on.` : `${card.name} is ${r.applied.length > 0 ? 'partly on' : 'not on'}: ${r.problems.join(' ')}`);
+      if (r.applied.length > 0 && !marked) lines.push('Use Undo on the Presets screen to put those graphics settings back.');
     }
     if (profile.graphicsCard && getState().twoGpus) {
       // Its own try, so a game Windows won't say the path of still gets
@@ -139,8 +158,9 @@ async function putBack(active: ActiveProfile, lines: string[]): Promise<void> {
   if (active.presetSet !== null && now === active.presetSet) {
     if (active.presetBefore) {
       const r = await backend.applyPreset(active.presetBefore);
-      if (r.applied.length > 0) update((s) => { if (s.presets) s.presets.applied = active.presetBefore ?? undefined; });
-      lines.push('Your earlier preset is back on.');
+      const marked = presetMarkedOn(r);
+      update((s) => { if (s.presets) s.presets.applied = marked ? active.presetBefore ?? undefined : undefined; });
+      lines.push(marked ? 'Your earlier preset is back on.' : `Your earlier preset didn't fully go back on. ${r.problems.join(' ')}`.trim());
     } else {
       const r = await backend.undoPreset();
       update((s) => { if (s.presets) delete s.presets.applied; });
@@ -165,8 +185,14 @@ async function tick(): Promise<void> {
   let step: Step = null;
   try {
     const exes = [...new Set([...s.settings.profiles.map((p) => p.exe), ...(active ? [active.exe] : [])])];
-    step = decide(active, await backend.runningGames(exes), s.settings.profiles);
-    if (!step || getState().busy) return;
+    const running = await backend.runningGames(exes);
+    // Things may have moved on while Windows listed the games: a check or a
+    // change started, or Game mode was switched by hand. Then wait for the
+    // next tick, so this one doesn't act on an old picture.
+    const now = getState();
+    if (now.busy || now.scan.phase === 'running' || JSON.stringify(loadActive()) !== JSON.stringify(active)) return;
+    step = decide(active, running, now.settings.profiles);
+    if (!step) return;
     // Lock the other buttons only while something changes.
     update((s2) => { s2.busy = 'profile'; });
     if (step.kind === 'start') await start(step.profile);

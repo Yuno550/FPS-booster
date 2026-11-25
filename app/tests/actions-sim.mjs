@@ -32,6 +32,7 @@ globalThis.__TAURI__ = {
   core: {
     invoke: async (cmd, args = {}) => {
       if (cmd === 'app_mode') return 'windows';
+      if (cmd === 'apply_fixes') win.startupArgs = args.startup;
       win.calls.push(cmd === 'apply_fixes' ? `apply ${args.ids.join(',')}` : cmd);
       await new Promise((r) => setTimeout(r, 5));
       switch (cmd) {
@@ -49,7 +50,7 @@ globalThis.__TAURI__ = {
         case 'undo_all':
           if (win.score === 60 && !win.gameMode) return { restored: 0, left: [], nothingToUndo: true };
           win.score = 60; win.gameMode = false; return { restored: 15, left: [], nothingToUndo: false };
-        case 'game_mode_is_on': return win.gameMode;
+        case 'game_mode_is_on': win.busyAtGameModeRead = getState().busy; return win.gameMode;
         case 'driver_panel': {
           win.panelArgs = args;
           const latency = win.latency; // what the driver held when asked
@@ -119,6 +120,8 @@ assert.equal(getState().lastScan.score, 80);
 actions.undoAll('');
 await settle();
 assert.deepEqual(calls(), ['undo_all', 'game_mode_is_on', 'run_scan']);
+assert.equal(win.busyAtGameModeRead, 'undo', 'Undo all stays busy until its check starts');
+assert.equal(getState().busy, null);
 assert.equal(getState().notice.title, 'Everything is back how it was');
 assert.equal(getState().lastScan.score, 60);
 actions.undoAll('');
@@ -182,6 +185,10 @@ Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true }
 actions.copyReport('');
 await settle();
 assert.equal(getState().reportText, copied, 'shown in a box to copy by hand');
+actions.startScan('');
+await settle();
+calls();
+assert.equal(getState().reportText, '', 'a new check clears the old report box');
 
 // 7. A fix Windows didn't keep is shown as not taken, never as done, and the
 // fresh check pointing at it is said out loud.
@@ -216,6 +223,29 @@ actions.applyFixes('');
 await settle();
 assert.equal(getState().notice.title, '1 fix applied');
 assert.ok(getState().notice.lines.includes('Steam: needs admin'), 'the per-app lines still show');
+
+// 8b. Two startup apps with the same name (your Run key and the all-users
+// one): each has its own switch, and Apply sends only the one you picked.
+update((s) => {
+  s.busy = null;
+  const startup = s.fixes.find((f) => f.id === 'startup');
+  startup.selected = true;
+  startup.apps = [
+    { id: 'HKCU:\\Run|Updater', name: 'Updater', command: 'C:\\Users\\a\\updater.exe', needsAdmin: false, usuallySafe: false, selected: false },
+    { id: 'HKLM:\\Run32|Updater', name: 'Updater', command: 'C:\\Program Files (x86)\\updater.exe', needsAdmin: true, usuallySafe: false, selected: false },
+  ];
+  s.fixes.forEach((f) => { if (f.id !== 'startup') f.selected = false; });
+});
+actions.toggleStartupApp('HKLM:\\Run32|Updater');
+{
+  const apps = getState().fixes.find((f) => f.id === 'startup').apps;
+  assert.deepEqual(apps.map((a) => a.selected), [false, true], 'only that one is switched');
+}
+win.applyResult = { applied: ['Startup apps'], problems: [], notes: [] };
+actions.applyFixes('');
+await settle();
+assert.deepEqual(win.startupArgs, ['HKLM:\\Run32|Updater'], 'the id goes to Windows, not the name');
+calls();
 
 // 9. A failed check after a change adds a line, and keeps what the change did.
 win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: ['Restart to finish.'] };

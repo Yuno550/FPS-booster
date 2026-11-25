@@ -7,13 +7,16 @@
     <!-- Same rule as the Tauri config: only load files that ship with the app.
          This blocks injected scripts and styles from anywhere else. -->
     <meta http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost" />
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; object-src 'none'" />
     <title>FrameForge</title>
     <link rel="icon" href="assets/logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <div id="app" class="app"></div>
+    <!-- The one place screen readers hear news from (a notice, a check
+         starting). It stays put while #app redraws, so it's announced. -->
+    <div id="announce" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
     <noscript>FrameForge needs JavaScript turned on.</noscript>
     <!-- type="module" lets the files import each other with import/export. -->
     <script type="module" src="js/main.js"></script>

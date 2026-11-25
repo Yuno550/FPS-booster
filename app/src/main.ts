@@ -41,7 +41,7 @@ const screens: Record<Route, Screen> = {
 function notice(n: Notice | null): SafeHtml {
   if (!n) return html``;
   return html`
-    <div class="notice notice-${n.tone}" role="status">
+    <div class="notice notice-${n.tone}">
       <div class="notice-text">
         <p class="notice-title">${n.title}</p>
         ${n.lines.length > 0 ? html`<ul>${n.lines.map((l) => html`<li>${l}</li>`)}</ul>` : ''}
@@ -186,6 +186,37 @@ function animateScore(root: HTMLElement): void {
 }
 
 const app = document.getElementById('app') as HTMLElement;
+
+/**
+ * One live region, outside #app. A live region that's redrawn with the page
+ * is a new element every time, and screen readers only announce changes to
+ * one that was already there. So news goes here as plain text instead.
+ */
+function liveRegion(): HTMLElement {
+  let el = document.getElementById('announce');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'announce';
+    el.className = 'sr-only';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.setAttribute('aria-atomic', 'true');
+    document.body.appendChild(el);
+  }
+  return el;
+}
+const announcer = liveRegion();
+let lastAnnounced = '';
+
+/** What screen readers should hear right now, or '' for nothing. */
+function liveMessage(s: AppState): string {
+  if (s.notice) return [s.notice.title, ...s.notice.lines].map((p) => (/[.!?:]$/.test(p) ? p : `${p}.`)).join(' ');
+  if (s.scan.phase === 'running') return 'Checking your PC. Nothing on your PC changes.';
+  if (s.fpsTest === 'running') return `Recording ${s.drafts.fpsSeconds} seconds. Keep the game in front.`;
+  if (s.bench.phase === 'running') return 'Recording the sample fps test.';
+  return '';
+}
+
 let lastRoute: Route | null = null;
 let lastPhase = '';
 let lastWelcome = true;
@@ -203,6 +234,12 @@ function render(): void {
   applyWidths(app);
   document.documentElement.classList.toggle('reduce-motion', s.settings.reduceMotion);
   document.title = `${t(screens[s.route].label)} · ${APP_NAME}`;
+  // Only when the news changes, so a redraw doesn't repeat it.
+  const message = liveMessage(s);
+  if (message !== lastAnnounced) {
+    announcer.textContent = message;
+    lastAnnounced = message;
+  }
 
   if (focusedKey) {
     app.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)?.focus();
@@ -312,7 +349,11 @@ function push(series: number[], value: number): void {
 
 // Live numbers once a second. Real CPU and memory in the app, samples in the
 // preview. The status bar and the Home numbers update, without redrawing the page.
+// Skipped while the window is hidden or minimised, and while the last reading
+// is still on its way, so slow readings never pile up.
+let liveInFlight = false;
 window.setInterval(() => {
+  if (document.hidden || liveInFlight) return;
   const s = getState();
   if (!s.real) {
     nextLive(s.live, s.gameMode);
@@ -320,6 +361,7 @@ window.setInterval(() => {
     if (s.route === 'home') tickHome(app, s);
     return;
   }
+  liveInFlight = true;
   backend
     .live()
     .then((r) => {
@@ -352,5 +394,6 @@ window.setInterval(() => {
       tickStatus(app, s);
       if (s.route === 'home') tickHome(app, s);
     })
-    .catch(() => { /* skip this second */ });
+    .catch(() => { /* skip this second */ })
+    .finally(() => { liveInFlight = false; });
 }, 1000);

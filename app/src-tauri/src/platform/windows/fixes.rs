@@ -24,9 +24,10 @@ use super::{apply_now, calm, files, power, presets, processes, registry as reg};
 /// The order fixes run in. Anything not on this list is refused.
 const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx", "transparency", "bgapps", "startup", "temp"];
 
-/// Runs the chosen fixes. `startup_names` are the startup apps the person
-/// switched on under "Choose startup apps to disable".
-pub fn apply(ids: &[String], startup_names: &[String]) -> Result<ApplyReport, String> {
+/// Runs the chosen fixes. `startup_ids` are the ids (see `rules::startup_id`)
+/// of the startup apps the person switched on under "Choose startup apps to
+/// disable".
+pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, String> {
     // A damaged backup file stops everything, like the script.
     let mut backup = files::load_backup()?;
     let admin = is_admin();
@@ -52,7 +53,7 @@ pub fn apply(ids: &[String], startup_names: &[String]) -> Result<ApplyReport, St
             "vfx" => fix_visual_effects(&mut backup),
             "transparency" => fix_transparency(&mut backup),
             "bgapps" => fix_background_apps(&mut backup),
-            "startup" => fix_startup(&mut backup, startup_names, admin, &mut report),
+            "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
             _ => unreachable!("ORDER only holds known ids"),
         };
@@ -185,10 +186,12 @@ fn fix_background_apps(backup: &mut Backup) -> FixResult {
 }
 
 /// Turns off only the startup apps the person picked, the same way Task
-/// Manager does. Protected apps (security, audio, drivers) are refused even
-/// if their name is sent.
-fn fix_startup(backup: &mut Backup, names: &[String], admin: bool, report: &mut ApplyReport) -> FixResult {
-    if names.is_empty() {
+/// Manager does. Each is matched by its id, the place it starts from plus its
+/// name, against what the check offers now, so an app with the same name in
+/// another place is never touched. Protected apps (security, audio, drivers)
+/// are refused even if their id is sent.
+fn fix_startup(backup: &mut Backup, ids: &[String], admin: bool, report: &mut ApplyReport) -> FixResult {
+    if ids.is_empty() {
         return Err("no apps were picked".into());
     }
     let items = startup_items()?;
@@ -199,13 +202,15 @@ fn fix_startup(backup: &mut Backup, names: &[String], admin: bool, report: &mut 
             .map_or(0, |d| d.as_secs()),
     );
     let mut done = 0;
-    for name in names {
-        let Some(item) = offer.iter().find(|i| &i.name == name) else {
-            report
-                .problems
-                .push(format!("{name}: not found, already off, or protected, so it was left alone."));
+    for id in ids {
+        let Some(item) = offer.iter().find(|i| rules::startup_id(&i.approved_key, &i.name) == *id) else {
+            report.problems.push(format!(
+                "{}: not found, already off, or protected, so it was left alone.",
+                rules::startup_id_name(id)
+            ));
             continue;
         };
+        let name = &item.name;
         if item.machine && !admin {
             report.problems.push(format!(
                 "{name}: installed for all users, so it needs FrameForge running as administrator."
