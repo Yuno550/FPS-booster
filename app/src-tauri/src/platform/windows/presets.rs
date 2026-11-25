@@ -144,6 +144,7 @@ pub fn apply(id: &str) -> Result<ApplyReport, String> {
         }
     }
     let drivers_ok = drivers_ok && refresh_ok;
+    report.marked_on = Some(drivers_ok);
 
     if drivers_ok {
         backup.preset = Some(preset.id().into());

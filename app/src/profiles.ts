@@ -67,6 +67,7 @@ let checking = false;
  * so in a note and leaves no preset marked, so FrameForge mustn't show one.
  */
 export function presetMarkedOn(r: ApplyReport): boolean {
+  if (r.markedOn !== undefined) return r.markedOn;
   return r.applied.length > 0 && !r.notes.some((n) => n.includes("isn't marked as on"));
 }
 

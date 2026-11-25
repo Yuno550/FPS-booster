@@ -365,6 +365,9 @@ pub struct ApplyReport {
     pub problems: Vec<String>,
     /// Extra things worth knowing, like "Sign out to see the change".
     pub notes: Vec<String>,
+    /// Only for a GPU preset: whether it's now marked as on.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub marked_on: Option<bool>,
 }
 
 /// The result of "Undo all changes".

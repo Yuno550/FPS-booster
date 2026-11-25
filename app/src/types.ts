@@ -218,6 +218,8 @@ export interface ApplyReport {
   applied: string[];
   problems: string[];
   notes: string[];
+  /** Only for a GPU preset: whether it's now marked as on. */
+  markedOn?: boolean;
 }
 
 export interface UndoReport {
