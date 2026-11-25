@@ -40,11 +40,16 @@ impl RegData {
     /// Text in the registry is UTF-16: two bytes per character.
     /// Returns None for types FrameForge never needs.
     pub fn from_raw(code: u32, bytes: &[u8]) -> Option<RegData> {
+        let units = |b: &[u8]| -> Vec<u16> { b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
         let utf16 = |b: &[u8]| -> String {
-            let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-            // Text ends at the first 0 character.
-            let end = units.iter().position(|u| *u == 0).unwrap_or(units.len());
-            String::from_utf16_lossy(&units[..end])
+            let mut units = units(b);
+            // Only the 0s at the very end close the text. Anything before them
+            // is kept, even a 0 in the middle, so Undo puts back exactly what
+            // was there. (Readers like `as_text` still stop at the first 0.)
+            while units.last() == Some(&0) {
+                units.pop();
+            }
+            String::from_utf16_lossy(&units)
         };
         match code {
             REG_SZ => Some(RegData::Str(utf16(bytes))),
@@ -54,12 +59,20 @@ impl RegData {
             REG_QWORD => Some(RegData::Qword(u64::from_le_bytes(bytes.get(..8)?.try_into().ok()?))),
             REG_MULTI_SZ => {
                 // Several texts, each ending in 0, then one more 0 at the end.
-                let units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-                let list = units
-                    .split(|u| *u == 0)
-                    .filter(|part| !part.is_empty())
-                    .map(String::from_utf16_lossy)
-                    .collect();
+                // An empty text in the middle is real and is kept: only that
+                // last 0 (and the last text's own 0) end the list. This is how
+                // .NET, and so the script's backup, reads it too.
+                let mut units = units(bytes);
+                if units.last() == Some(&0) {
+                    units.pop(); // the 0 that ends the list
+                }
+                if units.is_empty() {
+                    return Some(RegData::Multi(vec![]));
+                }
+                if units.last() == Some(&0) {
+                    units.pop(); // the last text's own 0
+                }
+                let list = units.split(|u| *u == 0).map(String::from_utf16_lossy).collect();
                 Some(RegData::Multi(list))
             }
             _ => None,
@@ -92,9 +105,10 @@ impl RegData {
     }
 
     /// The text, if this is a string. (MinAnimate is stored as text "0".)
+    /// Like Windows itself, it stops at the first 0 character.
     pub fn as_text(&self) -> Option<&str> {
         match self {
-            RegData::Str(s) | RegData::ExpandStr(s) => Some(s),
+            RegData::Str(s) | RegData::ExpandStr(s) => Some(s.split('\0').next().unwrap_or("")),
             _ => None,
         }
     }
@@ -127,7 +141,12 @@ impl RegData {
     pub fn from_backup(kind: &str, value: &BackupValue) -> Result<RegData, String> {
         let bad = || format!("a {kind} value in the backup file doesn't look right");
         Ok(match (kind, value) {
-            ("DWord", BackupValue::Number(n)) => RegData::Dword(*n as i32 as u32),
+            // Saved signed (-1) by both tools; unsigned (4294967295) is read
+            // too. Anything else doesn't fit in 32 bits, so it's never guessed.
+            ("DWord", BackupValue::Number(n)) => match i32::try_from(*n) {
+                Ok(signed) => RegData::Dword(signed as u32),
+                Err(_) => RegData::Dword(u32::try_from(*n).map_err(|_| bad())?),
+            },
             ("QWord", BackupValue::Number(n)) => RegData::Qword(*n as u64),
             ("String", BackupValue::Text(s)) => RegData::Str(s.clone()),
             ("ExpandString", BackupValue::Text(s)) => RegData::ExpandStr(s.clone()),
@@ -432,6 +451,73 @@ mod tests {
         }
         // PowerShell saves DWORD 0xFFFFFFFF as -1.
         assert_eq!(RegData::Dword(0xFFFF_FFFF).to_backup_value(), BackupValue::Number(-1));
+    }
+
+    #[test]
+    fn multi_strings_keep_empty_texts() {
+        let units = |list: &[&str]| -> Vec<u8> {
+            let mut out: Vec<u16> = Vec::new();
+            for s in list {
+                out.extend(s.encode_utf16());
+                out.push(0);
+            }
+            out.push(0);
+            out.into_iter().flat_map(u16::to_le_bytes).collect()
+        };
+        let multi = |list: &[&str]| RegData::Multi(list.iter().map(|s| s.to_string()).collect());
+        // "a", "", "b": the empty one in the middle is real.
+        assert_eq!(
+            RegData::from_raw(REG_MULTI_SZ, &units(&["a", "", "b"])),
+            Some(multi(&["a", "", "b"]))
+        );
+        assert_eq!(RegData::from_raw(REG_MULTI_SZ, &units(&["a", ""])), Some(multi(&["a", ""])));
+        assert_eq!(RegData::from_raw(REG_MULTI_SZ, &units(&[""])), Some(multi(&[""])));
+        assert_eq!(RegData::from_raw(REG_MULTI_SZ, &[0, 0]), Some(multi(&[])), "just the list's end");
+        assert_eq!(RegData::from_raw(REG_MULTI_SZ, &[]), Some(multi(&[])));
+        // Written without the last 0, as some programs do.
+        assert_eq!(RegData::from_raw(REG_MULTI_SZ, &[b'a', 0, 0, 0, b'b', 0]), Some(multi(&["a", "b"])));
+        for list in [&["a", "", "b"][..], &["", "x"], &[""], &[]] {
+            let v = multi(list);
+            let (code, bytes) = v.to_raw();
+            assert_eq!(RegData::from_raw(code, &bytes), Some(v.clone()), "{v:?}");
+            assert_eq!(RegData::from_backup("MultiString", &v.to_backup_value()), Ok(v.clone()));
+        }
+    }
+
+    #[test]
+    fn text_with_a_zero_inside_is_kept_whole() {
+        // "a", 0, "b", 0: Windows readers see "a", but Undo must put back all of it.
+        let v = RegData::from_raw(REG_SZ, &[b'a', 0, 0, 0, b'b', 0, 0, 0]).unwrap();
+        assert_eq!(v, RegData::Str("a\0b".into()));
+        assert_eq!(v.as_text(), Some("a"));
+        let (_, bytes) = v.to_raw();
+        assert_eq!(bytes, [b'a', 0, 0, 0, b'b', 0, 0, 0]);
+        // Extra 0s at the end are only the end.
+        assert_eq!(RegData::from_raw(REG_SZ, &[0x30, 0, 0, 0, 0, 0]), Some(RegData::Str("0".into())));
+        assert_eq!(RegData::from_raw(REG_SZ, &[]), Some(RegData::Str(String::new())));
+    }
+
+    #[test]
+    fn dwords_that_dont_fit_are_broken() {
+        let n = |v: i64| BackupValue::Number(v);
+        assert_eq!(RegData::from_backup("DWord", &n(-1)), Ok(RegData::Dword(0xFFFF_FFFF)));
+        assert_eq!(RegData::from_backup("DWord", &n(4_294_967_295)), Ok(RegData::Dword(0xFFFF_FFFF)));
+        assert_eq!(RegData::from_backup("DWord", &n(i32::MIN as i64)), Ok(RegData::Dword(0x8000_0000)));
+        assert!(RegData::from_backup("DWord", &n(4_294_967_296)).is_err(), "would wrap to 0");
+        assert!(RegData::from_backup("DWord", &n(i32::MIN as i64 - 1)).is_err());
+
+        let mut b = Backup::new("PC");
+        b.entries.push(Entry {
+            id: registry_id(GAMEBAR, "AutoGameModeEnabled"),
+            kind_of_entry: "Registry".into(),
+            path: Some(GAMEBAR.into()),
+            name: Some("AutoGameModeEnabled".into()),
+            existed: Some(true),
+            kind: Some("DWord".into()),
+            value: Some(n(1 << 32)),
+            ..Entry::default()
+        });
+        assert!(matches!(&b.undo_steps()[0], UndoStep::Broken { .. }));
     }
 
     #[test]
