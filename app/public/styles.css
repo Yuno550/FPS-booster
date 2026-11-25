@@ -511,6 +511,38 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .notice ul { margin-top: var(--s-1); padding-left: var(--s-4); color: var(--text-2); font-size: var(--t-sm); list-style: disc; }
 .notice .link { flex: none; }
 
+/* ---------- USB ports ---------- */
+
+.port-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
+.port-card { gap: var(--s-3); }
+.port-name { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
+.port-icon {
+  display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); color: var(--text-2);
+}
+.port-badge {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; height: 26px; padding: 0 var(--s-3);
+  border-radius: 13px; font-size: var(--t-xs); font-weight: 600; white-space: nowrap;
+  color: var(--text-2); background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line);
+}
+.port-badge .dot { width: 6px; height: 6px; }
+.port-best .port-badge { color: var(--green); background: rgba(76, 195, 138, 0.1); border-color: rgba(76, 195, 138, 0.25); }
+.port-best .port-badge .dot { background: var(--green); box-shadow: 0 0 8px rgba(76, 195, 138, 0.7); }
+.port-best .port-icon { color: var(--green); border-color: rgba(76, 195, 138, 0.3); box-shadow: 0 0 16px -6px rgba(76, 195, 138, 0.6); }
+.port-good .port-badge { color: var(--blue); background: rgba(63, 184, 242, 0.1); border-color: rgba(63, 184, 242, 0.25); }
+.port-good .port-badge .dot { background: var(--blue); box-shadow: 0 0 8px rgba(2, 151, 222, 0.7); }
+.port-good .port-icon { color: var(--blue); }
+.port-move .port-badge { color: var(--orange); background: rgba(252, 115, 77, 0.1); border-color: rgba(252, 115, 77, 0.28); }
+.port-move .port-badge .dot { background: var(--orange); box-shadow: 0 0 8px rgba(252, 115, 77, 0.7); }
+.port-move .port-icon { color: var(--orange); border-color: rgba(252, 115, 77, 0.3); }
+.port-where { font-weight: 500; font-size: var(--t-sm); }
+.port-change { display: flex; align-items: center; gap: var(--s-2); color: var(--blue); font-size: var(--t-sm); font-weight: 600; }
+.port-change .icon { width: 16px; height: 16px; }
+.port-reasons { display: grid; gap: 2px; color: var(--text-2); font-size: var(--t-sm); }
+.port-reasons li { display: flex; gap: var(--s-2); }
+.port-reasons li::before { content: ""; flex: none; width: 4px; height: 4px; margin-top: 9px; border-radius: 50%; background: var(--text-3); }
+.port-tip { margin-top: auto; }
+
 /* ---------- Results ---------- */
 
 .pills { display: flex; flex-wrap: wrap; gap: var(--s-2); }
@@ -610,6 +642,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 }
 
 @media (max-width: 900px) {
+  .port-cards { grid-template-columns: 1fr; }
   /* Screen names hide; the icons stay, with the name as a tooltip. */
   .tab-label, .brand span { display: none; }
   .tab { padding: 0 var(--s-3); }

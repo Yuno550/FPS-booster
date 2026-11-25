@@ -5,6 +5,7 @@ export const en = {
   'nav.home': 'Home',
   'nav.fixes': 'Fixes',
   'nav.presets': 'GPU presets',
+  'nav.ports': 'USB ports',
   'nav.results': 'Results',
   'nav.settings': 'Settings',
   'nav.selected': ' selected',

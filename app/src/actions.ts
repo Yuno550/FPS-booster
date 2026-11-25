@@ -4,6 +4,7 @@
 // Most actions have two paths:
 //   real   = inside the Windows app. Calls the Rust side through backend.ts.
 //   sample = the browser preview. Plays pretend with sample data.
+import { sampleUsb } from './sampleUsb.js';
 import { backend, connect, errorText } from './backend.js';
 import { initialState, sampleChecks, scoreFrom } from './mock.js';
 import { samplePcs } from './samplePcs.js';
@@ -13,7 +14,7 @@ import { languages } from './i18n/index.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Route, Settings } from './types.js';
 
-const routes: Route[] = ['home', 'fixes', 'presets', 'results', 'settings'];
+const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'results', 'settings'];
 let scanTimer: number | undefined;
 let benchTimer: number | undefined;
 
@@ -99,7 +100,31 @@ function sampleScan(): void {
 export const actions: Record<string, (arg: string) => void> = {
   go(arg) {
     // Only accept routes we know, so a bad value can't break the page.
-    if (routes.includes(arg as Route)) update((s) => { s.route = arg as Route; });
+    if (!routes.includes(arg as Route)) return;
+    update((s) => { s.route = arg as Route; });
+    // The USB screen looks the first time it opens. Looking only reads.
+    if (arg === 'ports' && getState().usb.phase === 'idle') actions.checkPorts('');
+  },
+
+  /** USB port finder: looks at where each mouse and keyboard is plugged in. Only reads. */
+  checkPorts() {
+    const s0 = getState();
+    if (s0.usb.phase === 'running') return;
+    if (!s0.real) {
+      // Preview: Refresh acts as if the keyboard had been moved off the hub.
+      const moved = s0.usb.report?.devices.some((d) => d.verdict === 'move') ?? false;
+      update((s) => {
+        s.usb = { phase: 'done', report: sampleUsb(moved), before: s.usb.report, checkedAt: new Date().toISOString(), error: '' };
+      });
+      return;
+    }
+    update((s) => { s.usb.phase = 'running'; s.usb.error = ''; });
+    backend
+      .usbPorts()
+      .then((r) => update((s) => {
+        s.usb = { phase: 'done', report: r, before: s.usb.report, checkedAt: new Date().toISOString(), error: '' };
+      }))
+      .catch((e) => update((s) => { s.usb.phase = s.usb.report ? 'done' : 'idle'; s.usb.error = errorText(e); }));
   },
 
   /** Copies the scan as text for a bug report. */

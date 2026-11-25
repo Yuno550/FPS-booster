@@ -40,7 +40,7 @@ const sizes = [
 ];
 // Screen, then an optional button to press on it first.
 const shots = [
-  ['home'], ['fixes'], ['presets'], ['results'], ['settings'], ['settings', 'area-pc'],
+  ['home'], ['fixes'], ['presets'], ['ports'], ['results'], ['settings'], ['settings', 'area-pc'],
 ];
 for (const size of sizes) {
   const page = await browser.newPage({ viewport: { width: size.width, height: size.height } });

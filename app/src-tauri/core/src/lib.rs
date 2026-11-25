@@ -14,6 +14,7 @@
 //! - `calm`   : calming background apps while Game mode is on.
 //! - `live`   : graphics card use from Windows' GPU Engine counters.
 //! - `cpu_heat` : CPU heat from a monitor app you already run (HWiNFO...).
+//! - `usb`    : the USB port finder (which port your mouse and keyboard are in).
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -31,6 +32,7 @@ pub mod parse;
 pub mod profiles;
 pub mod rules;
 pub mod temp;
+pub mod usb;
 
 pub use model::*;
 pub use rules::build_report;

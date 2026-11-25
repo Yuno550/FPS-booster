@@ -19,6 +19,7 @@ mod registry;
 mod restore;
 mod scan;
 mod sys;
+mod usb;
 mod wmi_reads;
 
 use frameforge_core::fps::FpsResult;
@@ -55,6 +56,11 @@ pub fn game_mode_is_on() -> bool {
 
 pub fn live() -> LiveStats {
     live::read()
+}
+
+/// The USB port finder: where each mouse and keyboard is plugged in. Only reads.
+pub fn usb_ports() -> frameforge_core::usb::UsbReport {
+    usb::read()
 }
 
 /// Applies Max FPS, Balanced or Best Quality ("maxfps", "balanced", "quality").

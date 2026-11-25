@@ -6,6 +6,8 @@ const { renderResults } = await import(`${dist}/js/views/results.js`);
 const { renderPresets } = await import(`${dist}/js/views/presets.js`);
 const { renderSettings } = await import(`${dist}/js/views/settings.js`);
 const { renderHome } = await import(`${dist}/js/views/home.js`);
+const { renderPorts } = await import(`${dist}/js/views/ports.js`);
+const { sampleUsb } = await import(`${dist}/js/sampleUsb.js`);
 
 const s = initialState();
 let out = renderResults(s).value;
@@ -83,4 +85,27 @@ s.real = false;
   home = renderHome(h).value;
   assert.ok(home.includes('data-live="temp"') && home.includes('CPU heat') && home.includes('from HWiNFO'), 'CPU heat says where it came from');
 }
+// USB ports: badges, what changed after Refresh, empty PC, escaping.
+{
+  const u = initialState();
+  let o = renderPorts(u).value;
+  assert.ok(o.includes('Right port') && o.includes('Move it') && o.includes('1 to move'), 'sample shows both badges');
+  assert.ok(o.includes('through USB2.1 Hub') && o.includes("What Windows can't tell"));
+  assert.ok(o.includes('Busy: Logitech BRIO (webcam)'), 'busy controller named');
+  u.usb.before = sampleUsb(false);
+  u.usb.report = sampleUsb(true);
+  o = renderPorts(u).value;
+  assert.ok(o.includes('Moved. It was &quot;Move it&quot;, now &quot;Right port&quot;') && o.includes('All in good ports'), 'refresh says what changed');
+  u.usb.report = { devices: [], controllers: [] };
+  o = renderPorts(u).value;
+  assert.ok(o.includes('No USB mouse or keyboard found'));
+  u.usb.report = sampleUsb();
+  u.usb.report.devices[0].name = '<img src=x onerror=alert(1)>';
+  o = renderPorts(u).value;
+  assert.ok(!o.includes('<img src=x'), 'device names are escaped');
+  u.usb = { phase: 'running', report: null, before: null, checkedAt: '', error: '' };
+  o = renderPorts(u).value;
+  assert.ok(o.includes('Looking') && o.includes('skeleton'));
+}
+
 console.log('view tests pass');
