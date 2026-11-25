@@ -442,11 +442,14 @@ export const actions: Record<string, (arg: string) => void> = {
       return;
     }
     update((s) => { s.busy = 'gameMode'; });
-    // Your own choice now: a running game's profile won't turn it off later.
-    gameModeSwitchedByHand();
     backend
       .gameMode(turnOn, gameModeOptions())
-      .then((r) => update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; }))
+      .then((r) => {
+        // Your own choice now: a running game's profile won't turn it off
+        // later. Only once it really switched: a failed switch changes nothing.
+        if (r.on !== s0.gameMode) gameModeSwitchedByHand();
+        update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
+      })
       .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Game mode didn't switch", lines: [errorText(e)] }; }))
       .finally(() => update((s) => { s.busy = null; }));
   },

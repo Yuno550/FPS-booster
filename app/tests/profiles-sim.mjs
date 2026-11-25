@@ -41,7 +41,7 @@ globalThis.__TAURI__ = {
         return { applied: ['GPU settings'], problems: [], notes: [] };
       }
       if (cmd === 'undo_preset') { win.preset = null; return { restored: 2, left: [], nothingToUndo: false }; }
-      if (cmd === 'set_game_mode') { win.gameMode = args.on; win.gameModeArgs.push(args); return { on: args.on, note: '' }; }
+      if (cmd === 'set_game_mode') { if (win.failGameMode) throw new Error('power plan is locked'); win.gameMode = args.on; win.gameModeArgs.push(args); return { on: args.on, note: '' }; }
       throw new Error(`unexpected ${cmd}`);
     },
   },
@@ -277,6 +277,24 @@ actions.toggleGameMode('');
 await new Promise((r) => setTimeout(r, 20));
 calls();
 
+// 15b. Switching Game mode off by hand fails: it's still on, so the profile
+// still turns it off when the game closes.
+update((s) => { s.settings.profiles = [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: true }]; delete s.presets.applied; s.gameMode = false; s.notice = null; });
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps', 'gameMode true']);
+win.failGameMode = true;
+actions.toggleGameMode('');
+await new Promise((r) => setTimeout(r, 20));
+win.failGameMode = false;
+assert.equal(getState().gameMode, true, 'still on after the failed switch');
+assert.equal(JSON.parse(localStorage.getItem('frameforge.activeProfile')).turnedOnGameMode, true, 'the profile still owns it');
+calls();
+win.running = [];
+await tick();
+assert.deepEqual(calls(), ['undo_preset', 'gameMode false'], 'turned off when the game closes');
+update((s) => { s.notice = null; });
+
 // 16. A check starts while Windows lists the games: this tick does nothing.
 win.running = ['cs2.exe'];
 win.onList = () => update((s) => { s.scan.phase = 'running'; });
@@ -289,4 +307,4 @@ win.running = [];
 await tick();
 calls();
 
-console.log('game profile simulation passes (18 scenarios)');
+console.log('game profile simulation passes (19 scenarios)');
