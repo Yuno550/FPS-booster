@@ -88,9 +88,20 @@ pub fn current_hz(device: &str) -> Option<u32> {
 /// Changes only the refresh rate, keeping size and colors. Asks Windows to
 /// test it first, and saves it so it stays after a restart.
 pub fn set_refresh(device: &str, hz: u32) -> Result<(), String> {
+    set_refresh_mode(device, hz, false)
+}
+
+/// For Undo: writes the rate even when the screen already runs at it. A
+/// change that waited for a restart is saved in Windows' settings but not
+/// running yet, and writing the running rate again cancels it.
+pub fn set_refresh_always(device: &str, hz: u32) -> Result<(), String> {
+    set_refresh_mode(device, hz, true)
+}
+
+fn set_refresh_mode(device: &str, hz: u32, always: bool) -> Result<(), String> {
     let device_w = wide(device);
     let mut mode = current(&device_w).ok_or("Windows didn't say how the screen is set up")?;
-    if mode.display_frequency == hz {
+    if mode.display_frequency == hz && !always {
         return Ok(());
     }
     mode.display_frequency = hz;

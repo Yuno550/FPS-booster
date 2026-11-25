@@ -12,7 +12,7 @@
 use std::ffi::c_void;
 
 use frameforge_core::gpu::{self, AmdSetting, Change, Plan, Preset, Vendor};
-use frameforge_core::gpu_backup::{ByHand, GpuBackup, Restore};
+use frameforge_core::gpu_backup::{AmdSaved, ByHand, GpuBackup, Restore};
 use frameforge_core::model::{ApplyReport, UndoReport};
 use frameforge_core::rules;
 
@@ -91,7 +91,13 @@ fn fresh_plan(preset: Preset) -> Result<Plan, String> {
     let wmi = wmi_reads::connect(None)?;
     let gpus = wmi_reads::gpus(&wmi)?;
     let name = rules::main_gpu(&gpus).map(|g| g.name.clone()).unwrap_or_default();
-    let displays = display::read().unwrap_or_default();
+    let displays = display::read();
+    // Balanced's frame cap comes from the screen's top rate. Without it the
+    // plan would have no cap at all, so stop before changing anything.
+    if preset == Preset::Balanced && displays.as_ref().map_or(true, |d| gpu::main_display(d).is_none()) {
+        return Err("Windows didn't say what your screen's refresh rate is, so Balanced's frame cap can't be worked out. Nothing was changed. Try again in a moment".into());
+    }
+    let displays = displays.unwrap_or_default();
     Ok(gpu::plan(preset, &gpu::detect(&name), gpu::main_display(&displays)))
 }
 
@@ -109,13 +115,15 @@ pub fn apply(id: &str) -> Result<ApplyReport, String> {
     // preset where some didn't take isn't marked as on, so Apply stays there
     // to try again (Undo still has every original).
     let mut drivers_ok = false;
+    // Only settings written and read back count as the preset's again.
+    let mut kept = Vec::new();
     if has_nvidia {
-        match apply_nvidia(&plan, &mut backup, &mut report) {
+        match apply_nvidia(&plan, &mut backup, &mut report, &mut kept) {
             Ok(all_kept) => drivers_ok = all_kept,
             Err(e) => report.problems.push(format!("NVIDIA settings: {e}.")),
         }
     } else if has_amd {
-        match apply_amd(&plan, &mut backup, &mut report) {
+        match apply_amd(&plan, &mut backup, &mut report, &mut kept) {
             Ok(all_kept) => drivers_ok = all_kept,
             Err(e) => report.problems.push(format!("AMD settings: {e}.")),
         }
@@ -124,17 +132,15 @@ pub fn apply(id: &str) -> Result<ApplyReport, String> {
             .notes
             .push("FrameForge can't change this GPU's driver settings, so only the screen and in-game tips apply.".into());
     }
-    if has_nvidia || has_amd {
-        // The preset set these, so they're no longer "changed by hand".
-        backup.taken_by_preset(&plan.changes);
-    }
+    // The preset set these, so they're no longer "changed by hand".
+    backup.taken_by_preset(&kept);
 
-    // The frame cap is worked out from the screen's top rate, so a preset
-    // whose refresh change failed isn't marked as on either.
+    // Balanced's frame cap is worked out from the screen's top rate, so
+    // Balanced isn't marked as on when the refresh change failed.
     let mut refresh_ok = true;
     for change in &plan.changes {
         if let Change::Refresh { device, hz } = change {
-            match set_refresh(&mut backup, device, *hz) {
+            match set_refresh(&mut backup, device, *hz, false) {
                 Ok(()) => report.applied.push(format!("Screen refresh rate: {hz} Hz")),
                 Err(e) => {
                     refresh_ok = false;
@@ -143,7 +149,7 @@ pub fn apply(id: &str) -> Result<ApplyReport, String> {
             }
         }
     }
-    let drivers_ok = drivers_ok && refresh_ok;
+    let drivers_ok = drivers_ok && (refresh_ok || preset != Preset::Balanced);
     report.marked_on = Some(drivers_ok);
 
     if drivers_ok {
@@ -167,7 +173,7 @@ pub fn apply(id: &str) -> Result<ApplyReport, String> {
 }
 
 /// Ok(true) when every setting was read back as written.
-fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> Result<bool, String> {
+fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport, kept: &mut Vec<Change>) -> Result<bool, String> {
     let nvidia = open_nvidia()?;
     let drs = &nvidia.drs;
 
@@ -205,12 +211,17 @@ fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -
         backup.forget(step);
     }
     // 4. Read each one back from the driver, so a setting the driver didn't
-    // keep is never shown as on.
+    // keep is never shown as on. A new session loads what the driver saved;
+    // this one would only show its own copy.
+    let fresh = open_nvidia();
     let mut all_kept = true;
     for (c, shown) in plan.changes.iter().zip(&plan.auto) {
         if let Change::Nvidia { id, value } = c {
-            match drs.read(*id) {
-                Ok(now) if now.existed && now.value == *value => report.applied.push(format!("{}: {}", shown.label, shown.value)),
+            match fresh.as_ref().map_err(|e| e.clone()).and_then(|f| f.drs.read(*id)) {
+                Ok(now) if now.existed && now.value == *value => {
+                    kept.push(c.clone());
+                    report.applied.push(format!("{}: {}", shown.label, shown.value))
+                }
                 Ok(_) => {
                     all_kept = false;
                     report
@@ -227,15 +238,25 @@ fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -
     Ok(all_kept)
 }
 
-/// The GPU a saved AMD entry belongs to. ADLX's id can change after a driver
-/// reinstall, so on a PC with one AMD GPU whose backup names one GPU, that
-/// GPU is the same card even if the id moved.
-pub(super) fn same_gpu<'a>(gpus: &'a [adlx::Gpu], backup: &GpuBackup, id: &str) -> Option<&'a adlx::Gpu> {
-    if let Some(g) = gpus.iter().find(|g| g.id == id) {
-        return Some(g);
+/// The GPU a saved AMD entry belongs to. Call `match_moved` first, so an
+/// id that moved after a driver reinstall already points at the right card.
+pub(super) fn same_gpu<'a>(gpus: &'a [adlx::Gpu], id: &str) -> Option<&'a adlx::Gpu> {
+    gpus.iter().find(|g| g.id == id)
+}
+
+/// Moves backup entries whose GPU id changed to the same card, and names
+/// new entries. Done once, before anything is put back or recorded, so the
+/// mapping can't change halfway through.
+pub(super) fn match_moved(gpus: &[adlx::Gpu], backup: &mut GpuBackup) -> Vec<(String, String)> {
+    let now: Vec<(String, String)> = gpus.iter().map(|g| (g.id.clone(), g.name.clone())).collect();
+    backup.match_moved_amd(&now)
+}
+
+/// Names the entries just recorded for these GPUs.
+pub(super) fn name_entries(gpus: &[adlx::Gpu], backup: &mut GpuBackup) {
+    for g in gpus {
+        backup.name_amd_gpu(&g.id, &g.name);
     }
-    let one_saved = backup.amd.iter().all(|s| s.gpu == id);
-    (gpus.len() == 1 && one_saved).then(|| &gpus[0])
 }
 
 /// True when AMD Software now shows the setting the way it was written.
@@ -252,7 +273,7 @@ pub(super) fn amd_took(now: Option<State>, setting: AmdSetting, on: bool, value:
 }
 
 /// Ok(true) when every setting the card offers was read back as written.
-fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> Result<bool, String> {
+fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport, kept_changes: &mut Vec<Change>) -> Result<bool, String> {
     let amd = open_amd()?;
     let adlx = &amd.adlx;
     // Declared after `amd`, so the GPUs are released before ADLX closes.
@@ -261,6 +282,7 @@ fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> R
         return Err("AMD Software didn't list a graphics card".into());
     }
 
+    match_moved(&gpus, backup);
     // 1. Originals first, for every AMD GPU.
     for g in &gpus {
         for c in &plan.changes {
@@ -271,6 +293,7 @@ fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> R
             }
         }
     }
+    name_entries(&gpus, backup);
     files::save_gpu_backup(backup)?;
 
     // 2. Put back what the new preset doesn't use. Only entries that were
@@ -279,7 +302,7 @@ fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> R
     let mut back = Vec::new();
     for step in &stale {
         if let Restore::Amd(s) = step {
-            if let Some(g) = same_gpu(&gpus, backup, &s.gpu) {
+            if let Some(g) = same_gpu(&gpus, &s.gpu) {
                 if adlx.write(g, feature(s.setting), State { on: s.on, value: s.value })?
                     && amd_took(adlx.read(g, feature(s.setting))?, s.setting, s.on, s.value)
                 {
@@ -309,6 +332,7 @@ fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> R
         if !done {
             skipped.push(setting.name());
         } else if kept {
+            kept_changes.push(c.clone());
             report.applied.push(format!("{}: {}", shown.label, shown.value));
         } else {
             all_kept = false;
@@ -323,18 +347,26 @@ fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> R
             skipped.join(", ")
         ));
     }
-    Ok(all_kept)
+    // A preset where the card offers none of its settings changed nothing.
+    Ok(all_kept && !kept_changes.is_empty())
 }
 
-fn set_refresh(backup: &mut GpuBackup, device: &str, hz: u32) -> Result<(), String> {
+fn set_refresh(backup: &mut GpuBackup, device: &str, hz: u32, from_fix: bool) -> Result<(), String> {
     let now = display::current_hz(device).ok_or("Windows didn't say how the screen is set up")?;
     if now == hz {
         return Ok(());
     }
     if backup.record_display(device, now) {
+        let monitor = monitor_name(device).unwrap_or_default();
+        backup.tag_display(device, &monitor, from_fix);
         files::save_gpu_backup(backup)?;
     }
     display::set_refresh(device, hz)
+}
+
+/// The monitor's name on that display output now, like "DELL S2721DGF".
+fn monitor_name(device: &str) -> Option<String> {
+    display::read().ok()?.into_iter().find(|d| d.device == device).map(|d| d.name)
 }
 
 /// The "Set your screen to N Hz" fix from the Fixes list.
@@ -344,7 +376,7 @@ pub fn fix_refresh() -> Result<Option<String>, String> {
         return Ok(Some("Your screen was already at its top refresh rate.".into()));
     };
     let mut backup = files::load_gpu_backup()?;
-    let result = set_refresh(&mut backup, &d.device, d.max_hz);
+    let result = set_refresh(&mut backup, &d.device, d.max_hz, true);
     files::save_gpu_backup(&mut backup)?;
     result.map(|_| None)
 }
@@ -372,13 +404,27 @@ fn undo_steps(keep_by_hand: bool) -> Result<UndoReport, String> {
     let mut report = UndoReport::default();
     let mut steps = backup.restore_steps();
     if keep_by_hand {
-        let before = steps.len();
-        steps.retain(|s| match s {
-            Restore::Nvidia(x) => !backup.is_by_hand(ByHand::Nvidia(x.id)),
-            Restore::Amd(x) => !backup.is_by_hand(ByHand::Amd(x.setting)),
-            Restore::Display(_) => true,
+        // Undo preset turns the preset off, whatever it leaves in place.
+        backup.preset = None;
+        let mut kept: Vec<ByHand> = Vec::new();
+        steps.retain(|s| {
+            let hand = match s {
+                Restore::Nvidia(x) => Some(ByHand::Nvidia(x.id)),
+                Restore::Amd(x) => Some(ByHand::Amd(x.setting)),
+                // The Fixes list's refresh fix is its own change.
+                Restore::Display(d) => return !d.from_fix,
+            };
+            match hand {
+                Some(h) if backup.is_by_hand(h) => {
+                    if !kept.contains(&h) {
+                        kept.push(h);
+                    }
+                    false
+                }
+                _ => true,
+            }
         });
-        let kept = before - steps.len();
+        let kept = kept.len();
         if kept > 0 {
             report.notes.push(format!(
                 "{kept} driver {} you changed by hand stayed as you set {}. Put back in the driver panel restores {}.",
@@ -389,6 +435,7 @@ fn undo_steps(keep_by_hand: bool) -> Result<UndoReport, String> {
         }
         if steps.is_empty() {
             report.nothing_to_undo = true;
+            files::save_gpu_backup(&mut backup)?;
             return Ok(report);
         }
     }
@@ -409,10 +456,12 @@ fn undo_steps(keep_by_hand: bool) -> Result<UndoReport, String> {
                 }
             }
             nvidia.drs.save()?;
-            // Check every one is back how it was before calling Undo done.
+            // Check every one is back how it was before calling Undo done,
+            // in a new session that loads what the driver saved.
+            let fresh = open_nvidia()?;
             for step in &nv {
                 if let Restore::Nvidia(s) = step {
-                    let now = nvidia.drs.read(s.id)?;
+                    let now = fresh.drs.read(s.id)?;
                     if now.existed != s.existed || (s.existed && now.value != s.value) {
                         return Err(format!("the driver didn't put back {}", step.describe()));
                     }
@@ -436,9 +485,24 @@ fn undo_steps(keep_by_hand: bool) -> Result<UndoReport, String> {
         match open_amd() {
             Ok(session) => match session.adlx.gpus() {
                 Ok(gpus) => {
+                    // Once, before anything is put back, so the mapping holds.
+                    let moved = match_moved(&gpus, &mut backup);
+                    let amd: Vec<Restore> = amd
+                        .iter()
+                        .filter_map(|s| match s {
+                            Restore::Amd(x) => {
+                                let gpu = moved
+                                    .iter()
+                                    .find(|(old, _)| *old == x.gpu)
+                                    .map_or(x.gpu.clone(), |(_, new)| new.clone());
+                                Some(Restore::Amd(AmdSaved { gpu, ..x.clone() }))
+                            }
+                            _ => None,
+                        })
+                        .collect();
                     for step in &amd {
                         let Restore::Amd(s) = step else { continue };
-                        let result = match same_gpu(&gpus, &backup, &s.gpu) {
+                        let result = match same_gpu(&gpus, &s.gpu) {
                             Some(g) => session
                                 .adlx
                                 .write(g, feature(s.setting), State { on: s.on, value: s.value })
@@ -470,7 +534,17 @@ fn undo_steps(keep_by_hand: bool) -> Result<UndoReport, String> {
 
     for step in steps.iter().filter(|s| matches!(s, Restore::Display(_))) {
         let Restore::Display(d) = step else { continue };
-        match display::set_refresh(&d.device, d.hz) {
+        // \\.\DISPLAY2 can be another screen after a dock or cable change.
+        if !d.monitor.is_empty() {
+            if let Some(now) = monitor_name(&d.device).filter(|n| *n != d.monitor) {
+                report.left.push(format!(
+                    "{}: a different screen ({now}) is plugged in there now, so it was left alone",
+                    step.describe()
+                ));
+                continue;
+            }
+        }
+        match display::set_refresh_always(&d.device, d.hz) {
             Ok(()) => {
                 backup.forget(step);
                 report.restored += 1;

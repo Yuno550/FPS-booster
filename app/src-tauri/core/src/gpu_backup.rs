@@ -30,6 +30,10 @@ pub struct NvSaved {
 pub struct AmdSaved {
     /// ADLX's id for the GPU, so a PC with two AMD GPUs restores the right one.
     pub gpu: String,
+    /// The card's name, so a moved id is only matched to the same card.
+    /// Empty in backups from older builds.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "String::is_empty"))]
+    pub name: String,
     pub setting: AmdSetting,
     pub on: bool,
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
@@ -41,6 +45,14 @@ pub struct AmdSaved {
 pub struct DisplaySaved {
     pub device: String,
     pub hz: u32,
+    /// The monitor's name, since \\.\DISPLAY2 can be another screen after
+    /// a dock or a cable change. Empty in older backups.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "String::is_empty"))]
+    pub monitor: String,
+    /// Saved by the Fixes list's refresh fix, not by a preset, so Undo
+    /// preset leaves it alone. Undo all still puts it back.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "std::ops::Not::not"))]
+    pub from_fix: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -116,6 +128,7 @@ impl GpuBackup {
         }
         self.amd.push(AmdSaved {
             gpu: gpu.into(),
+            name: String::new(),
             setting,
             on,
             value,
@@ -127,8 +140,77 @@ impl GpuBackup {
         if self.display.iter().any(|d| d.device == device) {
             return false;
         }
-        self.display.push(DisplaySaved { device: device.into(), hz });
+        self.display.push(DisplaySaved {
+            device: device.into(),
+            hz,
+            monitor: String::new(),
+            from_fix: false,
+        });
         true
+    }
+
+    /// Fills in the card's name on entries saved for that GPU id.
+    pub fn name_amd_gpu(&mut self, gpu: &str, name: &str) {
+        for s in self.amd.iter_mut().filter(|s| s.gpu == gpu && s.name.is_empty()) {
+            s.name = name.into();
+        }
+    }
+
+    /// Notes which monitor a new display entry was for, and who saved it.
+    pub fn tag_display(&mut self, device: &str, monitor: &str, from_fix: bool) {
+        if let Some(d) = self.display.iter_mut().find(|d| d.device == device) {
+            d.monitor = monitor.into();
+            d.from_fix = from_fix;
+        }
+    }
+
+    /// ADLX's id for a GPU can change after a driver reinstall. `now` lists
+    /// (id, name) for the AMD GPUs in the PC right now. Entries saved under an
+    /// id that isn't there any more move to the GPU with the same name, but
+    /// only when exactly one such GPU has nothing saved of its own. Entries
+    /// with no name (older builds) move only on a PC with one AMD GPU whose
+    /// backup names one GPU. Call this once, before restoring or recording.
+    /// Returns each (old id, new id) it moved.
+    pub fn match_moved_amd(&mut self, now: &[(String, String)]) -> Vec<(String, String)> {
+        let mut moved = Vec::new();
+        let mut ids: Vec<String> = Vec::new();
+        for s in &self.amd {
+            if !ids.contains(&s.gpu) {
+                ids.push(s.gpu.clone());
+            }
+        }
+        let one_saved = ids.len() == 1;
+        for old in ids {
+            if now.iter().any(|(id, _)| *id == old) {
+                continue;
+            }
+            let free = |b: &GpuBackup, id: &str| !b.amd.iter().any(|s| s.gpu == id);
+            let name = self.amd.iter().find(|s| s.gpu == old && !s.name.is_empty()).map(|s| s.name.clone());
+            let to: Vec<String> = match name {
+                Some(n) => now
+                    .iter()
+                    .filter(|(id, nm)| *nm == n && free(self, id))
+                    .map(|(id, _)| id.clone())
+                    .collect(),
+                None if one_saved && now.len() == 1 && free(self, &now[0].0) => vec![now[0].0.clone()],
+                None => vec![],
+            };
+            if let [to] = to.as_slice() {
+                for s in self.amd.iter_mut().filter(|s| s.gpu == old) {
+                    s.gpu = to.clone();
+                }
+                moved.push((old, to.clone()));
+            }
+        }
+        moved
+    }
+
+    /// True when Undo preset has something it would put back: driver
+    /// settings not changed by hand, or a refresh rate a preset changed.
+    pub fn preset_held(&self) -> bool {
+        self.nvidia.iter().any(|s| !self.is_by_hand(ByHand::Nvidia(s.id)))
+            || self.amd.iter().any(|s| !self.is_by_hand(ByHand::Amd(s.setting)))
+            || self.display.iter().any(|d| !d.from_fix)
     }
 
     /// Everything Undo should put back, driver settings first, screen last.
@@ -261,6 +343,51 @@ mod tests {
         // Putting a setting back clears its mark.
         b.forget(&Restore::Amd(b.amd[0].clone()));
         assert!(b.by_hand.is_empty());
+    }
+
+    #[test]
+    fn a_moved_gpu_id_only_matches_the_same_card() {
+        let now = |list: &[(&str, &str)]| list.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        // APU plus card, APU turned off: the APU's entries don't move to the card.
+        let mut b = GpuBackup::new();
+        b.record_amd("10", AmdSetting::AntiLag, false, None);
+        b.name_amd_gpu("10", "AMD Radeon RX 7800 XT");
+        b.record_amd("20", AmdSetting::AntiLag, true, None);
+        b.name_amd_gpu("20", "AMD Radeon(TM) Graphics");
+        b.match_moved_amd(&now(&[("10", "AMD Radeon RX 7800 XT")]));
+        assert_eq!(b.amd[1].gpu, "20");
+        // Driver reinstall: same card, new id.
+        b.match_moved_amd(&now(&[("11", "AMD Radeon RX 7800 XT"), ("21", "AMD Radeon(TM) Graphics")]));
+        assert_eq!((b.amd[0].gpu.as_str(), b.amd[1].gpu.as_str()), ("11", "21"));
+        // A different card in the slot gets nothing.
+        let mut b = GpuBackup::new();
+        b.record_amd("10", AmdSetting::Chill, false, None);
+        b.name_amd_gpu("10", "AMD Radeon RX 6600");
+        b.match_moved_amd(&now(&[("12", "AMD Radeon RX 7600")]));
+        assert_eq!(b.amd[0].gpu, "10");
+        // Older backups with no name: only one GPU on each side.
+        let mut b = GpuBackup::new();
+        b.record_amd("0", AmdSetting::Chill, false, None);
+        b.match_moved_amd(&now(&[("list-0", "AMD Radeon RX 580")]));
+        assert_eq!(b.amd[0].gpu, "list-0");
+        // A new id that already has its own entries is left alone.
+        let mut b = GpuBackup::new();
+        b.record_amd("1", AmdSetting::Chill, false, None);
+        b.record_amd("2", AmdSetting::Boost, false, None);
+        b.match_moved_amd(&now(&[("2", "x")]));
+        assert_eq!(b.amd[0].gpu, "1");
+    }
+
+    #[test]
+    fn undo_preset_holds_only_what_it_would_put_back() {
+        let mut b = GpuBackup::new();
+        b.record_display("D1", 60);
+        b.tag_display("D1", "Dell", true);
+        b.record_nvidia(nv::SHADER_CACHE_SIZE, true, 0);
+        b.mark_by_hand(ByHand::Nvidia(nv::SHADER_CACHE_SIZE));
+        assert!(!b.preset_held(), "a refresh fix and a hand change aren't the preset's");
+        b.record_amd("1", AmdSetting::AntiLag, false, None);
+        assert!(b.preset_held());
     }
 
     #[test]

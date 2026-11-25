@@ -17,7 +17,7 @@ use frameforge_core::rules;
 
 use super::adlx::{Adlx, Gpu, State};
 use super::nvapi::{Current, Drs};
-use super::presets::{amd_took, feature, open_amd, open_nvidia, same_gpu};
+use super::presets::{amd_took, feature, match_moved, name_entries, open_amd, open_nvidia, same_gpu};
 use super::{display, files, wmi_reads};
 
 /// The GPU and screen right now. A scan from an hour ago may be out of date.
@@ -187,6 +187,10 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
     let mut backup = files::load_gpu_backup()?;
     let mut report = ApplyReport::default();
     let shown = format!("{}: {}", s.label, c.label);
+    // Entries now back at their original value, and the Chill side effects
+    // this call saved for the first time.
+    let mut back_to_original: Vec<Restore> = Vec::new();
+    let mut chill_saved: Vec<AmdSetting> = Vec::new();
 
     match s.target {
         Target::Nvidia(id) => {
@@ -201,8 +205,16 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
             };
             drs.write(id, v)?;
             drs.save()?;
-            let back = read_nvidia(drs, s);
+            // A new session loads what the driver saved; this one would only
+            // show its own copy.
+            let back = open_nvidia().map(|f| read_nvidia(&f.drs, s)).unwrap_or(Reading::Failed);
             if panel::took(s, c, back) {
+                // Set back to how it was before FrameForge: nothing to undo.
+                if backup.nvidia.iter().any(|x| x.id == id && x.existed && x.value == v) {
+                    back_to_original.push(Restore::Nvidia(
+                        backup.nvidia.iter().find(|x| x.id == id).cloned().expect("just checked"),
+                    ));
+                }
                 report.applied.push(shown);
                 report.notes.push("Restart any game that's open so it picks this up.".into());
             } else {
@@ -221,6 +233,7 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
             let panel::Value::Amd { on, value } = c.value else {
                 return Err("that choice doesn't fit an AMD setting".into());
             };
+            match_moved(&gpus, &mut backup);
             for g in &gpus {
                 if let Some(now) = adlx.read(g, feature(setting))? {
                     backup.record_amd(&g.id, setting, now.on, now.value);
@@ -230,11 +243,14 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
                 if setting == AmdSetting::Chill && on {
                     for other in CHILL_TURNS_OFF {
                         if let Ok(Some(now)) = adlx.read(g, feature(other)) {
-                            backup.record_amd(&g.id, other, now.on, now.value);
+                            if backup.record_amd(&g.id, other, now.on, now.value) && !chill_saved.contains(&other) {
+                                chill_saved.push(other);
+                            }
                         }
                     }
                 }
             }
+            name_entries(&gpus, &mut backup);
             files::save_gpu_backup(&mut backup)?;
             let (mut done, mut kept) = (false, true);
             for g in &gpus {
@@ -248,6 +264,10 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
             if !done {
                 report.problems.push(format!("Your card or driver doesn't offer {}.", s.label));
             } else if kept {
+                // Set back to how it was before FrameForge: nothing to undo.
+                for x in backup.amd.iter().filter(|x| x.setting == setting && x.on == on && x.value == value) {
+                    back_to_original.push(Restore::Amd(x.clone()));
+                }
                 report.applied.push(shown);
                 if setting == AmdSetting::Chill && on {
                     report.notes.push("While Chill is on, AMD keeps Anti-Lag and Boost off.".into());
@@ -261,10 +281,13 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
         preset_is_custom_now(&mut backup, s, &mut report);
         // A later preset switch leaves this setting as the user chose it.
         backup.mark_by_hand(by_hand(s));
-        if s.target == Target::Amd(AmdSetting::Chill) && matches!(c.value, panel::Value::Amd { on: true, .. }) {
-            for other in CHILL_TURNS_OFF {
-                backup.mark_by_hand(ByHand::Amd(other));
-            }
+        // Anti-Lag and Boost count as changed by hand only when this Chill
+        // change is what saved them; a preset's own entries stay the preset's.
+        for other in chill_saved {
+            backup.mark_by_hand(ByHand::Amd(other));
+        }
+        for step in &back_to_original {
+            backup.forget(step);
         }
     }
     files::save_gpu_backup(&mut backup)?;
@@ -302,9 +325,10 @@ pub fn put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, S
                 )?;
             }
             nvidia.drs.save()?;
+            let fresh = open_nvidia()?;
             for step in &saved {
                 let Restore::Nvidia(x) = step else { continue };
-                let now = nvidia.drs.read(x.id)?;
+                let now = fresh.drs.read(x.id)?;
                 if now.existed == x.existed && (!x.existed || now.value == x.value) {
                     back.push(step.clone());
                 }
@@ -313,9 +337,14 @@ pub fn put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, S
         Target::Amd(_) => {
             let amd = open_amd()?;
             let gpus = amd.adlx.gpus()?;
+            let moved = match_moved(&gpus, &mut backup);
             for step in &saved {
                 let Restore::Amd(x) = step else { continue };
-                let Some(g) = same_gpu(&gpus, &backup, &x.gpu) else { continue };
+                let gpu = moved
+                    .iter()
+                    .find(|(old, _)| *old == x.gpu)
+                    .map_or(x.gpu.as_str(), |(_, new)| new.as_str());
+                let Some(g) = same_gpu(&gpus, gpu) else { continue };
                 amd.adlx.write(g, feature(x.setting), State { on: x.on, value: x.value })?;
                 if amd_took(amd.adlx.read(g, feature(x.setting))?, x.setting, x.on, x.value) {
                     back.push(step.clone());
