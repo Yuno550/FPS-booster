@@ -29,6 +29,9 @@ pub fn make() -> Result<String, String> {
     }
     let out = Command::new(powershell())
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        // So PowerShell 7's module folders don't stop Windows PowerShell
+        // loading its own.
+        .env_remove("PSModulePath")
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Windows PowerShell didn't start: {e}"))?;

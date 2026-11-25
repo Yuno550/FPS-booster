@@ -73,10 +73,20 @@ pub(super) fn signature(exe: &Path) -> Result<String, String> {
     let out = Command::new(super::restore::powershell())
         .args(["-NoProfile", "-NonInteractive", "-Command", CHECK])
         .env("FRAMEFORGE_CHECK", exe)
+        // PowerShell 7 points this at its own modules, which Windows
+        // PowerShell can't load, and then the check prints nothing.
+        .env_remove("PSModulePath")
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Windows PowerShell didn't start to check PresentMon: {e}"))?;
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    if text.trim().is_empty() {
+        return Err(format!(
+            "Windows didn't say whether PresentMon is signed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(text)
 }
 
 pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
