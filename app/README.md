@@ -103,7 +103,7 @@ Same safety rules as the script:
 
 ### Not built yet
 
-- Temperatures on Home (graphics card use is real; heat needs each maker's own tools).
+- CPU heat on Home. Windows has no safe way to read it: the apps that show it load a kernel driver (often WinRing0), which Microsoft Defender flags as a known vulnerability. Windows' own thermal zone reading (MSAcpi_ThermalZoneTemperature) was checked too, but it is usually a motherboard sensor, often missing or stuck at one value, so it isn't shown as CPU heat. Graphics card heat shows when the card's driver reports it to Windows, the same as Task Manager.
 - Start with Windows.
 - Translations beyond English. The setup is in `src/i18n/`; the frame, welcome card and Settings use it so far, and the other screens still need moving over.
 - Signed installer and auto-update. These need the project's own code-signing certificate and update key. See the root README.
@@ -178,5 +178,5 @@ cargo test
 
 1. Run the installer from a pull request's build on a real PC and compare the scan with `fps-booster.ps1 -ScanOnly`.
 2. Try game profiles and the fps test with a real game.
-3. Temperatures on Home.
+3. Check graphics card heat on real NVIDIA, AMD and Intel cards.
 4. Move the other screens to `src/i18n/` and add languages.

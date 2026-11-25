@@ -3,8 +3,15 @@
 //! CPU and memory come straight from Windows (kernel32.dll), no WMI, so
 //! they're cheap to ask for every second. Graphics card use comes from the
 //! "GPU Engine" counters Task Manager reads (pdh.dll), for any maker; see
-//! core/src/live.rs. Temperatures need maker-specific tools, so they aren't
-//! read yet.
+//! core/src/live.rs. Graphics card heat comes from the adapter performance
+//! data the driver gives Windows (gdi32.dll), as Task Manager shows it.
+//!
+//! CPU heat isn't read: Windows has no safe way to ask for it. The apps that
+//! show it load a kernel driver (often WinRing0), which Microsoft Defender
+//! now flags as a known vulnerability (CVE-2020-14979). FrameForge installs
+//! no drivers. Windows' ACPI thermal zone (MSAcpi_ThermalZoneTemperature) is
+//! not used either: it is usually a motherboard sensor, often missing or
+//! stuck at one value, so it would show a wrong CPU number.
 
 use std::sync::Mutex;
 
@@ -148,6 +155,111 @@ fn gpu_percent() -> Option<f64> {
     }
 }
 
+// Graphics card heat: D3DKMT calls in gdi32.dll, the same ones Task Manager
+// uses. They only read.
+#[link(name = "gdi32")]
+extern "system" {
+    fn D3DKMTEnumAdapters2(args: *mut EnumAdapters2) -> i32;
+    fn D3DKMTQueryAdapterInfo(args: *mut QueryAdapterInfo) -> i32;
+    fn D3DKMTCloseAdapter(args: *const CloseAdapter) -> i32;
+}
+
+/// D3DKMT_ENUMADAPTERS2.
+#[repr(C)]
+struct EnumAdapters2 {
+    count: u32,
+    adapters: *mut AdapterInfo,
+}
+
+/// D3DKMT_ADAPTERINFO: handle, LUID (two halves), sources, a BOOL.
+// Mirrors a Windows structure: some fields are only there for the layout.
+#[allow(dead_code)]
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct AdapterInfo {
+    handle: u32,
+    luid_low: u32,
+    luid_high: i32,
+    sources: u32,
+    precise_present: i32,
+}
+
+/// D3DKMT_QUERYADAPTERINFO.
+// Mirrors a Windows structure: some fields are only there for the layout.
+#[allow(dead_code)]
+#[repr(C)]
+struct QueryAdapterInfo {
+    handle: u32,
+    kind: u32,
+    data: *mut std::ffi::c_void,
+    size: u32,
+}
+
+/// D3DKMT_CLOSEADAPTER.
+// Mirrors a Windows structure: some fields are only there for the layout.
+#[allow(dead_code)]
+#[repr(C)]
+struct CloseAdapter {
+    handle: u32,
+}
+
+/// D3DKMT_ADAPTER_PERFDATA (the u64s are 8-byte aligned, 64 bytes in all).
+// Mirrors a Windows structure: some fields are only there for the layout.
+#[allow(dead_code)]
+#[repr(C)]
+#[derive(Default)]
+struct AdapterPerfData {
+    physical_adapter_index: u32,
+    memory_frequency: u64,
+    max_memory_frequency: u64,
+    max_memory_frequency_oc: u64,
+    memory_bandwidth: u64,
+    pcie_bandwidth: u64,
+    fan_rpm: u32,
+    power: u32,
+    /// Tenths of a degree Celsius.
+    temperature: u32,
+    power_state_override: u8,
+}
+
+/// KMTQAITYPE_ADAPTERPERFDATA, 62 in the Windows SDK's d3dkmthk.h
+/// (checked on the Windows test machine's SDK 10.0.26100).
+const ADAPTER_PERF_DATA: u32 = 62;
+
+/// The hottest graphics card's heat, if any driver reports one.
+pub(super) fn gpu_temp() -> Option<f64> {
+    let mut e = EnumAdapters2 { count: 0, adapters: std::ptr::null_mut() };
+    // Safety: asking for the count only, with no array.
+    if unsafe { D3DKMTEnumAdapters2(&mut e) } != 0 || e.count == 0 {
+        return None;
+    }
+    let mut list = vec![AdapterInfo::default(); e.count as usize];
+    e.adapters = list.as_mut_ptr();
+    // Safety: an array of `count` entries, as Windows just asked for.
+    if unsafe { D3DKMTEnumAdapters2(&mut e) } != 0 {
+        return None;
+    }
+    let mut hottest: Option<f64> = None;
+    for a in list.iter().take(e.count as usize) {
+        let mut perf = AdapterPerfData::default();
+        let mut q = QueryAdapterInfo {
+            handle: a.handle,
+            kind: ADAPTER_PERF_DATA,
+            data: (&mut perf as *mut AdapterPerfData).cast(),
+            size: std::mem::size_of::<AdapterPerfData>() as u32,
+        };
+        // Safety: `perf` is a local of exactly the size passed.
+        if unsafe { D3DKMTQueryAdapterInfo(&mut q) } == 0 {
+            if let Some(c) = frameforge_core::live::gpu_celsius(perf.temperature) {
+                hottest = Some(hottest.map_or(c, |h| h.max(c)));
+            }
+        }
+        // Safety: a handle Windows gave us, closed once.
+        unsafe { D3DKMTCloseAdapter(&CloseAdapter { handle: a.handle }) };
+    }
+    hottest
+}
+
 /// CPU use = how much of the time since the last call the CPU wasn't idle.
 /// So we remember the last reading between calls.
 static LAST: Mutex<Option<(u64, u64)>> = Mutex::new(None);
@@ -204,5 +316,20 @@ pub fn read() -> LiveStats {
         ram_used_gb: mem.as_ref().map_or(0.0, |m| gb(m.total_phys - m.avail_phys)),
         ram_total_gb: mem.as_ref().map_or(0.0, |m| gb(m.total_phys)),
         gpu: gpu_percent(),
+        gpu_temp: gpu_temp(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layouts_match_windows() {
+        assert_eq!(std::mem::size_of::<AdapterPerfData>(), 64);
+        assert_eq!(std::mem::offset_of!(AdapterPerfData, temperature), 56);
+        assert_eq!(std::mem::size_of::<AdapterInfo>(), 20);
+        assert_eq!(std::mem::size_of::<QueryAdapterInfo>(), 24);
+        assert_eq!(std::mem::size_of::<CounterItem>(), 24);
     }
 }

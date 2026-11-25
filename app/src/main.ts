@@ -270,6 +270,8 @@ function blankState(s: AppState): void {
   if (last) s.lastScan = { date: last.date, score: last.score };
   s.live.cpu = [];
   s.live.gpu = [];
+  s.live.gpuTemp = [];
+  s.live.cpuTemp = [];
   s.live.ramUsed = [];
   s.live.ramTotal = 0;
 }
@@ -322,6 +324,11 @@ window.setInterval(() => {
         const first = s.live.gpu.length === 0;
         push(s.live.gpu, r.gpu);
         // The graphics card box shows up once Windows has a number for it.
+        if (first) update(() => {});
+      }
+      if (typeof r.gpuTemp === 'number') {
+        const first = s.live.gpuTemp.length === 0;
+        push(s.live.gpuTemp, r.gpuTemp);
         if (first) update(() => {});
       }
       tickStatus(app, s);

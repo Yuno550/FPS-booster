@@ -526,3 +526,14 @@ fn live_gpu_use_reads_like_task_manager() {
     }
     assert!(second.cpu >= 0.0 && second.ram_total_gb > 0.0);
 }
+
+#[test]
+#[ignore = "reads live counters; run on CI with --ignored"]
+fn live_gpu_heat_reads_or_says_none() {
+    // gpu_temp itself, not read(), so the GPU use test still gets the first read.
+    let t = super::live::gpu_temp();
+    println!("gpu heat: {t:?}");
+    if let Some(c) = t {
+        assert!((1.0..=150.0).contains(&c), "{c}");
+    }
+}
