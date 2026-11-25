@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the main window is allowed to do. Only the basic core features for now.",
+  "description": "What the main window is allowed to do. The UI only calls FrameForge's own commands (allowed without a capability while build.rs has no app manifest), so only two small core sets stay: reading the app's name and version, and events. Nothing for windows, webviews, menus, tray icons, images or paths.",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:app:default", "core:event:default"]
 }
