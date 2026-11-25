@@ -123,6 +123,9 @@ $script:BackupEntries = New-Object System.Collections.ArrayList
 $script:BackupIds = @{}
 $script:GuidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 
+# The FrameForge app keeps its Game mode file next to the backup.
+$script:GameModePath = Join-Path $env:LOCALAPPDATA 'FpsBooster\gamemode.json'
+
 # The app reads and writes these files as UTF-8 without the invisible "BOM"
 # mark. Windows PowerShell 5.1 reads a file without that mark as the old
 # ANSI code page unless told it's UTF-8, which garbles any name with an
@@ -362,6 +365,16 @@ function Set-PowerPlan([string]$Guid, [string]$OldGuid, [string]$OldName) {
     Switch-PowerPlanChecked $Guid
 }
 
+# While the FrameForge app's Game mode is on, gamemode.json holds the plan to
+# go back to when it turns off. Undo changes that too (the app's own Undo
+# does the same), or turning Game mode off later would switch away from the
+# plan Undo just put back.
+function Update-GameModePlan([string]$Guid, [string]$Name) {
+    if (-not (Test-Path -LiteralPath $script:GameModePath)) { return }
+    $json = [pscustomobject]@{ guid = $Guid.ToLower(); name = $Name } | ConvertTo-Json -Compress
+    Write-FileSafely -Path $script:GameModePath -Text $json
+}
+
 function Invoke-Undo {
     if (-not (Test-Path -LiteralPath $BackupPath)) {
         Write-Host "  No backup found at $BackupPath, so there is nothing to undo." -ForegroundColor Yellow
@@ -383,6 +396,7 @@ function Invoke-Undo {
                 $label = [string]$e.Label
                 if ([string]::IsNullOrEmpty($label)) { $label = [string]$e.Guid }
                 Switch-PowerPlanChecked ([string]$e.Guid)
+                Update-GameModePlan -Guid ([string]$e.Guid) -Name $label
                 Write-Host "  [ OK ] Power plan back to $label" -ForegroundColor Green
             }
             elseif ($e.Type -eq 'Registry') {
