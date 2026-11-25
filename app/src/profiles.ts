@@ -97,9 +97,9 @@ async function start(profile: GameProfile): Promise<void> {
         active.presetSet = profile.preset;
         saveActive(active);
       }
-      // Shown the way the Rust side now has it. A part-applied preset isn't
-      // marked as on there, and the one before it isn't either any more.
-      if (marked || r.applied.length > 0) update((s) => { if (s.presets) s.presets.applied = marked ? profile.preset : undefined; });
+      // Shown the way the Rust side now has it. A preset that didn't fully
+      // take isn't marked as on there, and the one before it isn't either.
+      update((s) => { if (s.presets) s.presets.applied = marked ? profile.preset : undefined; });
       ok = r.problems.length === 0;
       lines.push(ok ? `${card.name} is on.` : `${card.name} is ${r.applied.length > 0 ? 'partly on' : 'not on'}: ${r.problems.join(' ')}`);
       if (r.applied.length > 0 && !marked) lines.push('Use Undo on the Presets screen to put those graphics settings back.');
@@ -159,7 +159,7 @@ async function putBack(active: ActiveProfile, lines: string[]): Promise<void> {
     if (active.presetBefore) {
       const r = await backend.applyPreset(active.presetBefore);
       const marked = presetMarkedOn(r);
-      if (marked || r.applied.length > 0) update((s) => { if (s.presets) s.presets.applied = marked ? active.presetBefore ?? undefined : undefined; });
+      update((s) => { if (s.presets) s.presets.applied = marked ? active.presetBefore ?? undefined : undefined; });
       lines.push(marked ? 'Your earlier preset is back on.' : `Your earlier preset didn't fully go back on. ${r.problems.join(' ')}`.trim());
     } else {
       const r = await backend.undoPreset();
