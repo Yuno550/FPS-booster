@@ -184,6 +184,10 @@ Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true }
 actions.copyReport('');
 await settle();
 assert.equal(getState().reportText, copied, 'shown in a box to copy by hand');
+actions.startScan('');
+await settle();
+calls();
+assert.equal(getState().reportText, '', 'a new check clears the old report box');
 
 // 7. A fix Windows didn't keep is shown as not taken, never as done, and the
 // fresh check pointing at it is said out loud.

@@ -72,6 +72,8 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
       if (!report.presets.presets.some((p) => p.id === s.openPreset)) s.openPreset = '';
       s.lastScan = { date, score: report.score };
       s.history.push({ date, score: report.score, fixesApplied, note });
+      // A report box from before this check would show old results.
+      s.reportText = '';
     });
     saveHistory();
     return report.score;
@@ -112,6 +114,7 @@ function sampleScan(): void {
         const date = new Date().toISOString();
         s.lastScan = { date, score };
         s.history.push({ date, score, fixesApplied: 0, note: 'Scan from this session' });
+        s.reportText = '';
       }
     });
   }, 300);
@@ -391,6 +394,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.pc = base.pc;
       }
       s.lastScan = { date: new Date().toISOString(), score: scoreFrom(s.scan.found) };
+      s.reportText = '';
     });
   },
 
