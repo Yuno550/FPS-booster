@@ -8,6 +8,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use frameforge_core::backup::Backup;
@@ -39,6 +40,17 @@ fn write_safely(path: &Path, text: &str) -> std::io::Result<()> {
     file.sync_all()?;
     drop(file);
     fs::rename(&tmp, path)
+}
+
+static BACKUP_LOCK: Mutex<()> = Mutex::new(());
+
+/// Hold this from loading backup.json until the last save, so two actions
+/// running at once (say a fix and an Undo) can't write over each other's
+/// originals. One caller holds it at a time, so take it once, at the top.
+pub fn lock_backup() -> MutexGuard<'static, ()> {
+    // A panic while it was held can't leave the file half-written (see
+    // write_safely), so carry on.
+    BACKUP_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Loads the backup. No file yet = an empty backup.
