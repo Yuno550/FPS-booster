@@ -284,16 +284,12 @@ fn kind_of(name: &str, parts: &[(bool, (u32, u32))], wireless: bool) -> (bool, b
     let name = lower(name);
     let says_keyboard = name.contains("keyboard") || name.contains("keypad");
     let says_mouse = name.contains("mouse");
-    let first_is_mouse = if says_keyboard != says_mouse {
+    let is_mouse = if says_keyboard != says_mouse {
         says_mouse
     } else {
         parts.iter().min_by_key(|p| p.1).is_none_or(|p| p.0)
     };
-    if first_is_mouse {
-        (true, true)
-    } else {
-        (false, true)
-    }
+    (is_mouse, true)
 }
 
 struct Tree<'a> {
