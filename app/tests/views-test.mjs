@@ -160,6 +160,15 @@ s.real = false;
   u.usb = { phase: 'running', report: null, before: null, checkedAt: '', error: '' };
   o = renderPorts(u).value;
   assert.ok(o.includes('Looking') && o.includes('skeleton'));
+  // The first look failed: the error and Refresh, no loading row forever.
+  u.usb = { phase: 'idle', report: null, before: null, checkedAt: '', error: 'Windows didn\'t list its devices (code 3).' };
+  o = renderPorts(u).value;
+  assert.ok(o.includes("Couldn't look at the USB ports") && o.includes('Press Refresh to try again'), 'the error shows');
+  assert.ok(o.includes('data-action="checkPorts"') && !o.includes('aria-disabled'), 'Refresh can be pressed');
+  assert.ok(!o.includes('skeleton'), 'no loading row after a failed first look');
+  // Not looked yet: the loading row, as the look starts on its own.
+  u.usb = { phase: 'idle', report: null, before: null, checkedAt: '', error: '' };
+  assert.ok(renderPorts(u).value.includes('skeleton'));
 }
 
 console.log('view tests pass');

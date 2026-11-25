@@ -120,9 +120,12 @@ export function renderPorts(s: AppState): SafeHtml {
       </div>
     </div>`;
 
-  const error = u.error ? html`<p class="callout">${icon('warn')}<span>Couldn't look at the USB ports: ${u.error}</span></p>` : '';
+  const error = u.error ? html`<p class="callout">${icon('warn')}<span>Couldn't look at the USB ports: ${u.error}${r || running ? '' : ' Press Refresh to try again.'}</span></p>` : '';
   if (!r) {
-    return html`${head}${error}${running || u.phase === 'idle' ? html`<ul class="list"><li class="row row-loading"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li></ul>` : ''}`;
+    // A first look that failed leaves the phase idle with an error: show the
+    // error and the Refresh button, not a loading row that never finishes.
+    const loading = running || (u.phase === 'idle' && !u.error);
+    return html`${head}${error}${loading ? html`<ul class="list"><li class="row row-loading"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li></ul>` : ''}`;
   }
 
   const usbDevices = r.devices.filter((d) => d.verdict !== 'notusb');
