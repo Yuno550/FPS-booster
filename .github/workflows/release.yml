@@ -49,6 +49,11 @@ jobs:
       - name: Build the screens
         run: npm run build
 
+      # The same screen tests as the Windows build, so a tag on a commit
+      # that never ran them can't ship. They run on the built dist/.
+      - name: Screen tests (buttons, game profiles, report)
+        run: npm test
+
       - name: Rules tests
         run: cargo test --locked --manifest-path src-tauri/core/Cargo.toml
 
