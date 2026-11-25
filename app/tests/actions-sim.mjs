@@ -50,7 +50,7 @@ globalThis.__TAURI__ = {
           return { applied: ['Power plan', 'Game Mode'], problems: [], notes: ['Restart or sign out so every change kicks in.'] };
         case 'undo_all':
           if (win.score === 60 && !win.gameMode) return { restored: 0, left: [], nothingToUndo: true };
-          win.score = 60; win.gameMode = false; return { restored: 15, left: [], nothingToUndo: false };
+          win.score = 60; win.gameMode = false; return { restored: 15, left: [], nothingToUndo: false, ...(win.undoNotes ? { notes: win.undoNotes } : {}) };
         case 'game_mode_is_on': win.busyAtGameModeRead = getState().busy; return win.gameMode;
         case 'driver_panel': {
           win.panelArgs = args;
@@ -133,6 +133,16 @@ actions.undoAll('');
 await settle();
 assert.deepEqual(calls(), ['undo_all'], 'nothing to undo: no extra check');
 assert.equal(getState().notice.title, 'Nothing to undo');
+
+// 4a. Undo all shows its parts' notes.
+win.score = 80;
+win.undoNotes = ['Your screen stayed at 144 Hz, as you set it.'];
+actions.undoAll('');
+await settle();
+win.undoNotes = null;
+calls();
+assert.equal(getState().notice.title, 'Everything is back how it was');
+assert.ok(getState().notice.lines.includes('Your screen stayed at 144 Hz, as you set it.'), 'the note is shown');
 
 // 4b. Undo all while Game mode is on turns it off on Home too.
 actions.toggleGameMode('');

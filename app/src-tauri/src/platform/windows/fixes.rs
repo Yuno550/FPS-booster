@@ -277,6 +277,8 @@ pub fn undo_all() -> Result<UndoReport, String> {
             Ok(r) => {
                 report.restored += r.restored;
                 report.left.extend(r.left);
+                // Each part's notes (what it left as it is on purpose, say) go on too.
+                report.notes.extend(r.notes);
                 report.nothing_to_undo = report.nothing_to_undo && r.nothing_to_undo;
             }
             Err(e) => {

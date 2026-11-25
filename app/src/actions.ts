@@ -552,15 +552,17 @@ export const actions: Record<string, (arg: string) => void> = {
           // Stays busy until the check afterwards has started, so no other
           // change or check can slip in between.
           if (r.nothingToUndo) s.busy = null;
+          // What a part left as it is on purpose, so the person knows why.
+          const notes = r.notes ?? [];
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: 'Nothing to undo', lines: ["FrameForge hasn't changed any settings yet."] };
+            s.notice = { tone: 'good', title: 'Nothing to undo', lines: notes.length ? notes : ["FrameForge hasn't changed any settings yet."] };
           } else if (r.left.length === 0) {
-            s.notice = { tone: 'good', title: 'Everything is back how it was', lines: [`${r.restored} settings put back. Sign out and back in so visual changes show.`] };
+            s.notice = { tone: 'good', title: 'Everything is back how it was', lines: [`${r.restored} settings put back. Sign out and back in so visual changes show.`, ...notes] };
           } else {
             s.notice = {
               tone: 'bad',
               title: `${r.left.length} settings still need putting back`,
-              lines: [`${r.restored} settings put back. These are kept in the backup, so Undo can try again:`, ...r.left],
+              lines: [`${r.restored} settings put back. These are kept in the backup, so Undo can try again:`, ...r.left, ...notes],
             };
           }
         });
