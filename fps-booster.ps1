@@ -318,18 +318,27 @@ function Get-SafeTempRoot {
     # %TEMP%, because %TEMP% is sometimes a short "NAME~1" path that is hard
     # to check safely.
     if ([string]::IsNullOrEmpty($env:LOCALAPPDATA) -or [string]::IsNullOrEmpty($env:USERPROFILE)) { return $null }
-    $temp = Join-Path $env:LOCALAPPDATA 'Temp'
-    if (-not (Test-Path -LiteralPath $temp)) { return $null }
-    $full = (Get-Item -LiteralPath $temp -Force).FullName.TrimEnd('\')
+    $localDir = $env:LOCALAPPDATA.TrimEnd('\')
+    $temp = Join-Path $localDir 'Temp'
+    if (-not (Test-Path -LiteralPath $temp -PathType Container)) { return $null }
+    $localItem = Get-Item -LiteralPath $localDir -Force
+    $item = Get-Item -LiteralPath $temp -Force
+    # A junction or link here would point the cleanup at another folder.
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
+    if ($localItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
+    $full = $item.FullName.TrimEnd('\')
     $profileDir = $env:USERPROFILE.TrimEnd('\')
-    # Must be inside your user profile and end in \Temp, otherwise we refuse.
+    # Must be inside your user profile...
     if (-not $full.StartsWith($profileDir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $null }
-    if (-not $full.EndsWith('\Temp', [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    # ...and be exactly %LOCALAPPDATA%\Temp, not any folder called Temp.
+    if (-not [string]::Equals($full, $localItem.FullName.TrimEnd('\') + '\Temp', [StringComparison]::OrdinalIgnoreCase)) { return $null }
     return $full
 }
 
 function Get-OldTempFiles([string]$Root) {
-    $cutoff = (Get-Date).AddDays(-1)        # only files older than 1 day (not in use)
+    # Only files made AND last changed more than 1 day ago (not in use). A
+    # file unpacked or copied today can carry an old "changed" time.
+    $cutoff = (Get-Date).AddDays(-1)
     $found = New-Object System.Collections.ArrayList
     $stack = New-Object System.Collections.Stack
     $stack.Push($Root)
@@ -338,7 +347,7 @@ function Get-OldTempFiles([string]$Root) {
         foreach ($entry in Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue) {
             if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }   # skip links
             if ($entry.PSIsContainer) { $stack.Push($entry.FullName) }
-            elseif ($entry.LastWriteTime -lt $cutoff) { [void]$found.Add($entry) }
+            elseif ($entry.LastWriteTime -lt $cutoff -and $entry.CreationTime -lt $cutoff) { [void]$found.Add($entry) }
         }
     }
     return , $found.ToArray()
@@ -803,15 +812,18 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
         'temp' {
             $root = Get-SafeTempRoot       # check the folder again right before deleting
             if (-not $root) { throw 'Temp folder did not pass the safety check, so nothing was deleted.' }
-            $deleted = 0; $freed = 0
+            $deleted = 0; $freed = 0; $left = 0
             foreach ($f in Get-OldTempFiles $root) {
                 try {
                     Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop
                     $deleted++; $freed += $f.Length
                 }
-                catch { }   # in use or locked: leave it alone
+                catch { $left++ }   # in use or locked: leave it alone
             }
             Write-Host ("    Deleted {0} files, freed {1} MB." -f $deleted, [math]::Round($freed / 1MB)) -ForegroundColor Green
+            if ($left -gt 0) {
+                Write-Host ("    {0} file(s) couldn't be deleted (often because an open app is using them), so they stayed." -f $left) -ForegroundColor DarkGray
+            }
         }
     }
 }
