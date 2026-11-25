@@ -10,6 +10,7 @@
 //! Each test puts back what it changed, and checks that Undo put back
 //! exactly what was there before.
 
+use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -546,10 +547,11 @@ fn live_gpu_heat_reads_or_says_none() {
 
 #[link(name = "kernel32")]
 extern "system" {
-    fn CreateFileMappingW(file: isize, security: *const std::ffi::c_void, protect: u32, high: u32, low: u32, name: *const u16) -> isize;
-    fn MapViewOfFile(mapping: isize, access: u32, high: u32, low: u32, bytes: usize) -> *mut u8;
-    fn UnmapViewOfFile(view: *const u8) -> i32;
-    fn CloseHandle(handle: isize) -> i32;
+    // Same shapes as cpu_heat.rs declares, so Rust sees one function each.
+    fn CreateFileMappingW(file: isize, security: *const c_void, protect: u32, high: u32, low: u32, name: *const u16) -> *mut c_void;
+    fn MapViewOfFile(mapping: *mut c_void, access: u32, high: u32, low: u32, bytes: usize) -> *mut c_void;
+    fn UnmapViewOfFile(view: *const c_void) -> i32;
+    fn CloseHandle(handle: *mut c_void) -> i32;
 }
 
 #[test]
@@ -567,22 +569,22 @@ fn live_cpu_heat_from_hwinfo_block() {
     let name: Vec<u16> = super::cpu_heat::HWINFO_BLOCK.encode_utf16().chain(std::iter::once(0)).collect();
     // PAGE_READWRITE, backed by the page file (-1), sized to the block.
     let mapping = unsafe { CreateFileMappingW(-1, std::ptr::null(), 0x04, 0, block.len() as u32, name.as_ptr()) };
-    assert_ne!(mapping, 0, "make the stand-in block: {}", std::io::Error::last_os_error());
+    assert!(!mapping.is_null(), "make the stand-in block: {}", std::io::Error::last_os_error());
     let view = unsafe { MapViewOfFile(mapping, 0x0002, 0, 0, block.len()) };
     assert!(!view.is_null(), "map the stand-in block");
-    unsafe { std::ptr::copy_nonoverlapping(block.as_ptr(), view, block.len()) };
+    unsafe { std::ptr::copy_nonoverlapping(block.as_ptr(), view as *mut u8, block.len()) };
 
     let read = super::cpu_heat::from_hwinfo();
-    let whole = super::live::read();
-    println!("cpu heat from the stand-in HWiNFO block: {read:?}, Home gets {:?} from {:?}", whole.cpu_temp, whole.cpu_temp_from);
+    // Home's path too (not live::read(), so the GPU use test still gets the first read).
+    let home = super::cpu_heat::read();
+    println!("cpu heat from the stand-in HWiNFO block: {read:?}, Home gets {home:?}");
 
     unsafe {
         UnmapViewOfFile(view);
         CloseHandle(mapping);
     }
     assert_eq!(read, Some(64.5), "CPU Package, not the GPU or board");
-    assert_eq!(whole.cpu_temp, Some(64.5));
-    assert_eq!(whole.cpu_temp_from.as_deref(), Some("HWiNFO"));
+    assert_eq!(home, Some((64.5, frameforge_core::cpu_heat::Source::HwInfo)));
     assert_eq!(super::cpu_heat::from_hwinfo(), None, "gone once HWiNFO closes");
 }
 
