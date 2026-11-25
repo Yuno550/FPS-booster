@@ -32,8 +32,15 @@ jobs:
         with:
           node-version: 22
 
+      # npm ci installs exactly what package-lock.json lists, so a new
+      # release of a package can't slip in unseen.
       - name: Install the UI tools
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+
+      - name: Check the UI tools for known security problems
+        # Reports only, so a new advisory doesn't block every build.
+        continue-on-error: true
+        run: npm audit --audit-level=moderate
 
       - name: Build the screens
         run: npm run build
@@ -53,25 +60,10 @@ jobs:
           if-no-files-found: warn
 
       - name: Rules tests (frameforge-core)
-        run: cargo test --manifest-path src-tauri/core/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/core/Cargo.toml
 
       - name: Windows code tests (fake drivers)
-        run: cargo test --manifest-path src-tauri/Cargo.toml
-
-      - name: Print the lockfiles (temporary, so they can be committed)
-        shell: pwsh
-        run: |
-          foreach ($f in 'package-lock.json', 'src-tauri/Cargo.lock', 'src-tauri/core/Cargo.lock') {
-            if (Test-Path $f) {
-              $ms = New-Object IO.MemoryStream
-              $gz = New-Object IO.Compression.GZipStream($ms, [IO.Compression.CompressionMode]::Compress)
-              $bytes = [IO.File]::ReadAllBytes((Resolve-Path $f))
-              $gz.Write($bytes, 0, $bytes.Length); $gz.Close()
-              "==== lock $f ===="
-              [Convert]::ToBase64String($ms.ToArray())
-              "==== end lock ===="
-            }
-          }
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Get PresentMon for the live fps test
         # Only for this test machine. The app itself never downloads it.
@@ -88,10 +80,10 @@ jobs:
       - name: Live tests on this machine (scan, fixes, Undo, Game mode, presets)
         env:
           FRAMEFORGE_LIVE_OUT: ${{ runner.temp }}\live-results
-        run: cargo test --manifest-path src-tauri/Cargo.toml live_ -- --ignored --test-threads=1 --nocapture
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml live_ -- --ignored --test-threads=1 --nocapture
 
       - name: Lint the Rust code
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets
 
       - name: Build the installer
         run: npx tauri build --bundles nsis
@@ -150,15 +142,6 @@ jobs:
         with:
           name: live-test-results
           path: ${{ runner.temp }}/live-results
-          if-no-files-found: warn
-
-      - uses: actions/upload-artifact@v5
-        with:
-          name: lockfiles
-          path: |
-            app/package-lock.json
-            app/src-tauri/Cargo.lock
-            app/src-tauri/core/Cargo.lock
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@v5

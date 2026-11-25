@@ -38,16 +38,16 @@ jobs:
           }
 
       - name: Install the UI tools
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Build the screens
         run: npm run build
 
       - name: Rules tests
-        run: cargo test --manifest-path src-tauri/core/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/core/Cargo.toml
 
       - name: Windows code tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Build the installer
         run: npx tauri build --bundles nsis

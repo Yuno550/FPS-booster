@@ -19,7 +19,7 @@ You need [Node.js](https://nodejs.org) (LTS), [Rust](https://rustup.rs) and, for
 
 ```powershell
 cd app
-npm install
+npm ci   # installs exactly what package-lock.json lists
 npm run preview        # screens with sample data, in a browser
 npm run tauri dev      # the real app (Windows only)
 ```
