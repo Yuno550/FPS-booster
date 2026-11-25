@@ -615,11 +615,16 @@ fn vendor(id: &str) -> Option<String> {
 ///
 /// The surest sign: the hub can be unplugged but the keyboard can't be
 /// unplugged from the hub, so they're wired inside the same box. When
-/// Windows doesn't say, either of two signs counts: the hub has the keyboard
-/// maker's id, or everything else on the hub is the keyboard maker's too and
-/// is only a plain extra part (its lights, say), not a mouse, keyboard,
-/// webcam or headset. A hub with just the keyboard on it could be a desk
-/// hub, so it still counts as a hub.
+/// Windows doesn't say, the other devices on the hub decide: each must be
+/// the keyboard maker's too and only a plain extra part (its lights, say),
+/// not a mouse, keyboard, webcam or headset. Then either of two signs
+/// counts: the hub has the keyboard maker's id, or there is such a part on
+/// it. A hub with just the keyboard on it and another maker's id could be a
+/// desk hub, so it still counts as a hub.
+///
+/// The maker's id alone isn't enough: a Dell keyboard on a Dell monitor's
+/// hub, or a Lenovo one on a Lenovo dock, shares it too. A webcam or another
+/// maker's device beside the keyboard shows it's a real hub.
 fn own_hub(tree: &Tree, hub: &Node, dev: &Node, keyboard: bool) -> bool {
     if !keyboard || is_root_hub(hub) || !tree.parent(dev).is_some_and(|p| p.id.eq_ignore_ascii_case(&hub.id)) {
         return false;
@@ -630,28 +635,40 @@ fn own_hub(tree: &Tree, hub: &Node, dev: &Node, keyboard: bool) -> bool {
     let Some(maker) = vendor(&dev.id) else {
         return false;
     };
-    if vendor(&hub.id).as_deref() == Some(maker.as_str()) {
-        return true;
-    }
     let others: Vec<&Node> = tree
         .children(hub)
         .filter(|c| is_usb_node(c) && !is_hub(c) && !c.id.eq_ignore_ascii_case(&dev.id))
         .collect();
     let plain = |n: &Node| n.class.is_empty() || n.class.eq_ignore_ascii_case("USB") || n.class.eq_ignore_ascii_case("HIDClass");
-    !others.is_empty()
-        && others.iter().all(|c| {
-            vendor(&c.id).as_deref() == Some(maker.as_str()) && plain(c) && tree.below(c).into_iter().all(|n| plain(n) && !is_input(n))
-        })
+    let only_its_own_parts = others.iter().all(|c| {
+        vendor(&c.id).as_deref() == Some(maker.as_str()) && plain(c) && tree.below(c).into_iter().all(|n| plain(n) && !is_input(n))
+    });
+    if !only_its_own_parts {
+        return false;
+    }
+    vendor(&hub.id).as_deref() == Some(maker.as_str()) || !others.is_empty()
 }
 
 /// Sorts the hubs above a device (closest first, root hub left out).
 /// `keyboard` is true for a keyboard that isn't also a mouse.
 ///
 /// Built in needs a keyboard too: some PCs wrongly say a back port can't be
-/// unplugged, and a mouse in one shouldn't lose its advice for that.
+/// unplugged, and a mouse in one shouldn't lose its advice for that. For the
+/// same reason a keyboard straight in a port of the controller only counts
+/// as built in when another device on that controller says it can be
+/// unplugged, which shows the PC tells its ports apart.
 fn hub_path(tree: &Tree, dev: &Node, hubs: &[&Node], keyboard: bool) -> HubPath {
+    let ports_told_apart = || {
+        tree.parent(dev).is_some_and(|root| {
+            tree.children(root)
+                .any(|c| is_usb_node(c) && !c.id.eq_ignore_ascii_case(&dev.id) && c.removable == Some(true))
+        })
+    };
     let mut path = HubPath {
-        built_in: keyboard && dev.removable == Some(false) && hubs.iter().all(|h| h.removable == Some(false)),
+        built_in: keyboard
+            && dev.removable == Some(false)
+            && hubs.iter().all(|h| h.removable == Some(false))
+            && (!hubs.is_empty() || ports_told_apart()),
         ..HubPath::default()
     };
     if path.built_in {
@@ -1127,7 +1144,92 @@ mod tests {
         );
         let r = report(&nodes);
         assert_eq!(find(&r, "Rival 3").verdict, Verdict::Move);
+        // With another maker's mouse beside it, the maker's id alone can't
+        // tell the keyboard's own port from a monitor's hub, so it counts as a hub...
+        assert_eq!(find(&r, "Razer Huntsman").verdict, Verdict::Move);
+        // ...unless Windows says the keyboard is wired inside the hub.
+        for n in nodes.iter_mut() {
+            match n.id.as_str() {
+                r"USB\VID_1532&PID_0F04\HUB" => n.removable = Some(true),
+                r"USB\VID_1532&PID_0084\0002" => n.removable = Some(false),
+                _ => {}
+            }
+        }
+        let r = report(&nodes);
         assert_eq!(find(&r, "Razer Huntsman").verdict, Verdict::Best);
+        assert_eq!(find(&r, "Rival 3").verdict, Verdict::Move);
+    }
+
+    #[test]
+    fn a_monitor_hub_from_the_keyboards_maker_still_counts() {
+        // A Dell KB216 on a Dell monitor's hub, with a Logitech webcam beside it.
+        let mut nodes: Vec<Node> = sample().into_iter().filter(|n| !n.id.contains("VID_1532")).collect();
+        for n in nodes.iter_mut() {
+            if n.id == r"USB\VID_05E3&PID_0610\HUB" {
+                n.id = r"USB\VID_413C&PID_B06E\HUB".into();
+                n.bus_name = "Dell U2723QE Hub".into();
+            }
+        }
+        add_device(
+            &mut nodes,
+            r"USB\VID_413C&PID_2113\KB",
+            r"USB\VID_413C&PID_B06E\HUB",
+            "Dell KB216",
+            "Keyboard",
+        );
+        let alone = report(&nodes);
+        // On its own, the shared maker's id still reads as the keyboard's own hub.
+        assert_eq!(find(&alone, "Dell KB216").verdict, Verdict::Best);
+        let mut cam = node(
+            r"USB\VID_046D&PID_085B\C925",
+            Some(r"USB\VID_413C&PID_B06E\HUB"),
+            "usbccgp",
+            "USB",
+            "USB Composite Device",
+        );
+        cam.port = Some(3);
+        nodes.push(cam);
+        nodes.push(node(
+            r"USB\VID_046D&PID_085B&MI_00\V",
+            Some(r"USB\VID_046D&PID_085B\C925"),
+            "usbvideo",
+            "Camera",
+            "C925e",
+        ));
+        let r = report(&nodes);
+        let kb = find(&r, "Dell KB216");
+        assert_eq!(kb.verdict, Verdict::Move, "{:?}", kb.reasons);
+        assert_eq!(kb.hubs, ["Dell U2723QE Hub"]);
+        assert!(!kb.reasons.iter().any(|x| x.contains("part of the device itself")));
+        assert!(!kb.reasons.iter().any(|x| x.contains("straight into")), "{:?}", kb.reasons);
+        // The same maker's webcam beside it is just as much a sign of a real hub.
+        for n in nodes.iter_mut() {
+            n.id = n.id.replace("VID_046D&PID_085B", "VID_413C&PID_C015");
+            n.parent = n.parent.as_ref().map(|p| p.replace("VID_046D&PID_085B", "VID_413C&PID_C015"));
+        }
+        assert_eq!(find(&report(&nodes), "Dell KB216").verdict, Verdict::Move);
+    }
+
+    #[test]
+    fn a_keyboard_straight_in_a_port_needs_more_than_one_flag_to_be_built_in() {
+        // A desk keyboard straight in a back port that the PC wrongly calls
+        // built in, with nothing else on that controller saying it unplugs.
+        let mut nodes = sample();
+        for n in nodes.iter_mut() {
+            if n.id == r"USB\VID_1532&PID_0084\0002" {
+                n.parent = Some(r"USB\ROOT_HUB30\4&1".into());
+                n.removable = Some(false);
+            }
+        }
+        let kb = find(&report(&nodes), "Razer Huntsman").clone();
+        assert!(!kb.reasons[0].contains("built into"), "{:?}", kb.reasons);
+        assert_eq!(kb.verdict, Verdict::Best);
+        // A laptop's own keyboard on a root port, beside a mouse in a port
+        // that says it unplugs: the PC tells its ports apart, so it's built in.
+        nodes.iter_mut().find(|n| n.id == r"USB\VID_046D&PID_C08B\0001").unwrap().removable = Some(true);
+        let r = report(&nodes);
+        assert!(find(&r, "Razer Huntsman").reasons[0].contains("built into this PC"));
+        assert!(!find(&r, "G502 HERO Gaming Mouse").reasons[0].contains("built into"));
     }
 
     #[test]
