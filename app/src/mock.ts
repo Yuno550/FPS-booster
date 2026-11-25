@@ -5,6 +5,7 @@ import { samplePresets } from './samplePresets.js';
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { withPreview } from './samplePreview.js';
+import { sampleFpsRuns } from './sampleRuns.js';
 import type { AppState, Check, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
 
 /**
@@ -177,7 +178,7 @@ export function initialState(): AppState {
     openPreset: '',
     samplePc: 'desktop',
     reportText: '',
-    drafts: { profileExe: '', profilePreset: 'maxfps', fpsGame: '', fpsSeconds: 60 },
+    drafts: { profileExe: '', profilePreset: 'maxfps', fpsGame: '', fpsSeconds: 60, fpsName: '' },
     activeProfile: '',
     openGuide: '',
     openPreview: [],
@@ -185,7 +186,8 @@ export function initialState(): AppState {
     gpuChoices: [],
     settingsArea: 'general',
     presentMon: null,
-    fpsRuns: [],
+    fpsRuns: sampleFpsRuns(),
+    compare: { a: '', b: '' },
     fpsTest: 'idle',
     bench: { phase: 'done', progress: 100, game: 0 },
     games: sampleGames,

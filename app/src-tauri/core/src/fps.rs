@@ -14,11 +14,45 @@ pub struct FpsResult {
     pub low1_fps: f64,
     /// Same for the slowest 0.1%, the rare big hitches.
     pub low01_fps: f64,
+    /// The middle frame time in milliseconds.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub median_ms: f64,
+    /// Frames that took more than twice the median: the hitches you feel.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub stutter_spikes: usize,
+    /// How spread out the frame times are: (90th - 10th percentile) / median.
+    /// A frame cap gives a very small number.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub spread: f64,
+    /// The middle share of each frame the graphics card was busy, 0 to 1,
+    /// from PresentMon's GPUBusy column. None when PresentMon didn't write it.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub gpu_busy_share: Option<f64>,
+    /// Share of frames shown with vsync on (SyncInterval 1 or more), 0 to 1.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub vsync_share: Option<f64>,
+}
+
+/// One frame from PresentMon's file.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Frame {
+    /// Time since the frame before, in milliseconds.
+    pub ms: f64,
+    /// How long the graphics card worked on it, in milliseconds.
+    pub gpu_busy_ms: Option<f64>,
+    /// 0 = vsync off for this frame, 1 or more = on.
+    pub sync_interval: Option<u32>,
 }
 
 /// Columns that hold the time between frames, in milliseconds. PresentMon 2
 /// writes MsBetweenPresents by default (older 2.0 builds called it FrameTime).
 const FRAME_TIME_COLUMNS: [&str; 3] = ["MsBetweenPresents", "FrameTime", "MsBetweenAppStart"];
+
+/// Columns that hold how long the graphics card worked on each frame, in
+/// milliseconds. PresentMon 2's default output calls it GPUBusy; some 2.0
+/// builds wrote MsGPUBusy, and the older metrics with --track_gpu write
+/// MsGPUActive.
+const GPU_BUSY_COLUMNS: [&str; 3] = ["GPUBusy", "MsGPUBusy", "MsGPUActive"];
 
 fn split_row(line: &str) -> Vec<&str> {
     line.split(',').map(|c| c.trim().trim_matches('"')).collect()
@@ -38,9 +72,13 @@ pub fn parse_presentmon(csv: &str, game: &str) -> Result<FpsResult, String> {
         .ok_or("PresentMon's file has no frame time column. FrameForge needs PresentMon 2.")?;
     let app_col = cols.iter().position(|c| c.eq_ignore_ascii_case("Application"));
     let chain_col = cols.iter().position(|c| c.eq_ignore_ascii_case("SwapChainAddress"));
+    let busy_col = GPU_BUSY_COLUMNS
+        .iter()
+        .find_map(|name| cols.iter().position(|c| c.eq_ignore_ascii_case(name)));
+    let sync_col = cols.iter().position(|c| c.eq_ignore_ascii_case("SyncInterval"));
     let game = game.to_lowercase();
 
-    let mut chains: Vec<(String, Vec<f64>)> = Vec::new();
+    let mut chains: Vec<(String, Vec<Frame>)> = Vec::new();
     for line in lines {
         let row = split_row(line);
         if let (Some(i), false) = (app_col, game.is_empty()) {
@@ -51,16 +89,54 @@ pub fn parse_presentmon(csv: &str, game: &str) -> Result<FpsResult, String> {
         // Skip "NA" and silly values (a frame over 10 seconds is a pause, not a frame).
         if let Some(ms) = row.get(time_col).and_then(|v| v.parse::<f64>().ok()) {
             if ms > 0.0 && ms < 10_000.0 {
+                let frame = Frame {
+                    ms,
+                    gpu_busy_ms: busy_col
+                        .and_then(|i| row.get(i))
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|b| b.is_finite() && *b >= 0.0),
+                    sync_interval: sync_col.and_then(|i| row.get(i)).and_then(|v| v.parse::<u32>().ok()),
+                };
                 let chain = chain_col.and_then(|i| row.get(i)).unwrap_or(&"").to_string();
                 match chains.iter_mut().find(|(c, _)| *c == chain) {
-                    Some((_, t)) => t.push(ms),
-                    None => chains.push((chain, vec![ms])),
+                    Some((_, t)) => t.push(frame),
+                    None => chains.push((chain, vec![frame])),
                 }
             }
         }
     }
-    let times = chains.into_iter().map(|(_, t)| t).max_by_key(|t| t.len()).unwrap_or_default();
-    summarize(&times, &game)
+    let frames = chains.into_iter().map(|(_, t)| t).max_by_key(|t| t.len()).unwrap_or_default();
+    summarize_frames(&frames, &game)
+}
+
+/// The value at `share` (0 to 1) of a sorted list.
+fn percentile(sorted: &[f64], share: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let i = ((sorted.len() - 1) as f64 * share).round() as usize;
+    sorted[i.min(sorted.len() - 1)]
+}
+
+/// Everything on the Results screen from PresentMon's frames: the fps, the
+/// lows, the stutter spikes, and what the graphics card and vsync were doing.
+pub fn summarize_frames(frames: &[Frame], game: &str) -> Result<FpsResult, String> {
+    let times: Vec<f64> = frames.iter().map(|f| f.ms).collect();
+    let mut r = summarize(&times, game)?;
+    // GPUBusy share: only from frames that have it, and only when most do.
+    let mut shares: Vec<f64> = frames
+        .iter()
+        .filter_map(|f| f.gpu_busy_ms.map(|b| (b / f.ms).min(1.0)))
+        .collect();
+    if shares.len() * 2 >= frames.len() {
+        shares.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        r.gpu_busy_share = Some(percentile(&shares, 0.5));
+    }
+    let synced: Vec<u32> = frames.iter().filter_map(|f| f.sync_interval).collect();
+    if synced.len() * 2 >= frames.len() {
+        r.vsync_share = Some(synced.iter().filter(|&&s| s >= 1).count() as f64 / synced.len() as f64);
+    }
+    Ok(r)
 }
 
 /// Average fps and the lows from a list of frame times in milliseconds.
@@ -76,6 +152,9 @@ pub fn summarize(times: &[f64], game: &str) -> Result<FpsResult, String> {
         let avg_ms = slow[..n].iter().sum::<f64>() / n as f64;
         1000.0 / avg_ms
     };
+    let mut sorted = times.to_vec();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let median = percentile(&sorted, 0.5);
     Ok(FpsResult {
         game: game.to_string(),
         frames: times.len(),
@@ -83,7 +162,17 @@ pub fn summarize(times: &[f64], game: &str) -> Result<FpsResult, String> {
         avg_fps: times.len() as f64 * 1000.0 / total_ms,
         low1_fps: low(0.01),
         low01_fps: low(0.001),
+        median_ms: median,
+        stutter_spikes: stutter_spikes(times, median),
+        spread: if median > 0.0 { (percentile(&sorted, 0.9) - percentile(&sorted, 0.1)) / median } else { 0.0 },
+        gpu_busy_share: None,
+        vsync_share: None,
     })
+}
+
+/// Frames that took more than twice the median frame time.
+pub fn stutter_spikes(times: &[f64], median: f64) -> usize {
+    times.iter().filter(|&&t| t > 2.0 * median).count()
 }
 
 /// PresentMon's file name has its version in it, like PresentMon-2.3.1-x64.exe.
@@ -223,6 +312,63 @@ mod tests {
         assert!(parse_presentmon("", "a.exe").is_err());
         assert!(parse_presentmon("Application,Other\na.exe,1\n", "a.exe").is_err());
         assert!(parse_presentmon(&csv(&[("a.exe", "16")]), "a.exe").is_err(), "too few frames");
+    }
+
+    #[test]
+    fn stutter_spikes_are_frames_over_twice_the_median() {
+        // 990 frames at 10 ms, 10 at 50 ms: median 10, so the 10 slow ones count.
+        let mut times = vec![10.0; 990];
+        times.extend([50.0; 10]);
+        times.push(20.0); // exactly 2x is not a spike
+        let r = summarize(&times, "g.exe").unwrap();
+        assert_eq!(r.median_ms, 10.0);
+        assert_eq!(r.stutter_spikes, 10);
+        assert!(r.spread < 0.01, "steady frames: {}", r.spread);
+        assert_eq!(r.gpu_busy_share, None);
+    }
+
+    /// PresentMon 2's default columns (FrameTime, GPUBusy, SyncInterval).
+    #[test]
+    fn presentmon_2_gpu_busy_and_vsync() {
+        let mut s = String::from("Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,FrameTime,CPUBusy,CPUWait,GPUBusy,GPUWait\n");
+        for i in 0..200 {
+            // The card is busy 9.5 of every 10 ms: the card is the limit.
+            let sync = if i < 150 { 1 } else { 0 };
+            s.push_str(&format!("game.exe,1,0x1,DXGI,{sync},0,10.0,4.0,6.0,9.5,0.5\n"));
+        }
+        let r = parse_presentmon(&s, "game.exe").unwrap();
+        assert_eq!(r.frames, 200);
+        assert!((r.gpu_busy_share.unwrap() - 0.95).abs() < 1e-9);
+        assert!((r.vsync_share.unwrap() - 0.75).abs() < 1e-9);
+    }
+
+    /// The older metrics with --track_gpu write MsGPUActive.
+    #[test]
+    fn older_columns_gpu_active() {
+        let mut s = String::from("Application,SwapChainAddress,SyncInterval,MsBetweenPresents,MsGPUActive\n");
+        for _ in 0..100 {
+            s.push_str("a.exe,0x1,0,8,4\n");
+        }
+        let r = parse_presentmon(&s, "a.exe").unwrap();
+        assert!((r.gpu_busy_share.unwrap() - 0.5).abs() < 1e-9);
+        assert_eq!(r.vsync_share, Some(0.0));
+    }
+
+    /// A column that is mostly NA tells us nothing, so it's left out.
+    #[test]
+    fn gpu_busy_only_when_most_frames_have_it() {
+        let mut s = String::from("Application,MsBetweenPresents,GPUBusy\n");
+        for i in 0..100 {
+            let busy = if i < 30 { "5" } else { "NA" };
+            s.push_str(&format!("a.exe,10,{busy}\n"));
+        }
+        assert_eq!(parse_presentmon(&s, "a.exe").unwrap().gpu_busy_share, None);
+        // A busy time longer than the frame (it overlaps the next) counts as fully busy.
+        let mut s = String::from("Application,MsBetweenPresents,GPUBusy\n");
+        for _ in 0..40 {
+            s.push_str("a.exe,10,12\n");
+        }
+        assert_eq!(parse_presentmon(&s, "a.exe").unwrap().gpu_busy_share, Some(1.0));
     }
 
     #[test]

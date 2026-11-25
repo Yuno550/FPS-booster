@@ -12,6 +12,7 @@ import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
 import { gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
 import { languages } from './i18n/index.js';
+import { nameForRun, newRunId } from './compare.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Notice, Route, Settings } from './types.js';
 
@@ -379,13 +380,42 @@ export const actions: Record<string, (arg: string) => void> = {
       .fpsTest(game, s0.drafts.fpsSeconds)
       .then((r) => {
         update((s) => {
-          s.fpsRuns = [...s.fpsRuns, { ...r, date: new Date().toISOString() }];
-          s.notice = { tone: 'good', title: `${r.game}: ${Math.round(r.avgFps)} fps average`, lines: [`Worst 1%: ${Math.round(r.low1Fps)} fps, from ${r.frames} frames.`] };
+          const date = new Date().toISOString();
+          const run = { ...r, id: newRunId(s.fpsRuns, date), name: nameForRun(s.fpsRuns, r, s.drafts.fpsName), date };
+          s.fpsRuns = [...s.fpsRuns, run];
+          s.drafts.fpsName = '';
+          // Show the new test next to the game's first one.
+          s.compare = { a: '', b: '' };
+          const lines = [`Worst 1%: ${Math.round(r.low1Fps)} fps, from ${r.frames} frames.`];
+          if (r.diagnosis) lines.push(r.diagnosis.title + '.');
+          s.notice = { tone: 'good', title: `${run.name}, ${r.game}: ${Math.round(r.avgFps)} fps average`, lines };
         });
         saveFpsRuns();
       })
       .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "The fps test didn't finish", lines: [errorText(e)] }; }))
       .finally(() => update((s) => { s.fpsTest = 'idle'; }));
+  },
+
+  /** Removes one saved fps test. Only the app's own list; nothing on Windows changes. */
+  deleteFpsRun(arg) {
+    const s0 = getState();
+    const run = s0.fpsRuns.find((r) => r.id === arg);
+    if (!run) return;
+    update((s) => {
+      s.fpsRuns = s.fpsRuns.filter((r) => r.id !== arg);
+      if (s.compare.a === arg) s.compare.a = '';
+      if (s.compare.b === arg) s.compare.b = '';
+      s.notice = { tone: 'good', title: `Removed ${run.name} (${run.game})`, lines: [] };
+    });
+    if (s0.real) saveFpsRuns();
+  },
+
+  /** "Compare two tests": which test is A, and which is B. */
+  pickRunA(arg) {
+    if (getState().fpsRuns.some((r) => r.id === arg)) update((s) => { s.compare.a = arg; });
+  },
+  pickRunB(arg) {
+    if (getState().fpsRuns.some((r) => r.id === arg)) update((s) => { s.compare.b = arg; });
   },
 
   /** Browser preview only: shows what the scan says on another kind of PC. */

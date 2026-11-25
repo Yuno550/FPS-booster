@@ -630,14 +630,43 @@ fn live_fps_test() {
     drop(browser);
     let _ = Command::new("taskkill").args(["/IM", "msedge.exe", "/F"]).output();
     match r {
-        Ok(r) => {
-            save_json("fps-test.json", &r);
+        Ok(run) => {
+            save_json("fps-test.json", &run);
+            let r = &run.result;
             assert!(r.frames >= 30 && r.avg_fps > 1.0, "real frames counted: {r:?}");
             assert!(r.low1_fps <= r.avg_fps, "1% low isn't above the average");
+            assert!(r.median_ms > 0.0 && r.stutter_spikes <= r.frames);
+            println!("diagnosis: {:?}\nthrottle: {:?}\nnotes: {:?}\ntags: {:?}", run.diagnosis, run.throttle, run.throttle_notes, run.tags);
+            assert!(!run.diagnosis.title.is_empty());
+            // The runner has no NVIDIA card, so no NVIDIA slowdown can be claimed.
+            assert_eq!(run.throttle.nv_samples, 0);
+            assert!(run.throttle_notes.iter().all(|n| !n.text.contains("NVIDIA")));
         }
         // No screen to draw on can happen on a test machine; say so in the log.
         Err(e) => println!("fps test couldn't record here: {e}"),
     }
+}
+
+#[test]
+#[ignore = "reads the graphics card for a few seconds; run on CI with --ignored"]
+fn live_fps_sampler_only_reads() {
+    let before = snapshot();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let handle = {
+        let stop = stop.clone();
+        std::thread::spawn(move || super::fps_test::sample(&stop))
+    };
+    std::thread::sleep(Duration::from_millis(3500));
+    let started = Instant::now();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let t = handle.join().expect("sampler finished");
+    println!("sampler: {t:?}, stopped in {:?}", started.elapsed());
+    assert!(started.elapsed() < Duration::from_secs(2), "stops promptly");
+    assert_eq!(t.nv_samples, 0, "no NVIDIA card on the runner");
+    if let Some(u) = t.gpu_use_avg {
+        assert!((0.0..=100.0).contains(&u), "{u}");
+    }
+    assert_eq!(snapshot(), before, "reading changed nothing");
 }
 
 #[test]
@@ -678,8 +707,9 @@ fn live_windows_folders_come_from_windows() {
 #[test]
 #[ignore = "reads live counters; run on CI with --ignored"]
 fn live_gpu_use_reads_like_task_manager() {
-    let first = super::live::read();
-    assert_eq!(first.gpu, None, "the first second has nothing to compare with");
+    // The fps test may have opened the counters already; if not, the first
+    // second has nothing to compare with.
+    let _first = super::live::read();
     std::thread::sleep(Duration::from_millis(1500));
     let second = super::live::read();
     println!("gpu use: {:?}", second.gpu);

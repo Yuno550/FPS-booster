@@ -18,12 +18,12 @@ out = renderResults(s).value;
 assert.ok(out.includes('Open tools folder') && !out.includes('Before and after'));
 s.presentMon = { found: 'PresentMon-2.6.0-x64.exe', folder: 'C:\\x' };
 s.fpsRuns = [
-  { date: '2026-11-24T10:00:00Z', game: 'cs2.exe', frames: 6000, seconds: 60, avgFps: 140.4, low1Fps: 80.2, low01Fps: 60 },
-  { date: '2026-11-24T11:00:00Z', game: 'cs2.exe', frames: 7000, seconds: 60, avgFps: 160.6, low1Fps: 95.1, low01Fps: 70 },
+  { id: 'r1', name: 'Baseline', date: '2026-11-24T10:00:00Z', game: 'cs2.exe', frames: 6000, seconds: 60, avgFps: 140.4, low1Fps: 80.2, low01Fps: 60 },
+  { id: 'r2', name: 'After Max FPS', date: '2026-11-24T11:00:00Z', game: 'cs2.exe', frames: 7000, seconds: 60, avgFps: 160.6, low1Fps: 95.1, low01Fps: 70 },
 ];
 s.drafts.fpsGame = '<script>x</script>';
 out = renderResults(s).value;
-assert.ok(out.includes('Run test') && out.includes('first test and latest') && out.includes('161 fps'));
+assert.ok(out.includes('Run test') && out.includes('Compare two tests') && out.includes('161 fps'));
 assert.ok(!out.includes('<script>x'), 'typed text is escaped');
 
 s.real = false;

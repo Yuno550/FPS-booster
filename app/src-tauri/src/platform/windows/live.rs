@@ -143,7 +143,7 @@ fn engine_readings(q: &GpuQuery) -> Option<Vec<(String, f64)>> {
     Some(out)
 }
 
-fn gpu_percent() -> Option<f64> {
+pub(super) fn gpu_percent() -> Option<f64> {
     let mut gpu = GPU.lock().unwrap_or_else(|e| e.into_inner());
     match &*gpu {
         None => {

@@ -2,7 +2,7 @@
 //! on the screens. Every command says it only works on Windows, and the
 //! screens fall back to sample data.
 
-use frameforge_core::fps::FpsResult;
+use frameforge_core::runs::TestRun;
 use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
 use serde::Serialize;
 
@@ -84,7 +84,7 @@ pub fn open_tools_folder() -> Result<(), String> {
     Err(ONLY_WINDOWS.into())
 }
 
-pub fn fps_test(_game: &str, _seconds: u32) -> Result<FpsResult, String> {
+pub fn fps_test(_game: &str, _seconds: u32) -> Result<TestRun, String> {
     Err(ONLY_WINDOWS.into())
 }
 

@@ -27,6 +27,13 @@ const GET_GLOBAL_PROFILE: u32 = 0x617b_ff9f;
 const GET_SETTING: u32 = 0x73bf_8338;
 const SET_SETTING: u32 = 0x577d_d202;
 const DELETE_SETTING: u32 = 0xe4a2_6362;
+const ENUM_PHYSICAL_GPUS: u32 = 0xe5ac_921f;
+const GET_PERF_DECREASE_INFO: u32 = 0x7f7f_4600;
+
+/// NVAPI_MAX_PHYSICAL_GPUS, from nvapi_lite_common.h.
+const MAX_PHYSICAL_GPUS: usize = 64;
+
+type GpuHandle = *mut c_void;
 
 // Status codes, from nvapi.h.
 pub const OK: i32 = 0;
@@ -235,6 +242,63 @@ impl Drop for Drs {
     }
 }
 
+/// The NVIDIA cards, opened to ask why they slow down (NvAPI_GPU_GetPerfDecreaseInfo).
+/// Only reads. Dropping it unloads NVAPI.
+pub struct Perf {
+    gpus: Vec<GpuHandle>,
+    reasons: unsafe extern "C" fn(GpuHandle, *mut u32) -> i32,
+    unload: unsafe extern "C" fn() -> i32,
+}
+
+impl Perf {
+    /// Starts NVAPI and lists the NVIDIA cards.
+    ///
+    /// Safety: as for `Drs::open`.
+    pub unsafe fn open(query: QueryInterface) -> Result<Perf, String> {
+        let init: unsafe extern "C" fn() -> i32 = find(query, INITIALIZE)?;
+        check(init())?;
+        let unload: unsafe extern "C" fn() -> i32 = find(query, UNLOAD)?;
+        let result = (|| {
+            let list: unsafe extern "C" fn(*mut [GpuHandle; MAX_PHYSICAL_GPUS], *mut u32) -> i32 = find(query, ENUM_PHYSICAL_GPUS)?;
+            let reasons = find(query, GET_PERF_DECREASE_INFO)?;
+            let mut handles: [GpuHandle; MAX_PHYSICAL_GPUS] = [std::ptr::null_mut(); MAX_PHYSICAL_GPUS];
+            let mut count = 0u32;
+            check(list(&mut handles, &mut count))?;
+            let gpus: Vec<GpuHandle> = handles[..(count as usize).min(MAX_PHYSICAL_GPUS)].to_vec();
+            if gpus.is_empty() {
+                return Err(describe(NVIDIA_DEVICE_NOT_FOUND));
+            }
+            Ok(Perf { gpus, reasons, unload })
+        })();
+        if result.is_err() {
+            unload();
+        }
+        result
+    }
+
+    /// Why the cards are running slower right now, as NVAPI_GPU_PERF_DECREASE
+    /// bits, all cards together. None when no card answered.
+    pub fn reasons(&self) -> Option<u32> {
+        let mut any = None;
+        for &gpu in &self.gpus {
+            let mut bits = 0u32;
+            // Safety: a handle NVAPI gave us, and a place for one NvU32.
+            if unsafe { (self.reasons)(gpu, &mut bits) } == OK {
+                any = Some(any.unwrap_or(0) | bits);
+            }
+        }
+        any
+    }
+}
+
+impl Drop for Perf {
+    fn drop(&mut self) {
+        unsafe {
+            (self.unload)();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! A fake NVAPI: a tiny settings store behind the same function ids.
@@ -314,9 +378,27 @@ mod tests {
             GET_SETTING => get as *const () as usize,
             SET_SETTING => set as *const () as usize,
             DELETE_SETTING => delete as *const () as usize,
+            ENUM_PHYSICAL_GPUS => list_gpus as *const () as usize,
+            GET_PERF_DECREASE_INFO => perf_reasons as *const () as usize,
             _ => 0,
         };
         f as *mut c_void
+    }
+    unsafe extern "C" fn list_gpus(out: *mut [GpuHandle; MAX_PHYSICAL_GPUS], count: *mut u32) -> i32 {
+        (*out)[0] = 0x51 as GpuHandle;
+        (*out)[1] = 0x52 as GpuHandle;
+        *count = 2;
+        OK
+    }
+    unsafe extern "C" fn perf_reasons(gpu: GpuHandle, out: *mut u32) -> i32 {
+        match gpu as usize {
+            0x51 => {
+                *out = 0x2; // power limit
+                OK
+            }
+            // The second card doesn't answer: the first still counts.
+            _ => -1,
+        }
     }
     unsafe extern "C" fn old_driver(id: u32) -> *mut c_void {
         if id == GET_SETTING {
@@ -396,5 +478,17 @@ mod tests {
         let e = unsafe { Drs::open(old_driver) }.err().unwrap();
         assert!(e.contains("too old"));
         assert_eq!(OPEN.with(|o| *o.borrow()), 0, "a failed open still unloads");
+    }
+
+    #[test]
+    fn perf_reasons_from_every_card() {
+        OPEN.with(|o| *o.borrow_mut() = 0);
+        {
+            let perf = unsafe { Perf::open(query) }.unwrap();
+            assert_eq!(perf.gpus.len(), 2);
+            assert_eq!(perf.reasons(), Some(0x2));
+            assert_eq!(OPEN.with(|o| *o.borrow()), 1);
+        }
+        assert_eq!(OPEN.with(|o| *o.borrow()), 0, "NVAPI unloaded");
     }
 }

@@ -5,7 +5,8 @@
 //! ADLX hands out "interfaces": a pointer to an object whose first field
 //! points to a table of functions (a vtable). We call function number N in
 //! that table. The numbers below are the order of the functions in the
-//! ADLX 2.0 headers (ISystem.h, I3DSettings.h), counted from 0.
+//! ADLX 2.0 headers (ISystem.h, I3DSettings.h, IPerformanceMonitoring.h),
+//! counted from 0.
 //!
 //! Like nvapi.rs, this file makes no Windows calls itself. `open` gets the
 //! two DLL functions from the caller, so the tests can use a fake driver.
@@ -45,6 +46,14 @@ const RELEASE: usize = 1;
 // IADLXSystem
 const SYSTEM_GET_GPUS: usize = 1;
 const SYSTEM_GET_3D_SETTINGS: usize = 7;
+const SYSTEM_GET_PERFORMANCE_MONITORING: usize = 9;
+// IADLXPerformanceMonitoringServices (after Acquire, Release, QueryInterface)
+const PERF_GET_CURRENT_GPU_METRICS: usize = 18;
+const PERF_GET_SUPPORTED_GPU_METRICS: usize = 21;
+// IADLXGPUMetricsSupport
+const SUPPORTS_HOTSPOT: usize = 7;
+// IADLXGPUMetrics
+const METRICS_HOTSPOT: usize = 8;
 // IADLXGPUList
 const LIST_SIZE: usize = 3;
 const LIST_AT: usize = 11;
@@ -327,6 +336,62 @@ impl Adlx {
     }
 }
 
+/// AMD's performance monitoring, opened once for a run of readings.
+pub struct Monitor(Owned);
+
+impl Adlx {
+    /// Opens AMD's performance monitoring. Only reads.
+    pub fn monitor(&self) -> Result<Monitor, String> {
+        unsafe {
+            let get: unsafe extern "system" fn(Obj, *mut Obj) -> i32 = method(self.system, SYSTEM_GET_PERFORMANCE_MONITORING);
+            let mut services: Obj = std::ptr::null_mut();
+            let code = get(self.system, &mut services);
+            if services.is_null() {
+                return Err(format!("AMD Software has no performance readings (code {code})"));
+            }
+            let services = Owned(services);
+            check(code, "opening performance readings")?;
+            Ok(Monitor(services))
+        }
+    }
+
+    /// The card's hotspot temperature in °C right now. None when this card
+    /// doesn't report one.
+    pub fn hotspot(&self, monitor: &Monitor, gpu: &Gpu) -> Option<f64> {
+        unsafe {
+            let services = monitor.0 .0;
+            let supported_fn: unsafe extern "system" fn(Obj, Obj, *mut Obj) -> i32 = method(services, PERF_GET_SUPPORTED_GPU_METRICS);
+            let mut support: Obj = std::ptr::null_mut();
+            let code = supported_fn(services, gpu.obj.0, &mut support);
+            if support.is_null() {
+                return None;
+            }
+            let support = Owned(support);
+            if !ok(code) {
+                return None;
+            }
+            let has: unsafe extern "system" fn(Obj, *mut u8) -> i32 = method(support.0, SUPPORTS_HOTSPOT);
+            let mut yes = 0u8;
+            if !ok(has(support.0, &mut yes)) || yes == 0 {
+                return None;
+            }
+            let current: unsafe extern "system" fn(Obj, Obj, *mut Obj) -> i32 = method(services, PERF_GET_CURRENT_GPU_METRICS);
+            let mut metrics: Obj = std::ptr::null_mut();
+            let code = current(services, gpu.obj.0, &mut metrics);
+            if metrics.is_null() {
+                return None;
+            }
+            let metrics = Owned(metrics);
+            if !ok(code) {
+                return None;
+            }
+            let read: unsafe extern "system" fn(Obj, *mut f64) -> i32 = method(metrics.0, METRICS_HOTSPOT);
+            let mut c = 0f64;
+            (ok(read(metrics.0, &mut c)) && c.is_finite() && c > 0.0 && c < 150.0).then_some(c)
+        }
+    }
+}
+
 impl Feature {
     fn name(self) -> &'static str {
         match self {
@@ -551,11 +616,57 @@ mod tests {
         *out = new_obj(leak_table(t), None);
         OK
     }
+    unsafe extern "system" fn supports_hotspot(_: Obj, out: *mut u8) -> i32 {
+        *out = 1;
+        OK
+    }
+    unsafe extern "system" fn hotspot_now(_: Obj, out: *mut f64) -> i32 {
+        *out = 91.5;
+        OK
+    }
+    unsafe extern "system" fn supported_metrics(_: Obj, _gpu: Obj, out: *mut Obj) -> i32 {
+        let n = nothing as *const () as usize;
+        let mut t = base();
+        t.extend([n, n, n, n]); // 3..6
+        t.push(supports_hotspot as *const () as usize); // 7
+        *out = new_obj(leak_table(t), None);
+        OK
+    }
+    unsafe extern "system" fn current_metrics(_: Obj, _gpu: Obj, out: *mut Obj) -> i32 {
+        let n = nothing as *const () as usize;
+        let mut t = base();
+        t.extend([n, n, n, n, n]); // 3..7
+        t.push(hotspot_now as *const () as usize); // 8
+        *out = new_obj(leak_table(t), None);
+        OK
+    }
+    unsafe extern "system" fn get_perf(_: Obj, out: *mut Obj) -> i32 {
+        let n = nothing as *const () as usize;
+        let mut t = base();
+        t.extend(std::iter::repeat_n(n, 15)); // 3..17
+        t.push(current_metrics as *const () as usize); // 18
+        t.extend([n, n]); // 19, 20
+        t.push(supported_metrics as *const () as usize); // 21
+        *out = new_obj(leak_table(t), None);
+        OK
+    }
     unsafe extern "C" fn init(version: u64, out: *mut Obj) -> i32 {
         assert!(version == SDK_VERSION || version == OLDER, "asked for {version:x}");
         let n = nothing as *const () as usize;
-        // IADLXSystem has no Acquire/Release: GetGPUs is at 1, Get3DSettingsServices at 7.
-        let t = vec![n, get_gpus as *const () as usize, n, n, n, n, n, get_services as *const () as usize];
+        // IADLXSystem has no Acquire/Release: GetGPUs is at 1,
+        // Get3DSettingsServices at 7, GetPerformanceMonitoringServices at 9.
+        let t = vec![
+            n,
+            get_gpus as *const () as usize,
+            n,
+            n,
+            n,
+            n,
+            n,
+            get_services as *const () as usize,
+            n,
+            get_perf as *const () as usize,
+        ];
         // The system object is never released, so don't count it.
         *out = Box::into_raw(Box::new(Fake {
             table: leak_table(t),
@@ -654,5 +765,17 @@ mod tests {
     fn old_driver_says_update() {
         let e = unsafe { Adlx::open(old_driver, terminate, None) }.err().unwrap();
         assert!(e.contains("too old"), "{e}");
+    }
+
+    #[test]
+    fn hotspot_reading_releases_everything() {
+        {
+            let adlx = unsafe { Adlx::open(init, terminate, None) }.unwrap();
+            let gpus = adlx.gpus().unwrap();
+            let monitor = adlx.monitor().unwrap();
+            assert_eq!(adlx.hotspot(&monitor, &gpus[0]), Some(91.5));
+            assert_eq!(adlx.hotspot(&monitor, &gpus[0]), Some(91.5));
+        }
+        assert_eq!(with(|s| s.live), 0, "every interface was released");
     }
 }

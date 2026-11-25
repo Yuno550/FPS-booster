@@ -15,7 +15,7 @@
 
 mod platform;
 
-use frameforge_core::fps::FpsResult;
+use frameforge_core::runs::TestRun;
 use frameforge_core::model::{ApplyReport, GameModeReport, LiveStats, ScanReport, UndoReport};
 
 /// Runs slow work on a background thread, so the window never freezes.
@@ -145,7 +145,7 @@ fn open_tools_folder() -> Result<(), String> {
 
 /// The real fps test: records `seconds` of `game` (like "cs2.exe") with PresentMon.
 #[tauri::command]
-async fn fps_test(game: String, seconds: u32) -> Result<FpsResult, String> {
+async fn fps_test(game: String, seconds: u32) -> Result<TestRun, String> {
     in_background(move || platform::fps_test(&game, seconds)).await
 }
 

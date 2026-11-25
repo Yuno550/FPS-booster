@@ -126,8 +126,47 @@ export interface GpuChoice {
   changed: boolean;
 }
 
+/** What held fps back in one test (see core/src/runs.rs). */
+export interface Diagnosis {
+  kind: 'gpu' | 'cpu' | 'vsync' | 'cap' | 'mixed' | 'unknown';
+  title: string;
+  detail: string;
+  /** Guessed from Windows' GPU use, because PresentMon gave no GPU busy time. */
+  rough: boolean;
+}
+
+/** Heat and power slowdowns seen during one test. NVIDIA counts are seconds. */
+export interface Throttle {
+  nvSamples: number;
+  nvThermal: number;
+  nvPowerCap: number;
+  nvBattery: number;
+  nvPowerCable: number;
+  amdHotspotMax: number | null;
+  gpuTempMax: number | null;
+  gpuUseAvg: number | null;
+}
+
+export interface ThrottleNote {
+  level: 'bad' | 'note';
+  text: string;
+}
+
+/** Saved with each test, so two tests can be told apart. Nothing that names the PC. */
+export interface RunTags {
+  /** "maxfps", "balanced" or "quality", the GPU preset that was on. */
+  preset: string | null;
+  driver: string | null;
+  /** Ids of the fixes that were on, like "gamemode". */
+  fixes: string[];
+}
+
 /** One real fps test, from Intel's PresentMon. */
 export interface FpsRun {
+  /** Made by the app when it saves the test. */
+  id: string;
+  /** "Baseline", "After Max FPS", or what the person typed. */
+  name: string;
   date: string;
   game: string;
   frames: number;
@@ -135,7 +174,21 @@ export interface FpsRun {
   avgFps: number;
   low1Fps: number;
   low01Fps: number;
+  // Tests saved before version 0.4 have none of these.
+  medianMs?: number;
+  /** Frames that took over twice the median frame time. */
+  stutterSpikes?: number;
+  spread?: number;
+  gpuBusyShare?: number;
+  vsyncShare?: number;
+  diagnosis?: Diagnosis;
+  throttle?: Throttle;
+  throttleNotes?: ThrottleNote[];
+  tags?: RunTags;
 }
+
+/** What the Windows side sends back after a test. */
+export type FpsTestResult = Omit<FpsRun, 'id' | 'name' | 'date'>;
 
 export interface PresentMonStatus {
   found: string | null;
@@ -389,7 +442,7 @@ export interface AppState {
   /** Shown in Settings when copying the report to the clipboard failed. */
   reportText: string;
   /** Text typed into boxes, kept here so a redraw doesn't wipe it. */
-  drafts: { profileExe: string; profilePreset: string; fpsGame: string; fpsSeconds: number };
+  drafts: { profileExe: string; profilePreset: string; fpsGame: string; fpsSeconds: number; fpsName: string };
   /** The game whose profile is on right now, or ''. */
   activeProfile: string;
   /** Which community guide is open on the Presets screen. */
@@ -404,6 +457,8 @@ export interface AppState {
   settingsArea: SettingsArea;
   presentMon: PresentMonStatus | null;
   fpsRuns: FpsRun[];
+  /** The two tests in "Compare two tests", by id. '' picks one for you. */
+  compare: { a: string; b: string };
   fpsTest: 'idle' | 'running';
   notice: Notice | null;
   /** One sentence under the Game mode switch, from the Rust side. */

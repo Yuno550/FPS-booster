@@ -207,13 +207,14 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 
 | Part | Status |
 | --- | --- |
-| `core` (rules, score, backup, Undo plan, temp and shader cache safety, device type, presets, previews, PresentMon reader, game profile matching, USB) | Compiled and tested: 152 tests pass |
+| `core` (rules, score, backup, Undo plan, temp and shader cache safety, device type, presets, previews, PresentMon reader, stutter spikes, CPU or GPU limit, heat and power notes, run tags, game profile matching, USB) | Compiled and tested: 162 tests pass |
 | Windows structs (display, power status, process list, NVIDIA and AMD) | Size and layout tested against Microsoft's and the vendors' headers |
-| Screens (TypeScript) | Built. `npm test` checks the screens, the report, and simulates the buttons and game profiles against a pretend Windows side |
+| Screens (TypeScript) | Built. `npm test` checks the screens, the report, Compare two tests, and simulates the buttons and game profiles against a pretend Windows side |
 | The full Windows app | Compiled, linted and packaged into an installer by GitHub Actions on Windows (`.github/workflows`) |
 | Live on a Windows machine (GitHub's, every push) | Scan, every safe fix, Undo all (every value back exactly), Game mode, game profile process check, install, start and uninstall all pass |
 | USB ports | Rules tested with sample device trees. Live test reads the device list on GitHub's machine, which has no USB mouse or keyboard |
 | Driver panel | Choices, suggestions and reading values tested with sample readings; the AMD side against a fake ADLX. Live test reads the panel on GitHub's machine, which has no NVIDIA or AMD card |
+| Heat and power readings during an fps test | NVIDIA's and AMD's call numbers checked against their own headers and tested on fake drivers. The live test checks the readings change nothing on Windows. GitHub's machine has no graphics card, so real NVIDIA and AMD readings are **not tested yet** |
 | NVIDIA and AMD settings, a real fps test, restore points, the USB ports screen with real devices | **Not tested yet.** GitHub's machine has no graphics card and no System Restore |
 | Running it on a real gaming PC | **Not done yet** |
 
@@ -229,7 +230,7 @@ cargo test
 ## Next steps
 
 1. Run the installer from a pull request's build on a real PC and compare the scan with `fps-booster.ps1 -ScanOnly`.
-2. Try game profiles and the fps test with a real game.
+2. Try game profiles and the fps test with a real game: run a Baseline, apply Max FPS, run again, and check Compare two tests and the likely limit make sense.
 3. Open USB ports with a real mouse and keyboard, move one through a hub and back, and press Refresh.
 4. Open the driver panel on NVIDIA and AMD cards, change a few settings, check the vendor's own app shows the same values, then Put back. Shader Cache Size especially: check 100 GB shows as 100 GB in the NVIDIA Control Panel.
 5. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.
