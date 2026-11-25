@@ -59,6 +59,17 @@ jobs:
           path: app/screenshots/*.png
           if-no-files-found: warn
 
+      # Only when a commit message says [shots]: the pictures again, as notes
+      # on this run, for when the download above can't be reached.
+      - name: Wide pictures as notes
+        if: contains(github.event.head_commit.message, '[shots]')
+        shell: pwsh
+        run: ./scripts/shots-to-notes.ps1 wide
+      - name: Small pictures as notes
+        if: contains(github.event.head_commit.message, '[shots]')
+        shell: pwsh
+        run: ./scripts/shots-to-notes.ps1 small
+
       - name: Rules tests (frameforge-core)
         run: cargo test --locked --manifest-path src-tauri/core/Cargo.toml
 
