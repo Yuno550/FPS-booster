@@ -385,6 +385,25 @@ function Set-PowerPlan([string]$Guid, [string]$OldGuid, [string]$OldName) {
     Switch-PowerPlanChecked $Guid
 }
 
+# Windows' own Balanced plan, the same id on every PC.
+$script:BalancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
+
+# The power plans Windows lists, or $null when powercfg can't list them.
+function Get-PowerPlanList {
+    try { $out = @(powercfg /list) } catch { return $null }
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $plans = New-Object System.Collections.ArrayList
+    foreach ($line in $out) {
+        $m = [regex]::Match([string]$line, $script:GuidRx)
+        if ($m.Success) {
+            $nameMatch = [regex]::Match([string]$line, '\(([^)]*)\)')
+            [void]$plans.Add([pscustomobject]@{ Guid = $m.Value.ToLower(); Name = $nameMatch.Groups[1].Value })
+        }
+    }
+    if ($plans.Count -eq 0) { return $null }
+    return , $plans.ToArray()
+}
+
 # While the FrameForge app's Game mode is on, gamemode.json holds the plan to
 # go back to when it turns off. Undo changes that too (the app's own Undo
 # does the same), or turning Game mode off later would switch away from the
@@ -415,9 +434,35 @@ function Invoke-Undo {
             if ($e.Type -eq 'PowerPlan') {
                 $label = [string]$e.Label
                 if ([string]::IsNullOrEmpty($label)) { $label = [string]$e.Guid }
-                Switch-PowerPlanChecked ([string]$e.Guid)
-                Update-GameModePlan -Guid ([string]$e.Guid) -Name $label
-                Write-Host "  [ OK ] Power plan back to $label" -ForegroundColor Green
+                if ([string]::IsNullOrEmpty($label)) { $label = 'saved' }
+                # The saved plan may have been deleted since (an OEM or custom
+                # plan, or a reset). Switching to it would then fail on every
+                # Undo, so, like the app, go to Balanced instead, or leave the
+                # plan as it is when Balanced is gone too. If Windows can't
+                # list the plans, try the saved one as before.
+                $plans = Get-PowerPlanList
+                $gone = $false
+                if ($null -ne $plans) {
+                    $gone = $true
+                    foreach ($p in $plans) { if ($p.Guid -eq ([string]$e.Guid).ToLower()) { $gone = $false } }
+                }
+                if (-not $gone) {
+                    Switch-PowerPlanChecked ([string]$e.Guid)
+                    Update-GameModePlan -Guid ([string]$e.Guid) -Name $label
+                    Write-Host "  [ OK ] Power plan back to $label" -ForegroundColor Green
+                }
+                else {
+                    $balanced = $null
+                    foreach ($p in $plans) { if ($p.Guid -eq $script:BalancedGuid) { $balanced = $p } }
+                    if ($null -ne $balanced) {
+                        Switch-PowerPlanChecked $balanced.Guid
+                        Update-GameModePlan -Guid $balanced.Guid -Name $balanced.Name
+                        Write-Host "  [NOTE] Your $label power plan isn't on this PC any more, so it's back to $($balanced.Name) instead." -ForegroundColor Yellow
+                    }
+                    else {
+                        Write-Host "  [NOTE] Your $label power plan isn't on this PC any more, and neither is Balanced, so the power plan was left as it is. Pick one in Windows' power settings." -ForegroundColor Yellow
+                    }
+                }
             }
             elseif ($e.Type -eq 'Registry') {
                 $path = [string]$e.Path
