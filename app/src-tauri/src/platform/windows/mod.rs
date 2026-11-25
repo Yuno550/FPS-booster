@@ -3,6 +3,7 @@
 mod adlx;
 mod apply_now;
 mod calm;
+mod cpu_heat;
 mod display;
 mod files;
 mod fixes;

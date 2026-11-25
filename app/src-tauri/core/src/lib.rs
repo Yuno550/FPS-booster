@@ -13,12 +13,14 @@
 //! - `fps`    : reads Intel PresentMon's CSV for the real fps test.
 //! - `calm`   : calming background apps while Game mode is on.
 //! - `live`   : graphics card use from Windows' GPU Engine counters.
+//! - `cpu_heat` : CPU heat from a monitor app you already run (HWiNFO...).
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
 
 pub mod backup;
 pub mod calm;
+pub mod cpu_heat;
 pub mod device;
 pub mod fps;
 pub mod gpu;

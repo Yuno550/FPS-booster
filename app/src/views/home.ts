@@ -27,7 +27,8 @@ function stats(s: AppState): Stat[] {
   const { live, settings } = s;
   if (s.real) {
     // The real app reads CPU, memory and, where Windows has them, graphics
-    // card use and heat. CPU heat has no safe source in Windows, so it isn't shown.
+    // card use and heat. CPU heat has no safe source in Windows, so it only
+    // shows while HWiNFO or LibreHardwareMonitor is open, named after it.
     const total = live.ramTotal || 1;
     return [
       { key: 'cpu', label: 'CPU', value: live.cpu.length ? `${Math.round(last(live.cpu))}` : '–', unit: '%', series: live.cpu, min: 0, max: 100, tone: 'blue' },
@@ -37,6 +38,9 @@ function stats(s: AppState): Stat[] {
       { key: 'ram', label: 'Memory', value: live.ramUsed.length ? last(live.ramUsed).toFixed(1) : '–', unit: live.ramTotal ? ` of ${live.ramTotal} GB` : '', series: live.ramUsed, min: 0, max: total, tone: 'blue' },
       ...(live.gpuTemp.length
         ? [{ key: 'gputemp', label: 'Graphics card heat', value: temp(last(live.gpuTemp), settings.tempUnit), unit: '', series: live.gpuTemp, min: 30, max: 95, tone: 'orange' } as Stat]
+        : []),
+      ...(live.cpuTemp.length
+        ? [{ key: 'temp', label: 'CPU heat', value: temp(last(live.cpuTemp), settings.tempUnit), unit: live.cpuTempFrom ? ` from ${live.cpuTempFrom}` : '', series: live.cpuTemp, min: 30, max: 95, tone: 'orange' } as Stat]
         : []),
     ];
   }
