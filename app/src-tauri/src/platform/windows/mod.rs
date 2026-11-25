@@ -60,7 +60,7 @@ pub fn live() -> LiveStats {
 }
 
 /// The USB port finder: where each mouse and keyboard is plugged in. Only reads.
-pub fn usb_ports() -> frameforge_core::usb::UsbReport {
+pub fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
     usb::read()
 }
 

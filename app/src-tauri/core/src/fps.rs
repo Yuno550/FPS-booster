@@ -96,9 +96,35 @@ pub fn pick_presentmon(names: &[String]) -> Option<String> {
             l.starts_with("presentmon") && l.ends_with(".exe") && !l.contains("service") && !l.contains("x86")
         })
         .collect();
-    // Newest version sorts last.
-    found.sort();
+    // Newest version last, comparing the numbers (2.10.0 is newer than 2.3.1).
+    found.sort_by(|a, b| version_of(a).cmp(&version_of(b)).then_with(|| a.cmp(b)));
     found.last().map(|s| s.to_string())
+}
+
+/// The version numbers in a PresentMon file name: [2, 3, 1] for
+/// PresentMon-2.3.1-x64.exe. Only numbers that stand on their own count, so
+/// the 64 in x64 or in an old PresentMon64-1.6.0.exe isn't the version. No
+/// version: empty, which sorts first.
+fn version_of(name: &str) -> Vec<u32> {
+    let mut prev = ' ';
+    let mut start = None;
+    for (i, c) in name.char_indices() {
+        if c.is_ascii_digit() && !prev.is_ascii_alphanumeric() {
+            start = Some(i);
+            break;
+        }
+        prev = c;
+    }
+    let Some(start) = start else {
+        return Vec::new();
+    };
+    name[start..]
+        .split(|c: char| !c.is_ascii_digit() && c != '.')
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .filter_map(|part| part.parse().ok())
+        .collect()
 }
 
 /// Reads the two lines our PowerShell check prints: the signature status,
@@ -188,5 +214,19 @@ mod tests {
             .map(String::from);
         assert_eq!(pick_presentmon(&names).as_deref(), Some("PresentMon-2.6.0-x64.exe"));
         assert_eq!(pick_presentmon(&["other.exe".to_string()]), None);
+        // Numbers, not text: 2.10.0 is newer than 2.3.1 and 2.9.0.
+        let names = ["PresentMon-2.10.0-x64.exe", "PresentMon-2.3.1-x64.exe", "PresentMon-2.9.0-x64.exe"].map(String::from);
+        assert_eq!(pick_presentmon(&names).as_deref(), Some("PresentMon-2.10.0-x64.exe"));
+        let names = ["PresentMon64-1.6.0.exe", "PresentMon-2.3.1-x64.exe", "PresentMon.exe"].map(String::from);
+        assert_eq!(pick_presentmon(&names).as_deref(), Some("PresentMon-2.3.1-x64.exe"));
+    }
+
+    #[test]
+    fn reads_presentmon_versions() {
+        assert_eq!(version_of("PresentMon-2.3.1-x64.exe"), [2, 3, 1]);
+        assert_eq!(version_of("PresentMon-2.10.0.exe"), [2, 10, 0]);
+        assert_eq!(version_of("PresentMon64-1.6.0.exe"), [1, 6, 0]);
+        assert_eq!(version_of("PresentMon.exe"), Vec::<u32>::new());
+        assert_eq!(version_of("PresentMon-x64.exe"), Vec::<u32>::new(), "the 64 of x64 isn't a version");
     }
 }

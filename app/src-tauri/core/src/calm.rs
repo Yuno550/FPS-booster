@@ -90,6 +90,20 @@ pub struct CalmState {
     pub processes: Vec<CalmedProcess>,
 }
 
+impl CalmState {
+    /// Whether this exact program is saved: the same id AND the same start
+    /// time. An id alone isn't enough, as Windows reuses ids once a program
+    /// closes.
+    pub fn has(&self, pid: u32, started: u64) -> bool {
+        self.processes.iter().any(|p| p.pid == pid && p.started == started)
+    }
+
+    /// Forgets one saved program, by id and start time.
+    pub fn forget(&mut self, pid: u32, started: u64) {
+        self.processes.retain(|p| !(p.pid == pid && p.started == started));
+    }
+}
+
 /// Trim once only when RAM is tight: under a quarter free, or under 2 GB.
 /// With room to spare, trimming only makes those apps slow to come back.
 pub fn should_trim(total: u64, available: u64) -> bool {
@@ -136,6 +150,30 @@ pub fn trim_on(fsutil: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn calmed(pid: u32, started: u64) -> CalmedProcess {
+        CalmedProcess {
+            pid,
+            started,
+            exe: "chrome.exe".into(),
+            priority: 0x20,
+            memory_priority: 5,
+            throttle: None,
+        }
+    }
+
+    #[test]
+    fn a_reused_id_is_a_different_program() {
+        let mut state = CalmState {
+            processes: vec![calmed(100, 1), calmed(200, 2)],
+        };
+        assert!(state.has(100, 1));
+        assert!(!state.has(100, 9), "same id, started later: another program");
+        state.forget(100, 9);
+        assert_eq!(state.processes.len(), 2, "forgetting the other one leaves this one");
+        state.forget(100, 1);
+        assert_eq!(state.processes, [calmed(200, 2)]);
+    }
 
     #[test]
     fn only_known_background_apps() {

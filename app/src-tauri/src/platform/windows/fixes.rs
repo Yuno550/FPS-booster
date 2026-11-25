@@ -440,9 +440,33 @@ pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>
         // Switch first, then forget the plan, so a failed switch can be retried.
         let plan = files::read_game_mode_plan().and_then(|saved| match saved {
             Some(plan) => {
-                power::set_active(&plan)?;
+                // The saved plan may have been deleted since Game mode turned
+                // on. Switching to it would then fail every time and Game mode
+                // could never turn off, so go to Balanced instead. If Windows
+                // can't list the plans, just try the saved one as before.
+                let plans = power::read().map(|now| now.plans).ok();
+                let gone = plans.as_ref().is_some_and(|list| !list.iter().any(|p| p.guid.eq_ignore_ascii_case(&plan.guid)));
+                if !gone {
+                    power::set_active(&plan)?;
+                    files::clear_game_mode_plan()?;
+                    return Ok(format!("Back to {}.", plan.name));
+                }
+                const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+                let balanced = plans.unwrap_or_default().into_iter().find(|p| p.guid.eq_ignore_ascii_case(BALANCED));
+                let Some(balanced) = balanced else {
+                    // Nothing safe to switch to: leave the plan as it is.
+                    files::clear_game_mode_plan()?;
+                    return Ok(format!(
+                        "Your {} power plan isn't on this PC any more, and neither is Balanced, so the power plan was left as it is. Pick one in Windows' power settings.",
+                        plan.name
+                    ));
+                };
+                power::set_active(&balanced)?;
                 files::clear_game_mode_plan()?;
-                Ok(format!("Back to {}.", plan.name))
+                Ok(format!(
+                    "Your {} power plan isn't on this PC any more, so it's back to {} instead.",
+                    plan.name, balanced.name
+                ))
             }
             None => Ok(String::new()),
         });

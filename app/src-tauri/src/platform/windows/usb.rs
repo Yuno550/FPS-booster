@@ -44,12 +44,16 @@ const USB_HUB: Guid = Guid {
 };
 
 const CR_SUCCESS: u32 = 0;
+const CR_BUFFER_SMALL: u32 = 0x1A;
 const CM_GETIDLIST_FILTER_PRESENT: u32 = 0x100;
 const CM_DRP_DEVICEDESC: u32 = 0x01;
 const CM_DRP_SERVICE: u32 = 0x05;
 const CM_DRP_CLASS: u32 = 0x08;
 const CM_DRP_FRIENDLYNAME: u32 = 0x0D;
+const CM_DRP_CAPABILITIES: u32 = 0x10;
 const CM_DRP_ADDRESS: u32 = 0x1D;
+/// CM_DEVCAP_REMOVABLE: the device can be unplugged from its port.
+const CM_DEVCAP_REMOVABLE: u32 = 0x4;
 const DEVPROP_TYPE_STRING: u32 = 0x12;
 
 #[link(name = "cfgmgr32")]
@@ -114,18 +118,32 @@ fn split_multi(buf: &[u16]) -> Vec<String> {
         .collect()
 }
 
-fn all_present_ids() -> Vec<String> {
-    let mut len = 0u32;
-    // Safe: asks for the size of the list into `len`.
-    if unsafe { CM_Get_Device_ID_List_SizeW(&mut len, std::ptr::null(), CM_GETIDLIST_FILTER_PRESENT) } != CR_SUCCESS || len == 0 {
-        return Vec::new();
+/// Every device id Windows has present. A device plugged in between asking
+/// for the list's size and reading it makes the list too long for the
+/// buffer, so that is asked again a few times. Any other failure is an
+/// error, so the screen never shows an empty list as if nothing were there.
+fn all_present_ids() -> Result<Vec<String>, String> {
+    for _ in 0..5 {
+        let mut len = 0u32;
+        // Safe: asks for the size of the list into `len`.
+        let code = unsafe { CM_Get_Device_ID_List_SizeW(&mut len, std::ptr::null(), CM_GETIDLIST_FILTER_PRESENT) };
+        if code != CR_SUCCESS {
+            return Err(format!("Windows didn't say how many devices it has (code {code})."));
+        }
+        if len == 0 {
+            return Ok(Vec::new());
+        }
+        let mut buf = vec![0u16; len as usize];
+        // Safe: `buf` holds `len` characters, as Windows asked for.
+        let code = unsafe { CM_Get_Device_ID_ListW(std::ptr::null(), buf.as_mut_ptr(), len, CM_GETIDLIST_FILTER_PRESENT) };
+        match code {
+            CR_SUCCESS => return Ok(split_multi(&buf)),
+            // The list grew in between: ask for the new size.
+            CR_BUFFER_SMALL => continue,
+            _ => return Err(format!("Windows didn't list its devices (code {code}).")),
+        }
     }
-    let mut buf = vec![0u16; len as usize];
-    // Safe: `buf` holds `len` characters, as Windows asked for.
-    if unsafe { CM_Get_Device_ID_ListW(std::ptr::null(), buf.as_mut_ptr(), len, CM_GETIDLIST_FILTER_PRESENT) } != CR_SUCCESS {
-        return Vec::new();
-    }
-    split_multi(&buf)
+    Err("The device list kept changing while Windows listed it. Press Refresh to try again.".into())
 }
 
 fn locate(id: &str) -> Option<DevInst> {
@@ -195,8 +213,8 @@ fn bus_reported_name(inst: DevInst) -> String {
 }
 
 /// Every device Windows has present, as plain facts.
-fn read_nodes() -> Vec<Node> {
-    all_present_ids()
+fn read_nodes() -> Result<Vec<Node>, String> {
+    Ok(all_present_ids()?
         .into_iter()
         .filter_map(|id| {
             let inst = locate(&id)?;
@@ -213,12 +231,17 @@ fn read_nodes() -> Vec<Node> {
                 },
                 bus_name: if usb { bus_reported_name(inst) } else { String::new() },
                 port: if usb { registry_number(inst, CM_DRP_ADDRESS) } else { None },
+                removable: if usb {
+                    registry_number(inst, CM_DRP_CAPABILITIES).map(|c| c & CM_DEVCAP_REMOVABLE != 0)
+                } else {
+                    None
+                },
                 id,
                 speed: None,
                 poll_ms: None,
             })
         })
-        .collect()
+        .collect())
 }
 
 /// The path to open a hub by, so it can be asked about its ports.
@@ -312,14 +335,14 @@ fn ask_hubs(nodes: &mut [Node]) {
 }
 
 /// The USB screen: every mouse and keyboard, where it's plugged in, and a badge.
-pub fn read() -> UsbReport {
-    let mut nodes = read_nodes();
+pub fn read() -> Result<UsbReport, String> {
+    let mut nodes = read_nodes()?;
     ask_hubs(&mut nodes);
-    usb::report(&nodes)
+    Ok(usb::report(&nodes))
 }
 
 /// The raw tree, for the live test.
 #[cfg(test)]
 pub(super) fn nodes() -> Vec<Node> {
-    read_nodes()
+    read_nodes().expect("Windows lists its devices")
 }
