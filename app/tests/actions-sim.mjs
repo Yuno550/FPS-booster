@@ -49,7 +49,7 @@ globalThis.__TAURI__ = {
         case 'undo_all':
           if (win.score === 60 && !win.gameMode) return { restored: 0, left: [], nothingToUndo: true };
           win.score = 60; win.gameMode = false; return { restored: 15, left: [], nothingToUndo: false };
-        case 'game_mode_is_on': return win.gameMode;
+        case 'game_mode_is_on': win.busyAtGameModeRead = getState().busy; return win.gameMode;
         case 'driver_panel': {
           win.panelArgs = args;
           const latency = win.latency; // what the driver held when asked
@@ -119,6 +119,8 @@ assert.equal(getState().lastScan.score, 80);
 actions.undoAll('');
 await settle();
 assert.deepEqual(calls(), ['undo_all', 'game_mode_is_on', 'run_scan']);
+assert.equal(win.busyAtGameModeRead, 'undo', 'Undo all stays busy until its check starts');
+assert.equal(getState().busy, null);
 assert.equal(getState().notice.title, 'Everything is back how it was');
 assert.equal(getState().lastScan.score, 60);
 actions.undoAll('');

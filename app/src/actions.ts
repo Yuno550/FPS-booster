@@ -515,7 +515,9 @@ export const actions: Record<string, (arg: string) => void> = {
       .undo()
       .then(async (r) => {
         update((s) => {
-          s.busy = null;
+          // Stays busy until the check afterwards has started, so no other
+          // change or check can slip in between.
+          if (r.nothingToUndo) s.busy = null;
           if (r.nothingToUndo) {
             s.notice = { tone: 'good', title: 'Nothing to undo', lines: ["FrameForge hasn't changed any settings yet."] };
           } else if (r.left.length === 0) {
@@ -532,11 +534,14 @@ export const actions: Record<string, (arg: string) => void> = {
           // Undo can turn Game mode's parts off too: show what the PC says now.
           const on = await backend.gameModeIsOn().catch(() => getState().gameMode);
           update((s) => {
+            s.busy = null;
             if (s.gameMode !== on) {
               s.gameMode = on;
               s.gameModeNote = '';
             }
           });
+          // Started straight away, with nothing awaited in between, so the
+          // check is running before anything else can start.
           // The check afterwards reads the driver panel again (Undo all puts it back too).
           await realScan('Undo', 0, true);
         }
