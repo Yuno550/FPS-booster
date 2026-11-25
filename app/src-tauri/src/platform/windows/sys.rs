@@ -269,6 +269,114 @@ fn ask_folder(call: unsafe extern "system" fn(*mut u16, u32) -> u32, fallback: &
     PathBuf::from(String::from_utf16_lossy(&buf[..n]))
 }
 
+/// SECURITY_ATTRIBUTES, for an object made with its own permissions.
+// Mirrors a Windows structure: Windows reads the fields, Rust never does.
+#[allow(dead_code)]
+#[repr(C)]
+pub struct SecurityAttributes {
+    pub length: u32,
+    pub descriptor: *mut c_void,
+    pub inherit: i32,
+}
+
+pub const WAIT_OBJECT_0: u32 = 0;
+pub const WAIT_ABANDONED: u32 = 0x80;
+pub const WAIT_TIMEOUT: u32 = 0x102;
+/// Enough to wait for a mutex and let it go, and nothing more.
+pub const SYNCHRONIZE: u32 = 0x0010_0000;
+pub const MUTEX_MODIFY_STATE: u32 = 0x0001;
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn CreateMutexExW(attributes: *const SecurityAttributes, name: *const u16, flags: u32, access: u32) -> *mut c_void;
+    fn WaitForSingleObject(handle: *mut c_void, ms: u32) -> u32;
+    fn ReleaseMutex(handle: *mut c_void) -> i32;
+    fn GetLastError() -> u32;
+    fn LocalFree(memory: *mut c_void) -> *mut c_void;
+}
+
+#[cfg(windows)]
+#[link(name = "advapi32")]
+extern "system" {
+    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        sddl: *const u16,
+        revision: u32,
+        descriptor: *mut *mut c_void,
+        size: *mut u32,
+    ) -> i32;
+}
+
+/// Who may wait for FrameForge's lock: anyone signed in (the lock is in this
+/// sign-in's own "Local" space, so that means your own programs), only to
+/// wait for it and let it go. Set on purpose so a copy running as
+/// administrator and one that isn't can both open it, whichever made it.
+const LOCK_PERMISSIONS: &str = "D:(A;;0x100001;;;AU)(A;;0x100001;;;SY)(A;;0x100001;;;BA)";
+
+/// Why a named mutex couldn't be taken.
+#[cfg(windows)]
+pub enum MutexError {
+    /// Another program held it for the whole wait.
+    Busy,
+    /// Windows refused, with this error code.
+    Failed(u32),
+}
+
+/// A named Windows mutex, shared by every process in this sign-in. Held
+/// until dropped. Windows lets it go by itself if the process ends while
+/// holding it.
+#[cfg(windows)]
+pub struct NamedMutex(*mut c_void);
+
+#[cfg(windows)]
+impl NamedMutex {
+    /// Waits up to `timeout_ms` for the mutex called `name`, making it if
+    /// nobody has yet. One that a crashed process left behind counts as free:
+    /// the files it guards are only ever swapped in whole.
+    pub fn acquire(name: &str, timeout_ms: u32) -> Result<NamedMutex, MutexError> {
+        let sddl = wide(LOCK_PERMISSIONS);
+        let mut descriptor: *mut c_void = std::ptr::null_mut();
+        // Safety: a 0-ended text, and Windows writes one pointer we free below.
+        if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut descriptor, std::ptr::null_mut()) } == 0 {
+            return Err(MutexError::Failed(unsafe { GetLastError() }));
+        }
+        let attributes = SecurityAttributes {
+            length: std::mem::size_of::<SecurityAttributes>() as u32,
+            descriptor,
+            inherit: 0,
+        };
+        let name = wide(name);
+        // Safety: both pointers live until the call returns.
+        let handle = unsafe { CreateMutexExW(&attributes, name.as_ptr(), 0, SYNCHRONIZE | MUTEX_MODIFY_STATE) };
+        let error = unsafe { GetLastError() };
+        unsafe { LocalFree(descriptor) };
+        if handle.is_null() {
+            return Err(MutexError::Failed(error));
+        }
+        // Safety: a handle we just opened.
+        match unsafe { WaitForSingleObject(handle, timeout_ms) } {
+            WAIT_OBJECT_0 | WAIT_ABANDONED => Ok(NamedMutex(handle)),
+            other => {
+                let e = if other == WAIT_TIMEOUT { MutexError::Busy } else { MutexError::Failed(unsafe { GetLastError() }) };
+                unsafe { CloseHandle(handle) };
+                Err(e)
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for NamedMutex {
+    fn drop(&mut self) {
+        // Safety: we own the handle, and this thread took the mutex (the
+        // raw pointer keeps NamedMutex on the thread that made it).
+        unsafe {
+            ReleaseMutex(self.0);
+            CloseHandle(self.0);
+        }
+    }
+}
+
 /// The real System32 folder, from Windows itself and not the SystemRoot
 /// setting, which whatever started FrameForge could have changed. Windows'
 /// own programs (powercfg, PowerShell, fsutil) run from here by full path.

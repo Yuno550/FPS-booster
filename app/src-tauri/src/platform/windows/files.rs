@@ -5,6 +5,7 @@
 //! - calm.json : background apps' values from before Game mode calmed them.
 //! - tools\ : where the person puts Intel's PresentMon for the fps test.
 
+use std::cell::Cell;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,8 @@ use frameforge_core::calm::CalmState;
 use frameforge_core::gpu_backup::GpuBackup;
 use frameforge_core::model::PowerPlan;
 use frameforge_core::parse;
+
+use super::sys;
 
 pub fn folder() -> Result<PathBuf, String> {
     let local = std::env::var("LOCALAPPDATA").map_err(|_| "Windows didn't say where your app data folder is.".to_string())?;
@@ -44,13 +47,56 @@ fn write_safely(path: &Path, text: &str) -> std::io::Result<()> {
 
 static BACKUP_LOCK: Mutex<()> = Mutex::new(());
 
-/// Hold this from loading backup.json until the last save, so two actions
-/// running at once (say a fix and an Undo) can't write over each other's
-/// originals. One caller holds it at a time, so take it once, at the top.
-pub fn lock_backup() -> MutexGuard<'static, ()> {
-    // A panic while it was held can't leave the file half-written (see
+/// The same name the script uses, so the app and the script (and two copies
+/// of the app, one as administrator) take turns too.
+const LOCK_NAME: &str = r"Local\FrameForgeBackup";
+/// How long to wait for another copy to finish before saying it's busy.
+const LOCK_WAIT_MS: u32 = 15_000;
+
+thread_local! {
+    /// How many FilesLocks this thread holds. Only the first one takes the
+    /// locks; the others just count, so a function that holds it can call
+    /// another that takes it too.
+    static HELD: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Held while FrameForge loads and saves backup.json, gpu-backup.json,
+/// gamemode.json or calm.json. Both locks are always taken in the same order
+/// (this process's, then the shared one) and let go in the other order.
+pub struct FilesLock {
+    // Fields drop in this order: the shared lock first.
+    _named: Option<sys::NamedMutex>,
+    _inner: Option<MutexGuard<'static, ()>>,
+}
+
+impl Drop for FilesLock {
+    fn drop(&mut self) {
+        HELD.with(|held| held.set(held.get().saturating_sub(1)));
+    }
+}
+
+/// Hold this from loading one of FrameForge's files until the last save, so
+/// two actions running at once (say a fix and an Undo, two copies of
+/// FrameForge, or the app and the script) can't write over each other's
+/// originals. Taking it again on the same thread while it's held is fine.
+pub fn lock_backup() -> Result<FilesLock, String> {
+    if HELD.with(Cell::get) > 0 {
+        HELD.with(|held| held.set(held.get() + 1));
+        return Ok(FilesLock { _named: None, _inner: None });
+    }
+    // A panic while it was held can't leave a file half-written (see
     // write_safely), so carry on.
-    BACKUP_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    let inner = BACKUP_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let named = sys::NamedMutex::acquire(LOCK_NAME, LOCK_WAIT_MS).map_err(|e| match e {
+        sys::MutexError::Busy => "Another FrameForge window, or fps-booster.ps1, is changing settings right now, so nothing was changed. \
+            Finish or close it, then try again."
+            .to_string(),
+        sys::MutexError::Failed(code) => {
+            format!("FrameForge couldn't take the lock that keeps its backup files safe (Windows error {code}), so nothing was changed.")
+        }
+    })?;
+    HELD.with(|held| held.set(held.get() + 1));
+    Ok(FilesLock { _named: Some(named), _inner: Some(inner) })
 }
 
 /// Loads the backup. No file yet = an empty backup.

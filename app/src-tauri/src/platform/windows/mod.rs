@@ -34,7 +34,13 @@ pub fn scan() -> Result<ScanReport, String> {
     Ok(frameforge_core::build_report(&scan::read_all()))
 }
 
+// Every action below that saves one of FrameForge's files holds the files
+// lock for the whole action, from the first load to the last save, so
+// another copy of the app or the script can't change a file in between.
+// The scan and the other reads don't take it.
+
 pub fn apply(ids: &[String], startup: &[String]) -> Result<ApplyReport, String> {
+    let _lock = files::lock_backup()?;
     fixes::apply(ids, startup)
 }
 
@@ -44,10 +50,12 @@ pub fn restore_point() -> Result<String, String> {
 }
 
 pub fn undo() -> Result<UndoReport, String> {
+    let _lock = files::lock_backup()?;
     fixes::undo_all()
 }
 
 pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>) -> Result<GameModeReport, String> {
+    let _lock = files::lock_backup()?;
     fixes::game_mode(on, power_plan, calm_apps, game)
 }
 
@@ -66,11 +74,13 @@ pub fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
 
 /// Applies Max FPS, Balanced or Best Quality ("maxfps", "balanced", "quality").
 pub fn apply_preset(id: &str) -> Result<ApplyReport, String> {
+    let _lock = files::lock_backup()?;
     presets::apply(id)
 }
 
 /// Puts back the GPU settings and refresh rate from before any preset.
 pub fn undo_preset() -> Result<UndoReport, String> {
+    let _lock = files::lock_backup()?;
     presets::undo_preset()
 }
 
@@ -81,11 +91,13 @@ pub fn driver_panel(laptop: bool, low_end: bool) -> Result<frameforge_core::driv
 
 /// Changes one driver panel setting, after saving the old value.
 pub fn driver_set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
+    let _lock = files::lock_backup()?;
     panel::set(key, choice, laptop, low_end)
 }
 
 /// Puts one driver panel setting back to how it was before FrameForge.
 pub fn driver_put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
+    let _lock = files::lock_backup()?;
     panel::put_back(key, laptop, low_end)
 }
 

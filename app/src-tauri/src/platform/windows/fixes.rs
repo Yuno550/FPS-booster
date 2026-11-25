@@ -29,7 +29,7 @@ const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx
 /// disable".
 pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, String> {
     // Held until every fix has saved, so an Undo can't run in between.
-    let _lock = files::lock_backup();
+    let _lock = files::lock_backup()?;
     // A damaged backup file stops everything, like the script.
     let mut backup = files::load_backup()?;
     let admin = is_admin();
@@ -327,7 +327,7 @@ pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
     if parse::directx_setting(now.as_deref(), "GpuPreference") == Some("2") {
         return Ok(GpuChoice { path, changed: false });
     }
-    let _lock = files::lock_backup();
+    let _lock = files::lock_backup()?;
     let mut backup = files::load_backup()?;
     let new = parse::with_directx_setting(now.as_deref(), "GpuPreference", "2");
     reg::set_with_backup(&mut backup, DIRECTX_USER, &path, RegData::Str(new))?;
@@ -337,7 +337,7 @@ pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
 /// Puts back everything in backup.json.
 fn undo_backup_file() -> Result<UndoReport, String> {
     // Held until the file is saved or retired, so a fix can't run in between.
-    let _lock = files::lock_backup();
+    let _lock = files::lock_backup()?;
     if !files::backup_path()?.exists() {
         return Ok(UndoReport {
             nothing_to_undo: true,
