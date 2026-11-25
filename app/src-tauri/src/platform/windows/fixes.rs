@@ -277,6 +277,7 @@ pub fn undo_all() -> Result<UndoReport, String> {
             Ok(r) => {
                 report.restored += r.restored;
                 report.left.extend(r.left);
+                report.notes.extend(r.notes);
                 report.nothing_to_undo = report.nothing_to_undo && r.nothing_to_undo;
             }
             Err(e) => {
@@ -286,10 +287,17 @@ pub fn undo_all() -> Result<UndoReport, String> {
         }
     }
     // Background apps Game mode calmed, if it is still on.
-    // An empty calm file (Game mode on with nothing to calm) isn't a change.
+    // An empty calm file (Game mode on with nothing to calm) restores nothing,
+    // but it is Game mode's "on" mark, so removing it can still turn Game
+    // mode off. Then it is a change, so the screen reads Game mode again.
     if calm::is_on() {
         match calm::stop() {
-            Ok(0) => {}
+            Ok(0) => {
+                if !game_mode_is_on() {
+                    report.nothing_to_undo = false;
+                    report.notes.push("Game mode is off now.".into());
+                }
+            }
             Ok(n) => {
                 report.nothing_to_undo = false;
                 report.restored += n as u32;
@@ -345,15 +353,16 @@ fn undo_backup_file() -> Result<UndoReport, String> {
         let result = match &step {
             UndoStep::PowerPlan { guid, label, .. } => {
                 let plan = PowerPlan { guid: guid.clone(), name: label.clone() };
-                // If Game mode is on, it goes back to this plan too, so
-                // turning it off doesn't bring the fix back.
-                power::set_active(&plan).and_then(|_| {
-                    if files::game_mode_saved() {
-                        files::replace_game_mode_plan(&plan)
-                    } else {
-                        Ok(())
+                match undo_power_plan(&plan) {
+                    Ok(None) => Ok(()),
+                    // The saved plan is gone: dealt with as well as it can
+                    // be, so the step is dropped, with a note.
+                    Ok(Some(note)) => {
+                        report.notes.push(note);
+                        continue;
                     }
-                })
+                    Err(e) => Err(e),
+                }
             }
             UndoStep::SetRegistry { path, .. } | UndoStep::DeleteRegistry { path, .. } if !parse::undo_may_write(path) => {
                 // Not a key FrameForge changes, so someone else put it in the
@@ -396,6 +405,45 @@ fn undo_backup_file() -> Result<UndoReport, String> {
     }
     Ok(report)
 }
+
+/// Puts the saved power plan back. If Game mode is on, it goes back to that
+/// plan too, so turning it off doesn't bring the fix back.
+///
+/// The plan may have been deleted since (an OEM or custom plan, or a reset).
+/// Switching to it would then fail on every Undo and the backup could never
+/// be finished, so, like turning Game mode off, it goes to Balanced instead,
+/// or is left as it is when Balanced is gone too. Ok(Some) is the note to
+/// show then. If Windows can't list the plans, the saved one is tried as
+/// before.
+fn undo_power_plan(plan: &PowerPlan) -> Result<Option<String>, String> {
+    let plans = power::read().map(|now| now.plans).ok();
+    let gone = plans.as_ref().is_some_and(|list| !list.iter().any(|p| p.guid.eq_ignore_ascii_case(&plan.guid)));
+    if !gone {
+        power::set_active(plan)?;
+        if files::game_mode_saved() {
+            files::replace_game_mode_plan(plan)?;
+        }
+        return Ok(None);
+    }
+    let balanced = plans.unwrap_or_default().into_iter().find(|p| p.guid.eq_ignore_ascii_case(BALANCED));
+    let Some(balanced) = balanced else {
+        return Ok(Some(format!(
+            "Your {} power plan isn't on this PC any more, and neither is Balanced, so the power plan was left as it is. Pick one in Windows' power settings.",
+            plan.name
+        )));
+    };
+    power::set_active(&balanced)?;
+    if files::game_mode_saved() {
+        files::replace_game_mode_plan(&balanced)?;
+    }
+    Ok(Some(format!(
+        "Your {} power plan isn't on this PC any more, so it's back to {} instead.",
+        plan.name, balanced.name
+    )))
+}
+
+/// Windows' own Balanced plan, the same id on every PC.
+const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 
 /// After Undo, makes what's running match the restored registry, so window
 /// animations and transparency come back now, not only after a sign-out.
@@ -458,7 +506,6 @@ pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>
                     files::clear_game_mode_plan()?;
                     return Ok(format!("Back to {}.", plan.name));
                 }
-                const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
                 let balanced = plans.unwrap_or_default().into_iter().find(|p| p.guid.eq_ignore_ascii_case(BALANCED));
                 let Some(balanced) = balanced else {
                     // Nothing safe to switch to: leave the plan as it is.
