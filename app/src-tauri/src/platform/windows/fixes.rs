@@ -561,7 +561,13 @@ fn plan_on() -> Result<String, String> {
         return Ok("Your power plan is already set for speed.".into());
     };
     if let Err(e) = power::set_active(&target) {
-        if !was_on {
+        // set_active reads the plan back after switching, so an error can
+        // mean the switch took and only that read failed. Forget the plan to
+        // go back to only when the old plan is still the one running;
+        // otherwise keep it, so turning Game mode off can still go back.
+        let old = rules::active_plan(&now).guid;
+        let still_old = power::read().is_ok_and(|after| after.active_guid.eq_ignore_ascii_case(&old));
+        if !was_on && still_old {
             let _ = files::clear_game_mode_plan();
         }
         return Err(e);
