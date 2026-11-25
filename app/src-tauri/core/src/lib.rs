@@ -5,6 +5,7 @@
 //! - `parse`  : small readers for text Windows gives us (powercfg, dates...).
 //! - `rules`  : readings in, checks + score + fixes out.
 //! - `backup` : remembers originals and plans the Undo.
+//! - `busy`   : counts changes running now, so Quit can wait for them.
 //! - `device` : desktop, laptop or gaming laptop, and built-in graphics.
 //! - `gpu`    : NVIDIA / AMD presets (Max FPS, Balanced, Best Quality).
 //! - `gpu_backup` : old driver values, so a preset can be undone.
@@ -27,6 +28,7 @@
 //! asks this crate what the numbers mean.
 
 pub mod backup;
+pub mod busy;
 pub mod calm;
 pub mod cpu_heat;
 pub mod device;

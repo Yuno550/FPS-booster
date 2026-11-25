@@ -7,6 +7,7 @@ import type { TextKey } from './i18n/en.js';
 import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
 import { refreshGpuChoices, watchGames } from './profiles.js';
+import { isBusy } from './busy.js';
 import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
@@ -61,7 +62,7 @@ function notice(n: Notice | null): SafeHtml {
  */
 function topbar(s: AppState): SafeHtml {
   const picked = s.fixes.filter((f) => f.selected && !f.infoOnly).length;
-  const checking = s.scan.phase === 'running' || s.busy !== null;
+  const checking = isBusy(s);
   return html`
     <header class="topbar">
       <div class="brand">
@@ -393,11 +394,16 @@ void connect().then((real) => {
   // Undo all as Settings, with its notice on screen.
   onEvent('tray-revert-all', () => {
     const now = getState();
-    if (now.busy || now.scan.phase === 'running') {
-      update((x) => { x.notice = { tone: 'bad', title: 'FrameForge is busy', lines: ['Wait for the current check or change to finish, then choose Revert all now again.'] }; });
+    if (isBusy(now)) {
+      update((x) => { x.notice = { tone: 'bad', title: 'FrameForge is busy', lines: ['Wait for the current check, change or fps test to finish, then choose Revert all now again.'] }; });
       return;
     }
     actions.undoAll('');
+  });
+  // Quit (from the tray) or closing the window waits while a change or fps
+  // test runs, so nothing is left halfway. Say why it didn't close.
+  onEvent('quit-while-busy', () => {
+    update((x) => { x.notice = { tone: 'bad', title: "FrameForge didn't quit yet", lines: ['A change or fps test is still running. Wait for it to finish, then quit again.'] }; });
   });
   // Game profiles need the GPU presets that a check reads, so they also
   // start one (a check only reads, it never changes anything).

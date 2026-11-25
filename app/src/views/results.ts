@@ -4,6 +4,7 @@
 // Two numbers matter for fps:
 //   Average fps = how smooth it is most of the time.
 //   1% low      = the worst moments. Higher means less stutter.
+import { isBusy } from '../busy.js';
 import { frameTimeChart, trendChart } from '../components/charts.js';
 import { dateTime, percentChange, shortDate } from '../format.js';
 import { frameTimes } from '../mock.js';
@@ -68,7 +69,7 @@ function fpsTest(s: AppState): SafeHtml {
           value="${s.drafts.fpsGame}" data-model="fpsGame" data-enter="runFpsTest" data-key="fps-game" spellcheck="false" autocomplete="off">
         <input class="field" type="text" placeholder="Name (optional), like After Max FPS" aria-label="Name this test"
           value="${s.drafts.fpsName}" data-model="fpsName" data-enter="runFpsTest" data-key="fps-name" maxlength="40" autocomplete="off">
-        <button class="btn btn-primary" data-action="runFpsTest" data-key="fps-run" ${running ? html`aria-disabled="true"` : ''}>
+        <button class="btn btn-primary" data-action="runFpsTest" data-key="fps-run" ${isBusy(s) ? html`aria-disabled="true"` : ''}>
           ${running ? 'Recording…' : 'Run test'}</button>
       </div>
       ${running ? html`<p class="group-note">Recording ${s.drafts.fpsSeconds} seconds. Keep the game in front.</p>` : ''}

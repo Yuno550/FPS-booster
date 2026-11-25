@@ -4,6 +4,7 @@
 //   Try it and test = helps some PCs and hurts others. Never picked for you.
 //   Do it yourself  = the app explains, you make the change (BIOS, drivers).
 // Risky changes are never applied by the app.
+import { isBusy } from '../busy.js';
 import { toggle } from '../components/controls.js';
 import { previewButton, previewList } from '../components/preview.js';
 import { html, SafeHtml } from '../ui.js';
@@ -102,7 +103,7 @@ export function renderFixes(s: AppState): SafeHtml {
   const picked = fixesThatDoSomething(s.fixes).filter((f) => f.selected);
   const gain = Math.min(100 - s.lastScan.score, picked.reduce((sum, f) => sum + f.gain, 0));
   const applying = s.busy === 'apply';
-  const blocked = s.busy !== null || s.scan.phase === 'running';
+  const blocked = isBusy(s);
 
   if (s.real && s.fixes.length === 0) {
     return html`

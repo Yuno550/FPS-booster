@@ -4,6 +4,7 @@
 //   Best Quality = sharper and no tearing
 // The check picks one for your PC. FrameForge saves your old settings before
 // it changes anything, and Undo puts them back.
+import { isBusy } from '../busy.js';
 import { toggle } from '../components/controls.js';
 import { previewButton, previewList } from '../components/preview.js';
 import { communityGuides } from '../communityGuides.js';
@@ -97,7 +98,7 @@ function presetPreview(s: AppState, p: PresetsInfo, c: PresetCard): SafeHtml {
 
 /** The buttons and the one line about them, at the top right of the screen. */
 function actionBar(s: AppState, p: PresetsInfo, c: PresetCard): { note: SafeHtml; buttons: SafeHtml } {
-  const busy = s.busy !== null || s.scan.phase === 'running';
+  const busy = isBusy(s);
   const isOn = p.applied === c.id;
   const canApply = p.canApply || !s.real;
   // Undo shows whenever there's something to put back, including a preset
@@ -236,7 +237,7 @@ function fileName(path: string): string {
  *  each with a way to put Windows' own choice back. */
 function gpuChoiceList(s: AppState): SafeHtml {
   if (s.gpuChoices.length === 0) return html``;
-  const busy = s.busy !== null;
+  const busy = isBusy(s);
   return html`
     <p class="group-note" id="gpu-choices-title">Set to use the graphics card (High performance in Windows' graphics settings):</p>
     <ul class="list" aria-labelledby="gpu-choices-title">${s.gpuChoices.map((path) => html`
@@ -342,7 +343,7 @@ function shareBlock(s: AppState, presetName: ((id: string) => string) | null): S
 
 /** One driver setting: what it does, the value now and the choices. */
 function driverRow(s: AppState, r: PanelRow): SafeHtml {
-  const busy = s.busy !== null || s.scan.phase === 'running';
+  const busy = isBusy(s);
   const working = s.driver.busyKey === r.key;
   return html`
     <li class="row row-top drv-row" data-key="drv-row-${r.key}">

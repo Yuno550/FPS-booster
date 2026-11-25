@@ -192,17 +192,33 @@ impl RunFolder {
         // A new name each time, so nothing can be waiting at that path already.
         // Making the folder fails if the name is taken.
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-        let name = format!("FrameForge-PresentMon-{}-{stamp}", std::process::id());
+        let name = format!("{}{}-{stamp}", runs::RUN_FOLDER_PREFIX, std::process::id());
         if super::scan::is_admin() {
-            let path = super::sys::windows_folder().join("Temp").join(name);
+            let parent = super::sys::windows_folder().join("Temp");
+            remove_stale_runs(&parent, stamp);
+            let path = parent.join(name);
             make_admins_only_folder(&path)?;
             Ok(RunFolder(path))
         } else {
             let parent = super::files::folder()?.join("runs");
             std::fs::create_dir_all(&parent).map_err(|e| format!("Couldn't make a folder for PresentMon: {e}"))?;
+            remove_stale_runs(&parent, stamp);
             let path = parent.join(name);
             std::fs::create_dir(&path).map_err(|e| format!("Couldn't make a folder for PresentMon: {e}"))?;
             Ok(RunFolder(path))
+        }
+    }
+}
+
+/// Deletes test folders that an earlier FrameForge left behind (closed in
+/// the middle of a test). Only folders with our exact name pattern that are
+/// over an hour old; anything else in `parent` is left alone.
+fn remove_stale_runs(parent: &Path, now_nanos: u128) {
+    let Ok(entries) = std::fs::read_dir(parent) else { return };
+    for entry in entries.flatten() {
+        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink());
+        if is_dir && entry.file_name().to_str().is_some_and(|n| runs::stale_run_folder(n, now_nanos)) {
+            let _ = std::fs::remove_dir_all(entry.path());
         }
     }
 }
@@ -265,6 +281,9 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     // on your PATH can't be picked up. Started inside the run folder, so
     // FrameForge's own current folder isn't searched either.
     let dll_path = format!("{};{}", super::sys::system32().display(), super::sys::windows_folder().display());
+    // What the PC is set to, read before recording, so the saved test shows
+    // the settings it was recorded with.
+    let tags = tags();
     // Watch the graphics card while PresentMon records. Only reads.
     let stop = Arc::new(AtomicBool::new(false));
     let sampler = {
@@ -314,7 +333,7 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
         }
     };
     let throttle = stop_sampler();
-    let text = std::fs::read_to_string(&csv).map_err(|_| {
+    let text = std::fs::read(&csv).map(|b| fps::csv_text(&b)).map_err(|_| {
         if status.success() {
             "PresentMon didn't save any frames. Keep the game in front while the test runs.".to_string()
         } else {
@@ -332,7 +351,7 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
         diagnosis: runs::diagnose(&result, &throttle, refresh),
         throttle_notes: runs::throttle_notes(&throttle),
         throttle,
-        tags: tags(),
+        tags,
         result,
     })
 }

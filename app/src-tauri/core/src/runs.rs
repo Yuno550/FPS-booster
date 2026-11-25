@@ -57,6 +57,23 @@ impl Throttle {
     }
 }
 
+/// The start of each fps test's own folder name:
+/// FrameForge-PresentMon-<process id>-<nanoseconds since 1970>.
+pub const RUN_FOLDER_PREFIX: &str = "FrameForge-PresentMon-";
+
+/// A test folder left behind when FrameForge was closed in the middle of a
+/// test: one of ours (by its exact name) made over an hour ago. A test runs
+/// for 5 and a half minutes at most, so a running one is never this old.
+pub fn stale_run_folder(name: &str, now_nanos: u128) -> bool {
+    const HOUR: u128 = 3_600_000_000_000;
+    let Some(rest) = name.strip_prefix(RUN_FOLDER_PREFIX) else { return false };
+    let Some((pid, stamp)) = rest.split_once('-') else { return false };
+    if pid.is_empty() || !pid.bytes().all(|b| b.is_ascii_digit()) || stamp.is_empty() || !stamp.bytes().all(|b| b.is_ascii_digit()) {
+        return false;
+    }
+    stamp.parse::<u128>().is_ok_and(|made| now_nanos.saturating_sub(made) > HOUR)
+}
+
 /// One line about slowdowns, or None when there's nothing to say.
 /// `level`: "bad" for something to act on, "note" for something normal.
 #[derive(Debug, Clone, PartialEq)]
@@ -387,5 +404,20 @@ mod tests {
         // Tags never hold the PC's name.
         let tags = RunTags { preset: Some("maxfps".into()), driver: Some("32.0.15.6094".into()), fixes: applied_fixes(&b) };
         assert!(!format!("{tags:?}").contains("PC\""));
+    }
+
+    /// Regression: closing FrameForge during a test left its folder behind.
+    #[test]
+    fn only_our_old_test_folders_are_stale() {
+        let hour = 3_600_000_000_000u128;
+        let now = 100 * hour;
+        let made = |ago: u128| format!("{RUN_FOLDER_PREFIX}1234-{}", now - ago);
+        assert!(stale_run_folder(&made(2 * hour), now));
+        assert!(!stale_run_folder(&made(10 * 60 * 1_000_000_000), now), "a test that may still run");
+        assert!(!stale_run_folder("FrameForge-PresentMon-1234-", now));
+        assert!(!stale_run_folder("FrameForge-PresentMon-12x4-1", now));
+        assert!(!stale_run_folder("FrameForge-PresentMon-1-2-3", now));
+        assert!(!stale_run_folder("MyGame-1234-1", now), "not ours");
+        assert!(!stale_run_folder(&made(2 * hour).to_lowercase(), now), "exact name only");
     }
 }

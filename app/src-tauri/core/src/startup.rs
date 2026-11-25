@@ -45,6 +45,33 @@ pub fn started_in_tray<I: IntoIterator<Item = S>, S: AsRef<str>>(args: I) -> boo
     args.into_iter().any(|a| a.as_ref().eq_ignore_ascii_case(TRAY_ARG))
 }
 
+/// What the one-copy-at-a-time check decides from Windows' answer when
+/// FrameForge opens its named mutex.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Instance {
+    /// No other copy: keep the mutex and run.
+    First,
+    /// Another copy has it: bring that one forward and quit.
+    AlreadyRunning,
+    /// Windows refused for another reason: run anyway, since two copies
+    /// are better than none.
+    CantTell,
+}
+
+/// `got_handle`: Windows gave a handle. `error`: its last error right after.
+/// Access denied means the mutex is there but was made by a copy running
+/// as administrator without shared permissions (an older FrameForge), so
+/// another copy is running.
+pub fn instance_verdict(got_handle: bool, error: u32) -> Instance {
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    const ERROR_ALREADY_EXISTS: u32 = 183;
+    match (got_handle, error) {
+        (true, ERROR_ALREADY_EXISTS) | (false, ERROR_ACCESS_DENIED) => Instance::AlreadyRunning,
+        (true, _) => Instance::First,
+        (false, _) => Instance::CantTell,
+    }
+}
+
 /// FrameForge's own line, so the scan never offers to turn it off: the
 /// person switches it in Settings.
 pub fn is_frameforge(item: &StartupItem) -> bool {
@@ -131,5 +158,15 @@ mod tests {
         let items = [item("FrameForge", &run_command(EXE), false), item("Spotify", r"C:\Spotify\Spotify.exe", false)];
         let offered: Vec<_> = crate::rules::startup_offer(&items).iter().map(|i| i.name.clone()).collect();
         assert_eq!(offered, ["Spotify"]);
+    }
+
+    /// Regression: a copy that isn't administrator, started while one that
+    /// is was running, got "access denied" and ran as a second copy.
+    #[test]
+    fn instance_check_counts_access_denied_as_running() {
+        assert_eq!(instance_verdict(true, 0), Instance::First);
+        assert_eq!(instance_verdict(true, 183), Instance::AlreadyRunning);
+        assert_eq!(instance_verdict(false, 5), Instance::AlreadyRunning);
+        assert_eq!(instance_verdict(false, 1450), Instance::CantTell);
     }
 }

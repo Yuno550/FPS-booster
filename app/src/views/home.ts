@@ -2,6 +2,7 @@
 // Top to bottom it answers: How is my PC? What should I do? Is it working?
 // Rule we follow (from Apple's design guide): one main button per screen,
 // show the problems first, hide the rest until asked.
+import { isBusy } from '../busy.js';
 import type { Tone } from '../components/charts.js';
 import { statusMark, toggle } from '../components/controls.js';
 import { scoreRing } from '../components/scoreRing.js';
@@ -165,7 +166,7 @@ function gameModeCard(s: AppState): SafeHtml {
     <article class="card">
       <div class="card-top">
         <p class="card-title" id="gm-label">Game mode</p>
-        ${toggle({ on: s.gameMode, label: 'Game mode', action: 'toggleGameMode', key: 'gm', busy: s.real && s.busy !== null })}
+        ${toggle({ on: s.gameMode, label: 'Game mode', action: 'toggleGameMode', key: 'gm', busy: s.real && isBusy(s) })}
       </div>
       <p class="card-value">${s.gameMode ? 'On' : 'Off'}</p>
       <p class="card-sub">${gameModeText(s)}</p>
@@ -252,7 +253,7 @@ function offText(s: AppState): string {
  *  place. This offers to put them back. */
 function recoveryBanner(s: AppState): SafeHtml {
   if (!s.needsRecovery) return html``;
-  const busy = s.busy !== null;
+  const busy = isBusy(s);
   return html`
     <div class="callout callout-wrap" role="note" aria-labelledby="recover-text">
       ${icon('info')}

@@ -54,8 +54,36 @@ const FRAME_TIME_COLUMNS: [&str; 3] = ["MsBetweenPresents", "FrameTime", "MsBetw
 /// MsGPUActive.
 const GPU_BUSY_COLUMNS: [&str; 3] = ["GPUBusy", "MsGPUBusy", "MsGPUActive"];
 
-fn split_row(line: &str) -> Vec<&str> {
-    line.split(',').map(|c| c.trim().trim_matches('"')).collect()
+/// One CSV line's cells. A cell in quotes may hold commas, and "" inside
+/// quotes is one quote mark, so an app name with a comma in it doesn't move
+/// the columns after it.
+fn split_row(line: &str) -> Vec<String> {
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    let mut quoted = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                cell.push('"');
+                chars.next();
+            }
+            '"' => quoted = !quoted,
+            ',' if !quoted => cells.push(std::mem::take(&mut cell).trim().to_string()),
+            _ => cell.push(c),
+        }
+    }
+    cells.push(cell.trim().to_string());
+    cells
+}
+
+/// PresentMon's file as text. A byte that isn't UTF-8 (another program's name
+/// in an older code page, say) becomes a stand-in character instead of
+/// failing the whole test, and the invisible "BOM" mark some tools put at
+/// the start is dropped so the first column's name still matches.
+pub fn csv_text(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    text.strip_prefix('\u{feff}').unwrap_or(&text).to_string()
 }
 
 /// Reads PresentMon's CSV. Frames from other programs (like Discord's
@@ -65,7 +93,7 @@ fn split_row(line: &str) -> Vec<&str> {
 pub fn parse_presentmon(csv: &str, game: &str) -> Result<FpsResult, String> {
     let mut lines = csv.lines().filter(|l| !l.trim().is_empty());
     let header = lines.next().ok_or("PresentMon wrote an empty file. Was the game open and showing frames?")?;
-    let cols = split_row(header);
+    let cols = split_row(header.trim_start_matches('\u{feff}'));
     let time_col = FRAME_TIME_COLUMNS
         .iter()
         .find_map(|name| cols.iter().position(|c| c.eq_ignore_ascii_case(name)))
@@ -97,7 +125,7 @@ pub fn parse_presentmon(csv: &str, game: &str) -> Result<FpsResult, String> {
                         .filter(|b| b.is_finite() && *b >= 0.0),
                     sync_interval: sync_col.and_then(|i| row.get(i)).and_then(|v| v.parse::<u32>().ok()),
                 };
-                let chain = chain_col.and_then(|i| row.get(i)).unwrap_or(&"").to_string();
+                let chain = chain_col.and_then(|i| row.get(i)).cloned().unwrap_or_default();
                 match chains.iter_mut().find(|(c, _)| *c == chain) {
                     Some((_, t)) => t.push(frame),
                     None => chains.push((chain, vec![frame])),
@@ -369,6 +397,51 @@ mod tests {
             s.push_str("a.exe,10,12\n");
         }
         assert_eq!(parse_presentmon(&s, "a.exe").unwrap().gpu_busy_share, Some(1.0));
+    }
+
+    /// Regression: a BOM before "Application" hid the column, so the game
+    /// filter turned off and other programs' frames were counted.
+    #[test]
+    fn bom_at_the_start_keeps_the_game_filter() {
+        let mut s = String::from("\u{feff}Application,SwapChainAddress,MsBetweenPresents\n");
+        for _ in 0..100 {
+            s.push_str("game.exe,0x1,10\n");
+        }
+        for _ in 0..500 {
+            s.push_str("discord.exe,0x1,1\n");
+        }
+        let r = parse_presentmon(&s, "game.exe").unwrap();
+        assert_eq!(r.frames, 100);
+        assert!((r.avg_fps - 100.0).abs() < 0.01);
+        let r = parse_presentmon(&csv_text(s.as_bytes()), "game.exe").unwrap();
+        assert_eq!(r.frames, 100);
+    }
+
+    /// Regression: one non-UTF-8 byte made the whole file unreadable.
+    #[test]
+    fn bytes_that_arent_utf8_dont_fail_the_file() {
+        let mut bytes = b"\xEF\xBB\xBFApplication,MsBetweenPresents\n".to_vec();
+        bytes.extend_from_slice(b"caf\xE9.exe,5\n");
+        for _ in 0..40 {
+            bytes.extend_from_slice(b"game.exe,20\n");
+        }
+        let text = csv_text(&bytes);
+        assert!(text.starts_with("Application"));
+        let r = parse_presentmon(&text, "game.exe").unwrap();
+        assert_eq!(r.frames, 40);
+    }
+
+    /// Regression: a comma inside a quoted app name moved every column after it.
+    #[test]
+    fn quoted_cells_can_hold_commas() {
+        assert_eq!(split_row(r#""a, b.exe",1,"say ""hi""",x "#), ["a, b.exe", "1", r#"say "hi""#, "x"]);
+        let mut s = String::from("Application,ProcessID,MsBetweenPresents\n");
+        for _ in 0..40 {
+            s.push_str("\"Game, The.exe\",12,10\n");
+        }
+        let r = parse_presentmon(&s, "game, the.exe").unwrap();
+        assert_eq!(r.frames, 40);
+        assert!((r.avg_fps - 100.0).abs() < 0.01);
     }
 
     #[test]

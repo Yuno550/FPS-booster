@@ -14,6 +14,7 @@ import { gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe
 import { languages } from './i18n/index.js';
 import { nameForRun, newRunId } from './compare.js';
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
+import { isBusy } from './busy.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Notice, Route, Settings } from './types.js';
 
@@ -186,7 +187,7 @@ export const actions: Record<string, (arg: string) => void> = {
     const s0 = getState();
     const row = s0.driver.panel?.rows.find((r) => r.key === key);
     const pick = row?.choices.find((c) => c.id === choice);
-    if (!row || !pick || !row.supported || row.now === choice || s0.busy || s0.scan.phase === 'running') return;
+    if (!row || !pick || !row.supported || row.now === choice || isBusy(s0)) return;
     if (!s0.real) {
       update((s) => {
         const r = s.driver.panel?.rows.find((x) => x.key === key);
@@ -233,7 +234,7 @@ export const actions: Record<string, (arg: string) => void> = {
   putBackDriver(key) {
     const s0 = getState();
     const row = s0.driver.panel?.rows.find((r) => r.key === key);
-    if (!row || !row.changed || s0.busy || s0.scan.phase === 'running') return;
+    if (!row || !row.changed || isBusy(s0)) return;
     if (!s0.real) {
       update((s) => {
         const r = s.driver.panel?.rows.find((x) => x.key === key);
@@ -379,7 +380,7 @@ export const actions: Record<string, (arg: string) => void> = {
 
   runFpsTest() {
     const s0 = getState();
-    if (!s0.real || s0.fpsTest === 'running') return;
+    if (!s0.real || isBusy(s0)) return;
     const game = normalizeExe(s0.drafts.fpsGame);
     if (!game) {
       update((s) => { s.notice = { tone: 'bad', title: 'Which game?', lines: ["Type the game's .exe file name, like cs2.exe."] }; });
@@ -431,7 +432,7 @@ export const actions: Record<string, (arg: string) => void> = {
   /** Browser preview only: shows what the scan says on another kind of PC. */
   previewPc(arg) {
     const s0 = getState();
-    if (s0.real || s0.busy || s0.scan.phase === 'running') return;
+    if (s0.real || isBusy(s0)) return;
     const base = initialState();
     const pc = samplePcs[arg];
     if (arg !== 'desktop' && !pc) return;
@@ -480,7 +481,7 @@ export const actions: Record<string, (arg: string) => void> = {
       update((s) => { s.gameMode = !s.gameMode; });
       return;
     }
-    if (s0.busy) return;
+    if (isBusy(s0)) return;
     const turnOn = !s0.gameMode;
     if (turnOn && !s0.settings.gameModePowerPlan && !s0.settings.gameModeCalmApps) {
       // Nothing to switch: both things Game mode does are turned off in Settings.
@@ -504,7 +505,7 @@ export const actions: Record<string, (arg: string) => void> = {
   startScan() {
     // Never check halfway through a change: the result would be wrong, and
     // the check that the change runs afterwards would be skipped.
-    if (getState().busy) return;
+    if (isBusy(getState())) return;
     // Wait until we know whether this is the real app, so a click during
     // start-up never runs the pretend scan inside the real app.
     void connect().then((real) => {
@@ -532,7 +533,7 @@ export const actions: Record<string, (arg: string) => void> = {
   /** Applies every fix that's switched on. Real app only. */
   applyFixes() {
     const s0 = getState();
-    if (!s0.real || s0.busy || s0.scan.phase === 'running') return;
+    if (!s0.real || isBusy(s0)) return;
     const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.id) ?? [];
     // "Startup apps" with every app unticked has nothing to do, so leave it out.
     const picked = s0.fixes.filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0));
@@ -587,7 +588,7 @@ export const actions: Record<string, (arg: string) => void> = {
   /** Puts back every setting FrameForge changed. Real app only. */
   undoAll() {
     const s0 = getState();
-    if (!s0.real || s0.busy || s0.scan.phase === 'running') return;
+    if (!s0.real || isBusy(s0)) return;
     update((s) => { s.busy = 'undo'; s.notice = null; });
     backend
       .undo()
@@ -651,7 +652,7 @@ export const actions: Record<string, (arg: string) => void> = {
    *  the power plan and calmed apps back from the saved copy. */
   recoverGameMode() {
     const s0 = getState();
-    if (!s0.needsRecovery || s0.busy) return;
+    if (!s0.needsRecovery || isBusy(s0)) return;
     if (!s0.real) {
       update((s) => { s.needsRecovery = false; s.gameMode = false; s.notice = { tone: 'good', title: 'Game mode is off (preview)', lines: ['In the app this puts your power plan and background apps back.'] }; });
       return;
@@ -682,7 +683,7 @@ export const actions: Record<string, (arg: string) => void> = {
   /** Puts Windows' own graphics choice back for one game FrameForge set. */
   removeGpuChoice(path) {
     const s0 = getState();
-    if (!s0.gpuChoices.includes(path) || s0.busy) return;
+    if (!s0.gpuChoices.includes(path) || isBusy(s0)) return;
     const name = path.split(/[\\/]/).pop() || path;
     if (!s0.real) {
       update((s) => { s.gpuChoices = s.gpuChoices.filter((p) => p !== path); s.notice = { tone: 'good', title: `${name} is back to Windows' choice (preview)`, lines: [] }; });
@@ -713,7 +714,7 @@ export const actions: Record<string, (arg: string) => void> = {
   applyPreset(id) {
     const s0 = getState();
     const card = s0.presets?.presets.find((p) => p.id === id);
-    if (!card || s0.busy || s0.scan.phase === 'running') return;
+    if (!card || isBusy(s0)) return;
     if (!s0.real) {
       // Preview: pretend, so you can see how Apply and Undo feel.
       update((s) => {
@@ -757,7 +758,7 @@ export const actions: Record<string, (arg: string) => void> = {
   /** Puts back the GPU settings and refresh rate from before any preset. */
   undoPreset() {
     const s0 = getState();
-    if (s0.busy || s0.scan.phase === 'running') return;
+    if (isBusy(s0)) return;
     if (!s0.real) {
       update((s) => {
         if (s.presets) delete s.presets.applied;
@@ -866,7 +867,7 @@ export const actions: Record<string, (arg: string) => void> = {
       saveSettings();
       return;
     }
-    if (s0.busy || s0.scan.phase === 'running') return;
+    if (isBusy(s0)) return;
     update((s) => { s.busy = 'startup'; s.startupAsk = false; s.notice = null; });
     backend
       .setStartWithWindows(on)

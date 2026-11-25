@@ -3,6 +3,7 @@
 // which of the listed games are running.
 import { reloadDriverIfShown } from './actions.js';
 import { backend, errorText } from './backend.js';
+import { isBusy } from './busy.js';
 import { getState, update } from './store.js';
 import type { ApplyReport, GameModeOptions, GameProfile } from './types.js';
 
@@ -242,7 +243,7 @@ async function tick(): Promise<void> {
   const active = loadActive();
   // Wait while a check, fix or preset is running, and until the first check
   // has read the presets.
-  if (checking || !s.real || s.busy || s.scan.phase === 'running' || !s.presets) return;
+  if (checking || !s.real || isBusy(s) || !s.presets) return;
   if (s.settings.profiles.length === 0 && !active) return;
   checking = true;
   let step: Step = null;
@@ -253,7 +254,7 @@ async function tick(): Promise<void> {
     // change started, or Game mode was switched by hand. Then wait for the
     // next tick, so this one doesn't act on an old picture.
     const now = getState();
-    if (now.busy || now.scan.phase === 'running' || JSON.stringify(loadActive()) !== JSON.stringify(active)) return;
+    if (isBusy(now) || JSON.stringify(loadActive()) !== JSON.stringify(active)) return;
     step = decide(active, running, now.settings.profiles);
     if (!step) return;
     // Lock the other buttons only while something changes.

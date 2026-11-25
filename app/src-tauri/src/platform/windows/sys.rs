@@ -322,6 +322,32 @@ pub enum MutexError {
     Failed(u32),
 }
 
+/// Opens the mutex called `name`, making it if nobody has, with
+/// LOCK_PERMISSIONS so a copy running as administrator and one that isn't
+/// can both open it. Gives the handle (null when Windows refused) and
+/// Windows' error code right after, which says whether it already existed.
+#[cfg(windows)]
+pub fn open_shared_mutex(name: &str) -> (*mut c_void, u32) {
+    let sddl = wide(LOCK_PERMISSIONS);
+    let mut descriptor: *mut c_void = std::ptr::null_mut();
+    // Safety: a 0-ended text, and Windows writes one pointer we free below.
+    if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut descriptor, std::ptr::null_mut()) } == 0 {
+        return (std::ptr::null_mut(), unsafe { GetLastError() });
+    }
+    let attributes = SecurityAttributes {
+        length: std::mem::size_of::<SecurityAttributes>() as u32,
+        descriptor,
+        inherit: 0,
+    };
+    let name = wide(name);
+    // Safety: both pointers live until the call returns.
+    let handle = unsafe { CreateMutexExW(&attributes, name.as_ptr(), 0, SYNCHRONIZE | MUTEX_MODIFY_STATE) };
+    let error = unsafe { GetLastError() };
+    // Safety: Windows allocated the descriptor with LocalAlloc; freed once.
+    unsafe { LocalFree(descriptor) };
+    (handle, error)
+}
+
 /// A named Windows mutex, shared by every process in this sign-in. Held
 /// until dropped. Windows lets it go by itself if the process ends while
 /// holding it.
@@ -334,22 +360,7 @@ impl NamedMutex {
     /// nobody has yet. One that a crashed process left behind counts as free:
     /// the files it guards are only ever swapped in whole.
     pub fn acquire(name: &str, timeout_ms: u32) -> Result<NamedMutex, MutexError> {
-        let sddl = wide(LOCK_PERMISSIONS);
-        let mut descriptor: *mut c_void = std::ptr::null_mut();
-        // Safety: a 0-ended text, and Windows writes one pointer we free below.
-        if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut descriptor, std::ptr::null_mut()) } == 0 {
-            return Err(MutexError::Failed(unsafe { GetLastError() }));
-        }
-        let attributes = SecurityAttributes {
-            length: std::mem::size_of::<SecurityAttributes>() as u32,
-            descriptor,
-            inherit: 0,
-        };
-        let name = wide(name);
-        // Safety: both pointers live until the call returns.
-        let handle = unsafe { CreateMutexExW(&attributes, name.as_ptr(), 0, SYNCHRONIZE | MUTEX_MODIFY_STATE) };
-        let error = unsafe { GetLastError() };
-        unsafe { LocalFree(descriptor) };
+        let (handle, error) = open_shared_mutex(name);
         if handle.is_null() {
             return Err(MutexError::Failed(error));
         }
