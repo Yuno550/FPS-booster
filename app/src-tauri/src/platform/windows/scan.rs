@@ -224,8 +224,7 @@ pub fn read_all() -> Readings {
 pub(super) fn trim_on() -> Option<bool> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let windir = std::env::var("SystemRoot").ok()?;
-    let out = std::process::Command::new(PathBuf::from(windir).join("System32").join("fsutil.exe"))
+    let out = std::process::Command::new(super::sys::system32().join("fsutil.exe"))
         .args(["behavior", "query", "DisableDeleteNotify"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()

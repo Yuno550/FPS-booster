@@ -18,9 +18,8 @@ const SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
 
 /// Windows PowerShell by full path, so a planted powershell.exe elsewhere on
 /// PATH is never run.
-fn powershell() -> PathBuf {
-    let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+pub(super) fn powershell() -> PathBuf {
+    super::sys::system32().join(r"WindowsPowerShell\v1.0\powershell.exe")
 }
 
 /// Makes the restore point. Ok holds a note for the person.
@@ -30,6 +29,9 @@ pub fn make() -> Result<String, String> {
     }
     let out = Command::new(powershell())
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+        // So PowerShell 7's module folders don't stop Windows PowerShell
+        // loading its own.
+        .env_remove("PSModulePath")
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Windows PowerShell didn't start: {e}"))?;

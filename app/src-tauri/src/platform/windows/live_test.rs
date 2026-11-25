@@ -514,6 +514,41 @@ fn live_fps_test() {
 }
 
 #[test]
+#[ignore = "runs PowerShell on the PresentMon file CI downloads; run on CI with --ignored"]
+fn live_presentmon_signature_check() {
+    let dir = super::files::folder().expect("app data folder").join("tools");
+    let names: Vec<String> = std::fs::read_dir(&dir)
+        .map(|it| it.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    let Some(name) = frameforge_core::fps::pick_presentmon(&names) else {
+        println!("no PresentMon here, so the signature check wasn't tried");
+        return;
+    };
+    let exe = dir.join(&name);
+    println!("{name} signature: {:?}", super::fps_test::signature(&exe));
+    super::fps_test::check_signed(&exe).expect("Intel's own PresentMon passes");
+    // A copy with one byte of the program changed must fail.
+    let fake = dir.join("PresentMon-0.0.0-x64-changed.exe");
+    let mut bytes = std::fs::read(&exe).expect("read PresentMon");
+    let mid = bytes.len() / 2;
+    bytes[mid] ^= 0xFF;
+    std::fs::write(&fake, bytes).expect("write the changed copy");
+    let r = super::fps_test::check_signed(&fake);
+    let _ = std::fs::remove_file(&fake);
+    assert!(r.is_err(), "a changed file is refused");
+    println!("{name}: signed by Intel; a changed copy is refused");
+}
+
+#[test]
+#[ignore = "reads this machine's folders; run on CI with --ignored"]
+fn live_windows_folders_come_from_windows() {
+    let sys32 = super::sys::system32();
+    assert!(sys32.join("powercfg.exe").is_file(), "{}", sys32.display());
+    assert!(sys32.join(r"WindowsPowerShell\v1.0\powershell.exe").is_file());
+    assert!(super::sys::windows_folder().join("explorer.exe").is_file());
+}
+
+#[test]
 #[ignore = "reads live counters; run on CI with --ignored"]
 fn live_gpu_use_reads_like_task_manager() {
     let first = super::live::read();

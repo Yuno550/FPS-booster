@@ -3,6 +3,7 @@
 //! are tested for size on any computer; the functions only exist on Windows.
 
 use std::ffi::c_void;
+use std::path::PathBuf;
 
 /// Text for Windows: UTF-16 with a 0 at the end.
 pub fn wide(s: &str) -> Vec<u16> {
@@ -249,6 +250,35 @@ impl Drop for Library {
             FreeLibrary(self.0);
         }
     }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
+    fn GetSystemWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
+}
+
+fn ask_folder(call: unsafe extern "system" fn(*mut u16, u32) -> u32, fallback: &str) -> PathBuf {
+    let mut buf = [0u16; 512];
+    // Safety: the buffer and its length; Windows writes at most that many.
+    let n = unsafe { call(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n >= buf.len() {
+        return PathBuf::from(fallback);
+    }
+    PathBuf::from(String::from_utf16_lossy(&buf[..n]))
+}
+
+/// The real System32 folder, from Windows itself and not the SystemRoot
+/// setting, which whatever started FrameForge could have changed. Windows'
+/// own programs (powercfg, PowerShell, fsutil) run from here by full path.
+pub fn system32() -> PathBuf {
+    ask_folder(GetSystemDirectoryW, r"C:\Windows\System32")
+}
+
+/// The real Windows folder, asked the same way.
+pub fn windows_folder() -> PathBuf {
+    ask_folder(GetSystemWindowsDirectoryW, r"C:\Windows")
 }
 
 #[cfg(test)]

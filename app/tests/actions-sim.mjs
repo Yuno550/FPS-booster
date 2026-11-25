@@ -35,12 +35,15 @@ globalThis.__TAURI__ = {
       win.calls.push(cmd === 'apply_fixes' ? `apply ${args.ids.join(',')}` : cmd);
       await new Promise((r) => setTimeout(r, 5));
       switch (cmd) {
-        case 'run_scan': return report();
+        case 'run_scan':
+          if (win.failScan) throw new Error(win.failScan);
+          return report();
         case 'make_restore_point':
           if (win.failRestore) throw "This version of Windows can't make restore points.";
           return 'Made a Windows restore point first.';
         case 'apply_fixes':
           win.score = 80; win.fixed = true;
+          if (win.applyResult) return win.applyResult;
           if (win.partly) return { applied: ['Power plan'], problems: ["Game Bar capture: Windows didn't keep the new value for HKCU:\\System\\GameConfigStore\\GameDVR_Enabled"], notes: [] };
           return { applied: ['Power plan', 'Game Mode'], problems: [], notes: ['Restart or sign out so every change kicks in.'] };
         case 'undo_all':
@@ -137,12 +140,13 @@ assert.deepEqual(win.gameModeArgs.splice(0), [{ on: true, powerPlan: false, calm
 actions.toggleGameMode('');
 await settle();
 win.gameModeArgs.splice(0);
-// Both off: nothing to do, so nothing is called.
+// Both off: nothing to do, so nothing is called and the switch stays off,
+// the way the PC will read it after a restart.
 update((s) => { s.settings.gameModeCalmApps = false; });
 actions.toggleGameMode('');
 await settle();
-assert.equal(getState().gameMode, true);
-assert.match(getState().gameModeNote, /nothing changed/);
+assert.equal(getState().gameMode, false);
+assert.match(getState().gameModeNote, /nothing to switch/);
 assert.deepEqual(win.gameModeArgs, []);
 update((s) => { s.gameMode = false; s.gameModeNote = ''; s.settings.gameModePowerPlan = true; s.settings.gameModeCalmApps = true; });
 calls();
@@ -181,5 +185,40 @@ assert.equal(partly.title, "1 fix applied, 1 didn't take");
 assert.ok(partly.lines.some((l) => l.includes("didn't keep")), 'the reason is shown');
 assert.ok(partly.lines.some((l) => l.includes('still shows') && l.includes(dvr.title)), partly.lines.join(' | '));
 calls();
+
+// 8. One fix with a line per startup app still counts as one fix applied.
+win.partly = false;
+win.fixed = true;
+update((s) => {
+  s.busy = null;
+  s.fixes.forEach((f) => { f.selected = f.id === 'dvr'; });
+});
+win.applyResult = { applied: ['Game Bar recording'], problems: ['Steam: needs admin', 'OneDrive: not found'], notes: [] };
+actions.applyFixes('');
+await settle();
+assert.equal(getState().notice.title, '1 fix applied');
+assert.ok(getState().notice.lines.includes('Steam: needs admin'), 'the per-app lines still show');
+
+// 9. A failed check after a change adds a line, and keeps what the change did.
+win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: ['Restart to finish.'] };
+win.failScan = 'WMI timed out';
+update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'dvr'; }); });
+actions.applyFixes('');
+await settle();
+const kept = getState().notice;
+assert.equal(kept.title, '1 fix applied');
+assert.ok(kept.lines.includes('Restart to finish.'), kept.lines.join(' | '));
+assert.ok(kept.lines.some((l) => l.includes("check afterwards didn't finish") && l.includes('WMI timed out')), kept.lines.join(' | '));
+win.applyResult = null;
+win.failScan = null;
+
+// 10. Undo waits while a check is running.
+update((s) => { s.busy = null; s.scan = { phase: 'running', found: [] }; });
+calls();
+actions.undoAll('');
+actions.undoPreset('');
+await settle();
+assert.deepEqual(calls(), [], 'nothing runs during a check');
+update((s) => { s.scan = { phase: 'done', found: [] }; });
 
 console.log('button simulation passes (scan, fixes, restore point, Undo, Game mode, report)');

@@ -267,6 +267,29 @@ pub fn split_reg_path(path: &str) -> Option<(Hive, &str)> {
     Some((hive, rest))
 }
 
+/// The only machine-wide (HKLM) keys FrameForge or the script ever change:
+/// the on/off switches for startup apps.
+const UNDO_MACHINE_KEYS: [&str; 3] = [
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32",
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder",
+];
+
+/// Whether Undo may write this key. backup.json sits in a folder any program
+/// you run can edit, and Undo may run as administrator, so a planted
+/// machine-wide entry must never be written. Your own (HKCU) keys are fine:
+/// any program you run can already change those.
+pub fn undo_may_write(path: &str) -> bool {
+    match split_reg_path(path) {
+        Some((Hive::CurrentUser, _)) => true,
+        Some((Hive::LocalMachine, rest)) => {
+            let rest = rest.trim_end_matches('\\');
+            UNDO_MACHINE_KEYS.iter().any(|k| k.eq_ignore_ascii_case(rest))
+        }
+        None => false,
+    }
+}
+
 pub fn gb(bytes: u64) -> u64 {
     // Round to the nearest whole GB, like [math]::Round in the script.
     (bytes as f64 / 1_073_741_824.0).round() as u64
@@ -335,6 +358,20 @@ pub fn windowed_optimizations(settings: Option<&str>) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn undo_writes_only_known_machine_keys() {
+        use super::undo_may_write;
+        assert!(undo_may_write(r"HKCU:\Software\Microsoft\GameBar"));
+        assert!(undo_may_write(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"));
+        assert!(undo_may_write(r"hklm:\software\microsoft\windows\currentversion\explorer\startupapproved\Run32\"));
+        assert!(undo_may_write(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder"));
+        assert!(!undo_may_write(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"), "a planted startup program");
+        assert!(!undo_may_write(r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\x.exe"));
+        assert!(!undo_may_write(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run\Sub"));
+        assert!(!undo_may_write(r"HKCR:\exefile"));
+        assert!(!undo_may_write("nonsense"));
+    }
+
     use super::*;
 
     #[test]
