@@ -101,9 +101,17 @@ Same safety rules as the script:
 - Never touches BIOS, Windows Defender, Windows Update or services, and downloads nothing.
 - Temp cleanup only deletes files older than a day, only inside your own temp folder, and never follows links out of it.
 
+### CPU heat
+
+Windows has no safe way to read CPU heat by itself. The apps that show it load a kernel driver: WinRing0, which Microsoft Defender flags as a known vulnerability (CVE-2020-14979), or newer ones like PawnIO, a general purpose hardware driver. FrameForge installs no drivers, so it borrows the number instead. While one of these is open, Home shows CPU heat and names the app it came from:
+
+- **HWiNFO**, with Shared Memory Support on in its settings.
+- **LibreHardwareMonitor** or **Open Hardware Monitor**, which list their sensors in WMI.
+
+FrameForge only reads what those apps already share. It doesn't start, install or change them, and the CPU heat box goes away when they close. Windows' own thermal zone reading (MSAcpi_ThermalZoneTemperature) isn't used: it is usually a motherboard sensor, often missing or stuck at one value. Graphics card heat needs none of this: it shows when the card's driver reports it to Windows, the same as Task Manager.
+
 ### Not built yet
 
-- CPU heat on Home. Windows has no safe way to read it: the apps that show it load a kernel driver (often WinRing0), which Microsoft Defender flags as a known vulnerability. Windows' own thermal zone reading (MSAcpi_ThermalZoneTemperature) was checked too, but it is usually a motherboard sensor, often missing or stuck at one value, so it isn't shown as CPU heat. Graphics card heat shows when the card's driver reports it to Windows, the same as Task Manager.
 - Start with Windows.
 - Translations beyond English. The setup is in `src/i18n/`; the frame, welcome card and Settings use it so far, and the other screens still need moving over.
 - Signed installer and auto-update. These need the project's own code-signing certificate and update key. See the root README.
@@ -178,5 +186,5 @@ cargo test
 
 1. Run the installer from a pull request's build on a real PC and compare the scan with `fps-booster.ps1 -ScanOnly`.
 2. Try game profiles and the fps test with a real game.
-3. Check graphics card heat on real NVIDIA, AMD and Intel cards.
+3. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.
 4. Move the other screens to `src/i18n/` and add languages.

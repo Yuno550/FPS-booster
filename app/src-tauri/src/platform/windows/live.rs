@@ -6,12 +6,13 @@
 //! core/src/live.rs. Graphics card heat comes from the adapter performance
 //! data the driver gives Windows (gdi32.dll), as Task Manager shows it.
 //!
-//! CPU heat isn't read: Windows has no safe way to ask for it. The apps that
-//! show it load a kernel driver (often WinRing0), which Microsoft Defender
-//! now flags as a known vulnerability (CVE-2020-14979). FrameForge installs
-//! no drivers. Windows' ACPI thermal zone (MSAcpi_ThermalZoneTemperature) is
-//! not used either: it is usually a motherboard sensor, often missing or
-//! stuck at one value, so it would show a wrong CPU number.
+//! CPU heat: Windows has no safe way to ask for it. The apps that read it
+//! load a kernel driver (often WinRing0, which Microsoft Defender now flags
+//! as CVE-2020-14979), and FrameForge installs no drivers. So it is only
+//! shown while HWiNFO or LibreHardwareMonitor is open, borrowed read-only
+//! from what they share (cpu_heat.rs). Windows' ACPI thermal zone
+//! (MSAcpi_ThermalZoneTemperature) is not used: it is usually a motherboard
+//! sensor, often missing or stuck at one value.
 
 use std::sync::Mutex;
 
@@ -310,6 +311,7 @@ pub fn memory() -> Option<(u64, u64)> {
 
 pub fn read() -> LiveStats {
     let mem = memory_status();
+    let cpu = super::cpu_heat::read();
     let gb = |b: u64| b as f64 / 1_073_741_824.0;
     LiveStats {
         cpu: cpu_percent(),
@@ -317,6 +319,8 @@ pub fn read() -> LiveStats {
         ram_total_gb: mem.as_ref().map_or(0.0, |m| gb(m.total_phys)),
         gpu: gpu_percent(),
         gpu_temp: gpu_temp(),
+        cpu_temp: cpu.map(|(c, _)| c),
+        cpu_temp_from: cpu.map(|(_, from)| from.name().to_string()),
     }
 }
 

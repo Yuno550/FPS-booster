@@ -392,7 +392,12 @@ pub struct LiveStats {
     /// for the first second and on a PC whose Windows doesn't count it.
     pub gpu: Option<f64>,
     /// Graphics card heat in degrees Celsius, when its driver reports it to
-    /// Windows (as Task Manager shows). None otherwise. CPU heat has no safe
-    /// source in Windows, so it isn't read.
+    /// Windows (as Task Manager shows). None otherwise.
     pub gpu_temp: Option<f64>,
+    /// CPU heat in degrees Celsius, only while a monitor app that reads it
+    /// (HWiNFO, LibreHardwareMonitor) is open. Windows itself has no safe
+    /// source, and FrameForge installs no drivers. See cpu_heat.rs.
+    pub cpu_temp: Option<f64>,
+    /// The app the CPU heat came from, like "HWiNFO".
+    pub cpu_temp_from: Option<String>,
 }

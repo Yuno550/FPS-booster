@@ -67,7 +67,7 @@ s.real = false;
 {
   const h = initialState();
   h.real = true;
-  h.live.cpu = [12]; h.live.ramUsed = [6.1]; h.live.ramTotal = 16; h.live.gpu = []; h.live.gpuTemp = [];
+  h.live.cpu = [12]; h.live.ramUsed = [6.1]; h.live.ramTotal = 16; h.live.gpu = []; h.live.gpuTemp = []; h.live.cpuTemp = [];
   let home = renderHome(h).value;
   assert.ok(home.includes('data-live="cpu"') && !home.includes('data-live="gpu"'), 'no GPU box before a reading');
   h.live.gpu = [57.6];
@@ -78,5 +78,9 @@ s.real = false;
   h.live.gpuTemp = [64.6];
   home = renderHome(h).value;
   assert.ok(home.includes('data-live="gputemp"') && home.includes('Graphics card heat'), 'real GPU heat on Home');
+  // CPU heat only while a monitor app shares it, named after that app.
+  h.live.cpuTemp = [61.2]; h.live.cpuTempFrom = 'HWiNFO';
+  home = renderHome(h).value;
+  assert.ok(home.includes('data-live="temp"') && home.includes('CPU heat') && home.includes('from HWiNFO'), 'CPU heat says where it came from');
 }
 console.log('view tests pass');

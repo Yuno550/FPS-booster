@@ -66,6 +66,8 @@ export interface LiveStats {
   ramUsed: number[];   // GB in use
   ramTotal: number;    // GB installed
   cpuTemp: number[];   // degrees C
+  /** The monitor app the CPU heat comes from, like "HWiNFO". Empty when none. */
+  cpuTempFrom?: string;
   gpuTemp: number[];   // degrees C
 }
 
@@ -239,6 +241,10 @@ export interface LiveReading {
   gpu: number | null;
   /** Graphics card heat in degrees C, when the driver reports it. */
   gpuTemp: number | null;
+  /** CPU heat in degrees C, only while HWiNFO or LibreHardwareMonitor is open. */
+  cpuTemp: number | null;
+  /** The app it came from, like "HWiNFO". */
+  cpuTempFrom: string | null;
 }
 
 /** The parts of Settings, in the list on its left. */

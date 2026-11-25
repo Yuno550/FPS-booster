@@ -272,6 +272,7 @@ function blankState(s: AppState): void {
   s.live.gpu = [];
   s.live.gpuTemp = [];
   s.live.cpuTemp = [];
+  s.live.cpuTempFrom = '';
   s.live.ramUsed = [];
   s.live.ramTotal = 0;
 }
@@ -330,6 +331,18 @@ window.setInterval(() => {
         const first = s.live.gpuTemp.length === 0;
         push(s.live.gpuTemp, r.gpuTemp);
         if (first) update(() => {});
+      }
+      // CPU heat comes and goes with the monitor app it's borrowed from,
+      // so its box shows up and goes away with it.
+      if (typeof r.cpuTemp === 'number') {
+        const changed = s.live.cpuTemp.length === 0 || s.live.cpuTempFrom !== (r.cpuTempFrom ?? '');
+        push(s.live.cpuTemp, r.cpuTemp);
+        s.live.cpuTempFrom = r.cpuTempFrom ?? '';
+        if (changed) update(() => {});
+      } else if (s.live.cpuTemp.length > 0) {
+        s.live.cpuTemp = [];
+        s.live.cpuTempFrom = '';
+        update(() => {});
       }
       tickStatus(app, s);
       if (s.route === 'home') tickHome(app, s);

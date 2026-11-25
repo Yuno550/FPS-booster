@@ -10,6 +10,7 @@
 //! Each test puts back what it changed, and checks that Undo put back
 //! exactly what was there before.
 
+use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
@@ -571,4 +572,111 @@ fn live_gpu_heat_reads_or_says_none() {
     if let Some(c) = t {
         assert!((1.0..=150.0).contains(&c), "{c}");
     }
+}
+
+// --- CPU heat from a monitor app ---------------------------------------------
+//
+// No monitor app runs on GitHub's machine, so these put stand-in data where
+// HWiNFO and LibreHardwareMonitor put theirs, check FrameForge reads it, and
+// take it away again.
+
+#[link(name = "kernel32")]
+extern "system" {
+    // Same shapes as cpu_heat.rs declares, so Rust sees one function each.
+    fn CreateFileMappingW(file: isize, security: *const c_void, protect: u32, high: u32, low: u32, name: *const u16) -> *mut c_void;
+    fn MapViewOfFile(mapping: *mut c_void, access: u32, high: u32, low: u32, bytes: usize) -> *mut c_void;
+    fn UnmapViewOfFile(view: *const c_void) -> i32;
+    fn CloseHandle(handle: *mut c_void) -> i32;
+}
+
+#[test]
+#[ignore = "makes a shared memory block named like HWiNFO's; run on CI with --ignored"]
+fn live_cpu_heat_from_hwinfo_block() {
+    use frameforge_core::cpu_heat::sample_hwinfo_block;
+    assert_eq!(super::cpu_heat::from_hwinfo(), None, "no HWiNFO open yet");
+
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    let block = sample_hwinfo_block(
+        now,
+        &["System: Test board", "CPU [#0]: Intel Core i5-12400F: DTS", "GPU [#0]: Test GPU"],
+        &[(0, 1, "Motherboard", "\u{b0}C", 33.0), (2, 1, "GPU Temperature", "\u{b0}C", 55.0), (1, 1, "Core Max", "\u{b0}C", 70.0), (1, 1, "CPU Package", "\u{b0}C", 64.5)],
+    );
+    let name: Vec<u16> = super::cpu_heat::HWINFO_BLOCK.encode_utf16().chain(std::iter::once(0)).collect();
+    // PAGE_READWRITE, backed by the page file (-1), sized to the block.
+    let mapping = unsafe { CreateFileMappingW(-1, std::ptr::null(), 0x04, 0, block.len() as u32, name.as_ptr()) };
+    assert!(!mapping.is_null(), "make the stand-in block: {}", std::io::Error::last_os_error());
+    let view = unsafe { MapViewOfFile(mapping, 0x0002, 0, 0, block.len()) };
+    assert!(!view.is_null(), "map the stand-in block");
+    unsafe { std::ptr::copy_nonoverlapping(block.as_ptr(), view as *mut u8, block.len()) };
+
+    let read = super::cpu_heat::from_hwinfo();
+    // Home's path too (not live::read(), so the GPU use test still gets the first read).
+    let home = super::cpu_heat::read();
+    println!("cpu heat from the stand-in HWiNFO block: {read:?}, Home gets {home:?}");
+
+    unsafe {
+        UnmapViewOfFile(view);
+        CloseHandle(mapping);
+    }
+    assert_eq!(read, Some(64.5), "CPU Package, not the GPU or board");
+    assert_eq!(home, Some((64.5, frameforge_core::cpu_heat::Source::HwInfo)));
+    assert_eq!(super::cpu_heat::from_hwinfo(), None, "gone once HWiNFO closes");
+}
+
+/// Windows' System32 folder, for running its tools in these tests.
+fn test_system32() -> PathBuf {
+    PathBuf::from(std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into())).join("System32")
+}
+
+/// Removes the stand-in LibreHardwareMonitor list from WMI.
+fn remove_lhm_namespace() {
+    let ps = test_system32().join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let _ = Command::new(ps)
+        .env_remove("PSModulePath")
+        .args(["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance -Namespace root -ClassName __Namespace -Filter \"Name='LibreHardwareMonitor'\" | Remove-CimInstance"])
+        .output();
+}
+
+#[test]
+#[ignore = "adds a WMI list named like LibreHardwareMonitor's; run on CI with --ignored"]
+fn live_cpu_heat_from_librehardwaremonitor_wmi() {
+    use frameforge_core::cpu_heat::Source;
+    remove_lhm_namespace();
+    let ask = || std::thread::spawn(|| super::cpu_heat::from_wmi(Source::LibreHardwareMonitor)).join().unwrap();
+    assert_eq!(ask(), None, "no LibreHardwareMonitor open yet");
+
+    // The same shape LibreHardwareMonitor publishes: a Sensor class with
+    // Name, SensorType, Parent and Value.
+    let mof = r#"#pragma namespace("\\\\.\\root")
+instance of __Namespace { Name = "LibreHardwareMonitor"; };
+#pragma namespace("\\\\.\\root\\LibreHardwareMonitor")
+class Sensor {
+  [key] string Identifier;
+  string Name;
+  string SensorType;
+  string Parent;
+  real32 Value;
+};
+instance of Sensor { Identifier = "/amdcpu/0/temperature/2"; Name = "Core (Tctl/Tdie)"; SensorType = "Temperature"; Parent = "/amdcpu/0"; Value = 47.5; };
+instance of Sensor { Identifier = "/amdcpu/0/temperature/3"; Name = "Core Max"; SensorType = "Temperature"; Parent = "/amdcpu/0"; Value = 52; };
+instance of Sensor { Identifier = "/amdcpu/0/load/0"; Name = "CPU Total"; SensorType = "Load"; Parent = "/amdcpu/0"; Value = 12; };
+instance of Sensor { Identifier = "/gpu-nvidia/0/temperature/0"; Name = "GPU Core"; SensorType = "Temperature"; Parent = "/gpu-nvidia/0"; Value = 61; };
+"#;
+    let file = std::env::temp_dir().join(format!("frameforge-lhm-{}.mof", std::process::id()));
+    std::fs::write(&file, mof).unwrap();
+    let out = Command::new(test_system32().join(r"wbem\mofcomp.exe")).arg(&file).output().expect("run mofcomp");
+    let _ = std::fs::remove_file(&file);
+    assert!(out.status.success(), "mofcomp: {}", String::from_utf8_lossy(&out.stdout));
+
+    let read = ask();
+    // Through Home's path too: the WMI thread asks right away.
+    let _ = super::cpu_heat::read();
+    std::thread::sleep(Duration::from_secs(3));
+    let home = super::cpu_heat::read();
+    println!("cpu heat from the stand-in LibreHardwareMonitor list: {read:?}, Home gets {home:?}");
+
+    remove_lhm_namespace();
+    assert_eq!(read, Some(47.5), "Tctl/Tdie, not the GPU or the load");
+    assert_eq!(home, Some((47.5, Source::LibreHardwareMonitor)));
+    assert_eq!(ask(), None, "gone once LibreHardwareMonitor closes");
 }
