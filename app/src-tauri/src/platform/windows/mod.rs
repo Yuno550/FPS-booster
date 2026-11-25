@@ -20,6 +20,7 @@ mod registry;
 mod restore;
 mod scan;
 mod sys;
+mod temp_clean;
 mod usb;
 mod wmi_reads;
 

@@ -126,18 +126,22 @@ pub fn startup_items() -> Result<Vec<StartupItem>, String> {
 
 /// Your own temp folder, only if it passes every safety check.
 pub fn safe_temp_root() -> Option<PathBuf> {
-    let local = std::env::var("LOCALAPPDATA").ok()?;
-    let profile = std::env::var("USERPROFILE").ok()?;
-    let folder = PathBuf::from(&local).join("Temp");
+    // Both asked of Windows itself, not read from the LOCALAPPDATA and
+    // USERPROFILE settings, which any program you run can change for you.
+    // Your profile folder comes from the PC's own list of profiles.
+    let local = super::sys::known_folder(&super::sys::FOLDERID_LOCAL_APP_DATA)?;
+    let profile = super::sys::known_folder(&super::sys::FOLDERID_PROFILE)?;
+    let folder = local.join("Temp");
     // canonicalize follows a junction to wherever it points, so first look
     // at the Temp folder itself. Unreadable counts as a link: refuse.
     let root_is_link = std::fs::symlink_metadata(&folder).map(|m| temp::is_link(&m)).unwrap_or(true);
     // canonicalize = the real full path on disk, with any short "NAME~1" bits expanded.
     let local_resolved = std::fs::canonicalize(&local).ok()?;
+    let profile_resolved = std::fs::canonicalize(&profile).ok()?;
     let resolved = std::fs::canonicalize(&folder).ok()?;
     temp::safe_temp_root(
         &local_resolved.to_string_lossy(),
-        &profile,
+        &profile_resolved.to_string_lossy(),
         &resolved.to_string_lossy(),
         root_is_link,
     )

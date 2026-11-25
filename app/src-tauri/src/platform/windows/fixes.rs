@@ -19,7 +19,7 @@ use frameforge_core::parse::{self, split_reg_path, Hive};
 use frameforge_core::{rules, temp};
 
 use super::scan::*;
-use super::{apply_now, calm, files, power, presets, processes, registry as reg};
+use super::{apply_now, calm, files, power, presets, processes, registry as reg, temp_clean};
 
 /// The order fixes run in. Anything not on this list is refused.
 const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx", "transparency", "bgapps", "startup", "temp"];
@@ -242,7 +242,9 @@ fn fix_startup(backup: &mut Backup, ids: &[String], admin: bool, report: &mut Ap
 /// Deleting can't be undone, so the folder is checked again right before.
 fn fix_temp() -> FixResult {
     let root = safe_temp_root().ok_or("the temp folder didn't pass the safety check, so nothing was deleted")?;
-    let (count, bytes) = temp::clean(&root, temp::default_cutoff());
+    // Each file is deleted through an open file, after checking where it
+    // really is (see temp_clean.rs).
+    let (count, bytes) = temp_clean::clean(&root, temp::default_cutoff());
     // Count again: files that couldn't be deleted should be said, not
     // hidden. We can't tell why each one stayed, so don't claim a reason.
     let left = temp::old_files(&root, temp::default_cutoff()).len();

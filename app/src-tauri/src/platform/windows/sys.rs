@@ -377,6 +377,88 @@ impl Drop for NamedMutex {
     }
 }
 
+/// A Windows GUID, laid out the way Windows keeps it. 16 bytes.
+#[repr(C)]
+pub struct Guid {
+    pub data1: u32,
+    pub data2: u16,
+    pub data3: u16,
+    pub data4: [u8; 8],
+}
+
+/// FOLDERID_LocalAppData, {F1B32785-6FBA-4FCF-9D55-7B8E7F157091}.
+pub const FOLDERID_LOCAL_APP_DATA: Guid = Guid {
+    data1: 0xF1B3_2785,
+    data2: 0x6FBA,
+    data3: 0x4FCF,
+    data4: [0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91],
+};
+
+/// FOLDERID_Profile, {5E6C858F-0E22-4760-9AFE-EA3317B67173}: your profile
+/// folder, like C:\Users\Sam.
+pub const FOLDERID_PROFILE: Guid = Guid {
+    data1: 0x5E6C_858F,
+    data2: 0x0E22,
+    data3: 0x4760,
+    data4: [0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73],
+};
+
+#[cfg(windows)]
+#[link(name = "shell32")]
+extern "system" {
+    fn SHGetKnownFolderPath(id: *const Guid, flags: u32, token: *mut c_void, path: *mut *mut u16) -> i32;
+}
+
+#[cfg(windows)]
+#[link(name = "ole32")]
+extern "system" {
+    fn CoTaskMemFree(memory: *mut c_void);
+}
+
+/// A folder by its Windows id, asked of Windows itself instead of read from
+/// settings like LOCALAPPDATA or USERPROFILE, which whatever started
+/// FrameForge could have changed. None if Windows won't say.
+#[cfg(windows)]
+pub fn known_folder(id: &Guid) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut path: *mut u16 = std::ptr::null_mut();
+    // Safety: Windows fills `path` with a 0-ended text it made, which must be
+    // freed with CoTaskMemFree whether or not the call worked.
+    let result = unsafe { SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut path) };
+    let folder = if result >= 0 && !path.is_null() {
+        let mut len = 0;
+        // Safety: the text ends with a 0, and we stop there.
+        while unsafe { *path.add(len) } != 0 {
+            len += 1;
+        }
+        let text = unsafe { std::slice::from_raw_parts(path, len) };
+        Some(PathBuf::from(std::ffi::OsString::from_wide(text)))
+    } else {
+        None
+    };
+    unsafe { CoTaskMemFree(path.cast()) };
+    folder.filter(|p| p.is_absolute())
+}
+
+/// For deleting a temp file through an open handle (see temp_clean.rs).
+pub const DELETE: u32 = 0x0001_0000;
+pub const FILE_READ_ATTRIBUTES: u32 = 0x0080;
+pub const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+pub const FILE_SHARE_READ: u32 = 0x1;
+pub const FILE_SHARE_WRITE: u32 = 0x2;
+pub const FILE_SHARE_DELETE: u32 = 0x4;
+/// Open a link or junction itself, never what it points to.
+pub const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+/// FILE_INFO_BY_HANDLE_CLASS: FileDispositionInfo.
+pub const FILE_DISPOSITION_INFO_CLASS: i32 = 4;
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    pub fn GetFinalPathNameByHandleW(file: *mut c_void, path: *mut u16, size: u32, flags: u32) -> u32;
+    pub fn SetFileInformationByHandle(file: *mut c_void, class: i32, info: *const c_void, size: u32) -> i32;
+}
+
 /// The real System32 folder, from Windows itself and not the SystemRoot
 /// setting, which whatever started FrameForge could have changed. Windows'
 /// own programs (powercfg, PowerShell, fsutil) run from here by full path.
@@ -410,6 +492,7 @@ mod tests {
         assert_eq!(std::mem::offset_of!(DevMode, bits_per_pel), 168);
         assert_eq!(std::mem::offset_of!(DevMode, pels_width), 172);
         assert_eq!(std::mem::offset_of!(DevMode, display_frequency), 184);
+        assert_eq!(std::mem::size_of::<Guid>(), 16);
     }
 
     #[test]
