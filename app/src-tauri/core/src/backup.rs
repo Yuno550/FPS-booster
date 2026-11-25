@@ -325,7 +325,12 @@ fn step_for(e: &Entry) -> UndoStep {
             if crate::parse::split_reg_path(path).is_none() {
                 return broken("the saved registry path isn't one FrameForge uses");
             }
-            if e.existed == Some(true) {
+            // Only a clear "it wasn't there" may delete a value. A missing
+            // answer is a damaged entry: deleting would remove a live value.
+            let Some(existed) = e.existed else {
+                return broken("the backup doesn't say whether the value was there before");
+            };
+            if existed {
                 match (&e.kind, &e.value) {
                     (Some(kind), Some(value)) => match RegData::from_backup(kind, value) {
                         Ok(data) => UndoStep::SetRegistry {
@@ -427,6 +432,24 @@ mod tests {
         }
         // PowerShell saves DWORD 0xFFFFFFFF as -1.
         assert_eq!(RegData::Dword(0xFFFF_FFFF).to_backup_value(), BackupValue::Number(-1));
+    }
+
+    #[test]
+    fn missing_existed_is_broken_not_a_delete() {
+        let entry = |existed: Option<bool>| Entry {
+            id: registry_id(GAMEBAR, "AllowAutoGameMode"),
+            kind_of_entry: "Registry".into(),
+            path: Some(GAMEBAR.into()),
+            name: Some("AllowAutoGameMode".into()),
+            existed,
+            ..Entry::default()
+        };
+        let mut b = Backup::new("PC");
+        b.entries.push(entry(None));
+        b.entries.push(entry(Some(false)));
+        let steps = b.undo_steps();
+        assert!(matches!(&steps[0], UndoStep::Broken { .. }), "{steps:?}");
+        assert!(matches!(&steps[1], UndoStep::DeleteRegistry { .. }), "{steps:?}");
     }
 
     #[test]
