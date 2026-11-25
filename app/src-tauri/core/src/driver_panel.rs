@@ -357,8 +357,10 @@ fn amd(gpu: &GpuCaps, pc: PcFacts) -> Vec<Setting> {
 /// What the driver holds right now for one setting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reading {
-    /// `existed` is false when the global profile doesn't hold it.
-    Nvidia { existed: bool, value: u32 },
+    /// `existed` is false when the global profile doesn't hold it. `found` is
+    /// true when the driver still gave a value (inherited from its base
+    /// profile), which is then the one games get.
+    Nvidia { existed: bool, found: bool, value: u32 },
     /// None = this GPU or driver doesn't have the setting.
     Amd(Option<(bool, Option<i32>)>),
     /// Reading failed. The UI says so instead of guessing.
@@ -421,8 +423,10 @@ fn shader_text(mb: u32) -> String {
 pub fn now(setting: &Setting, reading: Reading) -> (Option<&'static str>, String) {
     match (setting.target, reading) {
         (_, Reading::Failed) => (None, "Couldn't read it".into()),
-        (Target::Nvidia(id), Reading::Nvidia { existed, value }) => {
-            let effective = if existed { Some(value) } else { setting.default };
+        (Target::Nvidia(id), Reading::Nvidia { existed, found, value }) => {
+            // An inherited value (found, not on the global profile) is real;
+            // only a setting nobody set falls back to the known default.
+            let effective = if existed || found { Some(value) } else { setting.default };
             let Some(v) = effective else {
                 return (None, "Driver default".into());
             };
@@ -492,7 +496,7 @@ pub fn rows(settings: &[Setting], readings: &[Reading], changed: &[bool]) -> Vec
 /// frame cap to what the card allows, and that still counts.
 pub fn took(setting: &Setting, choice: &Choice, reading: Reading) -> bool {
     match (choice.value, reading) {
-        (Value::Nvidia(v), Reading::Nvidia { existed, value }) => existed && value == v,
+        (Value::Nvidia(v), Reading::Nvidia { existed, value, .. }) => existed && value == v,
         (Value::Amd { on, value }, Reading::Amd(Some((now_on, now_value)))) => match setting.target {
             Target::Amd(AmdSetting::VSync) => now_value == value,
             _ => now_on == on,
@@ -595,19 +599,61 @@ mod tests {
         let s = settings(&detect("NVIDIA GeForce RTX 3060"), pc(144));
         let power = find(&s, "nv-power").unwrap();
         assert_eq!(
-            now(power, Reading::Nvidia { existed: false, value: 0 }),
+            now(
+                power,
+                Reading::Nvidia {
+                    existed: false,
+                    found: false,
+                    value: 0
+                }
+            ),
             (Some("normal"), "Normal (driver default)".into())
         );
         assert_eq!(
-            now(power, Reading::Nvidia { existed: true, value: 1 }),
+            now(
+                power,
+                Reading::Nvidia {
+                    existed: true,
+                    found: true,
+                    value: 1
+                }
+            ),
             (Some("max"), "Prefer maximum performance".into())
         );
-        assert_eq!(now(power, Reading::Nvidia { existed: true, value: 3 }).0, None);
+        assert_eq!(
+            now(
+                power,
+                Reading::Nvidia {
+                    existed: true,
+                    found: true,
+                    value: 3
+                }
+            )
+            .0,
+            None
+        );
         let cap = find(&s, "nv-cap").unwrap();
-        assert_eq!(now(cap, Reading::Nvidia { existed: true, value: 117 }), (None, "117 fps".into()));
+        assert_eq!(
+            now(
+                cap,
+                Reading::Nvidia {
+                    existed: true,
+                    found: true,
+                    value: 117
+                }
+            ),
+            (None, "117 fps".into())
+        );
         let shader = find(&s, "nv-shader").unwrap();
         assert_eq!(
-            now(shader, Reading::Nvidia { existed: false, value: 0 }),
+            now(
+                shader,
+                Reading::Nvidia {
+                    existed: false,
+                    found: false,
+                    value: 0
+                }
+            ),
             (None, "Driver default".into())
         );
         assert_eq!(
@@ -615,6 +661,7 @@ mod tests {
                 shader,
                 Reading::Nvidia {
                     existed: true,
+                    found: true,
                     value: 10240
                 }
             ),
@@ -625,11 +672,24 @@ mod tests {
                 shader,
                 Reading::Nvidia {
                     existed: true,
+                    found: true,
                     value: SHADER_UNLIMITED
                 }
             )
             .0,
             Some("unlimited")
+        );
+        // Inherited from the driver's base profile: shown as it is, not as the default.
+        assert_eq!(
+            now(
+                power,
+                Reading::Nvidia {
+                    existed: false,
+                    found: true,
+                    value: 1
+                }
+            ),
+            (Some("max"), "Prefer maximum performance (driver default)".into())
         );
         assert_eq!(now(power, Reading::Failed).1, "Couldn't read it");
     }
@@ -659,8 +719,24 @@ mod tests {
         let s = settings(&detect("NVIDIA GeForce RTX 3060"), pc(144));
         let latency = find(&s, "nv-latency").unwrap();
         let on = latency.choice("on").unwrap();
-        assert!(took(latency, on, Reading::Nvidia { existed: true, value: 1 }));
-        assert!(!took(latency, on, Reading::Nvidia { existed: false, value: 1 }));
+        assert!(took(
+            latency,
+            on,
+            Reading::Nvidia {
+                existed: true,
+                found: true,
+                value: 1
+            }
+        ));
+        assert!(!took(
+            latency,
+            on,
+            Reading::Nvidia {
+                existed: false,
+                found: false,
+                value: 1
+            }
+        ));
         assert!(!took(latency, on, Reading::Failed));
         assert_eq!(
             latency.change(on),

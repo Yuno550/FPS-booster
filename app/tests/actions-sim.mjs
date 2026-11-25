@@ -50,14 +50,17 @@ globalThis.__TAURI__ = {
           if (win.score === 60 && !win.gameMode) return { restored: 0, left: [], nothingToUndo: true };
           win.score = 60; win.gameMode = false; return { restored: 15, left: [], nothingToUndo: false };
         case 'game_mode_is_on': return win.gameMode;
-        case 'driver_panel':
+        case 'driver_panel': {
           win.panelArgs = args;
+          const latency = win.latency; // what the driver held when asked
+          if (win.slowPanel) await new Promise((r) => setTimeout(r, 40));
           return { app: 'NVIDIA Control Panel', rows: [
             { key: 'nv-latency', label: 'Low Latency Mode', why: 'w', source: 's', choices: [{ id: 'off', label: 'Off' }, { id: 'on', label: 'On' }],
-              suggested: 'on', now: win.latency, nowText: win.latency === 'on' ? 'On' : 'Off (driver default)', changed: win.latency === 'on', supported: true, presetManaged: true },
+              suggested: 'on', now: latency, nowText: latency === 'on' ? 'On' : 'Off (driver default)', changed: latency === 'on', supported: true, presetManaged: true },
             { key: 'nv-shader', label: 'Shader Cache Size', why: 'w', source: 's', choices: [{ id: '100gb', label: '100 GB' }],
               suggested: '100gb', nowText: 'Driver default', changed: false, supported: true, presetManaged: false },
           ] };
+        }
         case 'driver_set':
           win.setArgs = args;
           if (win.failSet) return { applied: [], problems: ["Low Latency Mode: the NVIDIA driver didn't keep this setting."], notes: [] };
@@ -275,6 +278,21 @@ assert.equal(getState().notice.tone, 'bad');
 assert.equal(getState().notice.title, "Low Latency Mode didn't change", 'a setting the driver didn\'t keep is never shown as done');
 win.failSet = false;
 assert.equal(getState().busy, null);
+// A change made while a read is still out: the old read can't win, a fresh one follows.
+win.latency = 'off';
+actions.loadDriver('');
+await settle();
+calls();
+win.slowPanel = true;
+actions.loadDriver('');
+await new Promise((r) => setTimeout(r, 1));
+actions.setDriver('nv-latency:on');
+await settle();
+await settle();
+win.slowPanel = false;
+assert.deepEqual(calls(), ['driver_panel', 'driver_set', 'driver_panel'], 'the read asked for during the first one runs after it');
+assert.equal(getState().driver.panel.rows[0].now, 'on', 'the panel ends with the value after the change');
+assert.equal(getState().driver.phase, 'done');
 // A new check can change the suggestions (laptop, low-end PC), so the panel is read again.
 calls();
 actions.startScan('');

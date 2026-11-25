@@ -38,6 +38,24 @@ fn app_name(v: Vendor) -> &'static str {
     }
 }
 
+/// What AMD switches off while Chill is on.
+const CHILL_TURNS_OFF: [AmdSetting; 2] = [AmdSetting::AntiLag, AmdSetting::Boost];
+
+/// What FrameForge saved for a setting, and for Chill also what Chill switched off.
+fn saved_for(backup: &GpuBackup, s: &Setting, first: &Choice) -> Vec<Restore> {
+    let mut saved = backup.saved_for(&s.change(first));
+    if s.target == Target::Amd(AmdSetting::Chill) {
+        for other in CHILL_TURNS_OFF {
+            saved.extend(backup.saved_for(&gpu::Change::Amd {
+                setting: other,
+                on: false,
+                value: None,
+            }));
+        }
+    }
+    saved
+}
+
 fn changed(backup: &GpuBackup, s: &Setting) -> bool {
     s.choices.first().is_some_and(|c| !backup.saved_for(&s.change(c)).is_empty())
 }
@@ -45,9 +63,10 @@ fn changed(backup: &GpuBackup, s: &Setting) -> bool {
 fn read_nvidia(drs: &Drs, s: &Setting) -> Reading {
     match s.target {
         Target::Nvidia(id) => drs
-            .read(id)
-            .map(|c| Reading::Nvidia {
+            .read_found(id)
+            .map(|(c, found)| Reading::Nvidia {
                 existed: c.existed,
+                found,
                 value: c.value,
             })
             .unwrap_or(Reading::Failed),
@@ -170,15 +189,24 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
             if gpus.is_empty() {
                 return Err("AMD Software didn't list a graphics card".into());
             }
+            let panel::Value::Amd { on, value } = c.value else {
+                return Err("that choice doesn't fit an AMD setting".into());
+            };
             for g in &gpus {
                 if let Some(now) = adlx.read(g, feature(setting))? {
                     backup.record_amd(&g.id, setting, now.on, now.value);
                 }
+                // Turning Chill on makes AMD switch Anti-Lag and Boost off, so
+                // save those too, or Put back and Undo couldn't bring them back.
+                if setting == AmdSetting::Chill && on {
+                    for other in CHILL_TURNS_OFF {
+                        if let Ok(Some(now)) = adlx.read(g, feature(other)) {
+                            backup.record_amd(&g.id, other, now.on, now.value);
+                        }
+                    }
+                }
             }
             files::save_gpu_backup(&mut backup)?;
-            let panel::Value::Amd { on, value } = c.value else {
-                return Err("that choice doesn't fit an AMD setting".into());
-            };
             let (mut done, mut kept) = (false, true);
             for g in &gpus {
                 if adlx.write(g, feature(setting), State { on, value })? {
@@ -214,7 +242,7 @@ pub fn put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, S
     let (s, _) = find(&settings, key, None)?;
     let first = s.choices.first().ok_or("this setting has no choices")?;
     let mut backup = files::load_gpu_backup()?;
-    let saved = backup.saved_for(&s.change(first));
+    let saved = saved_for(&backup, s, first);
     let mut report = ApplyReport::default();
     if saved.is_empty() {
         report

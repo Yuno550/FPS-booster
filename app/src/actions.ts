@@ -17,6 +17,10 @@ import type { Fix, Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'results', 'settings'];
 let scanTimer: number | undefined;
+/** A driver panel read asked for while one was running: it runs once that
+ *  one ends, so a change made meanwhile never shows the older values. */
+let driverReadAgain = false;
+
 /** Preview only: each sample driver setting as it was before you changed it. */
 const sampleOriginals = new Map<string, { now?: string; nowText: string }>();
 
@@ -127,7 +131,10 @@ export const actions: Record<string, (arg: string) => void> = {
   /** Reads each NVIDIA or AMD driver setting as it is now. Only reads. */
   loadDriver() {
     const s0 = getState();
-    if (s0.driver.phase === 'running') return;
+    if (s0.driver.phase === 'running') {
+      driverReadAgain = true;
+      return;
+    }
     if (!s0.real) {
       sampleOriginals.clear();
       update((s) => {
@@ -138,11 +145,15 @@ export const actions: Record<string, (arg: string) => void> = {
     // The driver can only be read once a check has found an NVIDIA or AMD card.
     if (!s0.presets?.canApply) return;
     update((s) => { s.driver.phase = 'running'; s.driver.error = ''; });
+    driverReadAgain = false;
     const f = panelFacts();
     backend
       .driverPanel(f.laptop, f.lowEnd)
-      .then((panel) => update((s) => { s.driver = { phase: 'done', panel, error: '', busyKey: '' }; }))
-      .catch((e) => update((s) => { s.driver = { phase: 'done', panel: s.driver.panel, error: errorText(e), busyKey: '' }; }));
+      .then((panel) => update((s) => { s.driver = { phase: 'done', panel, error: '', busyKey: s.driver.busyKey }; }))
+      .catch((e) => update((s) => { s.driver = { phase: 'done', panel: s.driver.panel, error: errorText(e), busyKey: s.driver.busyKey }; }))
+      .finally(() => {
+        if (driverReadAgain) actions.loadDriver('');
+      });
   },
 
   /** Changes one driver setting ("nv-power:max"). The old value is saved first (Rust side). */

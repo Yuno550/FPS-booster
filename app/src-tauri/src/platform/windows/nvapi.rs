@@ -172,14 +172,24 @@ impl Drs {
 
     /// Reads one DWORD setting from the global profile.
     pub fn read(&self, id: u32) -> Result<Current, String> {
+        self.read_found(id).map(|(c, _)| c)
+    }
+
+    /// Like `read`, and also whether the driver gave a value at all. A value
+    /// the global profile only inherits (from the base profile) has
+    /// `existed: false` but is still the one games get.
+    pub fn read_found(&self, id: u32) -> Result<(Current, bool), String> {
         let mut s = Setting::boxed();
         let status = unsafe { (self.get)(self.session, self.profile, id, &mut *s) };
         match status {
-            OK => Ok(Current {
-                existed: s.location <= LOCATION_GLOBAL,
-                value: s.value(),
-            }),
-            SETTING_NOT_FOUND => Ok(Current { existed: false, value: 0 }),
+            OK => Ok((
+                Current {
+                    existed: s.location <= LOCATION_GLOBAL,
+                    value: s.value(),
+                },
+                true,
+            )),
+            SETTING_NOT_FOUND => Ok((Current { existed: false, value: 0 }, false)),
             other => Err(describe(other)),
         }
     }
@@ -332,6 +342,10 @@ mod tests {
         let drs = unsafe { Drs::open(query) }.expect("opens");
         let old = drs.read(INHERITED_ID).unwrap();
         assert!(!old.existed, "a base-profile value is not on the global profile");
+        let (got, found) = drs.read_found(INHERITED_ID).unwrap();
+        assert!(found && got.value == 1, "but it is the value games get");
+        let (_, found) = drs.read_found(0x1234_5678).unwrap();
+        assert!(!found, "a setting nobody set is not found");
         drop(drs);
         STORE.with(|s| s.borrow_mut().remove(&INHERITED_ID));
     }
@@ -342,7 +356,13 @@ mod tests {
         {
             let drs = unsafe { Drs::open(query) }.expect("opens");
             let vsync = drs.read(0x00A8_79CF).unwrap();
-            assert_eq!(vsync, Current { existed: true, value: 0x6092_5292 });
+            assert_eq!(
+                vsync,
+                Current {
+                    existed: true,
+                    value: 0x6092_5292
+                }
+            );
             let cap = drs.read(0x1083_5002).unwrap();
             assert!(!cap.existed);
 
@@ -355,7 +375,10 @@ mod tests {
             drs.restore(0x1083_5002, cap).unwrap();
             drs.save().unwrap();
             assert_eq!(STORE.with(|s| s.borrow()[&0x00A8_79CF]), 0x6092_5292);
-            assert!(STORE.with(|s| !s.borrow().contains_key(&0x1083_5002)), "absent setting is deleted again");
+            assert!(
+                STORE.with(|s| !s.borrow().contains_key(&0x1083_5002)),
+                "absent setting is deleted again"
+            );
             // Deleting twice is fine.
             drs.remove(0x1083_5002).unwrap();
         }
