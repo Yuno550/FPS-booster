@@ -114,6 +114,15 @@ s.real = false;
   assert.ok(renderPresets(d).value.includes('Reading your driver settings'), 'reading shows');
   d.driver = { phase: 'done', panel: null, error: 'NVAPI_ERROR', busyKey: '' };
   assert.ok(renderPresets(d).value.includes('read them: NVAPI_ERROR'), 'a failed read says so');
+  {
+    const failed = sampleDriverPanel('nvidia', 144);
+    failed.problem = "FrameForge couldn't read NVIDIA Control Panel: NVAPI_ERROR.";
+    for (const r of failed.rows) { r.now = undefined; r.nowText = "Couldn't read it"; }
+    d.driver = { phase: 'done', panel: failed, error: '', busyKey: '' };
+    const f = renderPresets(d).value;
+    assert.ok(!f.includes('match what FrameForge suggests'), 'no match count when nothing could be read');
+    assert.ok(f.includes('NVAPI_ERROR'), 'the read problem shows');
+  }
   const intel = sampleDriverPanel('intel', 60);
   assert.equal(intel.rows.length, 0);
   assert.ok(intel.problem.includes('NVIDIA and AMD'));

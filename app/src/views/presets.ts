@@ -291,7 +291,7 @@ function driverGroup(s: AppState, p: PresetsInfo): SafeHtml {
     <section class="group" aria-labelledby="drv-title">
       ${title}
       <p class="group-note">The settings that matter most for fps, as your driver has them now. Pick a choice to change one. The old value is saved first, and Put back or Undo restores it.
-        ${matched === shown ? 'Every one already matches what FrameForge suggests.' : `${matched} of ${shown} match what FrameForge suggests.`}</p>
+        ${panel.problem || shown === 0 ? '' : matched === shown ? 'Every one already matches what FrameForge suggests.' : `${matched} of ${shown} match what FrameForge suggests.`}</p>
       ${panel.problem ? html`<div class="callout" role="note">${icon('info')}<p>${panel.problem}</p></div>` : ''}
       ${d.error ? html`<div class="callout" role="note">${icon('info')}<p>FrameForge couldn't read them again: ${d.error}</p></div>` : ''}
       ${s.real ? '' : html`<p class="group-note">Preview only. Picking a choice changes nothing on this computer.</p>`}
