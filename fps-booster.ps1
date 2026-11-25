@@ -116,10 +116,12 @@ function New-Check([string]$Area, [string]$Status, [string]$Detail, [int]$Penalt
 #    Every change goes through Set-RegValue or Set-PowerPlan, which save the
 #    ORIGINAL value first. If you run the script twice, the first original
 #    is kept, so -Undo always goes back to how the PC was before.
+#    Every change is read back afterwards, so "done" means Windows kept it.
 # ===========================================================================
 
 $script:BackupEntries = New-Object System.Collections.ArrayList
 $script:BackupIds = @{}
+$script:GuidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 
 # The app reads and writes these files as UTF-8 without the invisible "BOM"
 # mark. Windows PowerShell 5.1 reads a file without that mark as the old
@@ -168,6 +170,145 @@ function Save-Backup {
     Write-FileSafely -Path $BackupPath -Text ($data | ConvertTo-Json -Depth 6)
 }
 
+# --- Registry, through .NET ------------------------------------------------
+# .NET takes a value's name exactly as written. (PowerShell's *-ItemProperty
+# commands treat [ and ] in a name as wildcards.)
+
+# The kinds of value this script can save and put back.
+$script:RegKinds = @('String', 'ExpandString', 'Binary', 'DWord', 'MultiString', 'QWord')
+
+# The only machine-wide (HKLM) keys FrameForge or this script ever change:
+# the on/off switches for startup apps. The app's Undo uses the same list.
+$script:UndoMachineKeys = @(
+    'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
+    'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32',
+    'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
+)
+
+# 'HKCU:\Software\X' -> the hive and 'Software\X'. Only the two parts of the
+# registry this script uses; anything else gives $null.
+function Split-RegPath([string]$Path) {
+    if ($Path -match '^HKCU:\\(.*)$') { return @([Microsoft.Win32.Registry]::CurrentUser, $Matches[1].TrimEnd('\')) }
+    if ($Path -match '^HKLM:\\(.*)$') { return @([Microsoft.Win32.Registry]::LocalMachine, $Matches[1].TrimEnd('\')) }
+    return $null
+}
+
+# Whether Undo may write this key. The backup file sits in a folder any
+# program you run can edit, and -Undo may run as administrator, so a planted
+# machine-wide entry must never be written. Your own (HKCU) keys are fine:
+# any program you run can already change those.
+function Test-UndoMayWrite([string]$Path) {
+    if ($Path -match '^HKCU:\\') { return $true }
+    if ($Path -match '^HKLM:\\(.*)$') {
+        $rest = $Matches[1].TrimEnd('\')
+        foreach ($k in $script:UndoMachineKeys) { if ($rest -ieq $k) { return $true } }
+    }
+    return $false
+}
+
+function Test-RegValuePresent([string]$Path, [string]$Name) {
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { return $false }
+    $key = $parts[0].OpenSubKey($parts[1])
+    if ($null -eq $key) { return $false }
+    $present = $false
+    try { $present = ($key.GetValueNames() -contains $Name) } finally { $key.Close() }
+    return $present
+}
+
+# True only if the value is there, with this kind and exactly this data.
+function Test-RegValueIs([string]$Path, [string]$Name, $Expected, [string]$Kind) {
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { return $false }
+    $key = $parts[0].OpenSubKey($parts[1])
+    if ($null -eq $key) { return $false }
+    $found = $false; $nowKind = ''; $now = $null
+    try {
+        if ($key.GetValueNames() -contains $Name) {
+            $found = $true
+            $nowKind = $key.GetValueKind($Name).ToString()
+            $now = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        }
+    }
+    finally { $key.Close() }
+    if (-not $found -or $nowKind -ne $Kind) { return $false }
+    $a = @($now); $b = @($Expected)
+    if ($a.Count -ne $b.Count) { return $false }
+    for ($i = 0; $i -lt $a.Count; $i++) {
+        if (-not ($a[$i] -ceq $b[$i])) { return $false }
+    }
+    return $true
+}
+
+# Writes one value, then reads it back. Throws unless Windows kept it.
+function Write-RegValueChecked([string]$Path, [string]$Name, $Value, [string]$Kind) {
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { throw "$Path is not a registry path this script uses" }
+    if ($script:RegKinds -cnotcontains $Kind) { throw "$Kind is not a kind of value this script writes" }
+    # CreateSubKey opens the key if it's there (it never wipes it) and only
+    # makes it if it's missing.
+    $key = $parts[0].CreateSubKey($parts[1])
+    if ($null -eq $key) { throw "could not open $Path" }
+    try { $key.SetValue($Name, $Value, [Microsoft.Win32.RegistryValueKind]$Kind) } finally { $key.Close() }
+    if (-not (Test-RegValueIs -Path $Path -Name $Name -Expected $Value -Kind $Kind)) {
+        throw "Windows didn't keep the new value for $Path\$Name"
+    }
+}
+
+# Removes one value, then checks it's really gone. Already gone is fine.
+# Access denied is shown, not hidden.
+function Remove-RegValueChecked([string]$Path, [string]$Name) {
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { throw "$Path is not a registry path this script uses" }
+    $key = $parts[0].OpenSubKey($parts[1], $true)
+    if ($null -ne $key) {
+        try { $key.DeleteValue($Name, $false) } finally { $key.Close() }
+    }
+    if (Test-RegValuePresent -Path $Path -Name $Name) { throw "Windows didn't remove $Path\$Name" }
+}
+
+function Test-WholeNumber($n) { return ($n -is [int] -or $n -is [long]) }
+
+# Turns a value saved in the backup file back into what the registry needs,
+# or throws if it doesn't look right. The app checks the same way, so both
+# refuse a damaged entry instead of guessing.
+function ConvertFrom-BackupValue([string]$Kind, $Value) {
+    if ($null -eq $Value) { throw 'the saved value is missing' }
+    $bad = "a $Kind value in the backup file doesn't look right"
+    switch -CaseSensitive ($Kind) {
+        'DWord' {
+            if (-not (Test-WholeNumber $Value)) { throw $bad }
+            $n = [int64]$Value
+            # Saved signed (-1) by both tools; the unsigned form is read too.
+            if ($n -ge 2147483648 -and $n -le 4294967295) { $n -= 4294967296 }
+            if ($n -lt -2147483648 -or $n -gt 2147483647) { throw $bad }
+            return [int32]$n
+        }
+        'QWord' {
+            if (-not (Test-WholeNumber $Value)) { throw $bad }
+            return [int64]$Value
+        }
+        'String' { if ($Value -isnot [string]) { throw $bad }; return $Value }
+        'ExpandString' { if ($Value -isnot [string]) { throw $bad }; return $Value }
+        'MultiString' {
+            $list = @($Value)
+            foreach ($t in $list) { if ($t -isnot [string]) { throw $bad } }
+            return , ([string[]]$list)
+        }
+        'Binary' {
+            $list = @($Value)
+            $bytes = New-Object byte[] $list.Count
+            for ($i = 0; $i -lt $list.Count; $i++) {
+                $n = $list[$i]
+                if (-not ((Test-WholeNumber $n) -and $n -ge 0 -and $n -le 255)) { throw $bad }
+                $bytes[$i] = [byte]$n
+            }
+            return , $bytes
+        }
+    }
+    throw "unknown kind of value in the backup file: $Kind"
+}
+
 # Remember the current value of a registry setting before we change it.
 function Backup-RegValue([string]$Path, [string]$Name) {
     $id = "reg|$Path|$Name"
@@ -176,8 +317,11 @@ function Backup-RegValue([string]$Path, [string]$Name) {
     $entry = [ordered]@{ Id = $id; Type = 'Registry'; Path = $Path; Name = $Name; Existed = $false; Kind = $null; Value = $null }
     $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
     if ($key -and ($key.GetValueNames() -contains $Name)) {
+        $kind = $key.GetValueKind($Name).ToString()     # DWord, String, Binary...
+        # A kind we can't put back would make -Undo fail later. Leave it alone.
+        if ($script:RegKinds -cnotcontains $kind) { throw "$Path\$Name holds a kind of value this script can't back up, so it was left alone." }
         $entry.Existed = $true
-        $entry.Kind = $key.GetValueKind($Name).ToString()     # DWord, String, Binary...
+        $entry.Kind = $kind
         $value = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
         if ($value -is [byte[]]) { $value = [int[]]$value }     # JSON-friendly
         $entry.Value = $value
@@ -187,13 +331,25 @@ function Backup-RegValue([string]$Path, [string]$Name) {
     Save-Backup   # write the backup to disk BEFORE the change happens
 }
 
-# Change a registry value, with a backup first.
+# Change a registry value, with a backup first and a read-back after.
 function Set-RegValue([string]$Path, [string]$Name, $Value, [string]$Kind) {
     Backup-RegValue -Path $Path -Name $Name
-    # Only create the key if it is missing. (New-Item -Force on an existing
-    # registry key would wipe it, so we never do that.)
-    if (-not (Test-Path -LiteralPath $Path)) { New-Item -Path $Path -Force | Out-Null }
-    New-ItemProperty -LiteralPath $Path -Name $Name -Value $Value -PropertyType $Kind -Force | Out-Null
+    Write-RegValueChecked -Path $Path -Name $Name -Value $Value -Kind $Kind
+}
+
+# --- Power plan ------------------------------------------------------------
+
+function Get-ActivePowerGuid {
+    $out = powercfg /getactivescheme | Out-String
+    return [regex]::Match($out, $script:GuidRx).Value.ToLower()
+}
+
+# Switches plan, then asks Windows which plan is active. Throws unless it took.
+function Switch-PowerPlanChecked([string]$Guid) {
+    if ($Guid -notmatch "^$($script:GuidRx)$") { throw "'$Guid' is not a power plan id" }
+    powercfg /setactive $Guid | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "powercfg could not switch to $Guid" }
+    if ((Get-ActivePowerGuid) -ne $Guid.ToLower()) { throw "Windows didn't switch the power plan to $Guid" }
 }
 
 # Switch power plan, remembering the old one first.
@@ -203,8 +359,7 @@ function Set-PowerPlan([string]$Guid, [string]$OldGuid, [string]$OldName) {
         $script:BackupIds['powerplan'] = $true
         Save-Backup
     }
-    powercfg /setactive $Guid | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "powercfg could not switch to $Guid" }
+    Switch-PowerPlanChecked $Guid
 }
 
 function Invoke-Undo {
@@ -212,7 +367,12 @@ function Invoke-Undo {
         Write-Host "  No backup found at $BackupPath, so there is nothing to undo." -ForegroundColor Yellow
         return
     }
-    Import-Backup
+    try { Import-Backup }
+    catch {
+        Write-Host "  The backup file at $BackupPath can't be read, so nothing was changed." -ForegroundColor Red
+        Write-Host '  Keep that file: it holds your original settings.' -ForegroundColor Red
+        return
+    }
     $isAdmin = Test-IsAdmin
     $notRestored = New-Object System.Collections.ArrayList
 
@@ -220,29 +380,45 @@ function Invoke-Undo {
     foreach ($e in $script:BackupEntries) {
         try {
             if ($e.Type -eq 'PowerPlan') {
-                powercfg /setactive $e.Guid | Out-Null
-                if ($LASTEXITCODE -ne 0) { throw 'powercfg failed' }
-                Write-Host "  [ OK ] Power plan back to $($e.Label)" -ForegroundColor Green
+                $label = [string]$e.Label
+                if ([string]::IsNullOrEmpty($label)) { $label = [string]$e.Guid }
+                Switch-PowerPlanChecked ([string]$e.Guid)
+                Write-Host "  [ OK ] Power plan back to $label" -ForegroundColor Green
             }
             elseif ($e.Type -eq 'Registry') {
-                if ($e.Path -like 'HKLM:*' -and -not $isAdmin) {
-                    Write-Host "  [SKIP] $($e.Path)\$($e.Name) needs admin. Run -Undo as administrator." -ForegroundColor Yellow
+                $path = [string]$e.Path
+                $where = "$path\$($e.Name)"
+                if ($null -eq $e.Name -or $null -eq (Split-RegPath $path)) {
+                    throw "the saved registry path isn't one this script uses"
+                }
+                if (-not (Test-UndoMayWrite $path)) {
+                    # Not a key FrameForge or this script changes, so something
+                    # else put it in the file. Skipped, and dropped from the
+                    # backup, the same as the app's Undo.
+                    Write-Host "  [SKIP] $where is not a setting FrameForge changes, so Undo left it alone." -ForegroundColor Yellow
+                    continue
+                }
+                if ($path -like 'HKLM:*' -and -not $isAdmin) {
+                    Write-Host "  [SKIP] $where needs admin. Run -Undo as administrator." -ForegroundColor Yellow
                     [void]$notRestored.Add($e)
                     continue
                 }
+                # Only a clear "it wasn't there" may delete a value. A missing
+                # answer is a damaged entry: it's kept, never guessed at.
+                if ($e.Existed -isnot [bool]) {
+                    throw "the backup doesn't say whether the value was there before"
+                }
                 if ($e.Existed) {
-                    $value = $e.Value
-                    if ($e.Kind -eq 'Binary') { $value = [byte[]]@($e.Value) }
-                    elseif ($e.Kind -eq 'MultiString') { $value = [string[]]@($e.Value) }
-                    if (-not (Test-Path -LiteralPath $e.Path)) { New-Item -Path $e.Path -Force | Out-Null }
-                    New-ItemProperty -LiteralPath $e.Path -Name $e.Name -Value $value -PropertyType $e.Kind -Force | Out-Null
+                    $value = ConvertFrom-BackupValue -Kind ([string]$e.Kind) -Value $e.Value
+                    Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $value -Kind ([string]$e.Kind)
                 }
                 else {
                     # The value did not exist before we started, so remove it.
-                    Remove-ItemProperty -LiteralPath $e.Path -Name $e.Name -ErrorAction SilentlyContinue
+                    Remove-RegValueChecked -Path $path -Name ([string]$e.Name)
                 }
-                Write-Host "  [ OK ] $($e.Path)\$($e.Name)" -ForegroundColor Green
+                Write-Host "  [ OK ] $where" -ForegroundColor Green
             }
+            else { throw 'unknown kind of entry' }
         }
         catch {
             Write-Host "  [FAIL] $($e.Id): $($_.Exception.Message)" -ForegroundColor Red
@@ -818,8 +994,12 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
                     continue
                 }
                 if (Read-YesNo '      Disable at startup?') {
-                    Disable-StartupItem $item
-                    Write-Host '      Disabled.' -ForegroundColor Green
+                    # One app Windows refuses doesn't stop the others.
+                    try {
+                        Disable-StartupItem $item
+                        Write-Host '      Disabled.' -ForegroundColor Green
+                    }
+                    catch { Write-Host "      Could not disable: $($_.Exception.Message)" -ForegroundColor Red }
                 }
             }
         }
