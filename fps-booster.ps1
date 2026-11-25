@@ -171,6 +171,69 @@ function Write-FileSafely([string]$Path, [string]$Text) {
     }
 }
 
+# --- Taking turns with the FrameForge app -----------------------------------
+# The app holds a lock named Local\FrameForgeBackup while it changes
+# backup.json or the Game mode files. This script takes the same lock from
+# loading the backup until the last save, so the two never write over each
+# other's originals.
+
+$script:FilesLock = $null
+
+function Enter-FilesLock {
+    $name = 'Local\FrameForgeBackup'
+    # Only enough to wait for it and let it go, the same as the app.
+    $rights = [System.Security.AccessControl.MutexRights]'Synchronize, Modify'
+    $mutex = $null
+    try {
+        if (-not [System.Threading.Mutex]::TryOpenExisting($name, $rights, [ref]$mutex)) {
+            # Nobody has made it yet. Made with the same permissions the app
+            # uses, so a copy running as administrator and one that isn't can
+            # both open it.
+            $security = New-Object System.Security.AccessControl.MutexSecurity
+            foreach ($who in @('AuthenticatedUserSid', 'LocalSystemSid', 'BuiltinAdministratorsSid')) {
+                $sid = New-Object System.Security.Principal.SecurityIdentifier([System.Security.Principal.WellKnownSidType]$who, $null)
+                $security.AddAccessRule((New-Object System.Security.AccessControl.MutexAccessRule($sid, $rights, 'Allow')))
+            }
+            $created = $false
+            try { $mutex = [System.Threading.Mutex]::new($false, $name, [ref]$created, $security) }
+            catch {
+                # The app made it in between: open that one.
+                $mutex = $null
+                [void][System.Threading.Mutex]::TryOpenExisting($name, $rights, [ref]$mutex)
+            }
+        }
+    }
+    catch { $mutex = $null }
+    if ($null -eq $mutex) { return $false }
+    $got = $false
+    try { $got = $mutex.WaitOne(15000) }
+    catch {
+        # One left behind by a closed program counts as free: the files it
+        # guards are only ever swapped in whole.
+        $err = $_.Exception
+        if ($null -ne $err.InnerException) { $err = $err.InnerException }
+        $got = ($err -is [System.Threading.AbandonedMutexException])
+    }
+    if (-not $got) {
+        $mutex.Dispose()
+        return $false
+    }
+    $script:FilesLock = $mutex
+    return $true
+}
+
+function Exit-FilesLock {
+    if ($null -eq $script:FilesLock) { return }
+    try { $script:FilesLock.ReleaseMutex() } catch { }
+    $script:FilesLock.Dispose()
+    $script:FilesLock = $null
+}
+
+function Write-LockBusy {
+    Write-Host '  The FrameForge app is changing settings right now, so this script stopped before changing anything.' -ForegroundColor Yellow
+    Write-Host '  Let it finish (or close it), then run this again.' -ForegroundColor Yellow
+}
+
 function Import-Backup {
     if (-not (Test-Path -LiteralPath $BackupPath)) { return }
     $data = Read-JsonFile $BackupPath
@@ -1181,7 +1244,12 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
 Show-Banner
 
 if ($Undo) {
-    Invoke-Undo
+    if (-not (Enter-FilesLock)) {
+        Write-LockBusy
+        return
+    }
+    try { Invoke-Undo }
+    finally { Exit-FilesLock }
     return
 }
 
@@ -1216,33 +1284,43 @@ else {
     Write-Host '  apps installed "for all users" need admin; those get skipped.' -ForegroundColor DarkGray
 }
 Write-Host "  Backup file: $BackupPath" -ForegroundColor DarkGray
+Write-Host '  While the questions below are open, the FrameForge app can''t change settings.' -ForegroundColor DarkGray
 Write-Host ''
 
-# Load any earlier backup so a second run never overwrites your true originals.
-# If the file is damaged we stop, instead of writing over it.
-try { Import-Backup }
-catch {
-    Write-Host "  The backup file at $BackupPath can't be read, so no fixes will run." -ForegroundColor Red
-    Write-Host '  Rename or move that file if you want to start fresh.' -ForegroundColor Red
+# Held from loading the backup until the last fix, so the app can't change
+# the backup file in between.
+if (-not (Enter-FilesLock)) {
+    Write-LockBusy
     return
 }
 $applied = New-Object System.Collections.ArrayList
-$i = 0
-foreach ($fix in $fixes) {
-    $i++
-    Write-Host ("  [{0}/{1}] {2}" -f $i, $fixes.Count, $fix.Title) -ForegroundColor White
-    Write-Host "        $($fix.Why)" -ForegroundColor DarkGray
-    if (-not (Read-YesNo '        Apply this fix?')) { Write-Host '        Skipped.' -ForegroundColor DarkGray; Write-Host ''; continue }
-    try {
-        Invoke-Fix -Fix $fix -Scan $before -IsAdmin $isAdmin
-        [void]$applied.Add($fix.Title)
-        Write-Host '        Done.' -ForegroundColor Green
-    }
+try {
+    # Load any earlier backup so a second run never overwrites your true originals.
+    # If the file is damaged we stop, instead of writing over it.
+    try { Import-Backup }
     catch {
-        Write-Host "        Could not apply: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "  The backup file at $BackupPath can't be read, so no fixes will run." -ForegroundColor Red
+        Write-Host '  Rename or move that file if you want to start fresh.' -ForegroundColor Red
+        return
     }
-    Write-Host ''
+    $i = 0
+    foreach ($fix in $fixes) {
+        $i++
+        Write-Host ("  [{0}/{1}] {2}" -f $i, $fixes.Count, $fix.Title) -ForegroundColor White
+        Write-Host "        $($fix.Why)" -ForegroundColor DarkGray
+        if (-not (Read-YesNo '        Apply this fix?')) { Write-Host '        Skipped.' -ForegroundColor DarkGray; Write-Host ''; continue }
+        try {
+            Invoke-Fix -Fix $fix -Scan $before -IsAdmin $isAdmin
+            [void]$applied.Add($fix.Title)
+            Write-Host '        Done.' -ForegroundColor Green
+        }
+        catch {
+            Write-Host "        Could not apply: $($_.Exception.Message)" -ForegroundColor Red
+        }
+        Write-Host ''
+    }
 }
+finally { Exit-FilesLock }
 
 if ($applied.Count -eq 0) {
     Write-Host '  No changes made.' -ForegroundColor Cyan
