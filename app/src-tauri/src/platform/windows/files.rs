@@ -6,7 +6,9 @@
 //! - tools\ : where the person puts Intel's PresentMon for the fps test.
 
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use frameforge_core::backup::Backup;
@@ -26,6 +28,29 @@ pub fn backup_path() -> Result<PathBuf, String> {
 
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Writes a new file next to `path` (name.json.tmp), makes sure it's really
+/// on the disk, then swaps it in. A crash or power cut halfway leaves the
+/// old file whole instead of an empty or half-written one.
+fn write_safely(path: &Path, text: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("json.tmp");
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp, path)
+}
+
+static BACKUP_LOCK: Mutex<()> = Mutex::new(());
+
+/// Hold this from loading backup.json until the last save, so two actions
+/// running at once (say a fix and an Undo) can't write over each other's
+/// originals. One caller holds it at a time, so take it once, at the top.
+pub fn lock_backup() -> MutexGuard<'static, ()> {
+    // A panic while it was held can't leave the file half-written (see
+    // write_safely), so carry on.
+    BACKUP_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Loads the backup. No file yet = an empty backup.
@@ -54,9 +79,7 @@ pub fn save_backup(backup: &mut Backup) -> Result<(), String> {
     backup.tool = "FpsBooster".into();
     backup.saved = parse::iso_utc(now_secs());
     let json = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json).map_err(|e| format!("Could not save the backup: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("Could not save the backup: {e}"))
+    write_safely(&path, &json).map_err(|e| format!("Could not save the backup: {e}"))
 }
 
 /// After a full Undo, keep the old file with a time stamp instead of deleting it.
@@ -78,16 +101,14 @@ pub fn save_game_mode_plan(plan: &PowerPlan) -> Result<(), String> {
         return Ok(());
     }
     fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| e.to_string())?;
-    fs::write(&path, serde_json::to_string(plan).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    write_safely(&path, &serde_json::to_string(plan).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 /// Changes the plan Game mode goes back to, for a power fix or an Undo made
 /// while it is on.
 pub fn replace_game_mode_plan(plan: &PowerPlan) -> Result<(), String> {
     let path = game_mode_path()?;
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string(plan).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    write_safely(&path, &serde_json::to_string(plan).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 /// The saved plan, or None if Game mode never switched plans. The file stays
@@ -150,9 +171,7 @@ pub fn save_gpu_backup(backup: &mut GpuBackup) -> Result<(), String> {
     backup.tool = "FrameForge".into();
     backup.saved = parse::iso_utc(now_secs());
     let json = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json).map_err(|e| format!("Could not save the GPU backup: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("Could not save the GPU backup: {e}"))
+    write_safely(&path, &json).map_err(|e| format!("Could not save the GPU backup: {e}"))
 }
 
 /// The preset in the GPU backup, for the scan. Any problem reads as none.
@@ -181,9 +200,7 @@ pub fn save_calm(state: &CalmState) -> Result<(), String> {
     let path = calm_path()?;
     fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
     let json = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, json).map_err(|e| format!("Could not save the background apps file: {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("Could not save the background apps file: {e}"))
+    write_safely(&path, &json).map_err(|e| format!("Could not save the background apps file: {e}"))
 }
 
 pub fn clear_calm() -> Result<(), String> {

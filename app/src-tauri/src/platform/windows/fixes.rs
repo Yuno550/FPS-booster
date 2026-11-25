@@ -28,6 +28,8 @@ const ORDER: &[&str] = &["power", "refresh", "gamemode", "dvr", "windowed", "vfx
 /// of the startup apps the person switched on under "Choose startup apps to
 /// disable".
 pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, String> {
+    // Held until every fix has saved, so an Undo can't run in between.
+    let _lock = files::lock_backup();
     // A damaged backup file stops everything, like the script.
     let mut backup = files::load_backup()?;
     let admin = is_admin();
@@ -241,8 +243,8 @@ fn fix_startup(backup: &mut Backup, ids: &[String], admin: bool, report: &mut Ap
 fn fix_temp() -> FixResult {
     let root = safe_temp_root().ok_or("the temp folder didn't pass the safety check, so nothing was deleted")?;
     let (count, bytes) = temp::clean(&root, temp::default_cutoff());
-    // Count again: files an open app is using can't be deleted, and that
-    // should be said, not hidden.
+    // Count again: files that couldn't be deleted should be said, not
+    // hidden. We can't tell why each one stayed, so don't claim a reason.
     let left = temp::old_files(&root, temp::default_cutoff()).len();
     let mut note = format!(
         "Deleted {} old temp files and freed {} MB.",
@@ -251,9 +253,10 @@ fn fix_temp() -> FixResult {
     );
     if left > 0 {
         note.push_str(&format!(
-            " {} {} in use by an open app, so {} stayed.",
+            " {} {} couldn't be deleted (often because an open app is using {}), so {} stayed.",
             parse::thousands(left as u64),
-            if left == 1 { "was" } else { "were" },
+            if left == 1 { "file" } else { "files" },
+            if left == 1 { "it" } else { "them" },
             if left == 1 { "it" } else { "they" }
         ));
     }
@@ -309,6 +312,7 @@ pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
     if parse::directx_setting(now.as_deref(), "GpuPreference") == Some("2") {
         return Ok(GpuChoice { path, changed: false });
     }
+    let _lock = files::lock_backup();
     let mut backup = files::load_backup()?;
     let new = parse::with_directx_setting(now.as_deref(), "GpuPreference", "2");
     reg::set_with_backup(&mut backup, DIRECTX_USER, &path, RegData::Str(new))?;
@@ -317,6 +321,8 @@ pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
 
 /// Puts back everything in backup.json.
 fn undo_backup_file() -> Result<UndoReport, String> {
+    // Held until the file is saved or retired, so a fix can't run in between.
+    let _lock = files::lock_backup();
     if !files::backup_path()?.exists() {
         return Ok(UndoReport {
             nothing_to_undo: true,

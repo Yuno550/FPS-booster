@@ -128,9 +128,20 @@ pub fn startup_items() -> Result<Vec<StartupItem>, String> {
 pub fn safe_temp_root() -> Option<PathBuf> {
     let local = std::env::var("LOCALAPPDATA").ok()?;
     let profile = std::env::var("USERPROFILE").ok()?;
+    let folder = PathBuf::from(&local).join("Temp");
+    // canonicalize follows a junction to wherever it points, so first look
+    // at the Temp folder itself. Unreadable counts as a link: refuse.
+    let root_is_link = std::fs::symlink_metadata(&folder).map(|m| temp::is_link(&m)).unwrap_or(true);
     // canonicalize = the real full path on disk, with any short "NAME~1" bits expanded.
-    let resolved = std::fs::canonicalize(PathBuf::from(&local).join("Temp")).ok()?;
-    temp::safe_temp_root(&local, &profile, &resolved.to_string_lossy()).map(PathBuf::from)
+    let local_resolved = std::fs::canonicalize(&local).ok()?;
+    let resolved = std::fs::canonicalize(&folder).ok()?;
+    temp::safe_temp_root(
+        &local_resolved.to_string_lossy(),
+        &profile,
+        &resolved.to_string_lossy(),
+        root_is_link,
+    )
+    .map(PathBuf::from)
 }
 
 fn temp_bytes() -> Result<Option<u64>, String> {
