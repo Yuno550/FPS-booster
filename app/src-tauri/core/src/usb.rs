@@ -22,7 +22,9 @@
 //! The rules here are plain and kept honest: a hub adds a step and shares
 //! its bandwidth, and a webcam or drive on the same controller competes
 //! with your mouse for it. Neither is a big deal on its own, so the badge
-//! only says "Move it" for a hub and "Good" for the rest.
+//! only says "Move it" for a hub and "Good" for the rest. A keyboard's own
+//! hub (for the USB port on it) isn't counted, and a hub chip inside the PC
+//! is only "Good": on many laptops every port goes through one.
 //!
 //! None of this calls Windows. The app hands over a flat list of device
 //! nodes (what Device Manager shows under "Devices by connection") and this
@@ -79,6 +81,11 @@ pub struct Node {
     pub speed: Option<Speed>,
     /// How often it asks to be read, in milliseconds. Filled in like speed.
     pub poll_ms: Option<f64>,
+    /// Whether Windows says it can be unplugged (the "removable" capability,
+    /// set from the port it's on). Built-in parts, like a laptop's own
+    /// keyboard or a hub chip inside a PC or a keyboard, say false. None when
+    /// Windows doesn't say.
+    pub removable: Option<bool>,
 }
 
 /// Who made a USB controller.
@@ -176,7 +183,8 @@ pub struct Device {
     /// The controller's label from `UsbReport::controllers`, when it's on USB.
     pub controller: Option<String>,
     pub port: Option<u32>,
-    /// Hubs between it and the PC, closest to the device first.
+    /// Hubs between it and the PC, closest to the device first. A keyboard's
+    /// own built-in hub is left out.
     pub hubs: Vec<String>,
     pub speed: Option<Speed>,
     /// How many times a second it asks to be read.
@@ -529,12 +537,12 @@ pub fn report(nodes: &[Node]) -> UsbReport {
             .collect();
 
         let up = tree.up(dev);
-        let hubs: Vec<String> = up
+        let on_the_way: Vec<&Node> = up
             .iter()
             .skip(1)
             .take_while(|n| !is_root_hub(n))
             .filter(|n| is_hub(n))
-            .map(|n| display_name(n))
+            .copied()
             .collect();
         let controller = tree.controller_of(dev);
         let maker = controller.map(|c| Maker::from_controller_id(&c.id)).unwrap_or(Maker::Unknown);
@@ -552,6 +560,7 @@ pub fn report(nodes: &[Node]) -> UsbReport {
             .collect();
         let wireless = sounds_wireless(&names);
         let (mouse, keyboard) = kind_of(&name, &parts, wireless);
+        let path = hub_path(&tree, dev, &on_the_way, keyboard && !mouse);
 
         let place = {
             let above: Vec<&str> = up.iter().skip(1).map(|n| n.id.as_str()).collect();
@@ -567,7 +576,7 @@ pub fn report(nodes: &[Node]) -> UsbReport {
             wireless,
             controller: label,
             port: dev.port,
-            hubs,
+            hubs: path.external.iter().chain(&path.internal).cloned().collect(),
             speed: dev.speed,
             poll_hz: dev.poll_ms.and_then(poll_hz),
             verdict: Verdict::Best,
@@ -575,7 +584,7 @@ pub fn report(nodes: &[Node]) -> UsbReport {
             tip: None,
         });
         let d = devices.last_mut().expect("just pushed");
-        judge(d, &maker, &busy, has_main_controller, has_quiet_main);
+        judge(d, &path, &maker, &busy, has_main_controller, has_quiet_main);
     }
 
     // Mice first, then keyboards, then by name, so the list stays put.
@@ -583,7 +592,88 @@ pub fn report(nodes: &[Node]) -> UsbReport {
     UsbReport { devices, controllers }
 }
 
-fn judge(d: &mut Device, maker: &Maker, busy: &[String], has_main: bool, has_quiet_main: bool) {
+/// The hubs between a device and its controller, sorted by what they mean.
+#[derive(Debug, Default)]
+struct HubPath {
+    /// The device is part of the PC itself (a laptop's own keyboard): it and
+    /// every hub above it say they can't be unplugged.
+    built_in: bool,
+    /// The device's own hub, inside it, like a keyboard with a USB port on it.
+    own: Option<String>,
+    /// Hubs inside the PC: a hub chip on the motherboard or in a laptop.
+    internal: Vec<String>,
+    /// Hubs you can unplug or avoid: a desk hub, a monitor's USB ports.
+    external: Vec<String>,
+}
+
+/// The maker's id in a USB id, like `046d` in `USB\VID_046D&PID_C08B\...`.
+fn vendor(id: &str) -> Option<String> {
+    let id = lower(id);
+    let at = id.find("vid_")?;
+    id.get(at + 4..at + 8).map(str::to_string)
+}
+
+/// True when the hub right above a keyboard is part of the keyboard itself,
+/// like one with a USB port on it. Only keyboards: a hub above a mouse is
+/// nearly always a real one.
+///
+/// The surest sign: the hub can be unplugged but the keyboard can't be
+/// unplugged from the hub, so they're wired inside the same box. When
+/// Windows doesn't say, either of two signs counts: the hub has the keyboard
+/// maker's id, or everything else on the hub is the keyboard maker's too and
+/// is only a plain extra part (its lights, say), not a mouse, keyboard,
+/// webcam or headset. A hub with just the keyboard on it could be a desk
+/// hub, so it still counts as a hub.
+fn own_hub(tree: &Tree, hub: &Node, dev: &Node, keyboard: bool) -> bool {
+    if !keyboard || is_root_hub(hub) || !tree.parent(dev).is_some_and(|p| p.id.eq_ignore_ascii_case(&hub.id)) {
+        return false;
+    }
+    if hub.removable == Some(true) && dev.removable == Some(false) {
+        return true;
+    }
+    let Some(maker) = vendor(&dev.id) else {
+        return false;
+    };
+    if vendor(&hub.id).as_deref() == Some(maker.as_str()) {
+        return true;
+    }
+    let others: Vec<&Node> = tree
+        .children(hub)
+        .filter(|c| is_usb_node(c) && !is_hub(c) && !c.id.eq_ignore_ascii_case(&dev.id))
+        .collect();
+    let plain = |n: &Node| n.class.is_empty() || n.class.eq_ignore_ascii_case("USB") || n.class.eq_ignore_ascii_case("HIDClass");
+    !others.is_empty()
+        && others.iter().all(|c| {
+            vendor(&c.id).as_deref() == Some(maker.as_str()) && plain(c) && tree.below(c).into_iter().all(|n| plain(n) && !is_input(n))
+        })
+}
+
+/// Sorts the hubs above a device (closest first, root hub left out).
+/// `keyboard` is true for a keyboard that isn't also a mouse.
+///
+/// Built in needs a keyboard too: some PCs wrongly say a back port can't be
+/// unplugged, and a mouse in one shouldn't lose its advice for that.
+fn hub_path(tree: &Tree, dev: &Node, hubs: &[&Node], keyboard: bool) -> HubPath {
+    let mut path = HubPath {
+        built_in: keyboard && dev.removable == Some(false) && hubs.iter().all(|h| h.removable == Some(false)),
+        ..HubPath::default()
+    };
+    if path.built_in {
+        return path;
+    }
+    for (i, hub) in hubs.iter().enumerate() {
+        if i == 0 && own_hub(tree, hub, dev, keyboard) {
+            path.own = Some(display_name(hub));
+        } else if hub.removable == Some(false) {
+            path.internal.push(display_name(hub));
+        } else {
+            path.external.push(display_name(hub));
+        }
+    }
+    path
+}
+
+fn judge(d: &mut Device, path: &HubPath, maker: &Maker, busy: &[String], has_main: bool, has_quiet_main: bool) {
     let what = match (d.mouse, d.keyboard) {
         (true, true) => "it",
         (true, false) => "your mouse",
@@ -593,7 +683,22 @@ fn judge(d: &mut Device, maker: &Maker, busy: &[String], has_main: bool, has_qui
     let mut verdict = Verdict::Best;
     let mut tip = None;
 
-    if let Some(first) = d.hubs.first() {
+    if path.built_in {
+        // Nothing to move: only say how it runs.
+        reasons.push("It's built into this PC, so there's no port to move it to.".into());
+        if let Some(s) = d.speed {
+            reasons.push(format!("It runs at {}.", speed_words(s)));
+        }
+        if let Some(hz) = d.poll_hz {
+            reasons.push(format!("It asks to be read {hz} times a second ({hz} Hz)."));
+        }
+        d.verdict = verdict;
+        d.reasons = reasons;
+        d.tip = tip;
+        return;
+    }
+
+    if let Some(first) = path.external.first() {
         verdict = Verdict::Move;
         let more = if d.hubs.len() > 1 {
             format!(" and {} more", d.hubs.len() - 1)
@@ -606,8 +711,23 @@ fn judge(d: &mut Device, maker: &Maker, busy: &[String], has_main: bool, has_qui
         tip = Some(format!(
             "Plug {what} straight into a port on the back of the PC, then press Refresh."
         ));
+    } else if let Some(first) = path.internal.first() {
+        // A hub chip inside the PC: some of its ports are wired this way,
+        // and on many laptops all of them are. Worth a try, not a must.
+        verdict = Verdict::Good;
+        reasons.push(format!(
+            "It goes through a hub inside the PC ({first}). Some ports are wired that way; others may skip it."
+        ));
+        tip = Some(format!(
+            "Try {what} in another port on the PC and press Refresh. If every port shows this hub, that's how the PC is built, and it's fine."
+        ));
     } else {
         reasons.push("It's plugged straight into the PC, with no hub in between.".into());
+    }
+    if let Some(own) = &path.own {
+        reasons.push(format!(
+            "The hub Windows shows above it ({own}) is part of the device itself, for its own USB port, so it doesn't count."
+        ));
     }
 
     if !maker.is_main() && has_main {
@@ -953,6 +1073,185 @@ mod tests {
         assert_eq!(kb.verdict, Verdict::Move);
         assert_eq!(kb.hubs, ["USB2.1 Hub"]);
         assert!(kb.tip.as_deref().unwrap().contains("straight into a port"));
+    }
+
+    /// The sample's keyboard, moved under a hub with `hub_id`.
+    fn keyboard_under(hub_id: &str) -> Vec<Node> {
+        let mut nodes = sample();
+        for n in nodes.iter_mut() {
+            if n.id == r"USB\VID_05E3&PID_0610\HUB" {
+                n.id = hub_id.into();
+            }
+            if n.parent.as_deref() == Some(r"USB\VID_05E3&PID_0610\HUB") {
+                n.parent = Some(hub_id.into());
+            }
+        }
+        nodes
+    }
+
+    fn add_device(nodes: &mut Vec<Node>, id: &str, parent: &str, bus_name: &str, part_class: &str) {
+        let mut d = node(id, Some(parent), "usbccgp", "USB", "USB Composite Device");
+        d.bus_name = bus_name.into();
+        d.port = Some(2);
+        nodes.push(d);
+        let iface = format!(r"{id}&MI_00\IF0");
+        nodes.push(node(&iface, Some(id), "HidUsb", "HIDClass", "USB Input Device"));
+        let service = match part_class {
+            "Mouse" => "mouhid",
+            "Keyboard" => "kbdhid",
+            _ => "",
+        };
+        nodes.push(node(&format!(r"{id}&MI_00\PART"), Some(&iface), service, part_class, "HID device"));
+    }
+
+    fn find<'a>(r: &'a UsbReport, name: &str) -> &'a Device {
+        r.devices.iter().find(|d| d.name == name).unwrap()
+    }
+
+    #[test]
+    fn a_keyboards_own_hub_doesnt_count() {
+        // The hub has the keyboard maker's id: it's the keyboard's USB port.
+        let mut nodes = keyboard_under(r"USB\VID_1532&PID_0F04\HUB");
+        let r = report(&nodes);
+        let kb = find(&r, "Razer Huntsman");
+        assert_eq!(kb.verdict, Verdict::Best);
+        assert!(kb.hubs.is_empty());
+        assert!(
+            kb.reasons.iter().any(|x| x.contains("part of the device itself")),
+            "{:?}",
+            kb.reasons
+        );
+        // A mouse plugged into that keyboard's port does go through a hub.
+        add_device(
+            &mut nodes,
+            r"USB\VID_1038&PID_1836\M2",
+            r"USB\VID_1532&PID_0F04\HUB",
+            "Rival 3",
+            "Mouse",
+        );
+        let r = report(&nodes);
+        assert_eq!(find(&r, "Rival 3").verdict, Verdict::Move);
+        assert_eq!(find(&r, "Razer Huntsman").verdict, Verdict::Best);
+    }
+
+    #[test]
+    fn a_plain_hub_with_the_keyboards_own_parts_is_its_own() {
+        // A generic hub chip inside the keyboard, with its lights beside it.
+        let mut nodes = sample();
+        let mut lights = node(
+            r"USB\VID_1532&PID_0F1F\LED",
+            Some(r"USB\VID_05E3&PID_0610\HUB"),
+            "HidUsb",
+            "HIDClass",
+            "USB Input Device",
+        );
+        lights.port = Some(2);
+        nodes.push(lights);
+        nodes.push(node(
+            r"HID\VID_1532&PID_0F1F\7&LED",
+            Some(r"USB\VID_1532&PID_0F1F\LED"),
+            "",
+            "HIDClass",
+            "HID-compliant vendor-defined device",
+        ));
+        let r = report(&nodes);
+        assert_eq!(find(&r, "Razer Huntsman").verdict, Verdict::Best);
+    }
+
+    #[test]
+    fn a_desk_hub_with_one_makers_devices_still_counts() {
+        // A Logitech keyboard and mouse on a monitor's hub: two real devices.
+        let mut nodes: Vec<Node> = sample().into_iter().filter(|n| !n.id.contains("VID_1532")).collect();
+        add_device(
+            &mut nodes,
+            r"USB\VID_046D&PID_C33F\K",
+            r"USB\VID_05E3&PID_0610\HUB",
+            "G815",
+            "Keyboard",
+        );
+        add_device(
+            &mut nodes,
+            r"USB\VID_046D&PID_C092\M",
+            r"USB\VID_05E3&PID_0610\HUB",
+            "G203",
+            "Mouse",
+        );
+        let r = report(&nodes);
+        assert_eq!(find(&r, "G815").verdict, Verdict::Move);
+        assert_eq!(find(&r, "G203").verdict, Verdict::Move);
+        // Or the keyboard beside the same maker's webcam.
+        let mut nodes: Vec<Node> = sample().into_iter().filter(|n| !n.id.contains("VID_1532")).collect();
+        add_device(
+            &mut nodes,
+            r"USB\VID_046D&PID_C33F\K",
+            r"USB\VID_05E3&PID_0610\HUB",
+            "G815",
+            "Keyboard",
+        );
+        let mut cam = node(
+            r"USB\VID_046D&PID_082D\C920",
+            Some(r"USB\VID_05E3&PID_0610\HUB"),
+            "usbccgp",
+            "USB",
+            "USB Composite Device",
+        );
+        cam.port = Some(3);
+        nodes.push(cam);
+        nodes.push(node(
+            r"USB\VID_046D&PID_082D&MI_00\V",
+            Some(r"USB\VID_046D&PID_082D\C920"),
+            "usbvideo",
+            "Camera",
+            "C920",
+        ));
+        assert_eq!(find(&report(&nodes), "G815").verdict, Verdict::Move);
+    }
+
+    #[test]
+    fn windows_saying_built_in_decides() {
+        // A keyboard wired inside its own hub: the hub unplugs, the keyboard doesn't.
+        let mut nodes = sample();
+        for n in nodes.iter_mut() {
+            match n.id.as_str() {
+                r"USB\VID_05E3&PID_0610\HUB" => n.removable = Some(true),
+                r"USB\VID_1532&PID_0084\0002" => n.removable = Some(false),
+                _ => {}
+            }
+        }
+        assert_eq!(find(&report(&nodes), "Razer Huntsman").verdict, Verdict::Best);
+
+        // A laptop: its own keyboard and a hub chip inside, both can't be
+        // unplugged, and a mouse in a side port behind that hub.
+        let mut nodes = sample();
+        for n in nodes.iter_mut() {
+            match n.id.as_str() {
+                r"USB\VID_05E3&PID_0610\HUB" | r"USB\VID_1532&PID_0084\0002" => n.removable = Some(false),
+                _ => {}
+            }
+        }
+        add_device(
+            &mut nodes,
+            r"USB\VID_1038&PID_1836\M2",
+            r"USB\VID_05E3&PID_0610\HUB",
+            "Rival 3",
+            "Mouse",
+        );
+        nodes.iter_mut().find(|n| n.id == r"USB\VID_1038&PID_1836\M2").unwrap().removable = Some(true);
+        let r = report(&nodes);
+        let kb = find(&r, "Razer Huntsman");
+        assert_eq!(kb.verdict, Verdict::Best);
+        assert!(kb.reasons[0].contains("built into this PC"));
+        assert!(kb.tip.is_none());
+        let mouse = find(&r, "Rival 3");
+        assert_eq!(mouse.verdict, Verdict::Good, "a hub inside the PC is worth a try, not a must");
+        assert_eq!(mouse.hubs, ["USB2.1 Hub"]);
+        assert!(mouse.tip.as_deref().unwrap().contains("another port"));
+
+        // A mouse in a back port a PC wrongly calls built in keeps its advice.
+        let mut nodes = sample();
+        nodes.iter_mut().find(|n| n.id == r"USB\VID_046D&PID_C08B\0001").unwrap().removable = Some(false);
+        let r = report(&nodes);
+        assert!(!find(&r, "G502 HERO Gaming Mouse").reasons[0].contains("built into"));
     }
 
     #[test]

@@ -49,7 +49,10 @@ const CM_DRP_DEVICEDESC: u32 = 0x01;
 const CM_DRP_SERVICE: u32 = 0x05;
 const CM_DRP_CLASS: u32 = 0x08;
 const CM_DRP_FRIENDLYNAME: u32 = 0x0D;
+const CM_DRP_CAPABILITIES: u32 = 0x10;
 const CM_DRP_ADDRESS: u32 = 0x1D;
+/// CM_DEVCAP_REMOVABLE: the device can be unplugged from its port.
+const CM_DEVCAP_REMOVABLE: u32 = 0x4;
 const DEVPROP_TYPE_STRING: u32 = 0x12;
 
 #[link(name = "cfgmgr32")]
@@ -213,6 +216,11 @@ fn read_nodes() -> Vec<Node> {
                 },
                 bus_name: if usb { bus_reported_name(inst) } else { String::new() },
                 port: if usb { registry_number(inst, CM_DRP_ADDRESS) } else { None },
+                removable: if usb {
+                    registry_number(inst, CM_DRP_CAPABILITIES).map(|c| c & CM_DEVCAP_REMOVABLE != 0)
+                } else {
+                    None
+                },
                 id,
                 speed: None,
                 poll_ms: None,
