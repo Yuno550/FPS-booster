@@ -306,6 +306,14 @@ app.addEventListener('input', (event) => {
   const box = event.target as HTMLInputElement;
   const key = box.dataset?.model;
   if (key === 'fpsGame' || key === 'profileExe') getState().drafts[key] = box.value.slice(0, 120);
+  if (key === 'fpsName') getState().drafts.fpsName = box.value.slice(0, 40);
+});
+
+// Drop-down lists with data-change="name" run actions.name(the picked value).
+app.addEventListener('change', (event) => {
+  const box = event.target as HTMLSelectElement;
+  const fn = actions[box.dataset?.change ?? ''];
+  if (fn) fn(box.value);
 });
 
 // Enter in a text box presses its button.
@@ -334,6 +342,7 @@ function blankState(s: AppState): void {
   s.pc = { name: '…', kind: '…', os: '…', cpu: '…', gpu: '…', ram: '…', storage: '…' };
   s.history = loadHistory();
   s.fpsRuns = loadFpsRuns();
+  s.compare = { a: '', b: '' };
   const last = s.history[s.history.length - 1];
   if (last) s.lastScan = { date: last.date, score: last.score };
   s.live.cpu = [];

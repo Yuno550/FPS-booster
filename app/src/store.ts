@@ -4,7 +4,7 @@
 // easier to find than having little copies spread around the page.
 import { normalizeExe } from './exe.js';
 import { initialState } from './mock.js';
-import type { AppState, FpsRun, GameProfile, HistoryEntry, Settings } from './types.js';
+import type { AppState, Diagnosis, FpsRun, GameProfile, HistoryEntry, Settings } from './types.js';
 
 const SETTINGS_KEY = 'frameforge.settings';
 const WELCOME_KEY = 'frameforge.welcomed';
@@ -123,12 +123,68 @@ export function loadFpsRuns(): FpsRun[] {
   try {
     const saved = JSON.parse(localStorage.getItem(FPS_KEY) ?? '[]') as unknown;
     if (!Array.isArray(saved)) return [];
-    return saved.filter(
-      (r): r is FpsRun =>
-        typeof r === 'object' && r !== null && typeof r.date === 'string' && typeof r.game === 'string' &&
-        [r.avgFps, r.low1Fps, r.low01Fps, r.seconds, r.frames].every((n) => typeof n === 'number' && Number.isFinite(n)),
-    );
+    const out: FpsRun[] = [];
+    saved.forEach((r: unknown, i) => {
+      const run = cleanRun(r, i);
+      if (run) out.push(run);
+    });
+    return out;
   } catch {
     return [];
   }
+}
+
+const KINDS = ['gpu', 'cpu', 'vsync', 'cap', 'mixed', 'unknown'] as const;
+const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
+const str = (s: unknown): s is string => typeof s === 'string';
+
+/** One saved test, or null when it's broken. Tests from before version 0.4
+ *  get an id and a name; extra fields that look wrong are dropped, not the test. */
+function cleanRun(raw: unknown, index: number): FpsRun | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (!str(r.date) || !str(r.game)) return null;
+  if (![r.avgFps, r.low1Fps, r.low01Fps, r.seconds, r.frames].every(num)) return null;
+  const run: FpsRun = {
+    id: str(r.id) && r.id ? r.id : `saved-${index}-${r.date}`,
+    name: str(r.name) && r.name.trim() ? r.name.slice(0, 40) : 'Test',
+    date: r.date,
+    game: r.game,
+    frames: r.frames as number,
+    seconds: r.seconds as number,
+    avgFps: r.avgFps as number,
+    low1Fps: r.low1Fps as number,
+    low01Fps: r.low01Fps as number,
+  };
+  for (const k of ['medianMs', 'stutterSpikes', 'spread', 'gpuBusyShare', 'vsyncShare'] as const) {
+    if (num(r[k])) run[k] = r[k] as number;
+  }
+  const d = r.diagnosis as Record<string, unknown> | undefined;
+  if (d && str(d.kind) && str(d.title) && str(d.detail)) {
+    const kind = (KINDS as readonly string[]).includes(d.kind) ? (d.kind as Diagnosis['kind']) : 'unknown';
+    run.diagnosis = { kind, title: d.title, detail: d.detail, rough: d.rough === true };
+  }
+  const t = r.throttle as Record<string, unknown> | undefined;
+  if (t && typeof t === 'object') {
+    const n = (v: unknown) => (num(v) ? v : 0);
+    const opt = (v: unknown) => (num(v) ? v : null);
+    run.throttle = {
+      nvSamples: n(t.nvSamples), nvThermal: n(t.nvThermal), nvPowerCap: n(t.nvPowerCap), nvBattery: n(t.nvBattery), nvPowerCable: n(t.nvPowerCable),
+      amdHotspotMax: opt(t.amdHotspotMax), gpuTempMax: opt(t.gpuTempMax), gpuUseAvg: opt(t.gpuUseAvg),
+    };
+  }
+  if (Array.isArray(r.throttleNotes)) {
+    run.throttleNotes = r.throttleNotes
+      .filter((x): x is { level: string; text: string } => typeof x === 'object' && x !== null && str(x.text) && (x.level === 'bad' || x.level === 'note'))
+      .map((x) => ({ level: x.level as 'bad' | 'note', text: x.text }));
+  }
+  const g = r.tags as Record<string, unknown> | undefined;
+  if (g && typeof g === 'object') {
+    run.tags = {
+      preset: str(g.preset) ? g.preset : null,
+      driver: str(g.driver) ? g.driver : null,
+      fixes: Array.isArray(g.fixes) ? g.fixes.filter(str) : [],
+    };
+  }
+  return run;
 }

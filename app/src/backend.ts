@@ -6,7 +6,7 @@
 //
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
-import type { ApplyReport, DriverPanel, FpsRun, GameModeOptions, GameModeReport, GpuChoice, LiveReading, PresentMonStatus, ScanReport, UndoReport, UsbReport } from './types.js';
+import type { ApplyReport, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, LiveReading, PresentMonStatus, ScanReport, UndoReport, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
@@ -73,7 +73,7 @@ export const backend = {
   useGraphicsCard: (exe: string) => call<GpuChoice>('use_graphics_card', { exe }),
   presentMonStatus: () => call<PresentMonStatus>('presentmon_status'),
   openToolsFolder: () => call<void>('open_tools_folder'),
-  fpsTest: (game: string, seconds: number) => call<Omit<FpsRun, 'date'>>('fps_test', { game, seconds }),
+  fpsTest: (game: string, seconds: number) => call<FpsTestResult>('fps_test', { game, seconds }),
   /** Games FrameForge set to use the graphics card (program paths). Only reads. */
   gpuChoices: () => call<string[]>('gpu_choices'),
   /** Puts one game's graphics choice back to how it was. */

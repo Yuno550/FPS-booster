@@ -8,10 +8,13 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use frameforge_core::fps::{self, FpsResult};
+use frameforge_core::fps;
 use frameforge_core::profiles::normalize_exe;
+use frameforge_core::runs::{self, RunTags, TestRun, Throttle};
 use serde::Serialize;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -241,7 +244,7 @@ fn make_admins_only_folder(path: &Path) -> Result<(), String> {
     }
 }
 
-pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
+pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     let game = normalize_exe(game).ok_or("Type the game's program name, like cs2.exe.")?;
     let seconds = seconds.clamp(10, 300);
     let (_, exe) = find()?;
@@ -262,7 +265,17 @@ pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
     // on your PATH can't be picked up. Started inside the run folder, so
     // FrameForge's own current folder isn't searched either.
     let dll_path = format!("{};{}", super::sys::system32().display(), super::sys::windows_folder().display());
-    let mut child = Command::new(&copy)
+    // Watch the graphics card while PresentMon records. Only reads.
+    let stop = Arc::new(AtomicBool::new(false));
+    let sampler = {
+        let stop = stop.clone();
+        std::thread::spawn(move || sample(&stop))
+    };
+    let stop_sampler = || {
+        stop.store(true, Ordering::Relaxed);
+        sampler.join().unwrap_or_default()
+    };
+    let child = Command::new(&copy)
         .args([
             "--process_name", &game,
             "--output_file",
@@ -278,8 +291,14 @@ pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
         .current_dir(&run_dir.0)
         .env("PATH", &dll_path)
         .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| format!("PresentMon didn't start: {e}"))?;
+        .spawn();
+    let mut child = match child {
+        Ok(c) => c,
+        Err(e) => {
+            stop_sampler();
+            return Err(format!("PresentMon didn't start: {e}"));
+        }
+    };
     // PresentMon stops itself after `seconds`; give it extra time to start and write.
     let deadline = Instant::now() + Duration::from_secs(seconds as u64 + 30);
     let status = loop {
@@ -289,10 +308,12 @@ pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                stop_sampler();
                 return Err("PresentMon didn't finish in time, so the test was stopped.".into());
             }
         }
     };
+    let throttle = stop_sampler();
     let text = std::fs::read_to_string(&csv).map_err(|_| {
         if status.success() {
             "PresentMon didn't save any frames. Keep the game in front while the test runs.".to_string()
@@ -301,5 +322,81 @@ pub fn run(game: &str, seconds: u32) -> Result<FpsResult, String> {
         }
     })?;
     // The run folder, with the copy and the CSV, is deleted when `run_dir` drops.
-    fps::parse_presentmon(&text, &game)
+    let result = fps::parse_presentmon(&text, &game)?;
+    let refresh = super::display::read()
+        .ok()
+        .and_then(|d| d.into_iter().find(|s| s.primary))
+        .map(|s| s.current_hz as f64)
+        .filter(|hz| *hz > 0.0);
+    Ok(TestRun {
+        diagnosis: runs::diagnose(&result, &throttle, refresh),
+        throttle_notes: runs::throttle_notes(&throttle),
+        throttle,
+        tags: tags(),
+        result,
+    })
+}
+
+/// Reads the graphics card once a second until `stop` is set: NVIDIA's
+/// slowdown reasons, AMD's hotspot heat, and Windows' own GPU use and heat.
+/// Only reads; a reading the PC doesn't have is skipped.
+pub(super) fn sample(stop: &AtomicBool) -> Throttle {
+    let mut t = Throttle::default();
+    let nvidia = super::presets::open_nvidia_perf().ok();
+    let amd = super::presets::open_amd().ok();
+    let amd_gpus = amd.as_ref().and_then(|a| a.adlx.gpus().ok()).unwrap_or_default();
+    let monitor = amd.as_ref().and_then(|a| a.adlx.monitor().ok());
+    let (mut use_sum, mut use_count) = (0.0, 0u32);
+    let _ = super::live::gpu_percent(); // the first call starts Windows' counters
+    let max = |a: Option<f64>, b: f64| Some(a.map_or(b, |a| a.max(b)));
+    loop {
+        // Wait a second, a tenth at a time, so the end of the test isn't held up.
+        for _ in 0..10 {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        if let Some(bits) = nvidia.as_ref().and_then(|n| n.perf.reasons()) {
+            t.add_nvidia(bits);
+        }
+        if let (Some(a), Some(m)) = (&amd, &monitor) {
+            for g in &amd_gpus {
+                if let Some(c) = a.adlx.hotspot(m, g) {
+                    t.amd_hotspot_max = max(t.amd_hotspot_max, c);
+                }
+            }
+        }
+        if let Some(c) = super::live::gpu_temp() {
+            t.gpu_temp_max = max(t.gpu_temp_max, c);
+        }
+        if let Some(u) = super::live::gpu_percent() {
+            use_sum += u;
+            use_count += 1;
+        }
+    }
+    if use_count > 0 {
+        t.gpu_use_avg = Some(use_sum / use_count as f64);
+    }
+    // ADLX's readings go before ADLX itself shuts down.
+    drop(monitor);
+    drop(amd_gpus);
+    drop(amd);
+    t
+}
+
+/// What the PC was set to during the test: the GPU preset, the driver
+/// version and the fixes in effect. Nothing that names the PC or a person.
+fn tags() -> RunTags {
+    let preset = super::files::load_gpu_backup().ok().and_then(|b| b.preset);
+    let driver = super::wmi_reads::connect(None)
+        .ok()
+        .and_then(|c| super::wmi_reads::gpus(&c).ok())
+        .and_then(|g| frameforge_core::rules::main_gpu(&g).map(|m| m.driver_version.clone()))
+        .filter(|d| !d.trim().is_empty());
+    let fixes = super::files::load_backup().map(|b| runs::applied_fixes(&b)).unwrap_or_default();
+    RunTags { preset, driver, fixes }
 }

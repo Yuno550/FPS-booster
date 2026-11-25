@@ -27,7 +27,7 @@ mod temp_clean;
 mod usb;
 mod wmi_reads;
 
-use frameforge_core::fps::FpsResult;
+use frameforge_core::runs::TestRun;
 use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
 
 pub use fps_test::PresentMonStatus;
@@ -172,6 +172,6 @@ pub fn open_tools_folder() -> Result<(), String> {
 }
 
 /// Records `seconds` of the game with PresentMon and works out the fps.
-pub fn fps_test(game: &str, seconds: u32) -> Result<FpsResult, String> {
+pub fn fps_test(game: &str, seconds: u32) -> Result<TestRun, String> {
     fps_test::run(game, seconds)
 }

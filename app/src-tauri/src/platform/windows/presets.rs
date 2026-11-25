@@ -56,6 +56,22 @@ pub(super) fn open_nvidia() -> Result<Nvidia, String> {
     Ok(Nvidia { drs, _lib: lib })
 }
 
+/// NVAPI's slowdown reasons plus the DLL, closed in the same safe order.
+pub(super) struct NvidiaPerf {
+    pub(super) perf: nvapi::Perf,
+    _lib: Library,
+}
+
+/// Opens NVAPI only to read why the card slows down (fps test). Changes nothing.
+pub(super) fn open_nvidia_perf() -> Result<NvidiaPerf, String> {
+    let lib = Library::system32(NVAPI_DLL).ok_or("FrameForge couldn't find the NVIDIA driver")?;
+    let f = lib.function("nvapi_QueryInterface").ok_or("this NVIDIA driver is too old")?;
+    // Safety: nvapi_QueryInterface is documented as `void* __cdecl (unsigned int)`.
+    let query: nvapi::QueryInterface = unsafe { std::mem::transmute::<*mut c_void, nvapi::QueryInterface>(f) };
+    let perf = unsafe { nvapi::Perf::open(query)? };
+    Ok(NvidiaPerf { perf, _lib: lib })
+}
+
 pub(super) fn open_amd() -> Result<Amd, String> {
     let lib = Library::system32(ADLX_DLL).ok_or("FrameForge couldn't find AMD Software")?;
     let init = lib.function("ADLXInitialize").ok_or("this AMD driver is too old")?;

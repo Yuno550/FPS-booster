@@ -19,7 +19,9 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 - **Game mode:** one switch before you play. It uses the fastest power plan and runs launchers and cloud sync apps in Windows' efficiency mode (browsers too when a game profile turns it on, so a browser game is never slowed), so the game gets the CPU first (Microsoft measured 14% to 76% faster response for the app in front on a busy PC). If RAM is tight, it also trims those apps' memory once. Chat, voice and music apps are left alone, and everything goes back when you turn it off.
 - **Game profiles:** turn a preset on when a game starts and back off when it closes. On laptops with built-in graphics and a graphics card, a profile can also make Windows run that game on the card. The Presets screen lists each game FrameForge set this way, with **Put back** for each one.
 - **Crash-safe Game mode:** if FrameForge closes without turning Game mode off (a crash or a power cut), it offers to put the power plan and background apps back next time it opens.
-- **Real fps test:** average fps and worst 1%, measured with Intel's free PresentMon tool, so you can compare before and after.
+- **Real fps test:** average fps, 1% and 0.1% lows and stutter spikes (frames that took over twice as long as usual), measured with Intel's free PresentMon tool.
+- **Compare two tests:** name your tests (Baseline, After Max FPS) and see them side by side. Changes under 3% are marked too close to call, and it warns when the game, test length or graphics driver differ.
+- **What held fps back:** with PresentMon 2, each test says whether the graphics card or the CPU was the likely limit, or vsync or a frame cap. During the test it also reads NVIDIA's heat and power slowdown reasons and the AMD card's hottest spot. Each test saves the preset, the fixes that were on and the driver version, never the PC's name.
 - **Game guides** from the community, each with sources.
 
 ## How it's different from other FPS boosters

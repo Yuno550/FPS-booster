@@ -20,6 +20,7 @@
 //! - `edid`   : a screen's own modes and refresh range.
 //! - `paths`  : the registry places FrameForge reads and changes.
 //! - `preview`: "What will this change?" before a fix runs.
+//! - `runs`   : what an fps test means: the likely limit, slowdowns, run tags.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -41,6 +42,7 @@ pub mod paths;
 pub mod preview;
 pub mod profiles;
 pub mod rules;
+pub mod runs;
 pub mod temp;
 pub mod usb;
 
