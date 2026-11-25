@@ -12,7 +12,7 @@ let tickFn = null;
 globalThis.window = { setInterval(fn) { tickFn = fn; return 1; }, clearInterval() {} };
 
 // Pretend Windows.
-const win = { running: [], preset: null, gameMode: false, calls: [], failApply: false, failList: false, gpuSet: false, failGpu: false, gameModeArgs: [] };
+const win = { running: [], preset: null, gameMode: false, calls: [], failApply: false, failList: false, gpuSet: false, failGpu: false, gameModeArgs: [], panelReads: 0 };
 globalThis.__TAURI__ = {
   core: {
     invoke: async (cmd, args = {}) => {
@@ -22,6 +22,8 @@ globalThis.__TAURI__ = {
         if (win.onList) { win.onList(); win.onList = null; }
         return args.exes.filter((e) => win.running.includes(e));
       }
+      // Reading the driver panel only reads, so it's counted on its own.
+      if (cmd === 'driver_panel') { win.panelReads += 1; return { app: 'NVIDIA Control Panel', rows: [] }; }
       win.calls.push(cmd === 'apply_preset' ? `apply ${args.id}` : cmd === 'set_game_mode' ? `gameMode ${args.on}` : cmd === 'use_graphics_card' ? `gpu ${args.exe}` : cmd);
       if (cmd === 'use_graphics_card') {
         if (win.failGpu) throw new Error('not running');
@@ -209,19 +211,51 @@ await tick();
 calls();
 
 // 14. Some driver settings didn't take: Rust doesn't mark the preset as on,
-// so neither does FrameForge, and closing doesn't undo what it can't see.
-update((s) => { s.settings.profiles = [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: false }]; s.presets.applied = 'balanced'; s.notice = null; });
+// so neither does FrameForge. What did change is still put back on close,
+// Undo preset shows straight away, and the driver panel is read again.
+update((s) => { s.settings.profiles = [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: false }]; s.presets.applied = 'balanced'; s.presets.hasBackup = false; s.notice = null; });
 win.partial = true;
+win.panelReads = 0;
 win.running = ['cs2.exe'];
 await tick();
 assert.deepEqual(calls(), ['apply maxfps']);
 assert.equal(getState().presets.applied, undefined, 'a part-applied preset is not shown as on');
+assert.equal(getState().presets.hasBackup, true, 'Undo preset shows without waiting for a check');
+assert.ok(win.panelReads > 0, 'the driver panel shows the new values');
 assert.equal(getState().notice.tone, 'bad');
 assert.ok(getState().notice.lines.some((l) => l.includes('Undo on the Presets screen')));
+win.partial = false;
 win.running = [];
 await tick();
-assert.deepEqual(calls(), [], 'nothing marked, so nothing undone on close');
+assert.deepEqual(calls(), ['apply balanced'], 'the preset from before comes back on close');
+assert.equal(getState().presets.applied, 'balanced');
+
+// 14b. The same with no preset before: closing undoes the part that took.
+update((s) => { delete s.presets.applied; s.notice = null; });
+win.partial = true;
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps']);
 win.partial = false;
+win.running = [];
+await tick();
+assert.deepEqual(calls(), ['undo_preset'], 'part-applied settings are put back on close');
+
+// 14c. Part applied, then Undo preset by hand mid-game: nothing more on close.
+win.partial = true;
+win.running = ['cs2.exe'];
+await tick();
+calls();
+win.partial = false;
+update((s) => { s.busy = null; });
+actions.undoPreset('');
+await new Promise((r) => setTimeout(r, 20));
+calls();
+assert.equal(JSON.parse(localStorage.getItem('frameforge.activeProfile')).gpuTouched, false, 'your Undo is remembered');
+win.running = [];
+await tick();
+assert.deepEqual(calls(), [], 'nothing undone twice');
+update((s) => { s.scan.phase = 'done'; s.busy = null; s.notice = null; });
 
 // 15. Game mode switched by hand mid-game: the profile leaves it alone.
 update((s) => { s.settings.profiles = [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: true }]; delete s.presets.applied; s.gameMode = false; });
@@ -255,4 +289,4 @@ win.running = [];
 await tick();
 calls();
 
-console.log('game profile simulation passes (16 scenarios)');
+console.log('game profile simulation passes (18 scenarios)');

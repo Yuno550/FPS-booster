@@ -10,7 +10,7 @@ import { backend, connect, errorText } from './backend.js';
 import { initialState, sampleChecks, scoreFrom } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
-import { gameModeOptions, gameModeSwitchedByHand, normalizeExe } from './profiles.js';
+import { gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe } from './profiles.js';
 import { languages } from './i18n/index.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Route, Settings } from './types.js';
@@ -89,9 +89,15 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     // Every change runs a check afterwards, and the driver panel's suggestions
     // come from the check (laptop, low-end PC, which card). So read the panel
     // again here when it's showing or was read before.
-    const st = getState();
-    if (st.driver.phase !== 'idle' || st.route === 'presets') actions.loadDriver('');
+    reloadDriverIfShown();
   }
+}
+
+/** Reads the driver panel again when it's showing or was read before, so
+ *  it never shows values from before a change. Only reads. */
+export function reloadDriverIfShown(): void {
+  const st = getState();
+  if (st.driver.phase !== 'idle' || st.route === 'presets') actions.loadDriver('');
 }
 
 /** The checks of the sample PC on show in the preview. */
@@ -190,14 +196,22 @@ export const actions: Record<string, (arg: string) => void> = {
           s.driver.busyKey = '';
           s.notice = { tone: ok ? 'good' : 'bad', title: ok ? `${row.label}: ${pick.label}` : `${row.label} didn't change`, lines: [...r.problems, ...r.notes] };
           if (ok && row.presetManaged && s.presets) delete s.presets.applied;
+          // The old value is saved now, so Undo preset shows straight away.
+          if (r.applied.length > 0 && s.presets) s.presets.hasBackup = true;
         });
+        if (r.applied.length > 0 && row.presetManaged) gpuChangedByHand();
         actions.loadDriver('');
       })
-      .catch((e) => update((s) => {
-        s.busy = null;
-        s.driver.busyKey = '';
-        s.notice = { tone: 'bad', title: `${row.label} didn't change`, lines: [errorText(e)] };
-      }));
+      .catch((e) => {
+        update((s) => {
+          s.busy = null;
+          s.driver.busyKey = '';
+          // The error can come after the driver took the value (saving the
+          // backup), so don't claim nothing changed: the panel read below shows it.
+          s.notice = { tone: 'bad', title: `${row.label} may not have changed`, lines: [errorText(e), 'The values below are read again from your driver.'] };
+        });
+        actions.loadDriver('');
+      });
   },
 
   /** Puts one driver setting back to how it was before FrameForge changed it. */
@@ -232,13 +246,17 @@ export const actions: Record<string, (arg: string) => void> = {
           // Part of a preset went back by hand, so the Rust side unmarked it too.
           if (r.applied.length > 0 && row.presetManaged && s.presets) delete s.presets.applied;
         });
+        if (r.applied.length > 0 && row.presetManaged) gpuChangedByHand();
         actions.loadDriver('');
       })
-      .catch((e) => update((s) => {
-        s.busy = null;
-        s.driver.busyKey = '';
-        s.notice = { tone: 'bad', title: `${row.label} wasn't put back`, lines: [errorText(e)] };
-      }));
+      .catch((e) => {
+        update((s) => {
+          s.busy = null;
+          s.driver.busyKey = '';
+          s.notice = { tone: 'bad', title: `${row.label} may not have been put back`, lines: [errorText(e), 'The values below are read again from your driver.'] };
+        });
+        actions.loadDriver('');
+      });
   },
 
   /** USB port finder: looks at where each mouse and keyboard is plugged in. Only reads. */
@@ -538,6 +556,9 @@ export const actions: Record<string, (arg: string) => void> = {
           }
         });
         if (!r.nothingToUndo) {
+          // Undo all put the GPU back too: a running game's profile has
+          // nothing left to put back there when the game closes.
+          gpuChangedByHand();
           // Undo can turn Game mode's parts off too: show what the PC says now.
           const on = await backend.gameModeIsOn().catch(() => getState().gameMode);
           update((s) => {
@@ -592,13 +613,23 @@ export const actions: Record<string, (arg: string) => void> = {
             title: ok ? `${card.name} is on` : r.applied.length > 0 ? `${card.name} is partly on` : `${card.name} wasn't applied`,
             lines: [...r.problems, ...r.notes],
           };
+          // The old settings are saved now, so Undo preset shows even if the
+          // check below doesn't finish.
+          if (r.applied.length > 0 && s.presets) s.presets.hasBackup = true;
         });
+        // Your pick: a running game's profile leaves it on when the game closes.
+        if (r.applied.length > 0) gpuChangedByHand();
         await realScan(`${card.name} preset`, r.applied.length, true);
       })
-      .catch((e) => update((s) => {
-        s.busy = null;
-        s.notice = { tone: 'bad', title: `${card.name} wasn't applied`, lines: [errorText(e)] };
-      }));
+      .catch(async (e) => {
+        update((s) => {
+          s.busy = null;
+          // The error can come after some settings changed (saving the
+          // backup), so the check below shows what the PC has now.
+          s.notice = { tone: 'bad', title: `${card.name} may be partly applied, check below`, lines: [errorText(e)] };
+        });
+        await realScan(`${card.name} preset`, 0, true);
+      });
   },
 
   /** Puts back the GPU settings and refresh rate from before any preset. */
@@ -629,13 +660,19 @@ export const actions: Record<string, (arg: string) => void> = {
           }
         });
         if (!r.nothingToUndo) {
+          gpuChangedByHand();
           await realScan('Undo preset', 0, true);
         }
       })
-      .catch((e) => update((s) => {
-        s.busy = null;
-        s.notice = { tone: 'bad', title: "Undo didn't run", lines: [errorText(e)] };
-      }));
+      .catch(async (e) => {
+        update((s) => {
+          s.busy = null;
+          // The error can come after some settings went back, so the check
+          // below shows what the PC has now.
+          s.notice = { tone: 'bad', title: 'Undo may have put back only some settings, check below', lines: [errorText(e)] };
+        });
+        await realScan('Undo preset', 0, true);
+      });
   },
 
   setSettingsArea(arg) {

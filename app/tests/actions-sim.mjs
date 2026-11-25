@@ -64,9 +64,13 @@ globalThis.__TAURI__ = {
         }
         case 'driver_set':
           win.setArgs = args;
+          if (win.throwSet) throw win.throwSet;
           if (win.failSet) return { applied: [], problems: ["Low Latency Mode: the NVIDIA driver didn't keep this setting."], notes: [] };
           win.latency = args.choice;
           return { applied: ['Low Latency Mode: On'], problems: [], notes: ["Balanced isn't marked as on any more, since you changed one of its settings by hand."] };
+        case 'apply_preset':
+          if (win.failPreset) throw win.failPreset;
+          return { applied: ['Low Latency Mode: On'], problems: [], notes: [], markedOn: true };
         case 'driver_put_back': win.latency = 'off'; return { applied: ['Low Latency Mode: put back'], problems: [], notes: [] };
         case 'set_game_mode': win.gameMode = args.on; win.gameModeArgs.push(args); return { on: args.on, note: args.on ? 'Using High performance while you play.' : 'Back to Balanced.' };
         default: throw new Error(`unexpected ${cmd}`);
@@ -329,5 +333,44 @@ actions.startScan('');
 await settle();
 assert.deepEqual(calls(), ['run_scan', 'driver_panel'], 'a check reads the panel again');
 assert.deepEqual(win.panelArgs, { laptop: false, lowEnd: false }, 'with what the new check found');
+
+// 12. A driver change shows Undo preset straight away, before any check.
+update((s) => { s.busy = null; s.presets.hasBackup = false; s.notice = null; });
+win.latency = 'off';
+actions.loadDriver('');
+await settle();
+calls();
+actions.setDriver('nv-latency:on');
+await settle();
+assert.deepEqual(calls(), ['driver_set', 'driver_panel']);
+assert.equal(getState().presets.hasBackup, true, 'the old value is saved, so Undo shows');
+// A driver change that errors may still have changed the setting (the backup
+// save comes after the write): the panel is read again and nothing is claimed.
+win.latency = 'on';
+win.throwSet = "Couldn't save the backup file.";
+actions.setDriver('nv-latency:off');
+await settle();
+win.throwSet = null;
+assert.deepEqual(calls(), ['driver_set', 'driver_panel'], 'the panel is read again after an error');
+assert.equal(getState().notice.title, 'Low Latency Mode may not have changed');
+assert.ok(!/didn't change|wasn't/.test(getState().notice.title), 'no claim that nothing changed');
+
+// 13. A preset that errors: the check runs anyway, so the screen shows the PC.
+update((s) => { s.busy = null; s.notice = null; s.presets.canApply = true; delete s.presets.applied; s.presets.hasBackup = false; });
+win.failPreset = "Couldn't save the backup file.";
+actions.applyPreset('maxfps');
+await settle();
+win.failPreset = null;
+assert.deepEqual(calls().filter((c) => c !== 'driver_panel'), ['apply_preset', 'run_scan'], 'a check after the error too');
+assert.match(getState().notice.title, /may be partly applied, check below/);
+assert.ok(getState().notice.lines.includes("Couldn't save the backup file."));
+// A preset that works shows Undo straight away, even if the check after it fails.
+win.failScan = 'WMI timed out';
+update((s) => { s.busy = null; s.notice = null; s.presets.hasBackup = false; });
+actions.applyPreset('maxfps');
+await settle();
+win.failScan = null;
+calls();
+assert.equal(getState().presets.hasBackup, true, 'Undo preset shows after Apply');
 
 console.log('button simulation passes (scan, fixes, restore point, Undo, Game mode, report, driver panel)');

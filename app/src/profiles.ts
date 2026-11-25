@@ -1,6 +1,7 @@
 // Game profiles: "when cs2.exe starts, turn on Max FPS. When it closes, put
 // things back." Every few seconds, while FrameForge is open, we ask Windows
 // which of the listed games are running.
+import { reloadDriverIfShown } from './actions.js';
 import { backend, errorText } from './backend.js';
 import { getState, update } from './store.js';
 import type { ApplyReport, GameModeOptions, GameProfile } from './types.js';
@@ -15,6 +16,10 @@ export interface ActiveProfile {
   presetBefore: string | null;
   /** The preset this profile turned on, or null if it changed none. */
   presetSet: string | null;
+  /** True when the profile's preset changed at least one GPU setting, even
+   *  if not all of them took (then presetSet stays null). Those are put back
+   *  when the game closes too. */
+  gpuTouched: boolean;
   /** True when the profile turned Game mode on (so it also turns it off). */
   turnedOnGameMode: boolean;
 }
@@ -44,7 +49,9 @@ export function loadActive(): ActiveProfile | null {
     const a = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? 'null') as ActiveProfile | null;
     if (!a || typeof a.exe !== 'string' || normalizeExe(a.exe) !== a.exe) return null;
     // Older saves had no presetSet: treat it as "this profile set nothing".
-    return { exe: a.exe, presetBefore: a.presetBefore ?? null, presetSet: a.presetSet ?? null, turnedOnGameMode: a.turnedOnGameMode === true };
+    // Nor gpuTouched: a preset it set did touch the GPU.
+    const presetSet = a.presetSet ?? null;
+    return { exe: a.exe, presetBefore: a.presetBefore ?? null, presetSet, gpuTouched: a.gpuTouched === true || presetSet !== null, turnedOnGameMode: a.turnedOnGameMode === true };
   } catch {
     return null;
   }
@@ -80,10 +87,21 @@ export function gameModeSwitchedByHand(): void {
   saveActive(active);
 }
 
+/** GPU settings were changed by hand while a game runs (a preset, Undo, or
+ *  a preset's setting in the driver panel): that choice stays when the game
+ *  closes, so the profile forgets what it changed there. */
+export function gpuChangedByHand(): void {
+  const active = loadActive();
+  if (!active || (!active.gpuTouched && active.presetSet === null)) return;
+  active.gpuTouched = false;
+  active.presetSet = null;
+  saveActive(active);
+}
+
 async function start(profile: GameProfile): Promise<void> {
   const s0 = getState();
   const card = s0.presets?.presets.find((p) => p.id === profile.preset);
-  const active: ActiveProfile = { exe: profile.exe, presetBefore: s0.presets?.applied ?? null, presetSet: null, turnedOnGameMode: false };
+  const active: ActiveProfile = { exe: profile.exe, presetBefore: s0.presets?.applied ?? null, presetSet: null, gpuTouched: false, turnedOnGameMode: false };
   // Saved first, so a failed step below isn't retried every 5 seconds while
   // the game runs, and whatever did change is still put back when it closes.
   saveActive(active);
@@ -94,13 +112,23 @@ async function start(profile: GameProfile): Promise<void> {
     if (card && s0.presets?.canApply && s0.presets.applied !== profile.preset) {
       const r = await backend.applyPreset(profile.preset);
       const marked = presetMarkedOn(r);
-      if (marked) {
-        active.presetSet = profile.preset;
+      const touched = r.applied.length > 0;
+      if (marked || touched) {
+        // Even a preset that only partly took is put back when the game closes.
+        if (marked) active.presetSet = profile.preset;
+        active.gpuTouched = touched || marked;
         saveActive(active);
       }
       // Shown the way the Rust side now has it. A preset that didn't fully
       // take isn't marked as on there, and the one before it isn't either.
-      update((s) => { if (s.presets) s.presets.applied = marked ? profile.preset : undefined; });
+      update((s) => {
+        if (!s.presets) return;
+        s.presets.applied = marked ? profile.preset : undefined;
+        // The old values are saved now, so Undo preset has something to do.
+        if (touched) s.presets.hasBackup = true;
+      });
+      // The driver panel shows the values from before otherwise.
+      if (touched) reloadDriverIfShown();
       ok = r.problems.length === 0;
       lines.push(ok ? `${card.name} is on.` : `${card.name} is ${r.applied.length > 0 ? 'partly on' : 'not on'}: ${r.problems.join(' ')}`);
       if (r.applied.length > 0 && !marked) lines.push('Use Undo on the Presets screen to put those graphics settings back.');
@@ -152,11 +180,19 @@ async function stop(active: ActiveProfile): Promise<void> {
   });
 }
 
+/** Whether closing the game should put the GPU settings back. */
+export function shouldPutBackGpu(active: ActiveProfile, now: string | null): boolean {
+  // Only when it's still the preset this profile turned on. If you picked
+  // another one while playing, that choice stays.
+  if (active.presetSet !== null) return now === active.presetSet;
+  // A preset that only partly took: nothing is marked as on, and stays so
+  // unless you picked one since (a choice by hand also clears gpuTouched).
+  return active.gpuTouched && now === null;
+}
+
 async function putBack(active: ActiveProfile, lines: string[]): Promise<void> {
   const now = getState().presets?.applied ?? null;
-  // Only put the preset back when it's still the one this profile turned on.
-  // If you picked another one while playing, that choice stays.
-  if (active.presetSet !== null && now === active.presetSet) {
+  if (shouldPutBackGpu(active, now)) {
     if (active.presetBefore) {
       const r = await backend.applyPreset(active.presetBefore);
       const marked = presetMarkedOn(r);
@@ -165,8 +201,12 @@ async function putBack(active: ActiveProfile, lines: string[]): Promise<void> {
     } else {
       const r = await backend.undoPreset();
       update((s) => { if (s.presets) delete s.presets.applied; });
-      lines.push(r.left.length === 0 ? 'Graphics settings are back how they were.' : `Some settings still need Undo: ${r.left.join(', ')}`);
+      if (!r.nothingToUndo) {
+        lines.push(r.left.length === 0 ? 'Graphics settings are back how they were.' : `Some settings still need Undo: ${r.left.join(', ')}`);
+      }
+      lines.push(...(r.notes ?? []));
     }
+    reloadDriverIfShown();
   }
   if (active.turnedOnGameMode && getState().gameMode) {
     const r = await backend.gameMode(false, gameModeOptions());
