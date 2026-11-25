@@ -32,7 +32,7 @@ export const sampleChecks: Check[] = [
   { area: 'GPU scheduling', status: 'good', detail: 'Hardware-accelerated GPU scheduling is on', penalty: 0 },
   { area: 'GPU driver', status: 'warn', detail: 'NVIDIA GeForce RTX 3060, driver is 7 months old', penalty: 8, tip: 'A newer driver is likely out. Get it from NVIDIA.' },
   { area: 'RAM size', status: 'good', detail: '16 GB installed', penalty: 0 },
-  { area: 'RAM speed', status: 'warn', detail: 'DDR4 at 2133 MT/s, which is the default speed', penalty: 6, tip: 'If your RAM box says a higher speed, turn on XMP in BIOS' },
+  { area: 'RAM speed', status: 'warn', detail: 'DDR4 at 2133 MT/s, the default speed, so XMP or EXPO is likely off', penalty: 6, tip: 'If your RAM box says a higher speed: Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. FrameForge never touches the BIOS.' },
   { area: 'RAM channels', status: 'good', detail: 'Two sticks, dual channel', penalty: 0 },
   { area: 'Startup apps', status: 'warn', detail: '6 apps start with Windows: Discord, Steam, Spotify, Epic...', penalty: 4, tip: 'Disable the ones you can open yourself (fix available)' },
   { area: 'Background CPU', status: 'good', detail: 'Quiet. Top: chrome 3%', penalty: 0 },
@@ -40,7 +40,9 @@ export const sampleChecks: Check[] = [
   { area: 'Windowed games', status: 'warn', detail: 'Optimizations for windowed games are off', penalty: 2, tip: 'Lowers input lag in borderless and windowed games (fix available)' },
   { area: 'Disk space', status: 'good', detail: '212 GB free of 931 GB (23%)', penalty: 0 },
   { area: 'Drive type', status: 'good', detail: 'Windows is on an SSD', penalty: 0 },
-  { area: 'Memory Integrity', status: 'info', detail: 'On. Tests found it costs up to about 5% fps, more in a few games', penalty: 0, tip: 'It protects Windows from attacks, so FrameForge never turns it off' },
+  { area: 'Memory Integrity', status: 'info', detail: 'On', penalty: 0, tip: 'A Windows security feature. FrameForge only shows it and never changes it' },
+  { area: 'PCIe lanes', status: 'good', detail: 'x16, PCIe 1.0 now (up to 4.0, it slows down when idle)', penalty: 0 },
+  { area: 'Resizable BAR', status: 'info', detail: 'Off', penalty: 0, tip: "Your card supports it. It's a BIOS setting, and FrameForge never changes the BIOS (steps in Fixes)" },
   { area: 'Connection', status: 'info', detail: 'Online on Wi-Fi', penalty: 0, tip: 'An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router' },
   { area: 'Temp files', status: 'info', detail: '1,840 MB of old temp files', penalty: 0, tip: 'Cleanup frees disk space. It does not raise fps by itself.' },
 ];
@@ -71,8 +73,8 @@ export const sampleFixes: Fix[] = [
   { id: 'bgapps', title: 'Stop Store apps running in the background', why: 'Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
   { id: 'temp', title: 'Clean 1,840 MB of old temp files', why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'driver', title: 'Update your GPU driver', why: 'Your driver is about 7 months old. New drivers often fix stutter in new games.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: true, gain: 8, howTo: 'Download it from your GPU maker (NVIDIA app, AMD Adrenalin or Intel Arc). FrameForge never downloads drivers for you.', selected: false },
-  { id: 'vbs', title: 'Memory Integrity (your choice)', why: "Tom's Hardware measured up to about 5% fewer fps with it on, and around 10% in a few games. It also blocks some attacks, so the safest choice is to leave it on.", risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 0, howTo: 'Only if you accept the risk: Windows Security > Device security > Core isolation > Memory integrity > Off, then restart. Turn it back on the same way. FrameForge never changes it.', selected: false },
-  { id: 'xmp', title: 'Turn on XMP in BIOS', why: 'Your RAM runs at its slow default speed. XMP runs it at the speed on the box.', risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 6, howTo: 'Restart, open BIOS (often the Del or F2 key), find XMP or EXPO, pick Profile 1, save and exit. If the PC won\'t start, clearing CMOS puts it back.', selected: false },
+  { id: 'rebar', title: 'Turn on Resizable BAR in BIOS', why: "It lets the CPU reach all of the card's memory at once. How much it helps depends on the game.", risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 0, howTo: 'Update your BIOS and graphics driver first. Restart, open BIOS (often the Del or F2 key), turn on Above 4G Decoding and Re-Size BAR Support (some AMD boards call it Smart Access Memory), save and exit. Windows has to start in UEFI mode, with CSM off. FrameForge never changes the BIOS.', selected: false },
+  { id: 'xmp', title: 'Turn on XMP in BIOS', why: 'Your RAM runs at its slow default speed. XMP (or EXPO on AMD) runs it at the speed on the box.', risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 6, howTo: 'Restart, open BIOS (often the Del or F2 key), find XMP or EXPO, pick Profile 1, save and exit. If the PC won\'t start, clearing CMOS puts it back.', selected: false },
 ];
 
 export const sampleGames: GameResult[] = [

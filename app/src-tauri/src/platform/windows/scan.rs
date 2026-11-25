@@ -9,7 +9,7 @@ use frameforge_core::temp;
 
 use wmi::WMIConnection;
 
-use super::{display, files, power, presets, registry as reg, wmi_reads};
+use super::{display, files, pcie, power, presets, registry as reg, wmi_reads};
 
 // Registry places, written the script's way.
 pub const GAMEBAR: &str = r"HKCU:\Software\Microsoft\GameBar";
@@ -30,6 +30,8 @@ pub const DIRECTX_USER: &str = r"HKCU:\Software\Microsoft\DirectX\UserGpuPrefere
 pub const DIRECTX_GLOBAL: &str = "DirectXUserGlobalSettings";
 pub const SEARCH: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Search";
 /// Memory Integrity's on/off switch. Only read, never written.
+/// AMD's 3D V-Cache driver, which parks the slower cores in games. Read only.
+pub const X3D_DRIVER: &str = r"HKLM:\SYSTEM\CurrentControlSet\Services\amd3dvcache";
 pub const MEMORY_INTEGRITY: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
 
@@ -166,6 +168,17 @@ pub fn power_source() -> Option<frameforge_core::device::PowerSource> {
     })
 }
 
+/// The CPU's name from the registry, without waiting for WMI. Used by the
+/// fixes, which only need to know if it's a Ryzen X3D chip.
+pub fn cpu_name_quick() -> String {
+    reg::read_text(r"HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString").unwrap_or_default()
+}
+
+/// AMD's two-part X3D chips need Windows' Balanced plan and Game Bar.
+pub fn is_x3d() -> bool {
+    frameforge_core::hw::is_dual_ccd_x3d(&cpu_name_quick())
+}
+
 /// Runs one WMI reading, or passes on the error if WMI didn't open.
 fn with_wmi<T>(wmi: &Result<WMIConnection, String>, read: impl FnOnce(&WMIConnection) -> Result<T, String>) -> Result<T, String> {
     match wmi {
@@ -193,6 +206,10 @@ pub fn read_all() -> Readings {
         .and_then(|g| frameforge_core::rules::main_gpu(g))
         .map(|g| g.name.clone())
         .unwrap_or_default();
+    let cpu_name = wmi.as_ref().map(wmi_reads::cpu_name).unwrap_or_else(|_| "Unknown CPU".into());
+    let x3d = frameforge_core::hw::is_dual_ccd_x3d(&cpu_name);
+    // Only a graphics card has a PCIe link worth judging.
+    let gpu_bus = if frameforge_core::device::is_dedicated(&gpu_name) { pcie::read(&gpu_name) } else { None };
 
     Readings {
         computer_name: std::env::var("COMPUTERNAME").unwrap_or_default(),
@@ -213,7 +230,7 @@ pub fn read_all() -> Readings {
         gpus,
         ram: with_wmi(&wmi, wmi_reads::ram),
         cores,
-        cpu_name: wmi.as_ref().map(wmi_reads::cpu_name).unwrap_or_else(|_| "Unknown CPU".into()),
+        cpu_name,
         startup: startup_items(),
         processes: with_wmi(&wmi, |c| wmi_reads::processes(c, cores)),
         disk: with_wmi(&wmi, |c| wmi_reads::disk(c, &drive)),
@@ -228,6 +245,11 @@ pub fn read_all() -> Readings {
         directx_settings: reg::read_text(DIRECTX_USER, DIRECTX_GLOBAL),
         displays: display::read(),
         memory_integrity: reg::read_u32(MEMORY_INTEGRITY, "Enabled"),
+        device_guard: wmi_reads::device_guard(),
+        gpu_bus,
+        game_bar_on: reg::read_u32(GAMEBAR, "UseNexusForGameBarEnabled"),
+        // Every service key has a Type. Only asked on the chips that need it.
+        x3d_driver: x3d.then(|| reg::read_u32(X3D_DRIVER, "Type").is_some()),
         network: wmi_reads::network(),
         gpu_api_found: presets::driver_found(&gpu_name),
         preset_applied: files::applied_preset(),

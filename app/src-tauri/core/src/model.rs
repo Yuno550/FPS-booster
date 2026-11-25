@@ -226,7 +226,7 @@ pub struct DiskReading {
 }
 
 /// One screen, from Windows' display settings.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DisplayReading {
     /// Windows' device name, like \\.\DISPLAY1. Needed to change it.
     pub device: String,
@@ -238,6 +238,25 @@ pub struct DisplayReading {
     pub primary: bool,
     /// The graphics chip the screen is plugged into, like "NVIDIA GeForce RTX 3060".
     pub adapter: String,
+    /// That chip's own video memory in bytes, from DirectX (DXGI). Built-in
+    /// chips have little or none. None when DXGI couldn't be read.
+    pub adapter_vram: Option<u64>,
+    /// The fastest rate the screen's own EDID lists at the resolution in
+    /// use now. None when there's no EDID or it lists none at this size.
+    pub edid_max_hz: Option<u32>,
+    /// The refresh range in the screen's EDID, like (48, 144).
+    pub vrr_range: Option<(u32, u32)>,
+    /// Some(true) when the EDID lists FreeSync or HDMI VRR.
+    pub vrr_capable: Option<bool>,
+}
+
+/// Windows' Virtualization-based security and Memory Integrity, from
+/// Win32_DeviceGuard. Read only: FrameForge never changes either.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DeviceGuardReading {
+    pub vbs_running: bool,
+    /// Memory Integrity (HVCI) is running.
+    pub hvci_running: bool,
 }
 
 /// How the PC reaches the internet.
@@ -298,8 +317,18 @@ pub struct Readings {
 
     /// Screens and their refresh rates.
     pub displays: Result<Vec<DisplayReading>, String>,
-    /// Memory Integrity (HVCI): 1 = on. Read only, never changed.
+    /// Memory Integrity (HVCI): 1 = on. Read only, never changed. The
+    /// registry switch, used when Win32_DeviceGuard can't be read.
     pub memory_integrity: Option<u32>,
+    /// What Windows says is running, from Win32_DeviceGuard.
+    pub device_guard: Option<DeviceGuardReading>,
+    /// The main graphics card's PCIe link and memory window.
+    pub gpu_bus: Option<crate::hw::GpuBusReading>,
+    /// Xbox Game Bar's own switch (UseNexusForGameBarEnabled): 0 = off.
+    pub game_bar_on: Option<u32>,
+    /// AMD's 3D V-Cache driver is installed (its service is listed).
+    /// Only read on dual-CCD Ryzen X3D chips.
+    pub x3d_driver: Option<bool>,
     pub network: NetworkKind,
     /// The NVIDIA or AMD driver library loaded, so presets can be applied.
     pub gpu_api_found: bool,
@@ -343,6 +372,10 @@ impl Readings {
             directx_settings: None,
             displays: Err("not read".into()),
             memory_integrity: None,
+            device_guard: None,
+            gpu_bus: None,
+            game_bar_on: None,
+            x3d_driver: None,
             network: NetworkKind::Unknown,
             gpu_api_found: false,
             preset_applied: None,

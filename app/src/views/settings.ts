@@ -132,6 +132,7 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
             ${samplePcRow(s, 'desktop', t('settings.sample.desktop'), 'NVIDIA GeForce RTX 3060')}
             ${samplePcRow(s, 'gaming', t('settings.sample.gaming'), 'NVIDIA GeForce RTX 4060 Laptop GPU')}
             ${samplePcRow(s, 'builtin', t('settings.sample.builtin'), t('settings.sample.builtin.sub'))}
+            ${samplePcRow(s, 'x3d', t('settings.sample.x3d'), t('settings.sample.x3d.sub'))}
           </ul>
         </section>`;
     case 'pc':

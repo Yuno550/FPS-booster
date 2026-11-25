@@ -7,6 +7,7 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 ## What it does
 
 - **Checks your PC** (read only): power plan, Game Mode, Game Bar capture, GPU driver age, RAM speed and channels, startup apps, temp files, disk space and SSD TRIM, screen refresh rate, Windows 11's optimizations for windowed games and more. You get a score out of 100.
+- **Checks the hardware too** (read only): whether your screen is plugged into the graphics card, how many PCIe lanes the card gets, Resizable BAR, RAM left at its default speed, your screen's own top refresh rate and variable refresh, and Memory Integrity (shown, never changed). On Ryzen 9 X3D chips with two core groups (like the 7950X3D) it keeps Windows' Balanced plan and Game Bar on, because AMD's driver needs them to put games on the cache cores.
 - **Knows what kind of PC it is:** desktop, laptop or gaming laptop, and whether there's a graphics card at all. Laptops get battery, power mode and cooling advice. Gaming laptops get "make games use the graphics card". PCs with only built-in graphics get their own advice and in-game settings.
 - **Fixes with your OK:** pick the fixes you want. Old values are saved first, and Undo restores them. You can also make a Windows restore point first.
 - **Checked, not assumed:** after each change, FrameForge reads the setting back from Windows (or the NVIDIA or AMD driver). A fix only counts as applied when Windows shows the new value. If it didn't take, the app says so. Undo is checked the same way.
@@ -27,7 +28,7 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 
 ## What it never touches
 
-- BIOS, overclocking or XMP (explained only)
+- BIOS, overclocking, XMP or EXPO, Resizable BAR (explained only)
 - Windows Defender, Memory Integrity or any other security feature (explained only)
 - Windows Update and Windows services
 - "Debloat" registry tweaks

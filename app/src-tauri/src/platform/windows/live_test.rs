@@ -730,3 +730,30 @@ fn live_driver_panel_reads_only() {
     assert_eq!(super::files::load_gpu_backup().unwrap(), before, "reading saved nothing");
     save_json("driver-panel.json", &panel);
 }
+
+/// The Phase 1 hardware reads only read and never panic. GitHub's machines
+/// are virtual (no graphics card, no EDID), so most come back empty there.
+#[test]
+#[ignore = "reads the PC; run on CI with --ignored"]
+fn live_hardware_reads_only() {
+    let before = super::files::load_backup().ok();
+    for s in super::dxgi::screens() {
+        println!("DXGI: {} on {} ({} MB)", s.device, s.chip, s.vram >> 20);
+    }
+    let screens = super::display::read().expect("Windows lists a screen");
+    for d in &screens {
+        println!(
+            "Screen {}: {} Hz now, {} Hz top, EDID top {:?}, range {:?}, VRR {:?}, on {} ({:?} bytes)",
+            d.device, d.current_hz, d.max_hz, d.edid_max_hz, d.vrr_range, d.vrr_capable, d.adapter, d.adapter_vram
+        );
+        assert!(d.current_hz > 0, "a screen in use has a refresh rate");
+    }
+    println!("Device Guard: {:?}", super::wmi_reads::device_guard());
+    println!("CPU: {} (two-part X3D: {})", cpu_name_quick(), is_x3d());
+    let gpus = super::wmi_reads::connect(None).and_then(|c| super::wmi_reads::gpus(&c)).unwrap_or_default();
+    for g in &gpus {
+        println!("PCIe for {}: {:?}", g.name, super::pcie::read(&g.name));
+    }
+    assert_eq!(super::pcie::read(""), None);
+    assert_eq!(super::files::load_backup().ok(), before, "reading saved nothing");
+}

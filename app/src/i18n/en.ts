@@ -59,6 +59,8 @@ export const en = {
   'settings.sample.gaming': 'Gaming laptop on battery',
   'settings.sample.builtin': 'Laptop with built-in graphics',
   'settings.sample.builtin.sub': 'Intel Iris Xe, no graphics card',
+  'settings.sample.x3d': 'Ryzen X3D desktop',
+  'settings.sample.x3d.sub': 'Ryzen 9 7950X3D, card on 8 of 16 lanes',
   'settings.showing': 'Showing',
   'settings.show': 'Show',
   'settings.thisPc': 'This PC',

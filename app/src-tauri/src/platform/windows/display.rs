@@ -1,10 +1,26 @@
 //! Screens and their refresh rates, the same list Settings > System >
 //! Display > Advanced display shows.
 
+use frameforge_core::edid;
 use frameforge_core::gpu::{top_refresh_rate, DisplayMode};
 use frameforge_core::model::DisplayReading;
 
 use super::sys::*;
+use super::{dxgi, registry as reg};
+
+/// Asks for the monitor's device path instead of its plain id.
+const EDD_GET_DEVICE_INTERFACE_NAME: u32 = 0x1;
+
+/// The screen's own EDID, from the copy Windows keeps in the registry.
+fn edid_of(adapter_device: &[u16]) -> Option<edid::Edid> {
+    let mut monitor = DisplayDevice::new();
+    // Safe: fills `monitor` with the first monitor on this output.
+    if unsafe { EnumDisplayDevicesW(adapter_device.as_ptr(), 0, &mut monitor, EDD_GET_DEVICE_INTERFACE_NAME) } == 0 {
+        return None;
+    }
+    let key = edid::registry_key(&from_wide(&monitor.device_id))?;
+    edid::parse(&reg::read_bytes(&key, "EDID")?)
+}
 
 fn mode_of(d: &DevMode) -> DisplayMode {
     DisplayMode {
@@ -41,6 +57,7 @@ fn modes(device: &[u16]) -> Vec<DisplayMode> {
 
 /// Every screen that's switched on, main screen marked.
 pub fn read() -> Result<Vec<DisplayReading>, String> {
+    let chips = dxgi::screens();
     let mut list = Vec::new();
     for i in 0..16 {
         let mut dev = DisplayDevice::new();
@@ -63,14 +80,25 @@ pub fn read() -> Result<Vec<DisplayReading>, String> {
         } else {
             from_wide(&dev.device_string)
         };
+        // At this level DeviceString is the graphics chip, like "NVIDIA GeForce RTX 3060".
+        let mut adapter = from_wide(&dev.device_string);
+        let chip = chips.iter().find(|c| c.device.eq_ignore_ascii_case(&device));
+        if let Some(c) = chip.filter(|c| !c.chip.trim().is_empty()) {
+            // DXGI names the chip the screen is really wired to.
+            adapter = c.chip.clone();
+        }
+        let edid = edid_of(&device_w);
         list.push(DisplayReading {
-            device,
             name,
             current_hz: now.hz,
             max_hz: top_refresh_rate(&modes(&device_w), &now),
             primary: dev.state_flags & DISPLAY_DEVICE_PRIMARY_DEVICE != 0,
-            // At this level DeviceString is the graphics chip, like "NVIDIA GeForce RTX 3060".
-            adapter: from_wide(&dev.device_string),
+            adapter,
+            adapter_vram: chip.map(|c| c.vram),
+            edid_max_hz: edid.as_ref().and_then(|e| e.top_rate_at(now.width, now.height)),
+            vrr_range: edid.as_ref().and_then(|e| e.range),
+            vrr_capable: edid.as_ref().and_then(|e| e.vrr),
+            device,
         });
     }
     if list.is_empty() {

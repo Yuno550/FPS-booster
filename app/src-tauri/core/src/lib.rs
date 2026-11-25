@@ -16,6 +16,8 @@
 //! - `live`   : graphics card use from Windows' GPU Engine counters.
 //! - `cpu_heat` : CPU heat from a monitor app you already run (HWiNFO...).
 //! - `usb`    : the USB port finder (which port your mouse and keyboard are in).
+//! - `hw`     : PCIe lanes, Resizable BAR and Ryzen X3D chips (read only).
+//! - `edid`   : a screen's own modes and refresh range.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -25,9 +27,11 @@ pub mod calm;
 pub mod cpu_heat;
 pub mod device;
 pub mod driver_panel;
+pub mod edid;
 pub mod fps;
 pub mod gpu;
 pub mod gpu_backup;
+pub mod hw;
 pub mod live;
 pub mod model;
 pub mod parse;

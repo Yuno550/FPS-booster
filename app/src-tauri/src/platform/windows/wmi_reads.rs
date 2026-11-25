@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use frameforge_core::model::{DiskReading, GpuReading, MediaType, NetworkKind, ProcessSample, RamReading, RamStick};
+use frameforge_core::model::{DeviceGuardReading, DiskReading, GpuReading, MediaType, NetworkKind, ProcessSample, RamReading, RamStick};
 use frameforge_core::parse;
 use serde::de::{self, Deserializer, Visitor};
 use serde::Deserialize;
@@ -194,6 +194,17 @@ struct PhysicalDisk {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
+struct DeviceGuard {
+    /// 0 = off, 1 = on but not running, 2 = running.
+    #[serde(default, deserialize_with = "flex_u64")]
+    virtualization_based_security_status: Option<u64>,
+    /// 2 = Memory Integrity (HVCI) is running.
+    #[serde(default)]
+    security_services_running: Option<Vec<u32>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
 struct NetAdapter {
     /// 14 = Ethernet (802.3), 9 = Wi-Fi (802.11).
     #[serde(default, deserialize_with = "flex_u64")]
@@ -364,4 +375,18 @@ pub fn network() -> NetworkKind {
     } else {
         NetworkKind::Unknown
     }
+}
+
+/// Virtualization-based security and Memory Integrity, as Windows Security
+/// reports them. Read only. None when the class can't be read (Windows 10
+/// Home before 1903, or WMI trouble): the scan then uses the registry.
+pub fn device_guard() -> Option<DeviceGuardReading> {
+    let conn = connect(Some("ROOT\\Microsoft\\Windows\\DeviceGuard")).ok()?;
+    let rows: Vec<DeviceGuard> =
+        query(&conn, "SELECT VirtualizationBasedSecurityStatus, SecurityServicesRunning FROM Win32_DeviceGuard").ok()?;
+    let row = rows.into_iter().next()?;
+    Some(DeviceGuardReading {
+        vbs_running: row.virtualization_based_security_status == Some(2),
+        hvci_running: row.security_services_running.unwrap_or_default().contains(&2),
+    })
 }

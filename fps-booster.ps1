@@ -771,6 +771,12 @@ function Invoke-Scan {
     try { $battery = Get-CimInstance Win32_Battery -ErrorAction Stop } catch { }
     $scan.IsLaptop = ($null -ne $battery)
 
+    # --- CPU name (the power plan and Game Bar checks need it) ------------
+    try { $scan.CpuName = (Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Name.Trim() } catch { $scan.CpuName = 'Unknown CPU' }
+    # Ryzen chips with 3D V-Cache on one of two core groups. AMD's driver
+    # parks the other group in games, but only on Balanced with Game Bar on.
+    $scan.DualX3D = $scan.CpuName -match '(?i)(?<![A-Za-z0-9])(7900X3D|7950X3D|9900X3D|9950X3D|7945HX3D|9955HX3D)(?![A-Za-z0-9])'
+
     # --- Power plan -------------------------------------------------------
     $guidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
     $highPerfGuid = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
@@ -797,17 +803,30 @@ function Invoke-Scan {
         $highPerf = $plans | Where-Object { $_.Guid -eq $highPerfGuid -or $_.Name -match '^High performance$' } | Select-Object -First 1
         if ($ultimate) { $scan.PowerTarget = $ultimate } elseif ($highPerf) { $scan.PowerTarget = $highPerf }
 
-        $isFast = ($activeGuid -eq $highPerfGuid) -or ($activeGuid -eq $ultimateGuid) -or ($scan.ActivePowerName -match 'High performance|Ultimate')
-        if ($isFast) {
-            $checks.Add((New-Check 'Power plan' 'Good' "$($scan.ActivePowerName) is active" 0 '')) | Out-Null
+        $balancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
+        if ($scan.DualX3D) {
+            # Never pushed to High performance: it stops AMD's core parking.
             $scan.PowerTarget = $null
-        }
-        elseif ($scan.PowerTarget) {
-            $checks.Add((New-Check 'Power plan' 'Bad' "$($scan.ActivePowerName) is active, CPU may clock down mid-game" 15 "Switch to $($scan.PowerTarget.Name) (fix available)")) | Out-Null
+            if ($activeGuid -eq $balancedGuid) {
+                $checks.Add((New-Check 'Power plan' 'Good' "$($scan.ActivePowerName) is active, which AMD's X3D driver needs" 0 '')) | Out-Null
+            }
+            else {
+                $checks.Add((New-Check 'Power plan' 'Warn' "$($scan.ActivePowerName) is active" 4 "On your Ryzen X3D chip, AMD's driver only steers games to the cores with 3D V-Cache on Balanced. Pick Balanced in Windows' power settings yourself.")) | Out-Null
+            }
         }
         else {
-            $tip = 'No High Performance plan here. Use Settings > System > Power > Power mode > Best performance.'
-            $checks.Add((New-Check 'Power plan' 'Warn' "$($scan.ActivePowerName) is active" 8 $tip)) | Out-Null
+            $isFast = ($activeGuid -eq $highPerfGuid) -or ($activeGuid -eq $ultimateGuid) -or ($scan.ActivePowerName -match 'High performance|Ultimate')
+            if ($isFast) {
+                $checks.Add((New-Check 'Power plan' 'Good' "$($scan.ActivePowerName) is active" 0 '')) | Out-Null
+                $scan.PowerTarget = $null
+            }
+            elseif ($scan.PowerTarget) {
+                $checks.Add((New-Check 'Power plan' 'Bad' "$($scan.ActivePowerName) is active, CPU may clock down mid-game" 15 "Switch to $($scan.PowerTarget.Name) (fix available)")) | Out-Null
+            }
+            else {
+                $tip = 'No High Performance plan here. Use Settings > System > Power > Power mode > Best performance.'
+                $checks.Add((New-Check 'Power plan' 'Warn' "$($scan.ActivePowerName) is active" 8 $tip)) | Out-Null
+            }
         }
     }
     catch { $checks.Add((New-Check 'Power plan' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
@@ -817,7 +836,8 @@ function Invoke-Scan {
     $gm = Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled'
     $scan.GameModeOff = ($null -ne $gm -and $gm -eq 0)
     if ($scan.GameModeOff) {
-        $checks.Add((New-Check 'Game Mode' 'Bad' 'Off' 10 'Turn it on so Windows puts your game first (fix available)')) | Out-Null
+        $gmTip = if ($scan.DualX3D) { "Turn it on so Windows puts your game first. AMD's X3D driver also needs it to spot games (fix available)" } else { 'Turn it on so Windows puts your game first (fix available)' }
+        $checks.Add((New-Check 'Game Mode' 'Bad' 'Off' 10 $gmTip)) | Out-Null
     }
     else {
         $checks.Add((New-Check 'Game Mode' 'Good' 'On' 0 '')) | Out-Null
@@ -922,13 +942,17 @@ function Invoke-Scan {
         if ($actual -and $rated -and $actual -lt ($rated * 0.9)) {
             $checks.Add((New-Check 'RAM speed' 'Bad' "$typeName running at $actual MT/s, rated $rated MT/s" 10 $xmpTip)) | Out-Null
         }
-        elseif ($actual -and (($type -eq 26 -and $actual -le 2666) -or ($type -eq 34 -and $actual -le 4800))) {
+        elseif ($actual -and (($type -eq 26 -and $actual -le 2400) -or ($type -eq 34 -and $actual -le 4800))) {
+            # DDR4 2133/2400 and DDR5 4800 are the JEDEC speeds RAM starts at without XMP or EXPO.
             if ($scan.IsLaptop) {
                 $checks.Add((New-Check 'RAM speed' 'Info' "$typeName at $actual MT/s (laptops usually can't change this)" 0 '')) | Out-Null
             }
             else {
-                $checks.Add((New-Check 'RAM speed' 'Warn' "$typeName at $actual MT/s, which is the default speed" 6 "If your RAM box says a higher speed: $xmpTip")) | Out-Null
+                $checks.Add((New-Check 'RAM speed' 'Warn' "$typeName at $actual MT/s, the default speed, so XMP or EXPO is likely off" 6 "If your RAM box says a higher speed: $xmpTip")) | Out-Null
             }
+        }
+        elseif ($actual -and $type -eq 26 -and $actual -le 2666 -and -not $scan.IsLaptop) {
+            $checks.Add((New-Check 'RAM speed' 'Info' "$typeName at $actual MT/s, which may be the default speed" 0 "If your RAM box says a higher speed: $xmpTip")) | Out-Null
         }
         elseif ($actual) {
             $checks.Add((New-Check 'RAM speed' 'Good' "$typeName at $actual MT/s" 0 '')) | Out-Null
@@ -942,7 +966,6 @@ function Invoke-Scan {
 
     # --- CPU cores (used for the low-end hint) ----------------------------
     $scan.Cores = [Environment]::ProcessorCount
-    try { $scan.CpuName = (Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Name.Trim() } catch { $scan.CpuName = 'Unknown CPU' }
 
     # --- Startup apps -----------------------------------------------------
     $scan.StartupOffer = @()
@@ -1147,7 +1170,8 @@ function Get-FixList($Scan) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'gamemode'; Title = 'Turn on Game Mode'; Why = 'Windows gives your game priority and pauses update installs while you play.'; Admin = $false; Undoable = $true })
     }
     if ($Scan.DvrOn) {
-        [void]$fixes.Add([pscustomobject]@{ Id = 'dvr'; Title = 'Turn off Xbox Game Bar capture'; Why = 'Stops background recording. Win+Alt+R recording stops working until you undo.'; Admin = $false; Undoable = $true })
+        $dvrWhy = if ($Scan.DualX3D) { "Stops background recording. Game Bar itself stays on, because AMD's X3D driver uses it to spot games." } else { 'Stops background recording. Win+Alt+R recording stops working until you undo.' }
+        [void]$fixes.Add([pscustomobject]@{ Id = 'dvr'; Title = 'Turn off Xbox Game Bar capture'; Why = $dvrWhy; Admin = $false; Undoable = $true })
     }
     if ($Scan.StartupOffer.Count -gt 0) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'startup'; Title = "Choose startup apps to disable ($($Scan.StartupOffer.Count) found)"; Why = 'Fewer apps running in the background = more CPU and RAM for games. You pick each one.'; Admin = $false; Undoable = $true })
@@ -1180,7 +1204,8 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
         'dvr' {
             Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled' 0 'DWord'
             Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'HistoricalCaptureEnabled' 0 'DWord'
-            Set-RegValue 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0 'DWord'
+            # On Ryzen X3D chips AMD's driver needs Game Bar to spot games.
+            if (-not $Scan.DualX3D) { Set-RegValue 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0 'DWord' }
         }
         'startup' {
             Write-Host '    Pick each app. Enter = keep it. Anything you disable can be turned back on in Task Manager > Startup, or with -Undo.' -ForegroundColor DarkGray
