@@ -355,8 +355,10 @@ fn live_calm_background_apps_and_put_them_back() {
     // Not normal priority to start with: left alone, nothing saved.
     if started.0 != sys::NORMAL_PRIORITY_CLASS {
         assert_eq!(calm::start_with(is_ping, None).unwrap().count, 0);
-        assert!(!calm::is_on());
+        assert!(calm::is_on(), "nothing calmed, but Game mode is marked on");
         assert_eq!(calm::values(pid), Some(started));
+        assert_eq!(calm::stop().unwrap(), 0);
+        assert!(!calm::is_on());
     }
     assert!(calm::make_normal(pid));
     let before = calm::values(pid).unwrap();
@@ -367,6 +369,8 @@ fn live_calm_background_apps_and_put_them_back() {
     let skipped = calm::start_with(is_ping, Some("PING.EXE")).expect("calm with ping as the game");
     assert_eq!(skipped.count, 0);
     assert_eq!(calm::values(pid), Some(before), "the game is left alone");
+    assert!(calm::is_on() && super::game_mode_is_on(), "with nothing to calm, Game mode still reads as on");
+    assert_eq!(calm::stop().unwrap(), 0);
 
     // Calmed, saved first, and read back.
     let c = calm::start_with(is_ping, None).expect("calm ping");
@@ -429,6 +433,15 @@ fn live_calm_background_apps_and_put_them_back() {
         throttle: Some((0, 0)),
     };
     assert_eq!(calm::out_of_reach(&fake(other, 1, "ping.exe")), Some(false), "a reused id reads as gone");
+    // A stale entry for that id doesn't stop the new program being calmed.
+    assert!(calm::make_normal(other));
+    files::save_calm(&frameforge_core::calm::CalmState { processes: vec![fake(other, 1, "ping.exe")] }).unwrap();
+    assert_eq!(calm::start_with(is_ping, None).unwrap().count, 1, "the stale entry is dropped, the new program calmed");
+    let saved = files::load_calm().unwrap();
+    assert_eq!(saved.processes.len(), 1);
+    assert_ne!(saved.processes[0].started, 1, "only the real one is saved");
+    assert_eq!(calm::stop().unwrap(), 1);
+    assert!(!calm::is_on());
 
     // Running but out of reach (a protected Windows program here, like an
     // app run as administrator when FrameForge isn't): kept for next time,
