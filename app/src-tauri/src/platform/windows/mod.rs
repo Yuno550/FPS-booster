@@ -8,9 +8,9 @@ mod display;
 mod files;
 mod fixes;
 mod fps_test;
+mod live;
 #[cfg(test)]
 mod live_test;
-mod live;
 mod nvapi;
 mod panel;
 mod power;
@@ -71,7 +71,7 @@ pub fn apply_preset(id: &str) -> Result<ApplyReport, String> {
 
 /// Puts back the GPU settings and refresh rate from before any preset.
 pub fn undo_preset() -> Result<UndoReport, String> {
-    presets::undo()
+    presets::undo_preset()
 }
 
 /// The driver panel: each NVIDIA or AMD setting and its value now. Only reads.

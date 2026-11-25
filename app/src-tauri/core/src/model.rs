@@ -302,6 +302,8 @@ pub struct Readings {
     pub gpu_api_found: bool,
     /// Preset id from the GPU backup file, if one is applied.
     pub preset_applied: Option<String>,
+    /// The GPU backup holds originals, so Undo has something to put back.
+    pub gpu_backup_held: bool,
 }
 
 impl Readings {
@@ -341,6 +343,7 @@ impl Readings {
             network: NetworkKind::Unknown,
             gpu_api_found: false,
             preset_applied: None,
+            gpu_backup_held: false,
         }
     }
 }
@@ -369,6 +372,9 @@ pub struct UndoReport {
     /// Settings that still need restoring. They stay in the backup file.
     pub left: Vec<String>,
     pub nothing_to_undo: bool,
+    /// Plain sentences worth knowing, like what was left as it is on purpose.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub notes: Vec<String>,
 }
 
 /// The result of switching FrameForge's Game mode on or off.

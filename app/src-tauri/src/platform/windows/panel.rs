@@ -11,13 +11,13 @@
 
 use frameforge_core::driver_panel::{self as panel, Choice, DriverPanel, PcFacts, Reading, Setting, Target};
 use frameforge_core::gpu::{self, AmdSetting, GpuCaps, Vendor};
-use frameforge_core::gpu_backup::{GpuBackup, Restore};
+use frameforge_core::gpu_backup::{ByHand, GpuBackup, Restore};
 use frameforge_core::model::ApplyReport;
 use frameforge_core::rules;
 
 use super::adlx::{Adlx, Gpu, State};
 use super::nvapi::{Current, Drs};
-use super::presets::{amd_took, feature, open_amd, open_nvidia};
+use super::presets::{amd_took, feature, open_amd, open_nvidia, same_gpu};
 use super::{display, files, wmi_reads};
 
 /// The GPU and screen right now. A scan from an hour ago may be out of date.
@@ -41,11 +41,19 @@ fn app_name(v: Vendor) -> &'static str {
 /// What AMD switches off while Chill is on.
 const CHILL_TURNS_OFF: [AmdSetting; 2] = [AmdSetting::AntiLag, AmdSetting::Boost];
 
-/// What FrameForge saved for a setting, and for Chill also what Chill switched off.
+fn by_hand(s: &Setting) -> ByHand {
+    match s.target {
+        Target::Nvidia(id) => ByHand::Nvidia(id),
+        Target::Amd(a) => ByHand::Amd(a),
+    }
+}
+
+/// What FrameForge saved for a setting. For Chill turned on by hand, also
+/// the Anti-Lag and Boost originals saved then, but not ones a preset owns.
 fn saved_for(backup: &GpuBackup, s: &Setting, first: &Choice) -> Vec<Restore> {
     let mut saved = backup.saved_for(&s.change(first));
-    if s.target == Target::Amd(AmdSetting::Chill) {
-        for other in CHILL_TURNS_OFF {
+    if s.target == Target::Amd(AmdSetting::Chill) && backup.is_by_hand(ByHand::Amd(AmdSetting::Chill)) {
+        for other in CHILL_TURNS_OFF.into_iter().filter(|o| backup.is_by_hand(ByHand::Amd(*o))) {
             saved.extend(backup.saved_for(&gpu::Change::Amd {
                 setting: other,
                 on: false,
@@ -56,8 +64,24 @@ fn saved_for(backup: &GpuBackup, s: &Setting, first: &Choice) -> Vec<Restore> {
     saved
 }
 
-fn changed(backup: &GpuBackup, s: &Setting) -> bool {
-    s.choices.first().is_some_and(|c| !backup.saved_for(&s.change(c)).is_empty())
+/// True when FrameForge saved an original AND the driver now holds
+/// something else. A preset that wrote the value a setting already had
+/// leaves a backup entry, but nothing actually changed.
+fn changed(backup: &GpuBackup, s: &Setting, now: &Reading) -> bool {
+    let Some(first) = s.choices.first() else { return false };
+    let saved = backup.saved_for(&s.change(first));
+    if saved.is_empty() {
+        return false;
+    }
+    saved.iter().any(|step| match (step, now) {
+        (Restore::Nvidia(x), Reading::Nvidia { existed, value, .. }) => *existed != x.existed || (*existed && *value != x.value),
+        (Restore::Amd(x), Reading::Amd(Some((on, value)))) => {
+            let value_counts = matches!(x.setting, AmdSetting::VSync) || (x.setting == AmdSetting::FrameCap && *on);
+            *on != x.on || (value_counts && *value != x.value)
+        }
+        // Couldn't read it: say changed, so Put back stays offered.
+        _ => true,
+    })
 }
 
 fn read_nvidia(drs: &Drs, s: &Setting) -> Reading {
@@ -100,7 +124,6 @@ pub fn read(laptop: bool, low_end: bool) -> Result<DriverPanel, String> {
         });
     }
     let backup = files::load_gpu_backup()?;
-    let changed: Vec<bool> = settings.iter().map(|s| changed(&backup, s)).collect();
 
     let readings: Result<Vec<Reading>, String> = match caps.vendor {
         Vendor::Nvidia => open_nvidia().map(|n| settings.iter().map(|s| read_nvidia(&n.drs, s)).collect()),
@@ -112,16 +135,22 @@ pub fn read(laptop: bool, low_end: bool) -> Result<DriverPanel, String> {
         }),
     };
     Ok(match readings {
-        Ok(r) => DriverPanel {
-            app,
-            rows: panel::rows(&settings, &r, &changed),
-            problem: String::new(),
-        },
-        Err(e) => DriverPanel {
-            problem: format!("FrameForge couldn't read {app}: {e}."),
-            rows: panel::rows(&settings, &[], &changed),
-            app,
-        },
+        Ok(r) => {
+            let changed: Vec<bool> = settings.iter().zip(&r).map(|(s, now)| changed(&backup, s, now)).collect();
+            DriverPanel {
+                app,
+                rows: panel::rows(&settings, &r, &changed),
+                problem: String::new(),
+            }
+        }
+        Err(e) => {
+            let changed: Vec<bool> = settings.iter().map(|s| changed(&backup, s, &Reading::Failed)).collect();
+            DriverPanel {
+                problem: format!("FrameForge couldn't read {app}: {e}."),
+                rows: panel::rows(&settings, &[], &changed),
+                app,
+            }
+        }
     })
 }
 
@@ -230,6 +259,13 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
     }
     if !report.applied.is_empty() {
         preset_is_custom_now(&mut backup, s, &mut report);
+        // A later preset switch leaves this setting as the user chose it.
+        backup.mark_by_hand(by_hand(s));
+        if s.target == Target::Amd(AmdSetting::Chill) && matches!(c.value, panel::Value::Amd { on: true, .. }) {
+            for other in CHILL_TURNS_OFF {
+                backup.mark_by_hand(ByHand::Amd(other));
+            }
+        }
     }
     files::save_gpu_backup(&mut backup)?;
     Ok(report)
@@ -279,7 +315,7 @@ pub fn put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, S
             let gpus = amd.adlx.gpus()?;
             for step in &saved {
                 let Restore::Amd(x) = step else { continue };
-                let Some(g) = gpus.iter().find(|g| g.id == x.gpu) else { continue };
+                let Some(g) = same_gpu(&gpus, &backup, &x.gpu) else { continue };
                 amd.adlx.write(g, feature(x.setting), State { on: x.on, value: x.value })?;
                 if amd_took(amd.adlx.read(g, feature(x.setting))?, x.setting, x.on, x.value) {
                     back.push(step.clone());

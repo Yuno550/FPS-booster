@@ -78,7 +78,9 @@ function actionBar(s: AppState, p: PresetsInfo, c: PresetCard): { note: SafeHtml
   const busy = s.busy !== null || s.scan.phase === 'running';
   const isOn = p.applied === c.id;
   const canApply = p.canApply || !s.real;
-  const undo = p.applied
+  // Undo shows whenever there's something to put back, including a preset
+  // that only partly took and settings changed in the driver panel.
+  const undo = p.applied || p.hasBackup
     ? html`<button class="btn" data-action="undoPreset" data-key="preset-undo" ${busy ? html`aria-disabled="true"` : ''}>
         ${icon('undo')}<span>${s.busy === 'undoPreset' ? 'Undoing…' : 'Undo preset'}</span></button>`
     : '';

@@ -227,7 +227,12 @@ impl Adlx {
                 };
                 let id_fn: unsafe extern "system" fn(Obj, *mut i32) -> i32 = method(gpu.0, GPU_UNIQUE_ID);
                 let mut id = 0i32;
-                let id = if ok(id_fn(gpu.0, &mut id)) { id.to_string() } else { i.to_string() };
+                // A made-up id can't clash with a real one, which is a plain number.
+                let id = if ok(id_fn(gpu.0, &mut id)) {
+                    id.to_string()
+                } else {
+                    format!("list-{i}")
+                };
                 out.push(Gpu { obj: gpu, id, name });
             }
             Ok(out)

@@ -191,6 +191,8 @@ export interface PresetsInfo {
   reason: string;
   /** The preset applied last, until Undo runs. */
   applied?: string;
+  /** Driver settings were changed and Undo can put them back. */
+  hasBackup?: boolean;
   presets: PresetCard[];
 }
 
@@ -219,6 +221,8 @@ export interface UndoReport {
   restored: number;
   left: string[];
   nothingToUndo: boolean;
+  /** Plain sentences, like settings left as they are on purpose. */
+  notes?: string[];
 }
 
 /** What Game mode does, from Settings. `game` (a game profile's program) is never calmed. */

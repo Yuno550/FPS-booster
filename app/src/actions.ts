@@ -607,12 +607,13 @@ export const actions: Record<string, (arg: string) => void> = {
       .then(async (r) => {
         update((s) => {
           s.busy = null;
+          const notes = r.notes ?? [];
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: 'Nothing to undo', lines: ["FrameForge hasn't changed any graphics settings."] };
+            s.notice = { tone: 'good', title: 'Nothing to undo', lines: notes.length ? notes : ["FrameForge hasn't changed any graphics settings."] };
           } else if (r.left.length === 0) {
-            s.notice = { tone: 'good', title: 'Graphics settings are back how they were', lines: ['Restart any open game so it picks them up.'] };
+            s.notice = { tone: 'good', title: 'Graphics settings are back how they were', lines: ['Restart any open game so it picks them up.', ...notes] };
           } else {
-            s.notice = { tone: 'bad', title: 'Some graphics settings still need putting back', lines: ['They stay in the backup, so Undo can try again:', ...r.left] };
+            s.notice = { tone: 'bad', title: 'Some graphics settings still need putting back', lines: ['They stay in the backup, so Undo can try again:', ...r.left, ...notes] };
           }
         });
         if (!r.nothingToUndo) {

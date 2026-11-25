@@ -117,7 +117,12 @@ pub fn detect(name: &str) -> GpuCaps {
             Some(n) if (1000..10000).contains(&n) => n / 100,
             _ => 0,
         };
-        // RTX A4000 and friends have no number right after "RTX".
+        // RTX A4000 and friends have no number right after "RTX". Quadro and
+        // the "RTX 5000 Ada" style workstation cards reuse GeForce numbers
+        // for other chips, so claim nothing for them.
+        if upper.contains("QUADRO") || upper.contains(" ADA") || upper.contains("TESLA") {
+            caps.generation = 0;
+        }
         let g = caps.generation;
         // Reflex: GTX 900 and newer (NVIDIA Reflex page).
         caps.reflex = g >= 9;
@@ -132,10 +137,16 @@ pub fn detect(name: &str) -> GpuCaps {
             Some(n) if (1000..10000).contains(&n) => n / 1000 * 1000,
             _ => 0,
         };
-        if upper.contains("RX VEGA") {
+        // "Vega 8" or "RX Vega 11" is the graphics inside a Ryzen chip.
+        // "RX Vega 56" and "64" are cards.
+        let apu_vega = matches!(number_after(&upper, "VEGA"), Some(n) if n < 20);
+        if upper.contains("RX VEGA") && !apu_vega {
             caps.generation = 500; // Same feature level as RX 500 for our purposes.
         }
-        caps.integrated = model.is_none() && !upper.contains("RX ") && !upper.contains("PRO");
+        // Older cards like the R9 390 or HD 7970 have no "RX" but aren't
+        // built in. "Radeon R7 Graphics" is the built-in kind.
+        let old_card = [" R9 ", " R7 ", " R5 ", " HD "].iter().any(|w| upper.contains(w)) && !upper.contains("GRAPHICS");
+        caps.integrated = apu_vega || (model.is_none() && !upper.contains("RX VEGA") && !upper.contains("PRO") && !old_card);
         // Radeon 700M and 800M (RDNA 3 and newer) and the 8000S chips are
         // built-in but get AFMF and HYPR-RX (AMD's AFMF and HYPR-RX pages).
         let new_apu = caps.integrated && amd_new_apu(&upper);
@@ -876,6 +887,9 @@ pub struct PresetsInfo {
     /// The preset FrameForge applied last, if Undo hasn't run since.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub applied: Option<String>,
+    /// FrameForge changed driver settings and Undo can put them back, even
+    /// when no preset is fully on (one that only partly took, or the panel).
+    pub has_backup: bool,
     pub presets: Vec<PresetCard>,
 }
 
@@ -936,6 +950,7 @@ pub fn presets_info(r: &Readings, gpu_name: &str, low_end: bool) -> PresetsInfo 
         recommended: rec.id().into(),
         reason,
         applied: r.preset_applied.clone(),
+        has_backup: r.gpu_backup_held || r.preset_applied.is_some(),
         presets: Preset::ALL
             .iter()
             .map(|&p| {
@@ -977,6 +992,9 @@ mod tests {
         assert_eq!(g("NVIDIA GeForce RTX 4060 Laptop GPU"), 40);
         assert_eq!(g("NVIDIA GeForce RTX 5070 Ti"), 50);
         assert_eq!(g("NVIDIA RTX A4000"), 0);
+        assert_eq!(g("NVIDIA Quadro RTX 4000"), 0);
+        assert_eq!(g("NVIDIA RTX 5000 Ada Generation"), 0);
+        assert!(!detect("NVIDIA Quadro RTX 4000").frame_gen);
         let c = detect("NVIDIA GeForce RTX 2060");
         assert!(c.reflex && c.dlss && !c.frame_gen);
         let c = detect("NVIDIA GeForce RTX 5070 Ti");
@@ -998,6 +1016,15 @@ mod tests {
         assert!(c.hypr_rx);
         let c = detect("AMD Radeon(TM) Graphics");
         assert!(c.integrated && c.anti_lag);
+        let c = detect("AMD Radeon(TM) RX Vega 11 Graphics");
+        assert!(c.integrated && c.generation == 0);
+        let c = detect("Radeon RX Vega 56");
+        assert!(!c.integrated && c.generation == 500);
+        assert!(!detect("AMD Radeon R9 390 Series").integrated);
+        assert!(!detect("AMD Radeon HD 7970").integrated);
+        assert!(detect("AMD Radeon R7 Graphics").integrated);
+        assert!(!detect("AMD Radeon PRO W7800").integrated);
+        assert!(detect("AMD Radeon 780M Graphics").integrated);
         assert_eq!(detect("Intel(R) UHD Graphics 770").vendor, Vendor::Intel);
         assert!(!detect("Intel(R) Arc(TM) A770 Graphics").integrated);
     }

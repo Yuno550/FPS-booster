@@ -216,6 +216,7 @@ pub fn read_all() -> Readings {
         network: wmi_reads::network(),
         gpu_api_found: presets::driver_found(&gpu_name),
         preset_applied: files::applied_preset(),
+        gpu_backup_held: files::load_gpu_backup().is_ok_and(|b| !b.is_empty()),
     }
 }
 

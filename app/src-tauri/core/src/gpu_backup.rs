@@ -59,6 +59,18 @@ pub struct GpuBackup {
     pub amd: Vec<AmdSaved>,
     #[cfg_attr(feature = "serde", serde(default))]
     pub display: Vec<DisplaySaved>,
+    /// Settings last changed by hand in the driver panel.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub by_hand: Vec<ByHand>,
+}
+
+/// A driver setting the user changed by hand in the driver panel. A preset
+/// switch leaves these alone, so it never undoes a choice made by hand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub enum ByHand {
+    Nvidia(u32),
+    Amd(AmdSetting),
 }
 
 /// One step of Undo.
@@ -127,20 +139,53 @@ impl GpuBackup {
         steps
     }
 
+    /// Marks a setting as changed by hand in the driver panel.
+    pub fn mark_by_hand(&mut self, b: ByHand) {
+        if !self.by_hand.contains(&b) {
+            self.by_hand.push(b);
+        }
+    }
+
+    pub fn is_by_hand(&self, b: ByHand) -> bool {
+        self.by_hand.contains(&b)
+    }
+
+    /// A preset just set these, so they're the preset's again.
+    pub fn taken_by_preset(&mut self, changes: &[Change]) {
+        self.by_hand.retain(|b| {
+            !changes.iter().any(|c| match (c, b) {
+                (Change::Nvidia { id, .. }, ByHand::Nvidia(x)) => id == x,
+                (Change::Amd { setting, .. }, ByHand::Amd(x)) => setting == x,
+                _ => false,
+            })
+        });
+    }
+
     /// Driver settings the last preset changed that the next one won't.
     /// They go back to their originals first, so switching from Max FPS to
     /// Balanced doesn't leave Max FPS's power setting behind.
+    /// Settings changed by hand in the driver panel stay as the user set them.
     /// The refresh rate is never "stale": the top rate is right for every preset.
     pub fn stale(&self, next: &[Change]) -> Vec<Restore> {
         let mut steps = Vec::new();
-        for s in self.nvidia.iter().filter(|s| nv::preset_managed(s.id)) {
+        for s in self
+            .nvidia
+            .iter()
+            .filter(|s| nv::preset_managed(s.id) && !self.is_by_hand(ByHand::Nvidia(s.id)))
+        {
             let kept = next.iter().any(|c| matches!(c, Change::Nvidia { id, .. } if *id == s.id));
             if !kept {
                 steps.push(Restore::Nvidia(s.clone()));
             }
         }
-        for s in self.amd.iter().filter(|s| s.setting.preset_managed()) {
-            let kept = next.iter().any(|c| matches!(c, Change::Amd { setting, .. } if *setting == s.setting));
+        for s in self
+            .amd
+            .iter()
+            .filter(|s| s.setting.preset_managed() && !self.is_by_hand(ByHand::Amd(s.setting)))
+        {
+            let kept = next
+                .iter()
+                .any(|c| matches!(c, Change::Amd { setting, .. } if *setting == s.setting));
             if !kept {
                 steps.push(Restore::Amd(s.clone()));
             }
@@ -153,16 +198,36 @@ impl GpuBackup {
     pub fn saved_for(&self, change: &Change) -> Vec<Restore> {
         match change {
             Change::Nvidia { id, .. } => self.nvidia.iter().filter(|s| s.id == *id).cloned().map(Restore::Nvidia).collect(),
-            Change::Amd { setting, .. } => self.amd.iter().filter(|s| s.setting == *setting).cloned().map(Restore::Amd).collect(),
-            Change::Refresh { device, .. } => self.display.iter().filter(|d| d.device == *device).cloned().map(Restore::Display).collect(),
+            Change::Amd { setting, .. } => self
+                .amd
+                .iter()
+                .filter(|s| s.setting == *setting)
+                .cloned()
+                .map(Restore::Amd)
+                .collect(),
+            Change::Refresh { device, .. } => self
+                .display
+                .iter()
+                .filter(|d| d.device == *device)
+                .cloned()
+                .map(Restore::Display)
+                .collect(),
         }
     }
 
     /// Drops one entry after it was put back.
     pub fn forget(&mut self, step: &Restore) {
         match step {
-            Restore::Nvidia(s) => self.nvidia.retain(|x| x.id != s.id),
-            Restore::Amd(s) => self.amd.retain(|x| !(x.gpu == s.gpu && x.setting == s.setting)),
+            Restore::Nvidia(s) => {
+                self.nvidia.retain(|x| x.id != s.id);
+                self.by_hand.retain(|b| *b != ByHand::Nvidia(s.id));
+            }
+            Restore::Amd(s) => {
+                self.amd.retain(|x| !(x.gpu == s.gpu && x.setting == s.setting));
+                if !self.amd.iter().any(|x| x.setting == s.setting) {
+                    self.by_hand.retain(|b| *b != ByHand::Amd(s.setting));
+                }
+            }
             Restore::Display(d) => self.display.retain(|x| x.device != d.device),
         }
         if self.nvidia.is_empty() && self.amd.is_empty() {
@@ -175,6 +240,28 @@ impl GpuBackup {
 mod tests {
     use super::*;
     use crate::gpu::{detect, plan, Preset};
+
+    #[test]
+    fn a_preset_switch_keeps_what_was_changed_by_hand() {
+        let mut b = GpuBackup::new();
+        b.record_nvidia(nv::POWER_MODE, true, 0);
+        b.record_amd("1", AmdSetting::AntiLag, false, None);
+        b.mark_by_hand(ByHand::Nvidia(nv::POWER_MODE));
+        b.mark_by_hand(ByHand::Amd(AmdSetting::AntiLag));
+        assert!(b.stale(&[]).is_empty(), "nothing changed by hand is stale");
+
+        // A preset that sets power takes it back; a later switch may restore it.
+        b.taken_by_preset(&[Change::Nvidia {
+            id: nv::POWER_MODE,
+            value: 1,
+        }]);
+        assert!(!b.is_by_hand(ByHand::Nvidia(nv::POWER_MODE)));
+        assert_eq!(b.stale(&[]).len(), 1);
+
+        // Putting a setting back clears its mark.
+        b.forget(&Restore::Amd(b.amd[0].clone()));
+        assert!(b.by_hand.is_empty());
+    }
 
     #[test]
     fn keeps_first_original() {
@@ -236,10 +323,25 @@ mod tests {
         b.record_nvidia(nv::POWER_MODE, false, 0);
         b.record_amd("1", AmdSetting::EnhancedSync, false, None);
         let stale = b.stale(&plan(Preset::Quality, &gpu, None).changes);
-        assert_eq!(stale, vec![Restore::Nvidia(b.nvidia[1].clone())], "only the preset's power setting goes back");
-        let saved = b.saved_for(&Change::Nvidia { id: nv::SHADER_CACHE_SIZE, value: 1 });
+        assert_eq!(
+            stale,
+            vec![Restore::Nvidia(b.nvidia[1].clone())],
+            "only the preset's power setting goes back"
+        );
+        let saved = b.saved_for(&Change::Nvidia {
+            id: nv::SHADER_CACHE_SIZE,
+            value: 1,
+        });
         assert_eq!(saved.len(), 1);
         assert!(b.saved_for(&Change::Nvidia { id: nv::VSYNC, value: 1 }).is_empty());
-        assert_eq!(b.saved_for(&Change::Amd { setting: AmdSetting::EnhancedSync, on: true, value: None }).len(), 1);
+        assert_eq!(
+            b.saved_for(&Change::Amd {
+                setting: AmdSetting::EnhancedSync,
+                on: true,
+                value: None
+            })
+            .len(),
+            1
+        );
     }
 }
