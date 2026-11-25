@@ -60,10 +60,16 @@ function group(s: AppState, id: string, title: string, note: string, fixes: Fix[
     </section>`;
 }
 
+/** Fixes FrameForge can apply that would change something. Same rule as
+ *  applyFixes: "Startup apps" with no app ticked does nothing, so it's left
+ *  out. Home counts from this list too, so the two screens agree. */
+export function fixesThatDoSomething(fixes: Fix[]): Fix[] {
+  const noStartupApps = !fixes.find((f) => f.id === 'startup')?.apps?.some((a) => a.selected);
+  return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps));
+}
+
 export function renderFixes(s: AppState): SafeHtml {
-  // Same rule as applyFixes: "Startup apps" with no app ticked does nothing.
-  const noStartupApps = !s.fixes.find((f) => f.id === 'startup')?.apps?.some((a) => a.selected);
-  const picked = s.fixes.filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && noStartupApps));
+  const picked = fixesThatDoSomething(s.fixes).filter((f) => f.selected);
   const gain = Math.min(100 - s.lastScan.score, picked.reduce((sum, f) => sum + f.gain, 0));
   const applying = s.busy === 'apply';
   const blocked = s.busy !== null || s.scan.phase === 'running';

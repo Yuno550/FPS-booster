@@ -11,7 +11,7 @@ import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.j
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
-import { renderPorts } from './views/ports.js';
+import { renderPorts, usbChanges } from './views/ports.js';
 import { renderPresets } from './views/presets.js';
 import { renderResults } from './views/results.js';
 import { renderSettings } from './views/settings.js';
@@ -206,15 +206,45 @@ function liveRegion(): HTMLElement {
   return el;
 }
 const announcer = liveRegion();
-let lastAnnounced = '';
 
-/** What screen readers should hear right now, or '' for nothing. */
-function liveMessage(s: AppState): string {
-  if (s.notice) return [s.notice.title, ...s.notice.lines].map((p) => (/[.!?:]$/.test(p) ? p : `${p}.`)).join(' ');
-  if (s.scan.phase === 'running') return 'Checking your PC. Nothing on your PC changes.';
-  if (s.fpsTest === 'running') return `Recording ${s.drafts.fpsSeconds} seconds. Keep the game in front.`;
-  if (s.bench.phase === 'running') return 'Recording the sample fps test.';
-  return '';
+/** One piece of news. `key` tells two pieces with the same words apart (the
+ *  same notice twice in a row), so the second is announced too. */
+interface News {
+  text: string;
+  key: unknown;
+}
+let lastNews: News = { text: '', key: null };
+/** Toggles a trailing space, so the same words count as a change. */
+let pad = false;
+/** One-off news (a check finished, a USB device moved). It stays until other
+ *  news replaces it, and is never said twice. */
+let oneOff: News | null = null;
+let lastUsbCheckedAt = '';
+
+/** What screen readers should hear while it lasts: a notice or something running. */
+function liveMessage(s: AppState): News | null {
+  if (s.notice) return { text: [s.notice.title, ...s.notice.lines].map((p) => (/[.!?:]$/.test(p) ? p : `${p}.`)).join(' '), key: s.notice };
+  if (s.scan.phase === 'running') return { text: 'Checking your PC. Nothing on your PC changes.', key: 'scan' };
+  if (s.fpsTest === 'running') return { text: `Recording ${s.drafts.fpsSeconds} seconds. Keep the game in front.`, key: 'fps' };
+  if (s.bench.phase === 'running') return { text: 'Recording the sample fps test.', key: 'bench' };
+  return null;
+}
+
+/** Updates the live region, only when the news changes, so a redraw doesn't repeat it. */
+function announce(s: AppState, scanFinished: boolean): void {
+  if (scanFinished && !s.notice) oneOff = { text: `Check finished. Your score is ${s.lastScan.score}.`, key: {} };
+  if (s.usb.checkedAt !== lastUsbCheckedAt) {
+    lastUsbCheckedAt = s.usb.checkedAt;
+    const moved = usbChanges(s);
+    if (moved.length > 0) oneOff = { text: moved.join(' '), key: {} };
+  }
+  const live = liveMessage(s);
+  if (live) oneOff = null;
+  const news = live ?? oneOff ?? { text: '', key: null };
+  if (news.text === lastNews.text && news.key === lastNews.key) return;
+  if (news.text && news.text === lastNews.text) pad = !pad;
+  announcer.textContent = news.text && pad ? `${news.text}\u00a0` : news.text;
+  lastNews = news;
 }
 
 let lastRoute: Route | null = null;
@@ -234,12 +264,8 @@ function render(): void {
   applyWidths(app);
   document.documentElement.classList.toggle('reduce-motion', s.settings.reduceMotion);
   document.title = `${t(screens[s.route].label)} · ${APP_NAME}`;
-  // Only when the news changes, so a redraw doesn't repeat it.
-  const message = liveMessage(s);
-  if (message !== lastAnnounced) {
-    announcer.textContent = message;
-    lastAnnounced = message;
-  }
+  const scanFinished = lastPhase === 'running' && s.scan.phase === 'done';
+  announce(s, scanFinished);
 
   if (focusedKey) {
     app.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)?.focus();
@@ -255,7 +281,6 @@ function render(): void {
   if (s.welcome && !focusedKey?.startsWith('welcome')) app.querySelector<HTMLElement>('[data-key="welcome-start"]')?.focus();
 
   // Count the score up when Home appears, the welcome closes, or a check finishes.
-  const scanFinished = lastPhase === 'running' && s.scan.phase === 'done';
   if (s.route === 'home' && !s.welcome && s.scan.phase !== 'running' && (newScreen || scanFinished || lastWelcome)) animateScore(app);
   lastRoute = s.route;
   lastPhase = s.scan.phase;
@@ -320,7 +345,8 @@ function blankState(s: AppState): void {
 }
 
 // Inside the app, hide the sample numbers straight away so they never flash
-// up as if they were your PC. connect() then decides for sure.
+// up as if they were your PC. connect() then decides for sure. A click in
+// between waits for it (see backend.ts), so it reaches the Windows side.
 const insideApp = '__TAURI__' in globalThis;
 if (insideApp) blankState(getState());
 render();
@@ -331,7 +357,9 @@ void connect().then((real) => {
     if (insideApp) update((s) => Object.assign(s, { ...initialState(), welcome: s.welcome, settings: s.settings, route: s.route }));
     return;
   }
-  update(blankState);
+  // The real app is always insideApp, so the state is already blank. It
+  // isn't blanked again: that would undo what a click in between read,
+  // like a USB look that failed, which then showed a loading row forever.
   backend.gameModeIsOn().then((on) => update((s) => { s.gameMode = on; })).catch(() => { /* leave it off */ });
   watchGames();
   actions.checkPresentMon('');
@@ -352,6 +380,10 @@ function push(series: number[], value: number): void {
 // Skipped while the window is hidden or minimised, and while the last reading
 // is still on its way, so slow readings never pile up.
 let liveInFlight = false;
+/** Readings in a row with no graphics card number, before its box goes. */
+const MISSES_TO_CLEAR = 2;
+let gpuMissed = 0;
+let gpuTempMissed = 0;
 window.setInterval(() => {
   if (document.hidden || liveInFlight) return;
   const s = getState();
@@ -368,17 +400,27 @@ window.setInterval(() => {
       push(s.live.cpu, r.cpu);
       push(s.live.ramUsed, r.ramUsedGb);
       s.live.ramTotal = Math.round(r.ramTotalGb);
+      // The graphics card boxes show up once Windows has a number for them,
+      // and go away when it stops giving one, so an old number never looks
+      // live. One missed reading is let pass, so a box doesn't flicker.
+      let redraw = false;
       if (typeof r.gpu === 'number') {
-        const first = s.live.gpu.length === 0;
+        redraw ||= s.live.gpu.length === 0;
         push(s.live.gpu, r.gpu);
-        // The graphics card box shows up once Windows has a number for it.
-        if (first) update(() => {});
+        gpuMissed = 0;
+      } else if (s.live.gpu.length > 0 && ++gpuMissed >= MISSES_TO_CLEAR) {
+        s.live.gpu = [];
+        redraw = true;
       }
       if (typeof r.gpuTemp === 'number') {
-        const first = s.live.gpuTemp.length === 0;
+        redraw ||= s.live.gpuTemp.length === 0;
         push(s.live.gpuTemp, r.gpuTemp);
-        if (first) update(() => {});
+        gpuTempMissed = 0;
+      } else if (s.live.gpuTemp.length > 0 && ++gpuTempMissed >= MISSES_TO_CLEAR) {
+        s.live.gpuTemp = [];
+        redraw = true;
       }
+      if (redraw) update(() => {});
       // CPU heat comes and goes with the monitor app it's borrowed from,
       // so its box shows up and goes away with it.
       if (typeof r.cpuTemp === 'number') {

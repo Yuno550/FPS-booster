@@ -10,10 +10,10 @@ import { backend, connect, errorText } from './backend.js';
 import { initialState, sampleChecks, scoreFrom } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
-import { gameModeOptions, gameModeSwitchedByHand, normalizeExe } from './profiles.js';
+import { gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe } from './profiles.js';
 import { languages } from './i18n/index.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
-import type { Fix, Route, Settings } from './types.js';
+import type { Fix, Notice, Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'results', 'settings'];
 let scanTimer: number | undefined;
@@ -53,10 +53,13 @@ export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
 }
 
 /** `keepNotice`: the check runs after a change, so a failed check adds a line
- * to the change's notice instead of hiding what the change did. */
+ * to the change's notice instead of hiding what the change did. Only to that
+ * notice: if another one (an fps test) replaced it meanwhile, the failure
+ * gets its own. */
 async function realScan(note: string, fixesApplied = 0, keepNotice = false): Promise<number | null> {
   if (getState().scan.phase === 'running') return null;
   const previous = getState().scan;
+  const changeNotice = keepNotice ? getState().notice : null;
   update((s) => { s.scan = { phase: 'running', found: [] }; });
   try {
     const report = await backend.scan();
@@ -81,7 +84,7 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     // Put the last results back, so a failed check doesn't look like "all clear".
     update((s) => {
       s.scan = previous.phase === 'running' ? { phase: 'idle', found: [] } : previous;
-      if (keepNotice && s.notice) s.notice.lines.push(`The check afterwards didn't finish: ${errorText(e)}`);
+      if (changeNotice && s.notice === changeNotice) s.notice.lines.push(`The check afterwards didn't finish: ${errorText(e)}`);
       else s.notice = { tone: 'bad', title: "The check didn't finish", lines: [errorText(e)] };
     });
     return null;
@@ -89,9 +92,15 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     // Every change runs a check afterwards, and the driver panel's suggestions
     // come from the check (laptop, low-end PC, which card). So read the panel
     // again here when it's showing or was read before.
-    const st = getState();
-    if (st.driver.phase !== 'idle' || st.route === 'presets') actions.loadDriver('');
+    reloadDriverIfShown();
   }
+}
+
+/** Reads the driver panel again when it's showing or was read before, so
+ *  it never shows values from before a change. Only reads. */
+export function reloadDriverIfShown(): void {
+  const st = getState();
+  if (st.driver.phase !== 'idle' || st.route === 'presets') actions.loadDriver('');
 }
 
 /** The checks of the sample PC on show in the preview. */
@@ -190,14 +199,22 @@ export const actions: Record<string, (arg: string) => void> = {
           s.driver.busyKey = '';
           s.notice = { tone: ok ? 'good' : 'bad', title: ok ? `${row.label}: ${pick.label}` : `${row.label} didn't change`, lines: [...r.problems, ...r.notes] };
           if (ok && row.presetManaged && s.presets) delete s.presets.applied;
+          // The old value is saved now, so Undo preset shows straight away.
+          if (r.applied.length > 0 && s.presets) s.presets.hasBackup = true;
         });
+        if (r.applied.length > 0 && row.presetManaged) gpuChangedByHand();
         actions.loadDriver('');
       })
-      .catch((e) => update((s) => {
-        s.busy = null;
-        s.driver.busyKey = '';
-        s.notice = { tone: 'bad', title: `${row.label} didn't change`, lines: [errorText(e)] };
-      }));
+      .catch((e) => {
+        update((s) => {
+          s.busy = null;
+          s.driver.busyKey = '';
+          // The error can come after the driver took the value (saving the
+          // backup), so don't claim nothing changed: the panel read below shows it.
+          s.notice = { tone: 'bad', title: `${row.label} may not have changed`, lines: [errorText(e), 'The values below are read again from your driver.'] };
+        });
+        actions.loadDriver('');
+      });
   },
 
   /** Puts one driver setting back to how it was before FrameForge changed it. */
@@ -232,13 +249,17 @@ export const actions: Record<string, (arg: string) => void> = {
           // Part of a preset went back by hand, so the Rust side unmarked it too.
           if (r.applied.length > 0 && row.presetManaged && s.presets) delete s.presets.applied;
         });
+        if (r.applied.length > 0 && row.presetManaged) gpuChangedByHand();
         actions.loadDriver('');
       })
-      .catch((e) => update((s) => {
-        s.busy = null;
-        s.driver.busyKey = '';
-        s.notice = { tone: 'bad', title: `${row.label} wasn't put back`, lines: [errorText(e)] };
-      }));
+      .catch((e) => {
+        update((s) => {
+          s.busy = null;
+          s.driver.busyKey = '';
+          s.notice = { tone: 'bad', title: `${row.label} may not have been put back`, lines: [errorText(e), 'The values below are read again from your driver.'] };
+        });
+        actions.loadDriver('');
+      });
   },
 
   /** USB port finder: looks at where each mouse and keyboard is plugged in. Only reads. */
@@ -424,11 +445,14 @@ export const actions: Record<string, (arg: string) => void> = {
       return;
     }
     update((s) => { s.busy = 'gameMode'; });
-    // Your own choice now: a running game's profile won't turn it off later.
-    gameModeSwitchedByHand();
     backend
       .gameMode(turnOn, gameModeOptions())
-      .then((r) => update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; }))
+      .then((r) => {
+        // Your own choice now: a running game's profile won't turn it off
+        // later. Only once it really switched: a failed switch changes nothing.
+        if (r.on !== s0.gameMode) gameModeSwitchedByHand();
+        update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
+      })
       .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Game mode didn't switch", lines: [errorText(e)] }; }))
       .finally(() => update((s) => { s.busy = null; }));
   },
@@ -485,24 +509,27 @@ export const actions: Record<string, (arg: string) => void> = {
         const n = r.applied.length;
         // Count fixes, not lines: one fix can add a line per startup app.
         const failed = Math.max(0, picked.length - n);
+        const applyNotice: Notice = {
+          tone: n > 0 ? 'good' : 'bad',
+          title: fixTitle(n, failed),
+          lines: [...restoreNotes, ...r.problems, ...r.notes],
+        };
         update((s) => {
           s.busy = null;
-          s.notice = {
-            tone: n > 0 ? 'good' : 'bad',
-            title: fixTitle(n, failed),
-            lines: [...restoreNotes, ...r.problems, ...r.notes],
-          };
+          s.notice = applyNotice;
         });
         // Check again so the score shows what changed.
         const after = await realScan(n > 0 ? r.applied.join(', ') : 'Check after fixes', n, true);
-        if (after !== null && n > 0) {
+        // Only into Apply's own notice: another one (an fps test that ended
+        // during the check) may be showing now, and these lines aren't about it.
+        if (after !== null && n > 0 && getState().notice === applyNotice) {
           update((s) => {
-            s.notice?.lines.unshift(`Your score went from ${before} to ${after}.`);
+            applyNotice.lines.unshift(`Your score went from ${before} to ${after}.`);
             // A second, separate check: the fresh scan shouldn't still offer a
             // fix that was just applied. If it does, say so instead of hiding it.
             const still = stillNeeded(picked, s.fixes);
             if (still.length > 0) {
-              s.notice?.lines.push(`The new check still shows ${still.join(', ')} as needing a fix. Restart, then check again.`);
+              applyNotice.lines.push(`The new check still shows ${still.join(', ')} as needing a fix. Restart, then check again.`);
             }
           });
         }
@@ -525,19 +552,24 @@ export const actions: Record<string, (arg: string) => void> = {
           // Stays busy until the check afterwards has started, so no other
           // change or check can slip in between.
           if (r.nothingToUndo) s.busy = null;
+          // What a part left as it is on purpose, so the person knows why.
+          const notes = r.notes ?? [];
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: 'Nothing to undo', lines: ["FrameForge hasn't changed any settings yet."] };
+            s.notice = { tone: 'good', title: 'Nothing to undo', lines: notes.length ? notes : ["FrameForge hasn't changed any settings yet."] };
           } else if (r.left.length === 0) {
-            s.notice = { tone: 'good', title: 'Everything is back how it was', lines: [`${r.restored} settings put back. Sign out and back in so visual changes show.`] };
+            s.notice = { tone: 'good', title: 'Everything is back how it was', lines: [`${r.restored} settings put back. Sign out and back in so visual changes show.`, ...notes] };
           } else {
             s.notice = {
               tone: 'bad',
               title: `${r.left.length} settings still need putting back`,
-              lines: [`${r.restored} settings put back. These are kept in the backup, so Undo can try again:`, ...r.left],
+              lines: [`${r.restored} settings put back. These are kept in the backup, so Undo can try again:`, ...r.left, ...notes],
             };
           }
         });
         if (!r.nothingToUndo) {
+          // Undo all put the GPU back too: a running game's profile has
+          // nothing left to put back there when the game closes.
+          gpuChangedByHand();
           // Undo can turn Game mode's parts off too: show what the PC says now.
           const on = await backend.gameModeIsOn().catch(() => getState().gameMode);
           update((s) => {
@@ -592,13 +624,23 @@ export const actions: Record<string, (arg: string) => void> = {
             title: ok ? `${card.name} is on` : r.applied.length > 0 ? `${card.name} is partly on` : `${card.name} wasn't applied`,
             lines: [...r.problems, ...r.notes],
           };
+          // The old settings are saved now, so Undo preset shows even if the
+          // check below doesn't finish.
+          if (r.applied.length > 0 && s.presets) s.presets.hasBackup = true;
         });
+        // Your pick: a running game's profile leaves it on when the game closes.
+        if (r.applied.length > 0) gpuChangedByHand();
         await realScan(`${card.name} preset`, r.applied.length, true);
       })
-      .catch((e) => update((s) => {
-        s.busy = null;
-        s.notice = { tone: 'bad', title: `${card.name} wasn't applied`, lines: [errorText(e)] };
-      }));
+      .catch(async (e) => {
+        update((s) => {
+          s.busy = null;
+          // The error can come after some settings changed (saving the
+          // backup), so the check below shows what the PC has now.
+          s.notice = { tone: 'bad', title: `${card.name} may be partly applied, check below`, lines: [errorText(e)] };
+        });
+        await realScan(`${card.name} preset`, 0, true);
+      });
   },
 
   /** Puts back the GPU settings and refresh rate from before any preset. */
@@ -629,13 +671,19 @@ export const actions: Record<string, (arg: string) => void> = {
           }
         });
         if (!r.nothingToUndo) {
+          gpuChangedByHand();
           await realScan('Undo preset', 0, true);
         }
       })
-      .catch((e) => update((s) => {
-        s.busy = null;
-        s.notice = { tone: 'bad', title: "Undo didn't run", lines: [errorText(e)] };
-      }));
+      .catch(async (e) => {
+        update((s) => {
+          s.busy = null;
+          // The error can come after some settings went back, so the check
+          // below shows what the PC has now.
+          s.notice = { tone: 'bad', title: 'Undo may have put back only some settings, check below', lines: [errorText(e)] };
+        });
+        await realScan('Undo preset', 0, true);
+      });
   },
 
   setSettingsArea(arg) {

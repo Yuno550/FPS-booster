@@ -6,7 +6,7 @@ const { renderResults } = await import(`${dist}/js/views/results.js`);
 const { renderPresets } = await import(`${dist}/js/views/presets.js`);
 const { renderSettings } = await import(`${dist}/js/views/settings.js`);
 const { renderHome } = await import(`${dist}/js/views/home.js`);
-const { renderPorts } = await import(`${dist}/js/views/ports.js`);
+const { renderPorts, usbChanges } = await import(`${dist}/js/views/ports.js`);
 const { renderFixes } = await import(`${dist}/js/views/fixes.js`);
 const { sampleUsb } = await import(`${dist}/js/sampleUsb.js`);
 
@@ -64,7 +64,34 @@ out = renderSettings(s).value;
 const calmRow = out.slice(out.indexOf('Calm background apps'));
 assert.ok(calmRow.includes('efficiency mode') && !out.includes('Not built yet'), 'calming is a real switch now');
 assert.ok(!/data-key="set-gameModeCalmApps"[^>]*disabled/.test(out), 'and it can be switched');
+// Undo all greys out during a check (the action ignores it then).
+s.settingsArea = 'safety';
+s.busy = null;
+s.scan.phase = 'done';
+const undoBtn = () => renderSettings(s).value.match(/<button[^>]*data-key="undo"[^>]*>/)[0];
+assert.ok(!undoBtn().includes('aria-disabled'), 'Undo all can be pressed');
+s.scan.phase = 'running';
+assert.ok(undoBtn().includes('aria-disabled="true"'), 'but not during a check');
+s.scan.phase = 'done';
+s.settingsArea = 'general';
 s.real = false;
+
+// Home counts the same safe fixes as the Fixes plan: not "Startup apps" with
+// no app ticked, and one fix is "1 safe fix".
+{
+  const f = initialState();
+  const lead = () => renderHome(f).value.match(/<p class="lead">([^<]*)</)[1];
+  const startup = { id: 'startup', title: 'Turn off startup apps', why: 'w', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true,
+    apps: [{ id: 'HKCU:\\Run|A', name: 'A', command: '', needsAdmin: false, usuallySafe: true, selected: false }] };
+  const power = { id: 'power', title: 'Power plan', why: 'w', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 5, selected: true };
+  f.fixes = [power, startup];
+  f.lastScan.score = 50;
+  assert.equal(lead(), '1 safe fix could add about 5 points.', 'no app ticked: Startup apps not counted');
+  const plan = renderFixes(f).value;
+  assert.ok(plan.includes('>1 fix<'), 'the Fixes plan says the same');
+  startup.apps[0].selected = true;
+  assert.equal(lead(), '2 safe fixes could add about 9 points.');
+}
 
 // Home in the real app: the graphics card box shows only once Windows counts it.
 {
@@ -175,6 +202,10 @@ s.real = false;
   u.usb.report = sampleUsb(true);
   o = renderPorts(u).value;
   assert.ok(o.includes('Moved. It was &quot;Move it&quot;, now &quot;Right port&quot;') && o.includes('All in good ports'), 'refresh says what changed');
+  assert.ok(!o.includes('role="status"'), 'no live region inside the redrawn page');
+  const said = usbChanges(u);
+  assert.equal(said.length, 1);
+  assert.ok(said[0].endsWith('Moved. It was "Move it", now "Right port".'), 'the move is given to the announcer as plain text');
   // Between two hubs with the same name, same port number: still a move.
   u.usb.before = sampleUsb(false);
   u.usb.report = sampleUsb(false);
@@ -182,6 +213,7 @@ s.real = false;
   assert.ok(renderPorts(u).value.includes('Moved to another port. Same result as before.'), 'a move between same-named hubs shows');
   u.usb.report = sampleUsb(false);
   assert.ok(!renderPorts(u).value.includes('port-change'), 'no move, no message');
+  assert.deepEqual(usbChanges(u), [], 'and nothing to announce');
   // Two of the same model with new ids: can't tell which is which, so say nothing.
   u.usb.report = sampleUsb(true);
   u.usb.report.devices.push({ ...u.usb.report.devices[1], id: 'USB\\VID_1532&PID_0084\\7&9&0&6', place: 'x#6' });
