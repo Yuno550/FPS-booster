@@ -127,13 +127,24 @@ fn version_of(name: &str) -> Vec<u32> {
         .collect()
 }
 
-/// Reads the two lines our PowerShell check prints: the signature status,
-/// then the signer. True only for a valid signature from Intel.
+/// What our PowerShell check prints on its third line when the signer's
+/// certificate leads up to a root in the PC's own (machine-wide) trusted
+/// stores. Only administrators can add a root there.
+pub const MACHINE_ROOT: &str = "MachineRoot";
+
+/// Reads the three lines our PowerShell check prints: the signature status,
+/// the signer, and whether the signer's chain ends in a machine-wide root.
+/// True only for a valid signature from Intel that leads to such a root.
+///
+/// "Valid" alone isn't enough: Windows also accepts a root from your own
+/// account's store, which any program you run can add one to, so a home-made
+/// "Intel Corporation" certificate could pass.
 pub fn signed_by_intel(out: &str) -> bool {
     let mut lines = out.lines().map(str::trim);
     let status = lines.next().unwrap_or("");
     let signer = lines.next().unwrap_or("");
-    status == "Valid" && signer.split(',').any(|part| part.trim() == "O=Intel Corporation")
+    let root = lines.next().unwrap_or("");
+    status == "Valid" && signer.split(',').any(|part| part.trim() == "O=Intel Corporation") && root == MACHINE_ROOT
 }
 
 #[cfg(test)]
@@ -142,12 +153,18 @@ mod tests {
 
     #[test]
     fn only_intel_signed_presentmon_runs() {
-        assert!(signed_by_intel("Valid\r\nCN=Intel Corporation, O=Intel Corporation, L=Santa Clara, S=California, C=US\r\n"));
-        assert!(!signed_by_intel("NotSigned\r\n\r\n"));
-        assert!(!signed_by_intel("HashMismatch\nCN=Intel Corporation, O=Intel Corporation\n"), "changed after signing");
-        assert!(!signed_by_intel("Valid\nCN=Evil, O=Not Intel Corporation\n"));
-        assert!(!signed_by_intel("Valid\nCN=Intel Corporation, O=Intel Corporation Fake\n"));
+        let intel = "CN=Intel Corporation, O=Intel Corporation, L=Santa Clara, S=California, C=US";
+        assert!(signed_by_intel(&format!("Valid\r\n{intel}\r\nMachineRoot\r\n")));
+        assert!(!signed_by_intel("NotSigned\r\n\r\nNoMachineRoot\r\n"));
+        assert!(!signed_by_intel("HashMismatch\nCN=Intel Corporation, O=Intel Corporation\nMachineRoot\n"), "changed after signing");
+        assert!(!signed_by_intel("Valid\nCN=Evil, O=Not Intel Corporation\nMachineRoot\n"));
+        assert!(!signed_by_intel("Valid\nCN=Intel Corporation, O=Intel Corporation Fake\nMachineRoot\n"));
         assert!(!signed_by_intel(""));
+        // Valid only because of a root in your own account's store.
+        assert!(!signed_by_intel(&format!("Valid\n{intel}\nNoMachineRoot\n")));
+        // An older check that printed no third line.
+        assert!(!signed_by_intel(&format!("Valid\n{intel}\n")));
+        assert!(!signed_by_intel(&format!("Valid\n{intel}\nMachineRootX\n")));
     }
 
     fn csv(rows: &[(&str, &str)]) -> String {
