@@ -13,7 +13,7 @@ import { buildReport } from './report.js';
 import { gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe } from './profiles.js';
 import { languages } from './i18n/index.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
-import type { Fix, Route, Settings } from './types.js';
+import type { Fix, Notice, Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'results', 'settings'];
 let scanTimer: number | undefined;
@@ -53,10 +53,13 @@ export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
 }
 
 /** `keepNotice`: the check runs after a change, so a failed check adds a line
- * to the change's notice instead of hiding what the change did. */
+ * to the change's notice instead of hiding what the change did. Only to that
+ * notice: if another one (an fps test) replaced it meanwhile, the failure
+ * gets its own. */
 async function realScan(note: string, fixesApplied = 0, keepNotice = false): Promise<number | null> {
   if (getState().scan.phase === 'running') return null;
   const previous = getState().scan;
+  const changeNotice = keepNotice ? getState().notice : null;
   update((s) => { s.scan = { phase: 'running', found: [] }; });
   try {
     const report = await backend.scan();
@@ -81,7 +84,7 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     // Put the last results back, so a failed check doesn't look like "all clear".
     update((s) => {
       s.scan = previous.phase === 'running' ? { phase: 'idle', found: [] } : previous;
-      if (keepNotice && s.notice) s.notice.lines.push(`The check afterwards didn't finish: ${errorText(e)}`);
+      if (changeNotice && s.notice === changeNotice) s.notice.lines.push(`The check afterwards didn't finish: ${errorText(e)}`);
       else s.notice = { tone: 'bad', title: "The check didn't finish", lines: [errorText(e)] };
     });
     return null;
@@ -506,24 +509,27 @@ export const actions: Record<string, (arg: string) => void> = {
         const n = r.applied.length;
         // Count fixes, not lines: one fix can add a line per startup app.
         const failed = Math.max(0, picked.length - n);
+        const applyNotice: Notice = {
+          tone: n > 0 ? 'good' : 'bad',
+          title: fixTitle(n, failed),
+          lines: [...restoreNotes, ...r.problems, ...r.notes],
+        };
         update((s) => {
           s.busy = null;
-          s.notice = {
-            tone: n > 0 ? 'good' : 'bad',
-            title: fixTitle(n, failed),
-            lines: [...restoreNotes, ...r.problems, ...r.notes],
-          };
+          s.notice = applyNotice;
         });
         // Check again so the score shows what changed.
         const after = await realScan(n > 0 ? r.applied.join(', ') : 'Check after fixes', n, true);
-        if (after !== null && n > 0) {
+        // Only into Apply's own notice: another one (an fps test that ended
+        // during the check) may be showing now, and these lines aren't about it.
+        if (after !== null && n > 0 && getState().notice === applyNotice) {
           update((s) => {
-            s.notice?.lines.unshift(`Your score went from ${before} to ${after}.`);
+            applyNotice.lines.unshift(`Your score went from ${before} to ${after}.`);
             // A second, separate check: the fresh scan shouldn't still offer a
             // fix that was just applied. If it does, say so instead of hiding it.
             const still = stillNeeded(picked, s.fixes);
             if (still.length > 0) {
-              s.notice?.lines.push(`The new check still shows ${still.join(', ')} as needing a fix. Restart, then check again.`);
+              applyNotice.lines.push(`The new check still shows ${still.join(', ')} as needing a fix. Restart, then check again.`);
             }
           });
         }

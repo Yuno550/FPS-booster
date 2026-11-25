@@ -37,6 +37,7 @@ globalThis.__TAURI__ = {
       await new Promise((r) => setTimeout(r, 5));
       switch (cmd) {
         case 'run_scan':
+          if (win.duringScan) { win.duringScan(); win.duringScan = null; }
           if (win.failScan) throw new Error(win.failScan);
           return report();
         case 'make_restore_point':
@@ -263,6 +264,25 @@ assert.ok(kept.lines.includes('Restart to finish.'), kept.lines.join(' | '));
 assert.ok(kept.lines.some((l) => l.includes("check afterwards didn't finish") && l.includes('WMI timed out')), kept.lines.join(' | '));
 win.applyResult = null;
 win.failScan = null;
+
+// 9b. Another notice (an fps test) replaced Apply's during the check: the
+// score line and a failed check's line don't land in it.
+const fpsNotice = { tone: 'good', title: 'cs2.exe: 140 fps average', lines: ['Worst 1%: 80 fps, from 6000 frames.'] };
+for (const fail of [null, 'WMI timed out']) {
+  win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: [] };
+  win.failScan = fail;
+  win.duringScan = () => update((s) => { s.notice = structuredClone(fpsNotice); });
+  update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'dvr'; }); });
+  actions.applyFixes('');
+  await settle();
+  const n = getState().notice;
+  if (fail) assert.equal(n.title, "The check didn't finish", 'a failed check gets its own notice');
+  else assert.deepEqual(n, fpsNotice, 'the fps notice is left as it was');
+  assert.ok(!n.lines.some((l) => l.includes('score went')), 'no score line in another notice');
+}
+win.applyResult = null;
+win.failScan = null;
+calls();
 
 // 10. Undo waits while a check is running.
 update((s) => { s.busy = null; s.scan = { phase: 'running', found: [] }; });
