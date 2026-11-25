@@ -750,6 +750,7 @@ fn live_hardware_reads_only() {
     }
     println!("Device Guard: {:?}", super::wmi_reads::device_guard());
     println!("CPU: {} (two-part X3D: {})", cpu_name_quick(), is_x3d());
+    println!("Xbox Game Bar app installed: {:?}", super::scan::game_bar_installed());
     let gpus = super::wmi_reads::connect(None).and_then(|c| super::wmi_reads::gpus(&c)).unwrap_or_default();
     for g in &gpus {
         println!("PCIe for {}: {:?}", g.name, super::pcie::read(&g.name));

@@ -80,6 +80,11 @@ pub fn values_as_text(path: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The names of a key's subkeys. None if the key can't be opened.
+pub fn subkey_names(path: &str) -> Option<Vec<String>> {
+    Some(open(path)?.enum_keys().flatten().collect())
+}
+
 /// Raw bytes, for Task Manager's startup on/off switch.
 pub fn read_bytes(path: &str, name: &str) -> Option<Vec<u8>> {
     match read(path, name)? {

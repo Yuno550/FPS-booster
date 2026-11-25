@@ -96,7 +96,7 @@ pub fn read() -> Result<Vec<DisplayReading>, String> {
             adapter,
             adapter_vram: chip.map(|c| c.vram),
             edid_max_hz: edid.as_ref().and_then(|e| e.top_rate_at(now.width, now.height)),
-            vrr_range: edid.as_ref().and_then(|e| e.range),
+            vrr_range: edid.as_ref().and_then(|e| e.vrr_range),
             vrr_capable: edid.as_ref().and_then(|e| e.vrr),
             device,
         });

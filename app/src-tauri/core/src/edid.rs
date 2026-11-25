@@ -17,6 +17,10 @@ pub struct Edid {
     /// doesn't say: plenty of G-SYNC and DisplayPort Adaptive-Sync screens
     /// only say so in places this reader skips.
     pub vrr: Option<bool>,
+    /// The range variable refresh works in. HDMI VRR gives its own range,
+    /// which can differ from the screen's general limits. FreeSync screens
+    /// use the range-limits descriptor. None when neither says.
+    pub vrr_range: Option<(u32, u32)>,
 }
 
 impl Edid {
@@ -60,8 +64,16 @@ fn range(d: &[u8]) -> Option<(u32, u32)> {
     (min > 0 && max >= min).then_some((min, max))
 }
 
-/// True when a vendor block in the CTA-861 extension lists VRR.
-fn vendor_vrr(block: &[u8]) -> bool {
+/// What a CTA-861 extension's vendor blocks say about VRR.
+#[derive(Default)]
+struct VendorVrr {
+    found: bool,
+    /// HDMI VRR's own min, and its max when the block gives one (0 = not given).
+    hdmi: Option<(u32, u32)>,
+}
+
+fn vendor_vrr(block: &[u8]) -> VendorVrr {
+    let mut out = VendorVrr::default();
     // The first data block starts at 4 and they end where timings start.
     let end = (block[2] as usize).min(127);
     let mut i = 4;
@@ -75,16 +87,20 @@ fn vendor_vrr(block: &[u8]) -> bool {
             let oui = [block[i + 1], block[i + 2], block[i + 3]];
             // AMD's FreeSync block.
             if oui == [0x1A, 0x00, 0x00] {
-                return true;
+                out.found = true;
             }
-            // HDMI Forum block: a minimum VRR rate means HDMI VRR.
+            // HDMI Forum block: a minimum VRR rate means HDMI VRR. The max
+            // is 10 bits: the top 2 bits of that byte, then the next byte.
             if oui == [0xD8, 0x5D, 0xC4] && len >= 9 && block[i + 9] & 0x3F > 0 {
-                return true;
+                out.found = true;
+                let min = (block[i + 9] & 0x3F) as u32;
+                let max = if len >= 10 { (((block[i + 9] >> 6) as u32) << 8) | block[i + 10] as u32 } else { 0 };
+                out.hdmi = Some((min, max));
             }
         }
         i += len + 1;
     }
-    false
+    out
 }
 
 /// Reads EDID bytes. None when they aren't an EDID.
@@ -94,6 +110,7 @@ pub fn parse(bytes: &[u8]) -> Option<Edid> {
         return None;
     }
     let mut out = Edid::default();
+    let mut hdmi: Option<(u32, u32)> = None;
     for start in [54, 72, 90, 108] {
         let d = &bytes[start..start + 18];
         if let Some(t) = timing(d) {
@@ -109,8 +126,12 @@ pub fn parse(bytes: &[u8]) -> Option<Edid> {
         };
         // CTA-861: more detailed timings after its data blocks.
         if block[0] == 0x02 {
-            if vendor_vrr(block) {
+            let v = vendor_vrr(block);
+            if v.found {
                 out.vrr = Some(true);
+            }
+            if v.hdmi.is_some() {
+                hdmi = v.hdmi;
             }
             let mut i = block[2] as usize;
             if i >= 4 {
@@ -124,6 +145,14 @@ pub fn parse(bytes: &[u8]) -> Option<Edid> {
             }
         }
     }
+    out.vrr_range = match hdmi {
+        // HDMI VRR's max of 0 means "up to the screen's top rate".
+        Some((min, 0)) => out.range.map(|(_, max)| (min, max)).or_else(|| out.modes.iter().map(|m| m.2).max().map(|max| (min, max))),
+        Some(r) => Some(r),
+        None if out.vrr == Some(true) => out.range,
+        None => None,
+    }
+    .filter(|(lo, hi)| hi > lo);
     Some(out)
 }
 
@@ -225,6 +254,47 @@ mod tests {
         assert_eq!(p.top_rate_at(2560, 1440), Some(144));
         assert_eq!(p.native(), Some((2560, 1440)));
         assert_eq!(p.vrr, Some(true));
+        // No range descriptor: no VRR range to show.
+        assert_eq!(p.vrr_range, None);
+    }
+
+    #[test]
+    fn freesync_uses_the_range_descriptor() {
+        let mut e = base([t(QHD144), range_desc(48, 144), [0; 18], [0; 18]], 1);
+        let mut cta = vec![0u8; 128];
+        cta[0] = 0x02;
+        cta[4] = (3 << 5) | 8;
+        cta[5..8].copy_from_slice(&[0x1A, 0x00, 0x00]);
+        cta[2] = 13;
+        e.extend_from_slice(&cta);
+        assert_eq!(parse(&e).unwrap().vrr_range, Some((48, 144)));
+        // Without VRR, the general limits aren't a VRR range.
+        assert_eq!(parse(&base([t(QHD144), range_desc(48, 144), [0; 18], [0; 18]], 0)).unwrap().vrr_range, None);
+    }
+
+    #[test]
+    fn hdmi_vrr_range_differs_from_general_limits() {
+        let mut e = base([t(QHD144), range_desc(24, 120), [0; 18], [0; 18]], 1);
+        let mut cta = vec![0u8; 128];
+        cta[0] = 0x02;
+        cta[4] = (3 << 5) | 10;
+        cta[5..8].copy_from_slice(&[0xD8, 0x5D, 0xC4]);
+        cta[13] = 40; // VRR from 40 Hz, max top bits 0
+        cta[14] = 120; // to 120 Hz
+        cta[2] = 15;
+        e.extend_from_slice(&cta);
+        let p = parse(&e).unwrap();
+        assert_eq!(p.range, Some((24, 120)));
+        assert_eq!(p.vrr_range, Some((40, 120)));
+        // A max over 255 uses the top 2 bits.
+        let n = e.len();
+        e[n - 128 + 13] = 40 | (1 << 6);
+        e[n - 128 + 14] = 32;
+        assert_eq!(parse(&e).unwrap().vrr_range, Some((40, 288)));
+        // Max not given: up to the general top.
+        e[n - 128 + 13] = 40;
+        e[n - 128 + 14] = 0;
+        assert_eq!(parse(&e).unwrap().vrr_range, Some((40, 120)));
     }
 
     #[test]
