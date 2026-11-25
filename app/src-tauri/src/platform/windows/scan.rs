@@ -11,8 +11,9 @@ use wmi::WMIConnection;
 
 use super::{display, files, pcie, power, presets, registry as reg, wmi_reads};
 
-// Registry places, written the script's way.
-pub const GAMEBAR: &str = r"HKCU:\Software\Microsoft\GameBar";
+// Registry places, written the script's way (shared with the core).
+pub use frameforge_core::paths::*;
+
 /// The apps installed for this user, one subkey per app package.
 const APP_PACKAGES: &str = r"HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
 
@@ -21,26 +22,6 @@ pub fn game_bar_installed() -> Option<bool> {
     let names = reg::subkey_names(APP_PACKAGES)?;
     Some(names.iter().any(|n| n.to_ascii_lowercase().starts_with("microsoft.xboxgamingoverlay_")))
 }
-pub const GAMEDVR: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR";
-pub const GAMECONFIG: &str = r"HKCU:\System\GameConfigStore";
-pub const GRAPHICS: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
-pub const VISUAL_FX: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects";
-pub const WINDOW_METRICS: &str = r"HKCU:\Control Panel\Desktop\WindowMetrics";
-pub const EXPLORER_ADVANCED: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
-pub const DWM: &str = r"HKCU:\Software\Microsoft\Windows\DWM";
-pub const PERSONALIZE: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-pub const BACKGROUND_APPS: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications";
-/// The Settings app's own "Let apps run in the background" switch keeps a
-/// second copy here, so both are set together.
-/// DirectX's own settings, where Settings > Graphics keeps "Optimizations
-/// for windowed games".
-pub const DIRECTX_USER: &str = r"HKCU:\Software\Microsoft\DirectX\UserGpuPreferences";
-pub const DIRECTX_GLOBAL: &str = "DirectXUserGlobalSettings";
-pub const SEARCH: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Search";
-/// Memory Integrity's on/off switch. Only read, never written.
-/// AMD's 3D V-Cache driver, which parks the slower cores in games. Read only.
-pub const X3D_DRIVER: &str = r"HKLM:\SYSTEM\CurrentControlSet\Services\amd3dvcache";
-pub const MEMORY_INTEGRITY: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
 
 /// Are we running as administrator? Asks Windows directly.
@@ -136,12 +117,37 @@ pub fn startup_items() -> Result<Vec<StartupItem>, String> {
 
 /// Your own temp folder, only if it passes every safety check.
 pub fn safe_temp_root() -> Option<PathBuf> {
+    safe_local_root("Temp")
+}
+
+/// The shader cache folders (see `temp::SHADER_CACHES`) that exist and pass
+/// the same safety check as the temp folder.
+pub fn shader_cache_roots() -> Vec<PathBuf> {
+    temp::SHADER_CACHES.iter().filter_map(|sub| safe_local_root(sub)).collect()
+}
+
+/// Bytes of shader cache files older than a day. None when no cache folder
+/// passed the safety check.
+fn shader_cache_bytes() -> Option<u64> {
+    let roots = shader_cache_roots();
+    (!roots.is_empty()).then(|| {
+        roots
+            .iter()
+            .flat_map(|r| temp::old_files(r, temp::default_cutoff()))
+            .map(|(_, size)| size)
+            .sum()
+    })
+}
+
+/// One folder under your app data folder, after the safety checks in
+/// `temp::safe_local_root`. None if it's missing or fails any of them.
+fn safe_local_root(sub: &str) -> Option<PathBuf> {
     // Both asked of Windows itself, not read from the LOCALAPPDATA and
     // USERPROFILE settings, which any program you run can change for you.
     // Your profile folder comes from the PC's own list of profiles.
     let local = super::sys::known_folder(&super::sys::FOLDERID_LOCAL_APP_DATA)?;
     let profile = super::sys::known_folder(&super::sys::FOLDERID_PROFILE)?;
-    let folder = local.join("Temp");
+    let folder = local.join(sub);
     // canonicalize follows a junction to wherever it points, so first look
     // at the Temp folder itself. Unreadable counts as a link: refuse.
     let root_is_link = std::fs::symlink_metadata(&folder).map(|m| temp::is_link(&m)).unwrap_or(true);
@@ -149,11 +155,12 @@ pub fn safe_temp_root() -> Option<PathBuf> {
     let local_resolved = std::fs::canonicalize(&local).ok()?;
     let profile_resolved = std::fs::canonicalize(&profile).ok()?;
     let resolved = std::fs::canonicalize(&folder).ok()?;
-    temp::safe_temp_root(
+    temp::safe_local_root(
         &local_resolved.to_string_lossy(),
         &profile_resolved.to_string_lossy(),
         &resolved.to_string_lossy(),
         root_is_link,
+        sub,
     )
     .map(PathBuf::from)
 }
@@ -219,6 +226,12 @@ pub fn read_all() -> Readings {
     // Only a graphics card has a PCIe link worth judging.
     let gpu_bus = if frameforge_core::device::is_dedicated(&gpu_name) { pcie::read(&gpu_name) } else { None };
 
+    let power_now = power::read();
+    let usb_suspend_ac = power_now
+        .as_ref()
+        .ok()
+        .and_then(|p| power::read_ac(&p.active_guid, USB_SUBGROUP, USB_SELECTIVE_SUSPEND));
+
     Readings {
         computer_name: std::env::var("COMPUTERNAME").unwrap_or_default(),
         windows_build: windows_build(),
@@ -229,7 +242,7 @@ pub fn read_all() -> Readings {
         },
         is_admin: admin,
         today_days,
-        power: power::read(),
+        power: power_now,
         game_mode: reg::read_u32(GAMEBAR, "AutoGameModeEnabled"),
         app_capture: reg::read_u32(GAMEDVR, "AppCaptureEnabled"),
         historical_capture: reg::read_u32(GAMEDVR, "HistoricalCaptureEnabled"),
@@ -251,6 +264,9 @@ pub fn read_all() -> Readings {
         transparency: reg::read_u32(PERSONALIZE, "EnableTransparency"),
         background_apps_disabled: reg::read_u32(BACKGROUND_APPS, "GlobalUserDisabled"),
         directx_settings: reg::read_text(DIRECTX_USER, DIRECTX_GLOBAL),
+        mouse_speed: reg::read_text(MOUSE, "MouseSpeed"),
+        usb_suspend_ac,
+        shader_cache_bytes: shader_cache_bytes(),
         displays: display::read(),
         memory_integrity: reg::read_u32(MEMORY_INTEGRITY, "Enabled"),
         device_guard: wmi_reads::device_guard(),

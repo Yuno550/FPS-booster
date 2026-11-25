@@ -33,6 +33,21 @@ fn plain(path: &str) -> &str {
 ///
 /// Returns the folder only if it passes every check.
 pub fn safe_temp_root(local_app_data: &str, user_profile: &str, resolved: &str, root_is_link: bool) -> Option<String> {
+    safe_local_root(local_app_data, user_profile, resolved, root_is_link, "Temp")
+}
+
+/// The GPU shader cache folders FrameForge may clear, under `%LOCALAPPDATA%`.
+/// Games and drivers rebuild them.
+pub const SHADER_CACHES: [&str; 4] = [r"D3DSCache", r"NVIDIA\DXCache", r"NVIDIA\GLCache", r"AMD\DxCache"];
+
+/// Like `safe_temp_root`, for one folder `sub` (like `NVIDIA\DXCache`) under
+/// `%LOCALAPPDATA%`. `resolved` is its real path on disk, so a link anywhere
+/// on the way (like a junction for `NVIDIA`) lands somewhere else and fails.
+pub fn safe_local_root(local_app_data: &str, user_profile: &str, resolved: &str, root_is_link: bool, sub: &str) -> Option<String> {
+    let sub = sub.trim_matches('\\');
+    if sub.is_empty() || sub.split('\\').any(|p| p.is_empty() || p == "." || p == "..") {
+        return None;
+    }
     if local_app_data.trim().is_empty() || user_profile.trim().is_empty() || root_is_link {
         return None;
     }
@@ -49,7 +64,7 @@ pub fn safe_temp_root(local_app_data: &str, user_profile: &str, resolved: &str, 
     }
     // ...and be exactly your app data folder's Temp, not any folder that
     // happens to be called Temp (Documents\Temp, C:\Users\You\Temp...).
-    if lower != format!("{}\\temp", plain(local_app_data).to_lowercase()) {
+    if lower != format!("{}\\{}", plain(local_app_data).to_lowercase(), sub.to_lowercase()) {
         return None;
     }
     Some(full.to_string())
@@ -402,4 +417,23 @@ mod tests {
         }
         fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn shader_cache_roots() {
+        let l = r"C:\Users\Sam\AppData\Local";
+        let p = r"C:\Users\Sam";
+        let ok = |resolved: &str, sub: &str| safe_local_root(l, p, resolved, false, sub);
+        assert!(ok(r"C:\Users\Sam\AppData\Local\NVIDIA\DXCache", r"NVIDIA\DXCache").is_some());
+        assert!(ok(r"C:\Users\Sam\AppData\Local\D3DSCache", "D3DSCache").is_some());
+        // A junction for NVIDIA resolves somewhere else.
+        assert!(ok(r"D:\Elsewhere\DXCache", r"NVIDIA\DXCache").is_none());
+        assert!(ok(r"C:\Users\Sam\AppData\Local\Temp", r"NVIDIA\DXCache").is_none());
+        assert!(ok(r"C:\Users\Sam\AppData\Local", r"..").is_none());
+        assert!(ok(r"C:\Users\Sam\AppData\Local\NVIDIA\DXCache", r"NVIDIA\..\NVIDIA\DXCache").is_none());
+        assert!(safe_local_root(l, p, r"C:\Users\Sam\AppData\Local\AMD\DxCache", true, r"AMD\DxCache").is_none());
+        for sub in SHADER_CACHES {
+            assert!(ok(&format!("{l}\\{sub}"), sub).is_some(), "{sub}");
+        }
+    }
+
 }

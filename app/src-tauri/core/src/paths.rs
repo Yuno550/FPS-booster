@@ -1,0 +1,32 @@
+//! Registry places FrameForge reads or changes, written the script's way
+//! (`HKCU:\...`). Kept here so the fix list, the "What will this change?"
+//! preview and the Windows code all name the same places.
+
+pub const GAMEBAR: &str = r"HKCU:\Software\Microsoft\GameBar";
+pub const GAMEDVR: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR";
+pub const GAMECONFIG: &str = r"HKCU:\System\GameConfigStore";
+pub const GRAPHICS: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+pub const VISUAL_FX: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects";
+pub const WINDOW_METRICS: &str = r"HKCU:\Control Panel\Desktop\WindowMetrics";
+pub const EXPLORER_ADVANCED: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+pub const DWM: &str = r"HKCU:\Software\Microsoft\Windows\DWM";
+pub const PERSONALIZE: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+pub const BACKGROUND_APPS: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications";
+/// The Settings app's own "Let apps run in the background" switch keeps a
+/// second copy here, so both are set together.
+pub const SEARCH: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Search";
+/// DirectX's own settings, where Settings > Graphics keeps "Optimizations
+/// for windowed games" and each game's graphics card choice.
+pub const DIRECTX_USER: &str = r"HKCU:\Software\Microsoft\DirectX\UserGpuPreferences";
+pub const DIRECTX_GLOBAL: &str = "DirectXUserGlobalSettings";
+/// Mouse settings, where "Enhance pointer precision" lives.
+pub const MOUSE: &str = r"HKCU:\Control Panel\Mouse";
+/// AMD's 3D V-Cache driver, which parks the slower cores in games. Read only.
+pub const X3D_DRIVER: &str = r"HKLM:\SYSTEM\CurrentControlSet\Services\amd3dvcache";
+/// Memory Integrity's on/off switch. Only read, never written.
+pub const MEMORY_INTEGRITY: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
+
+/// Power plan setting groups and settings (from `powercfg /query`).
+pub const USB_SUBGROUP: &str = "2a737441-1930-4402-8d77-b2bebba308a3";
+/// USB selective suspend: 0 = disabled, 1 = enabled.
+pub const USB_SELECTIVE_SUSPEND: &str = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";

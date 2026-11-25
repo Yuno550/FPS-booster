@@ -37,3 +37,22 @@ pub fn tell_windows(area: &str) {
         SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, text.as_ptr(), SMTO_ABORTIFHUNG, 2000, &mut result);
     }
 }
+
+/// SystemParametersInfo's mouse calls: [first step, second step, on].
+const SPI_GETMOUSE: u32 = 0x0003;
+const SPI_SETMOUSE: u32 = 0x0004;
+
+/// The pointer speed-up Windows is running now. None if Windows wouldn't say.
+pub fn mouse_accel() -> Option<[i32; 3]> {
+    let mut v = [0i32; 3];
+    let ok = unsafe { SystemParametersInfoW(SPI_GETMOUSE, 0, v.as_mut_ptr().cast::<c_void>(), 0) };
+    (ok != 0).then_some(v)
+}
+
+/// Changes the running pointer speed-up and tells open apps. The registry
+/// is already written by the caller. False if Windows refused.
+pub fn set_mouse_accel(values: [i32; 3]) -> bool {
+    let mut v = values;
+    let ok = unsafe { SystemParametersInfoW(SPI_SETMOUSE, 0, v.as_mut_ptr().cast::<c_void>(), SPIF_SENDCHANGE) };
+    ok != 0
+}

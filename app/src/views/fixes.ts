@@ -1,9 +1,11 @@
-// Fixes: three plain groups instead of a filter.
-//   Recommended    = safe, and you can undo them. Picked for you.
-//   Optional       = read first. You decide.
-//   Do it yourself = the app explains, you make the change (BIOS, drivers).
+// Fixes: four plain groups instead of a filter.
+//   Recommended     = safe, and you can undo them. Picked for you.
+//   Optional        = read first. You decide.
+//   Try it and test = helps some PCs and hurts others. Never picked for you.
+//   Do it yourself  = the app explains, you make the change (BIOS, drivers).
 // Risky changes are never applied by the app.
 import { toggle } from '../components/controls.js';
+import { previewButton, previewList } from '../components/preview.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Fix } from '../types.js';
 
@@ -12,7 +14,18 @@ function meta(f: Fix): SafeHtml {
   bits.push(f.gain > 0 ? `About +${f.gain} points` : 'Frees disk space');
   bits.push(f.undoable ? 'Can undo' : "Can't undo");
   if (f.needsAdmin) bits.push('Needs admin');
-  return html`<p class="row-meta">${bits.join(' · ')}${f.risk === 'risky' ? html` · <span class="text-orange">Risky</span>` : ''}</p>`;
+  return html`<p class="row-meta">${bits.join(' · ')}${f.risk === 'risky' ? html` · <span class="text-orange">Risky</span>` : ''}${f.restart
+    ? html` · <span class="tag tag-restart">${restartBadge(f.restart)}</span>`
+    : ''}</p>`;
+}
+
+/** The short badge for what a fix needs before it shows. */
+export function restartBadge(restart: string): string {
+  if (/restart your pc/i.test(restart)) return 'Needs reboot';
+  if (/sign out/i.test(restart)) return 'Needs sign-out';
+  if (/restart the game/i.test(restart)) return 'Restart the game';
+  if (/windows starts/i.test(restart)) return 'Next start';
+  return restart;
 }
 
 /** The startup apps under "Turn off startup apps", each with its own switch. */
@@ -44,10 +57,27 @@ function fixRow(s: AppState, f: Fix): SafeHtml {
         <p class="row-sub">${f.why}</p>
         ${f.howTo ? html`<p class="row-how"><strong>How:</strong> ${f.howTo}</p>` : ''}
         ${meta(f)}
+        ${f.trial ? html`<p class="row-how">${trialNote(f)}</p>` : ''}
         ${appList(s, f)}
+        ${preview(s, f)}
       </div>
       ${f.infoOnly ? '' : toggle({ on: f.selected, label: f.title, action: 'toggleFix', arg: f.id, key: `fix-${f.id}` })}
     </li>`;
+}
+
+/** Why a trial is under "Try it and test", and what to do about it. */
+function trialNote(f: Fix): string {
+  const caveat = f.id === 'hags'
+    ? "Windows only offers it when your graphics driver supports it, and newer drivers handle it better. NVIDIA's DLSS Frame Generation needs it on."
+    : 'Results depend on your PC.';
+  return `${caveat} Run an fps test before and after, on the same game, and Undo if it's worse.`;
+}
+
+/** "What will this change?" under a fix FrameForge applies. */
+function preview(s: AppState, f: Fix): SafeHtml {
+  if (f.infoOnly || !f.changes?.length) return html``;
+  const open = s.openPreview.includes(`fix-${f.id}`);
+  return html`${previewButton(`fix-${f.id}`, open)}${open ? previewList(`fix-${f.id}`, f.changes, f.restart) : ''}`;
 }
 
 function group(s: AppState, id: string, title: string, note: string, fixes: Fix[]): SafeHtml {
@@ -95,8 +125,9 @@ export function renderFixes(s: AppState): SafeHtml {
 
     <div class="split">
       <div class="split-main">
-        ${group(s, 'g-rec', 'Recommended', 'Safe, and each one can be undone.', s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly))}
-        ${group(s, 'g-opt', 'Optional', 'Worth a look. Read what each one does first.', s.fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly))}
+        ${group(s, 'g-rec', 'Recommended', 'Safe, and each one can be undone.', s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly && !f.trial))}
+        ${group(s, 'g-opt', 'Optional', 'Worth a look. Read what each one does first.', s.fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly && !f.trial))}
+        ${group(s, 'g-try', 'Try it and test', 'These help some PCs and hurt others. Test before and after, and Undo if it feels worse.', s.fixes.filter((f) => f.trial && !f.infoOnly))}
         ${group(s, 'g-diy', 'Do it yourself', 'We explain these. You make the change, so nothing happens without you.', s.fixes.filter((f) => f.infoOnly))}
       </div>
 
@@ -108,7 +139,7 @@ export function renderFixes(s: AppState): SafeHtml {
             : html`
               <p class="card-value">${picked.length} ${picked.length === 1 ? 'fix' : 'fixes'}</p>
               <p class="card-sub">About +${gain} points</p>
-              <ul class="plan-list">${picked.map((f) => html`<li>${f.title}</li>`)}</ul>
+              <ul class="plan-list">${picked.map((f) => html`<li>${f.title}${f.restart ? html` <span class="tag tag-restart">${restartBadge(f.restart)}</span>` : ''}</li>`)}</ul>
               ${s.real
                 ? html`<button class="btn btn-primary btn-block" data-action="applyFixes" aria-describedby="apply-note" data-key="apply"
                     ${blocked ? html`aria-disabled="true"` : ''}>${applying ? 'Applying…' : `Apply ${picked.length === 1 ? 'fix' : 'fixes'}`}</button>`

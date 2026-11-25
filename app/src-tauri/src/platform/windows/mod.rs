@@ -35,7 +35,13 @@ pub use fps_test::PresentMonStatus;
 pub const SUPPORTED: bool = true;
 
 pub fn scan() -> Result<ScanReport, String> {
-    Ok(frameforge_core::build_report(&scan::read_all()))
+    let r = scan::read_all();
+    let mut report = frameforge_core::build_report(&r);
+    // "What will this change?": each registry value as it is now, read
+    // fresh, from the same list the fixes apply.
+    let x3d = frameforge_core::hw::is_dual_ccd_x3d(&r.cpu_name);
+    frameforge_core::preview::fill_registry(&mut report.fixes, x3d, r.gpu_scheduling, registry::read);
+    Ok(report)
 }
 
 // Every action below that saves one of FrameForge's files holds the files
@@ -73,7 +79,10 @@ pub fn live() -> LiveStats {
 
 /// The USB port finder: where each mouse and keyboard is plugged in. Only reads.
 pub fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
-    usb::read()
+    let mut report = usb::read()?;
+    let threads = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(0);
+    frameforge_core::usb::note_fast_polling(&mut report, threads);
+    Ok(report)
 }
 
 /// Applies Max FPS, Balanced or Best Quality ("maxfps", "balanced", "quality").
@@ -103,6 +112,45 @@ pub fn driver_set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Resul
 pub fn driver_put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
     panel::put_back(key, laptop, low_end)
+}
+
+/// The games FrameForge set to run on the graphics card. Only reads.
+pub fn gpu_choices() -> Result<Vec<String>, String> {
+    fixes::gpu_choices()
+}
+
+/// Puts one game's graphics choice back to Windows' own.
+pub fn remove_gpu_choice(path: &str) -> Result<(), String> {
+    let _lock = files::lock_backup()?;
+    fixes::remove_gpu_choice(path)
+}
+
+/// Once, when the window opens: true when the last run ended without
+/// closing (a crash, say) while Game mode was on, so Home offers to put
+/// things back. Then leaves this run's mark.
+pub fn startup_check() -> bool {
+    let own = std::process::id();
+    let mark = files::running_mark();
+    let me = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
+    let mut still_running = false;
+    if let Some(pid) = mark.filter(|p| *p != own) {
+        processes::each(|name, p| {
+            still_running = p == pid && me.as_deref() == Some(name.to_lowercase().as_str());
+            still_running
+        });
+    }
+    let crashed = frameforge_core::calm::needs_recovery(mark, own, still_running, fixes::game_mode_is_on());
+    if !still_running {
+        let _ = files::set_running_mark();
+    }
+    crashed
+}
+
+/// FrameForge is closing normally.
+pub fn clean_exit() {
+    files::clear_running_mark();
 }
 
 /// Which of the given game programs are running now (for game profiles).

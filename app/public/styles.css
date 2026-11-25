@@ -504,6 +504,20 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
   color: var(--text-2); font-size: var(--t-sm);
 }
 .callout .icon { color: var(--orange); margin-top: 1px; }
+.callout-wrap { flex-wrap: wrap; margin-bottom: var(--s-4); }
+.callout-wrap p { flex: 1 1 280px; }
+.callout-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+/* "What will this change?" under a fix or preset. */
+.preview-toggle { margin-top: var(--s-2); }
+.preview { margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--radius-small); border: 1px solid var(--line); background: rgba(255, 255, 255, 0.02); }
+.preview-list li + li { border-top: 1px solid var(--line); }
+.preview-list li { padding: var(--s-2) 0; }
+.preview-setting { font-size: var(--t-sm); font-weight: 600; color: var(--text); }
+.preview-place { color: var(--text-3); }
+.preview-values { font-size: var(--t-sm); color: var(--text-2); display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
+.preview-arrow { color: var(--text-3); }
+.preview-new { color: var(--blue); font-weight: 600; }
+.tag-restart { color: var(--orange); background: rgba(252, 115, 77, 0.12); }
 .btn .icon { width: 16px; height: 16px; }
 
 /* ---------- Notice (result of Apply, Undo, Game mode) ---------- */

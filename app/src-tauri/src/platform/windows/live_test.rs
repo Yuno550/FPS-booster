@@ -260,11 +260,124 @@ fn live_use_graphics_card_for_a_running_program() {
     assert!(super::use_graphics_card("not-running-frameforge.exe").is_err(), "needs the game running");
     assert!(super::use_graphics_card("svchost.exe").is_err(), "never for Windows' own programs");
 
+    // The game list shows it, and Remove puts only that one back.
+    let list = super::gpu_choices().expect("list the games");
+    assert!(list.iter().any(|p| p.eq_ignore_ascii_case(&first.path)), "listed: {list:?}");
+    assert!(super::remove_gpu_choice(r"C:\Not\Set\By\FrameForge.exe").is_err(), "only programs FrameForge set");
+    super::remove_gpu_choice(&first.path).expect("remove it");
+    assert_eq!(reg::read(DIRECTX_USER, &first.path), before, "Windows' own choice is back");
+    assert!(super::gpu_choices().expect("list again").is_empty());
+    assert!(!files::backup_path().unwrap().exists(), "nothing else was backed up, so the backup is retired");
+
+    // Undo puts it back too.
+    super::use_graphics_card(&exe).expect("set it again");
     let undo = super::undo().expect("undo runs");
     println!("undo: {undo:?}");
     assert!(undo.left.is_empty(), "nothing left: {:?}", undo.left);
     assert_eq!(reg::read(DIRECTX_USER, &first.path), before, "Windows' own choice is back");
     assert!(!files::backup_path().unwrap().exists(), "backup retired");
+}
+
+/// Mouse, USB selective suspend, the GPU scheduling trial and shader caches:
+/// the preview reads what's there, each change is read back, and Undo puts
+/// every one back, the pointer Windows is running included.
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_phase_two_fixes_apply_then_undo() {
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let plan_before = start_on_balanced();
+    let mouse_names = ["MouseSpeed", "MouseThreshold1", "MouseThreshold2"];
+    let mouse_runner: Vec<Option<RegData>> = mouse_names.iter().map(|n| reg::read(MOUSE, n)).collect();
+    let accel_runner = apply_now::mouse_accel();
+    let usb_runner = power::read_ac(BALANCED, USB_SUBGROUP, USB_SELECTIVE_SUSPEND);
+    let hags_before = reg::read_u32(GRAPHICS, "HwSchMode");
+    println!("runner: mouse {mouse_runner:?} live {accel_runner:?}, USB suspend {usb_runner:?}, HwSchMode {hags_before:?}");
+
+    // Start with Enhance pointer precision and USB selective suspend on.
+    for (n, v) in mouse_names.iter().zip(["1", "6", "10"]) {
+        reg::restore(MOUSE, n, &RegData::Str(v.into())).expect("seed mouse");
+    }
+    apply_now::set_mouse_accel([6, 10, 1]);
+    power::write_ac(BALANCED, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, 1).expect("USB suspend on");
+    let accel_before = apply_now::mouse_accel();
+
+    // The preview reads the values as they are, and the scan wrote nothing.
+    let scan = super::scan().expect("scan");
+    let mouse = scan.fixes.iter().find(|f| f.id == "mouse").expect("mouse fix offered");
+    println!("mouse preview: {:?}", mouse.changes);
+    assert_eq!(mouse.changes.len(), 3);
+    assert_eq!(mouse.changes[0].now, "\"1\"");
+    assert_eq!(mouse.changes[0].new, "\"0\"");
+    assert!(scan.fixes.iter().any(|f| f.id == "usb-suspend"), "USB suspend fix offered");
+    assert!(!files::backup_path().unwrap().exists(), "the preview only reads");
+
+    let ids: Vec<String> = ["mouse", "usb-suspend", "hags", "shader-cache"].iter().map(|s| s.to_string()).collect();
+    let report = super::apply(&ids, &[]).expect("apply runs");
+    println!("applied: {:?}\nproblems: {:?}\nnotes: {:?}", report.applied, report.problems, report.notes);
+    assert!(report.applied.iter().any(|a| a == "Enhance pointer precision"));
+    assert!(report.applied.iter().any(|a| a == "USB selective suspend"));
+    assert_eq!(reg::read_text(MOUSE, "MouseSpeed").as_deref(), Some("0"));
+    if accel_before.is_some() {
+        assert_eq!(apply_now::mouse_accel(), Some([0, 0, 0]), "Windows runs the pointer without speed-up now");
+    }
+    assert_eq!(power::read_ac(BALANCED, USB_SUBGROUP, USB_SELECTIVE_SUSPEND), Some(0));
+    match hags_before {
+        Some(1) => assert_eq!(reg::read_u32(GRAPHICS, "HwSchMode"), Some(2), "trial switched it on"),
+        Some(2) => assert!(report.notes.iter().any(|n| n.contains("already on"))),
+        _ => assert!(report.problems.iter().any(|p| p.starts_with("GPU scheduling:") && p.contains("doesn't offer")), "no GPU scheduling here"),
+    }
+    if shader_cache_roots().is_empty() {
+        assert!(report.problems.iter().any(|p| p.starts_with("Shader caches:")));
+    } else {
+        assert!(report.applied.iter().any(|a| a == "Shader caches"));
+    }
+
+    let undo = super::undo().expect("undo runs");
+    println!("undo: {undo:?}");
+    assert!(undo.left.is_empty(), "nothing left after Undo: {:?}", undo.left);
+    assert_eq!(reg::read_text(MOUSE, "MouseSpeed").as_deref(), Some("1"));
+    assert_eq!(apply_now::mouse_accel(), accel_before, "the pointer Windows runs is back too");
+    assert_eq!(power::read_ac(BALANCED, USB_SUBGROUP, USB_SELECTIVE_SUSPEND), Some(1));
+    assert_eq!(reg::read_u32(GRAPHICS, "HwSchMode"), hags_before);
+    assert!(!files::backup_path().unwrap().exists(), "backup retired after a full Undo");
+
+    for (n, v) in mouse_names.iter().zip(&mouse_runner) {
+        match v {
+            Some(v) => reg::restore(MOUSE, n, v).expect("put mouse back"),
+            None => reg::delete(MOUSE, n).expect("remove mouse value"),
+        }
+    }
+    if let Some(a) = accel_runner {
+        apply_now::set_mouse_accel(a);
+    }
+    if let Some(v) = usb_runner {
+        power::write_ac(BALANCED, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, v).expect("put USB suspend back");
+    }
+    power::set_active(&plan(&plan_before)).expect("put the runner's plan back");
+}
+
+/// The crash watchdog: a mark from a run that's gone, with Game mode on,
+/// asks for recovery once; this run's own mark never does.
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_startup_check_spots_an_unclean_exit() {
+    let mark = files::folder().unwrap().join("running.txt");
+    // Nothing runs with process id 4294967290.
+    std::fs::create_dir_all(mark.parent().unwrap()).unwrap();
+    std::fs::write(&mark, "4294967290").unwrap();
+    assert!(!super::startup_check(), "Game mode is off, so nothing to put back");
+    assert_eq!(files::running_mark(), Some(std::process::id()), "this run's mark");
+    assert!(!super::startup_check(), "our own mark is no crash");
+
+    std::fs::write(&mark, "4294967290").unwrap();
+    let plan_before = active_guid();
+    super::game_mode(true, true, false, None).expect("Game mode on");
+    assert!(super::game_mode_is_on());
+    assert!(super::startup_check(), "a run that's gone left Game mode on");
+    super::game_mode(false, true, false, None).expect("Game mode off");
+    assert_eq!(active_guid(), plan_before, "Game mode put the plan back");
+    super::clean_exit();
+    assert!(!mark.exists(), "a normal close removes the mark");
 }
 
 #[test]

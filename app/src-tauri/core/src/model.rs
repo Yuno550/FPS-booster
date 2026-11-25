@@ -102,6 +102,28 @@ pub struct Fix {
     /// Only the startup fix has these: one switch per app.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub apps: Option<Vec<StartupChoice>>,
+    /// "What will this change?": each setting, as it is now and as it will be.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub changes: Vec<FixChange>,
+    /// What it takes to see the change, like "Restart your PC". None = right away.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub restart: Option<String>,
+    /// Shown under "Try it and test": never picked for you, and best judged
+    /// with the fps test before and after.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub trial: bool,
+}
+
+/// One line of "What will this change?".
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct FixChange {
+    /// In words, like "Game Mode".
+    pub setting: String,
+    /// Where it lives, like `HKCU:\Software\Microsoft\GameBar\AutoGameModeEnabled`.
+    pub place: String,
+    pub now: String,
+    pub new: String,
 }
 
 /// The "This PC" box in Settings.
@@ -314,6 +336,13 @@ pub struct Readings {
     /// DirectX's saved settings text ("SwapEffectUpgradeEnable=1;..."),
     /// for "Optimizations for windowed games".
     pub directx_settings: Option<String>,
+    /// "Enhance pointer precision": MouseSpeed "0" = off, "1" or "2" = on.
+    pub mouse_speed: Option<String>,
+    /// USB selective suspend on the active power plan, plugged in: 1 = on.
+    pub usb_suspend_ac: Option<u32>,
+    /// Bytes in DirectX, NVIDIA and AMD shader caches older than a day.
+    /// None when no cache folder passed the safety check.
+    pub shader_cache_bytes: Option<u64>,
 
     /// Screens and their refresh rates.
     pub displays: Result<Vec<DisplayReading>, String>,
@@ -372,6 +401,9 @@ impl Readings {
             transparency: None,
             background_apps_disabled: None,
             directx_settings: None,
+            mouse_speed: None,
+            usb_suspend_ac: None,
+            shader_cache_bytes: None,
             displays: Err("not read".into()),
             memory_integrity: None,
             device_guard: None,

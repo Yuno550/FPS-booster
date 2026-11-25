@@ -32,6 +32,8 @@ globalThis.__TAURI__ = {
   core: {
     invoke: async (cmd, args = {}) => {
       if (cmd === 'app_mode') return 'windows';
+      // Reading which games use the graphics card only reads: counted on its own.
+      if (cmd === 'gpu_choices') { win.choiceReads = (win.choiceReads ?? 0) + 1; return []; }
       if (cmd === 'apply_fixes') win.startupArgs = args.startup;
       win.calls.push(cmd === 'apply_fixes' ? `apply ${args.ids.join(',')}` : cmd);
       await new Promise((r) => setTimeout(r, 5));
@@ -129,6 +131,7 @@ assert.equal(getState().lastScan.score, 80);
 actions.undoAll('');
 await settle();
 assert.deepEqual(calls(), ['undo_all', 'game_mode_is_on', 'run_scan']);
+assert.equal(win.choiceReads, 1, 'Undo all reads the graphics card list again');
 assert.equal(win.busyAtGameModeRead, 'undo', 'Undo all stays busy until its check starts');
 assert.equal(getState().busy, null);
 assert.equal(getState().notice.title, 'Everything is back how it was');

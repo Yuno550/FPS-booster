@@ -79,6 +79,7 @@ function deviceCard(d: UsbDevice, r: UsbReport, before: UsbReport | null): SafeH
       ${change ? html`<p class="port-change">${icon('refresh')}${change}</p>` : ''}
       ${d.verdict === 'notusb' ? '' : html`<ul class="port-reasons">${d.reasons.map((x) => html`<li>${x}</li>`)}</ul>`}
       ${d.tip ? html`<p class="callout port-tip">${icon('info')}<span>${d.tip}</span></p>` : ''}
+      ${d.fastPollNote ? html`<p class="callout port-tip">${icon('info')}<span>${d.fastPollNote}</span></p>` : ''}
     </article>`;
 }
 

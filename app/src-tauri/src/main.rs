@@ -149,6 +149,24 @@ async fn fps_test(game: String, seconds: u32) -> Result<FpsResult, String> {
     in_background(move || platform::fps_test(&game, seconds)).await
 }
 
+/// The games FrameForge set to run on the graphics card. Only reads.
+#[tauri::command]
+async fn gpu_choices() -> Result<Vec<String>, String> {
+    in_background(platform::gpu_choices).await
+}
+
+/// Puts one game's graphics choice back to Windows' own.
+#[tauri::command]
+async fn remove_gpu_choice(path: String) -> Result<(), String> {
+    in_background(move || platform::remove_gpu_choice(&path)).await
+}
+
+/// True when the last run ended without closing while Game mode was on.
+#[tauri::command]
+fn startup_check() -> bool {
+    platform::startup_check()
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -170,8 +188,17 @@ fn main() {
             use_graphics_card,
             presentmon_status,
             open_tools_folder,
-            fps_test
+            fps_test,
+            gpu_choices,
+            remove_gpu_choice,
+            startup_check
         ])
-        .run(tauri::generate_context!())
-        .expect("FrameForge failed to start");
+        .build(tauri::generate_context!())
+        .expect("FrameForge failed to start")
+        .run(|_app, event| {
+            // A normal close removes the running mark (see startup_check).
+            if let tauri::RunEvent::Exit = event {
+                platform::clean_exit();
+            }
+        });
 }

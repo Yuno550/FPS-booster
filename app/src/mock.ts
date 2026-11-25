@@ -4,6 +4,7 @@
 import { samplePresets } from './samplePresets.js';
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
+import { withPreview } from './samplePreview.js';
 import type { AppState, Check, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
 
 /**
@@ -45,6 +46,9 @@ export const sampleChecks: Check[] = [
   { area: 'Resizable BAR', status: 'info', detail: 'Off', penalty: 0, tip: "Your card supports it. It's a BIOS setting, and FrameForge never changes the BIOS (steps in Fixes)" },
   { area: 'Connection', status: 'info', detail: 'Online on Wi-Fi', penalty: 0, tip: 'An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router' },
   { area: 'Temp files', status: 'info', detail: '1,840 MB of old temp files', penalty: 0, tip: 'Cleanup frees disk space. It does not raise fps by itself.' },
+  { area: 'Shader caches', status: 'info', detail: '612 MB of old shader cache files', penalty: 0, tip: 'Clearing them frees space and can fix stutter after a driver update. Games rebuild them, so the first minutes may stutter.' },
+  { area: 'Mouse', status: 'info', detail: 'Enhance pointer precision is on', penalty: 0, tip: 'It changes how far the pointer moves with how fast you move. Many players aim more evenly with it off (fix available).' },
+  { area: 'USB power saving', status: 'info', detail: 'USB selective suspend is on', penalty: 0, tip: 'Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available).' },
 ];
 
 /** Same rule as the script: start at 100 and take off each penalty. */
@@ -53,7 +57,7 @@ export function scoreFrom(checks: Check[]): number {
   return Math.max(0, Math.min(100, 100 - lost));
 }
 
-export const sampleFixes: Fix[] = [
+export const sampleFixes: Fix[] = withPreview([
   { id: 'power', title: 'Switch power plan to High performance', why: 'Keeps your CPU at full speed instead of slowing down mid-game.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 8, selected: true },
   { id: 'refresh', title: 'Set your screen to 144 Hz', why: 'It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
   { id: 'gamemode', title: 'Turn on Game Mode', why: 'Windows gives your game priority and pauses update installs while you play.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
@@ -71,11 +75,14 @@ export const sampleFixes: Fix[] = [
       { id: 'HKLM|Logi Options', name: 'Logi Options', command: 'Logitech\\LogiOptions.exe', needsAdmin: true, usuallySafe: false, selected: false },
     ] },
   { id: 'bgapps', title: 'Stop Store apps running in the background', why: 'Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
+  { id: 'mouse', title: 'Turn off Enhance pointer precision', why: 'The pointer then moves the same distance however fast you move the mouse, so your aim stays even. It changes how the mouse feels on the desktop too.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
+  { id: 'usb-suspend', title: 'Turn off USB selective suspend', why: 'Stops Windows putting USB devices to sleep, which can stop a mouse, headset or controller cutting out.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'temp', title: 'Clean 1,840 MB of old temp files', why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
+  { id: 'shader-cache', title: 'Clear 612 MB of old GPU shader caches', why: "Only files older than 1 day in DirectX's, NVIDIA's and AMD's cache folders. Close your games first. Games rebuild the cache, so the first minutes may stutter, and this one can't be undone.", risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'driver', title: 'Update your GPU driver', why: 'Your driver is about 7 months old. New drivers often fix stutter in new games.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: true, gain: 8, howTo: 'Download it from your GPU maker (NVIDIA app, AMD Adrenalin or Intel Arc). FrameForge never downloads drivers for you.', selected: false },
   { id: 'rebar', title: 'Turn on Resizable BAR in BIOS', why: "It lets the CPU reach all of the card's memory at once. How much it helps depends on the game.", risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 0, howTo: 'Update your BIOS and graphics driver first. Restart, open BIOS (often the Del or F2 key), turn on Above 4G Decoding and Re-Size BAR Support (some AMD boards call it Smart Access Memory), save and exit. Windows has to start in UEFI mode, with CSM off. FrameForge never changes the BIOS.', selected: false },
   { id: 'xmp', title: 'Turn on XMP in BIOS', why: 'Your RAM runs at its slow default speed. XMP (or EXPO on AMD) runs it at the speed on the box.', risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 6, howTo: 'Restart, open BIOS (often the Del or F2 key), find XMP or EXPO, pick Profile 1, save and exit. If the PC won\'t start, clearing CMOS puts it back.', selected: false },
-];
+]);
 
 export const sampleGames: GameResult[] = [
   { game: 'Fortnite', before: { avg: 112, low1: 64 }, after: { avg: 131, low1: 88 } },
@@ -173,6 +180,9 @@ export function initialState(): AppState {
     drafts: { profileExe: '', profilePreset: 'maxfps', fpsGame: '', fpsSeconds: 60 },
     activeProfile: '',
     openGuide: '',
+    openPreview: [],
+    needsRecovery: false,
+    gpuChoices: [],
     settingsArea: 'general',
     presentMon: null,
     fpsRuns: [],

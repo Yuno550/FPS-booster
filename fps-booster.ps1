@@ -290,6 +290,39 @@ function Test-UndoMayWrite([string]$Path) {
     return $false
 }
 
+# Single machine-wide values the app changes, with the values each may hold:
+# hardware-accelerated GPU scheduling (HwSchMode: 1 = off, 2 = on), from its
+# opt-in trial. Only that value in that key, never the key as a whole. The
+# app's Undo uses the same list.
+$script:UndoMachineValues = @(
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Allowed = @(1, 2) }
+)
+
+# Whether Undo may put this one backup entry back: a key from the list above,
+# or one value from UndoMachineValues with a value it normally holds (or
+# deleted, when it wasn't there before).
+function Test-UndoMayWriteEntry($Entry) {
+    $path = [string]$Entry.Path
+    if (Test-UndoMayWrite $path) { return $true }
+    if ($path -notmatch '^HKLM:\\(.*)$') { return $false }
+    $rest = $Matches[1].TrimEnd('\')
+    foreach ($v in $script:UndoMachineValues) {
+        if ($rest -ine $v.Key -or ([string]$Entry.Name) -ine $v.Name) { continue }
+        if ($Entry.Existed -eq $false) { return $true }
+        if ([string]$Entry.Kind -cne 'DWord') { return $false }
+        try { $n = ConvertFrom-BackupValue -Kind 'DWord' -Value $Entry.Value } catch { return $false }
+        return ($v.Allowed -contains [int]$n)
+    }
+    return $false
+}
+
+# Power plan settings Undo may put back, with the values each may hold:
+# USB selective suspend (0 = off, 1 = on). The app uses the same list.
+$script:UsbSubgroup = '2a737441-1930-4402-8d77-b2bebba308a3'
+$script:UndoPowerSettings = @(
+    @{ Subgroup = $script:UsbSubgroup; Setting = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; Max = 1 }
+)
+
 function Test-RegValuePresent([string]$Path, [string]$Name) {
     $parts = Split-RegPath $Path
     if ($null -eq $parts) { return $false }
@@ -533,7 +566,7 @@ function Invoke-Undo {
                 if ($null -eq $e.Name -or $null -eq (Split-RegPath $path)) {
                     throw "the saved registry path isn't one this script uses"
                 }
-                if (-not (Test-UndoMayWrite $path)) {
+                if (-not (Test-UndoMayWriteEntry $e)) {
                     # Not a key FrameForge or this script changes, so something
                     # else put it in the file. Skipped, and dropped from the
                     # backup, the same as the app's Undo.
@@ -559,6 +592,41 @@ function Invoke-Undo {
                     Remove-RegValueChecked -Path $path -Name ([string]$e.Name)
                 }
                 Write-Host "  [ OK ] $where" -ForegroundColor Green
+            }
+            elseif ($e.Type -eq 'PowerSetting') {
+                $label = [string]$e.Label
+                if ([string]::IsNullOrEmpty($label)) { $label = 'Power plan setting' }
+                $scheme = ([string]$e.Guid).ToLower()
+                $sub = ([string]$e.Subgroup).ToLower()
+                $set = ([string]$e.Setting).ToLower()
+                $exact = "^$($script:GuidRx)$"
+                if ($scheme -notmatch $exact -or $sub -notmatch $exact -or $set -notmatch $exact) {
+                    throw "the saved power setting ids aren't valid"
+                }
+                $value = ConvertFrom-BackupValue -Kind 'DWord' -Value $e.Value
+                $allowed = $false
+                foreach ($p in $script:UndoPowerSettings) {
+                    if ($p.Subgroup -eq $sub -and $p.Setting -eq $set -and $value -ge 0 -and $value -le $p.Max) { $allowed = $true }
+                }
+                if (-not $allowed) {
+                    Write-Host "  [SKIP] $label is not a setting FrameForge changes, so Undo left it alone." -ForegroundColor Yellow
+                    continue
+                }
+                # A plan that's gone can't be put back, and trying on every
+                # Undo would never finish the backup, the same as the app.
+                $plans = Get-PowerPlanList
+                if ($null -ne $plans -and -not ($plans | Where-Object { $_.Guid -eq $scheme })) {
+                    Write-Host "  [NOTE] ${label}: that power plan isn't on this PC any more, so there was nothing to put back." -ForegroundColor Yellow
+                    continue
+                }
+                powercfg /setacvalueindex $scheme $sub $set $value | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "powercfg could not change $label" }
+                # A plan's new values are used once it's switched on again.
+                if ((Get-ActivePowerGuid) -eq $scheme) { Switch-PowerPlanChecked $scheme }
+                # Windows keeps a changed setting here, so read it back.
+                $now = Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$scheme\$sub\$set" 'ACSettingIndex'
+                if ($null -ne $now -and $now -ne $value) { throw "Windows still shows $now for $label" }
+                Write-Host "  [ OK ] $label back to $value" -ForegroundColor Green
             }
             else { throw 'unknown kind of entry' }
         }

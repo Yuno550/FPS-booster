@@ -50,6 +50,22 @@ export interface Fix {
   selected: boolean;
   /** Only the startup fix has these: one switch per app. */
   apps?: StartupApp[];
+  /** "What will this change?": each setting, now and after. */
+  changes?: FixChange[];
+  /** What it takes to see it, like "Restart your PC". Missing = right away. */
+  restart?: string;
+  /** Shown under "Try it and test": never picked for you. */
+  trial?: boolean;
+}
+
+/** One line of "What will this change?" (see core/src/model.rs). */
+export interface FixChange {
+  /** In words, like "Game Mode". */
+  setting: string;
+  /** Where it lives: a registry value, a power plan, a folder. */
+  place: string;
+  now: string;
+  new: string;
 }
 
 export interface PcInfo {
@@ -165,6 +181,10 @@ export interface PlanItem {
   value: string;
   why: string;
   source: string;
+  /** The driver panel row for the same setting, to show its value now. */
+  key?: string;
+  /** Where the setting lives, for "What will this change?". */
+  place?: string;
 }
 
 /** Max FPS, Balanced or Best Quality (see core/src/gpu.rs). */
@@ -291,6 +311,8 @@ export interface UsbDevice {
   verdict: UsbVerdict;
   reasons: string[];
   tip: string | null;
+  /** A 4000 or 8000 Hz mouse on a CPU with few threads. Advice only. */
+  fastPollNote?: string;
 }
 
 export interface UsbReport {
@@ -372,6 +394,12 @@ export interface AppState {
   activeProfile: string;
   /** Which community guide is open on the Presets screen. */
   openGuide: string;
+  /** Fixes and preset cards showing "What will this change?", by id. */
+  openPreview: string[];
+  /** The last run closed without turning Game mode off (a crash or power cut). */
+  needsRecovery: boolean;
+  /** Games Windows runs on the graphics card because FrameForge set it (program paths). */
+  gpuChoices: string[];
   /** Which part of Settings is showing ('general', 'safety', ...). */
   settingsArea: SettingsArea;
   presentMon: PresentMonStatus | null;

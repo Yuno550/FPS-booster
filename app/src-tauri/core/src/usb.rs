@@ -194,6 +194,30 @@ pub struct Device {
     pub reasons: Vec<String>,
     /// What to do, if anything.
     pub tip: Option<String>,
+    /// A heads-up for a 4000 or 8000 Hz mouse on a CPU with few threads.
+    /// Advice only: FrameForge can't change the mouse's rate.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub fast_poll_note: Option<String>,
+}
+
+/// Polling rates from here up keep the CPU busy reading the mouse.
+pub const FAST_POLL_HZ: u32 = 4000;
+/// CPUs with this many threads or fewer get the heads-up.
+pub const FEW_THREADS: u32 = 12;
+
+/// Adds the heads-up to each mouse that polls at 4000 Hz or more when the
+/// CPU has `threads` threads or fewer. `threads` 0 = unknown: no note.
+pub fn note_fast_polling(report: &mut UsbReport, threads: u32) {
+    if threads == 0 || threads > FEW_THREADS {
+        return;
+    }
+    for d in report.devices.iter_mut().filter(|d| d.mouse) {
+        if let Some(hz) = d.poll_hz.filter(|hz| *hz >= FAST_POLL_HZ) {
+            d.fast_poll_note = Some(format!(
+                "At {hz} Hz your CPU reads the mouse {hz} times a second. On a CPU with {threads} threads that can cost fps in busy games. If games stutter, try 1000 or 2000 Hz in the mouse's own app and compare."
+            ));
+        }
+    }
 }
 
 /// Everything the USB screen shows.
@@ -517,6 +541,7 @@ pub fn report(nodes: &[Node]) -> UsbReport {
                     "Plugged into the round PS/2 port, not USB.".into()
                 }],
                 tip: None,
+                fast_poll_note: None,
             });
             continue;
         }
@@ -578,6 +603,7 @@ pub fn report(nodes: &[Node]) -> UsbReport {
             verdict: Verdict::Best,
             reasons: Vec::new(),
             tip: None,
+            fast_poll_note: None,
         });
         let d = devices.last_mut().expect("just pushed");
         judge(d, &path, &maker, &busy, has_main_controller, has_quiet_main);
@@ -1384,6 +1410,39 @@ mod tests {
         let r = report(&nodes);
         assert_eq!(r.devices[0].poll_hz, Some(125));
         assert!(r.devices[0].tip.as_deref().unwrap().contains("1000 Hz"));
+    }
+
+    #[test]
+    fn fast_mouse_on_few_threads_gets_a_note() {
+        let mut r = UsbReport::default();
+        let mk = |hz, mouse| Device {
+            id: String::new(),
+            model: String::new(),
+            place: String::new(),
+            name: "Mouse".into(),
+            mouse,
+            keyboard: !mouse,
+            wireless: false,
+            controller: None,
+            port: None,
+            hubs: vec![],
+            speed: None,
+            poll_hz: Some(hz),
+            verdict: Verdict::Best,
+            reasons: vec![],
+            tip: None,
+            fast_poll_note: None,
+        };
+        r.devices = vec![mk(8000, true), mk(1000, true), mk(8000, false)];
+        let mut big = r.clone();
+        note_fast_polling(&mut r, 8);
+        assert!(r.devices[0].fast_poll_note.as_deref().unwrap().contains("8 threads"));
+        assert!(r.devices[1].fast_poll_note.is_none(), "1000 Hz is fine");
+        assert!(r.devices[2].fast_poll_note.is_none(), "keyboards aren't mice");
+        note_fast_polling(&mut big, 24);
+        assert!(big.devices[0].fast_poll_note.is_none(), "plenty of threads");
+        note_fast_polling(&mut big, 0);
+        assert!(big.devices[0].fast_poll_note.is_none(), "unknown CPU");
     }
 
     #[test]
