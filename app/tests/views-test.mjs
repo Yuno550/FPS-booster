@@ -6,7 +6,7 @@ const { renderResults } = await import(`${dist}/js/views/results.js`);
 const { renderPresets } = await import(`${dist}/js/views/presets.js`);
 const { renderSettings } = await import(`${dist}/js/views/settings.js`);
 const { renderHome } = await import(`${dist}/js/views/home.js`);
-const { renderPorts } = await import(`${dist}/js/views/ports.js`);
+const { renderPorts, usbChanges } = await import(`${dist}/js/views/ports.js`);
 const { renderFixes } = await import(`${dist}/js/views/fixes.js`);
 const { sampleUsb } = await import(`${dist}/js/sampleUsb.js`);
 
@@ -175,6 +175,10 @@ s.real = false;
   u.usb.report = sampleUsb(true);
   o = renderPorts(u).value;
   assert.ok(o.includes('Moved. It was &quot;Move it&quot;, now &quot;Right port&quot;') && o.includes('All in good ports'), 'refresh says what changed');
+  assert.ok(!o.includes('role="status"'), 'no live region inside the redrawn page');
+  const said = usbChanges(u);
+  assert.equal(said.length, 1);
+  assert.ok(said[0].endsWith('Moved. It was "Move it", now "Right port".'), 'the move is given to the announcer as plain text');
   // Between two hubs with the same name, same port number: still a move.
   u.usb.before = sampleUsb(false);
   u.usb.report = sampleUsb(false);
@@ -182,6 +186,7 @@ s.real = false;
   assert.ok(renderPorts(u).value.includes('Moved to another port. Same result as before.'), 'a move between same-named hubs shows');
   u.usb.report = sampleUsb(false);
   assert.ok(!renderPorts(u).value.includes('port-change'), 'no move, no message');
+  assert.deepEqual(usbChanges(u), [], 'and nothing to announce');
   // Two of the same model with new ids: can't tell which is which, so say nothing.
   u.usb.report = sampleUsb(true);
   u.usb.report.devices.push({ ...u.usb.report.devices[1], id: 'USB\\VID_1532&PID_0084\\7&9&0&6', place: 'x#6' });

@@ -76,10 +76,21 @@ function deviceCard(d: UsbDevice, r: UsbReport, before: UsbReport | null): SafeH
       </div>
       <p class="port-where">${whereText(d, r.controllers)}</p>
       ${facts.length > 0 ? html`<p class="row-meta">${facts.join(' · ')}</p>` : ''}
-      ${change ? html`<p class="port-change" role="status">${icon('refresh')}${change}</p>` : ''}
+      ${change ? html`<p class="port-change">${icon('refresh')}${change}</p>` : ''}
       ${d.verdict === 'notusb' ? '' : html`<ul class="port-reasons">${d.reasons.map((x) => html`<li>${x}</li>`)}</ul>`}
       ${d.tip ? html`<p class="callout port-tip">${icon('info')}<span>${d.tip}</span></p>` : ''}
     </article>`;
+}
+
+/** What changed at the last Refresh, as plain sentences for screen readers.
+ *  (The page is redrawn each time, so main.ts announces these itself.) */
+export function usbChanges(s: AppState): string[] {
+  const r = s.usb.report;
+  if (!r) return [];
+  return r.devices.flatMap((d) => {
+    const change = changeText(d, s.usb.before, r);
+    return change ? [`${d.name}: ${change}`] : [];
+  });
 }
 
 function controllerRow(c: UsbController): SafeHtml {
