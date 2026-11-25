@@ -132,7 +132,7 @@ fn largest_window(inst: DevInst) -> Option<u64> {
 fn window_size(res: usize) -> Option<u64> {
     let mut size = 0u32;
     // Safe: writes the entry's size into `size`.
-    if unsafe { CM_Get_Res_Des_Data_Size(&mut size, res, 0) } != CR_SUCCESS || size < 24 || size > 4096 {
+    if unsafe { CM_Get_Res_Des_Data_Size(&mut size, res, 0) } != CR_SUCCESS || !(24..=4096).contains(&size) {
         return None;
     }
     let mut buf = vec![0u8; size as usize];

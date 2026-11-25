@@ -57,6 +57,8 @@ struct OutputDesc {
 
 /// DXGI_ADAPTER_FLAG_SOFTWARE: Microsoft's software renderer, not a chip.
 const ADAPTER_FLAG_SOFTWARE: u32 = 2;
+/// PCI vendor id Microsoft uses for its stand-in adapters.
+const MICROSOFT_VENDOR: u32 = 0x1414;
 
 type CreateFactory1 = unsafe extern "system" fn(*const Iid, *mut *mut c_void) -> i32;
 type EnumIndexed = unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32;
@@ -132,7 +134,9 @@ pub fn screens() -> Vec<ScreenChip> {
         if unsafe { adapter.method::<GetAdapterDesc1>(ADAPTER_GET_DESC1)(adapter.0, &mut desc) } < 0 {
             continue;
         }
-        if desc.flags & ADAPTER_FLAG_SOFTWARE != 0 {
+        // Microsoft's own adapters (Basic Render Driver, Basic Display) are
+        // stand-ins with no driver, not a chip a screen is wired to.
+        if desc.flags & ADAPTER_FLAG_SOFTWARE != 0 || desc.vendor_id == MICROSOFT_VENDOR {
             continue;
         }
         let chip = from_wide(&desc.description);
