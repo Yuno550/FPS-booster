@@ -103,6 +103,11 @@ fn fix_power(backup: &mut Backup) -> FixResult {
             files::save_backup(backup)?;
         }
         files::replace_game_mode_plan(&target)?;
+        // Undo during Game mode puts your old plan back as the active one, so
+        // switch now too when the plan running isn't already set for speed.
+        if rules::power_target(&now).is_some() {
+            power::set_active(&target)?;
+        }
         return Ok(Some(format!("Game mode is on, so {} stays on after you turn Game mode off.", target.name)));
     }
     let Some(target) = rules::power_target(&now) else {
