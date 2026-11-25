@@ -60,14 +60,16 @@ pub(super) fn open_amd() -> Result<Amd, String> {
     let lib = Library::system32(ADLX_DLL).ok_or("FrameForge couldn't find AMD Software")?;
     let init = lib.function("ADLXInitialize").ok_or("this AMD driver is too old")?;
     let term = lib.function("ADLXTerminate").ok_or("this AMD driver is too old")?;
-    // Safety: both are documented in ADLX.h with these exact C signatures.
-    let (init, term) = unsafe {
+    let query = lib.function("ADLXQueryFullVersion");
+    // Safety: all three are documented in ADLX.h with these exact C signatures.
+    let (init, term, query) = unsafe {
         (
             std::mem::transmute::<*mut c_void, adlx::Initialize>(init),
             std::mem::transmute::<*mut c_void, adlx::Terminate>(term),
+            query.map(|q| std::mem::transmute::<*mut c_void, adlx::QueryFullVersion>(q)),
         )
     };
-    let adlx = unsafe { Adlx::open(init, term)? };
+    let adlx = unsafe { Adlx::open(init, term, query)? };
     Ok(Amd { adlx, _lib: lib })
 }
 
@@ -170,7 +172,13 @@ fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -
     let stale = backup.stale(&plan.changes);
     for step in &stale {
         if let Restore::Nvidia(s) = step {
-            drs.restore(s.id, Current { existed: s.existed, value: s.value })?;
+            drs.restore(
+                s.id,
+                Current {
+                    existed: s.existed,
+                    value: s.value,
+                },
+            )?;
         }
     }
 
@@ -193,7 +201,9 @@ fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -
                 Ok(now) if now.existed && now.value == *value => report.applied.push(format!("{}: {}", shown.label, shown.value)),
                 Ok(_) => {
                     all_kept = false;
-                    report.problems.push(format!("{}: the NVIDIA driver didn't keep this setting.", shown.label));
+                    report
+                        .problems
+                        .push(format!("{}: the NVIDIA driver didn't keep this setting.", shown.label));
                 }
                 Err(e) => {
                     all_kept = false;
@@ -210,7 +220,10 @@ fn apply_nvidia(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -
 /// cap or sharpness to what the card allows, and that still counts.
 pub(super) fn amd_took(now: Option<State>, setting: AmdSetting, on: bool, value: Option<i32>) -> bool {
     match now {
-        Some(now) => now.on == on && (setting != AmdSetting::VSync || value.is_none() || now.value == value),
+        // V-Sync is a mode, and AMD decides for itself what "enabled" means
+        // for each mode, so only the mode counts.
+        Some(now) if setting == AmdSetting::VSync && value.is_some() => now.value == value,
+        Some(now) => now.on == on,
         None => false,
     }
 }
@@ -270,13 +283,16 @@ fn apply_amd(plan: &Plan, backup: &mut GpuBackup, report: &mut ApplyReport) -> R
             report.applied.push(format!("{}: {}", shown.label, shown.value));
         } else {
             all_kept = false;
-            report.problems.push(format!("{}: AMD Software didn't keep this setting.", shown.label));
+            report
+                .problems
+                .push(format!("{}: AMD Software didn't keep this setting.", shown.label));
         }
     }
     if !skipped.is_empty() {
-        report
-            .notes
-            .push(format!("Your card or driver doesn't offer {}, so those were skipped.", skipped.join(", ")));
+        report.notes.push(format!(
+            "Your card or driver doesn't offer {}, so those were skipped.",
+            skipped.join(", ")
+        ));
     }
     Ok(all_kept)
 }
@@ -322,7 +338,13 @@ pub fn undo() -> Result<UndoReport, String> {
         let result = open_nvidia().and_then(|nvidia| {
             for step in &nv {
                 if let Restore::Nvidia(s) = step {
-                    nvidia.drs.restore(s.id, Current { existed: s.existed, value: s.value })?;
+                    nvidia.drs.restore(
+                        s.id,
+                        Current {
+                            existed: s.existed,
+                            value: s.value,
+                        },
+                    )?;
                 }
             }
             nvidia.drs.save()?;
@@ -416,5 +438,8 @@ mod tests {
         // VSync is a mode, so the mode has to match.
         assert!(amd_took(on(Some(2)), AmdSetting::VSync, true, Some(2)));
         assert!(!amd_took(on(Some(1)), AmdSetting::VSync, true, Some(2)));
+        // Balanced's "Off, unless the game asks" reads back as not enabled.
+        let mode1 = Some(State { on: false, value: Some(1) });
+        assert!(amd_took(mode1, AmdSetting::VSync, true, Some(1)));
     }
 }
