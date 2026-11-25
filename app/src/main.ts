@@ -377,6 +377,10 @@ function push(series: number[], value: number): void {
 // Skipped while the window is hidden or minimised, and while the last reading
 // is still on its way, so slow readings never pile up.
 let liveInFlight = false;
+/** Readings in a row with no graphics card number, before its box goes. */
+const MISSES_TO_CLEAR = 2;
+let gpuMissed = 0;
+let gpuTempMissed = 0;
 window.setInterval(() => {
   if (document.hidden || liveInFlight) return;
   const s = getState();
@@ -393,17 +397,27 @@ window.setInterval(() => {
       push(s.live.cpu, r.cpu);
       push(s.live.ramUsed, r.ramUsedGb);
       s.live.ramTotal = Math.round(r.ramTotalGb);
+      // The graphics card boxes show up once Windows has a number for them,
+      // and go away when it stops giving one, so an old number never looks
+      // live. One missed reading is let pass, so a box doesn't flicker.
+      let redraw = false;
       if (typeof r.gpu === 'number') {
-        const first = s.live.gpu.length === 0;
+        redraw ||= s.live.gpu.length === 0;
         push(s.live.gpu, r.gpu);
-        // The graphics card box shows up once Windows has a number for it.
-        if (first) update(() => {});
+        gpuMissed = 0;
+      } else if (s.live.gpu.length > 0 && ++gpuMissed >= MISSES_TO_CLEAR) {
+        s.live.gpu = [];
+        redraw = true;
       }
       if (typeof r.gpuTemp === 'number') {
-        const first = s.live.gpuTemp.length === 0;
+        redraw ||= s.live.gpuTemp.length === 0;
         push(s.live.gpuTemp, r.gpuTemp);
-        if (first) update(() => {});
+        gpuTempMissed = 0;
+      } else if (s.live.gpuTemp.length > 0 && ++gpuTempMissed >= MISSES_TO_CLEAR) {
+        s.live.gpuTemp = [];
+        redraw = true;
       }
+      if (redraw) update(() => {});
       // CPU heat comes and goes with the monitor app it's borrowed from,
       // so its box shows up and goes away with it.
       if (typeof r.cpuTemp === 'number') {
