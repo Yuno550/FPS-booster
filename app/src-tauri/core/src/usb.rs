@@ -216,6 +216,11 @@ pub fn is_hub(n: &Node) -> bool {
     ) || (lower(&n.class) == "usb" && lower(&n.name).contains("hub") && !lower(&n.name).contains("controller"))
 }
 
+/// A mouse or keyboard part, as Device Manager groups them.
+fn is_input(n: &Node) -> bool {
+    n.class.eq_ignore_ascii_case("Mouse") || n.class.eq_ignore_ascii_case("Keyboard")
+}
+
 fn is_usb_node(n: &Node) -> bool {
     lower(&n.id).starts_with("usb\\")
 }
@@ -236,6 +241,51 @@ fn sounds_wireless(names: &[&str]) -> bool {
         let n = lower(n);
         WIRELESS_WORDS.iter().any(|w| n.contains(w))
     })
+}
+
+/// Where a mouse or keyboard part sits inside its USB device, from ids like
+/// `HID\VID_1532&PID_0084&MI_01&COL02\...`: (interface, collection). No MI_
+/// means the device's only interface, no COL its only collection: both 0.
+fn part_rank(id: &str) -> (u32, u32) {
+    let id = lower(id);
+    let after = |tag: &str| -> u32 {
+        id.find(tag)
+            .and_then(|at| id.get(at + tag.len()..at + tag.len() + 2))
+            .and_then(|digits| u32::from_str_radix(digits, 16).ok())
+            .unwrap_or(0)
+    };
+    (after("&mi_"), after("&col"))
+}
+
+/// Mouse, keyboard or both, for a USB device, from all its mouse and
+/// keyboard parts: (is a mouse, rank from `part_rank`) each.
+///
+/// A gaming keyboard often has a mouse part for its macro keys, and a gaming
+/// mouse a keyboard part for its extra buttons. So when a wired device has
+/// both, its own name decides if it says "mouse" or "keyboard", and else its
+/// first part (interface 0, the one a PC's BIOS uses at startup) does. A
+/// keyboard first is a keyboard; a mouse first is a mouse with extra keys.
+/// A wireless receiver keeps both: one receiver often serves a mouse and a
+/// keyboard together.
+fn kind_of(name: &str, parts: &[(bool, (u32, u32))], wireless: bool) -> (bool, bool) {
+    let mouse = parts.iter().any(|p| p.0);
+    let keyboard = parts.iter().any(|p| !p.0);
+    if !(mouse && keyboard) || wireless {
+        return (mouse, keyboard);
+    }
+    let name = lower(name);
+    let says_keyboard = name.contains("keyboard") || name.contains("keypad");
+    let says_mouse = name.contains("mouse");
+    let first_is_mouse = if says_keyboard != says_mouse {
+        says_mouse
+    } else {
+        parts.iter().min_by_key(|p| p.1).is_none_or(|p| p.0)
+    };
+    if first_is_mouse {
+        (true, true)
+    } else {
+        (false, true)
+    }
 }
 
 struct Tree<'a> {
@@ -408,10 +458,7 @@ pub fn report(nodes: &[Node]) -> UsbReport {
 
     // Mice and keyboards, grouped by the physical device they belong to.
     let mut devices: Vec<Device> = Vec::new();
-    let input_nodes = nodes
-        .iter()
-        .filter(|n| n.class.eq_ignore_ascii_case("Mouse") || n.class.eq_ignore_ascii_case("Keyboard"));
-    for input in input_nodes {
+    for input in nodes.iter().filter(|n| is_input(n)) {
         let is_mouse = input.class.eq_ignore_ascii_case("Mouse");
         let chain = tree.up(input);
         let ids: Vec<String> = chain.iter().map(|n| lower(&n.id)).collect();
@@ -471,11 +518,15 @@ pub fn report(nodes: &[Node]) -> UsbReport {
         }
 
         let Some(dev) = tree.physical(input) else { continue };
-        if let Some(d) = devices.iter_mut().find(|d| d.id.eq_ignore_ascii_case(&dev.id)) {
-            d.mouse |= is_mouse;
-            d.keyboard |= !is_mouse;
+        // The first part found brings in the whole device, all parts at once.
+        if devices.iter().any(|d| d.id.eq_ignore_ascii_case(&dev.id)) {
             continue;
         }
+        let parts: Vec<(bool, (u32, u32))> = nodes
+            .iter()
+            .filter(|n| is_input(n) && tree.physical(n).is_some_and(|p| p.id.eq_ignore_ascii_case(&dev.id)))
+            .map(|n| (n.class.eq_ignore_ascii_case("Mouse"), part_rank(&n.id)))
+            .collect();
 
         let up = tree.up(dev);
         let hubs: Vec<String> = up
@@ -500,6 +551,7 @@ pub fn report(nodes: &[Node]) -> UsbReport {
             .chain(below.iter().map(|n| n.name.as_str()))
             .collect();
         let wireless = sounds_wireless(&names);
+        let (mouse, keyboard) = kind_of(&name, &parts, wireless);
 
         let place = {
             let above: Vec<&str> = up.iter().skip(1).map(|n| n.id.as_str()).collect();
@@ -510,8 +562,8 @@ pub fn report(nodes: &[Node]) -> UsbReport {
             model: model_of(&dev.id),
             place,
             name: if name.is_empty() { "USB device".into() } else { name },
-            mouse: is_mouse,
-            keyboard: !is_mouse,
+            mouse,
+            keyboard,
             wireless,
             controller: label,
             port: dev.port,
@@ -813,6 +865,72 @@ mod tests {
         let mouse = &r.devices[0];
         assert!(mouse.mouse && mouse.keyboard, "the macro keys merge into the mouse");
         assert_eq!(r.controllers.len(), 2);
+    }
+
+    /// A gaming keyboard on its own: the keys on interface 0, and a mouse
+    /// part on interface 2 for its macro keys.
+    fn gaming_keyboard(name: &str, keyboard_first: bool) -> Vec<Node> {
+        let mut nodes: Vec<Node> = sample().into_iter().filter(|n| !n.id.contains("VID_1532")).collect();
+        let mut kb = node(
+            r"USB\VID_1532&PID_0226\0003",
+            Some(r"USB\ROOT_HUB30\4&1"),
+            "usbccgp",
+            "USB",
+            "USB Composite Device",
+        );
+        kb.bus_name = name.into();
+        kb.port = Some(5);
+        nodes.push(kb);
+        let (first, second) = if keyboard_first {
+            ("Keyboard", "Mouse")
+        } else {
+            ("Mouse", "Keyboard")
+        };
+        for (mi, class) in [("00", first), ("02", second)] {
+            let usb = format!(r"USB\VID_1532&PID_0226&MI_{mi}\IF{mi}");
+            nodes.push(node(
+                &usb,
+                Some(r"USB\VID_1532&PID_0226\0003"),
+                "HidUsb",
+                "HIDClass",
+                "USB Input Device",
+            ));
+            let service = if class == "Mouse" { "mouhid" } else { "kbdhid" };
+            nodes.push(node(
+                &format!(r"HID\VID_1532&PID_0226&MI_{mi}\X{mi}"),
+                Some(&usb),
+                service,
+                class,
+                "HID device",
+            ));
+        }
+        nodes
+    }
+
+    #[test]
+    fn a_keyboard_with_a_macro_mouse_part_is_a_keyboard() {
+        let r = report(&gaming_keyboard("Razer Huntsman V2", true));
+        let kb = r.devices.iter().find(|d| d.name == "Razer Huntsman V2").unwrap();
+        assert!(kb.keyboard && !kb.mouse, "keys on interface 0: a keyboard");
+        // Its own name wins over the order of its parts.
+        let r = report(&gaming_keyboard("BlackWidow Gaming Keyboard", false));
+        let kb = r.devices.iter().find(|d| d.name == "BlackWidow Gaming Keyboard").unwrap();
+        assert!(kb.keyboard && !kb.mouse);
+        // A mouse part first, and no word in the name: a mouse with extra keys.
+        let r = report(&gaming_keyboard("Naga", false));
+        let d = r.devices.iter().find(|d| d.name == "Naga").unwrap();
+        assert!(d.mouse && d.keyboard);
+        // A receiver keeps both, as one often serves a mouse and a keyboard.
+        let r = report(&gaming_keyboard("Unifying Receiver", true));
+        let d = r.devices.iter().find(|d| d.name == "Unifying Receiver").unwrap();
+        assert!(d.mouse && d.keyboard && d.wireless);
+    }
+
+    #[test]
+    fn parts_rank_by_interface_then_collection() {
+        assert_eq!(part_rank(r"HID\VID_1532&PID_0226&MI_02&Col03\7&1"), (2, 3));
+        assert_eq!(part_rank(r"HID\VID_046D&PID_C08B\7&1"), (0, 0));
+        assert_eq!(part_rank(r"HID\VID_046D&PID_C08B&MI_0A\7&1"), (10, 0));
     }
 
     #[test]
