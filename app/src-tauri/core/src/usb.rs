@@ -665,7 +665,10 @@ pub fn parse_connection(b: &[u8]) -> Option<(Speed, Option<f64>)> {
             continue;
         }
         let ms = match speed {
-            Speed::Low | Speed::Full => f64::from(interval),
+            // bInterval is in whole milliseconds here, but Windows (and every
+            // xHCI controller) rounds it down to a power of two: 10 runs
+            // every 8 ms (125 Hz), 3 every 2 ms. `interval` is at least 1.
+            Speed::Low | Speed::Full => f64::from(1u32 << (7 - interval.leading_zeros())),
             // 2^(interval-1) steps of 125 microseconds.
             Speed::High | Speed::Super => 0.125 * f64::from(1u32 << (interval.min(16) - 1)),
         };
@@ -1060,6 +1063,14 @@ mod tests {
         assert_eq!(parse_connection(&connection(1, 0, &[])), None);
         assert_eq!(parse_connection(&[0u8; 20]), None);
         assert_eq!(parse_connection(&connection(9, 1, &[])), None);
+        // Low and full speed round down to a power of two, like Windows does.
+        let b = connection(1, 1, &[(0x81, 0x03, 10)]);
+        assert_eq!(parse_connection(&b), Some((Speed::Full, Some(8.0))), "10 ms runs at 8 ms, 125 Hz");
+        let b = connection(0, 1, &[(0x81, 0x03, 3)]);
+        assert_eq!(parse_connection(&b), Some((Speed::Low, Some(2.0))));
+        let b = connection(1, 1, &[(0x81, 0x03, 255)]);
+        assert_eq!(parse_connection(&b), Some((Speed::Full, Some(128.0))));
+        assert_eq!(poll_hz(8.0), Some(125));
         // A pipe count bigger than the buffer stops at the end.
         let mut b = connection(1, 1, &[(0x81, 0x03, 2)]);
         b[27..31].copy_from_slice(&50u32.to_le_bytes());
