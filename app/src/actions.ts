@@ -200,6 +200,7 @@ export const actions: Record<string, (arg: string) => void> = {
         r.nowText = old.nowText;
         r.changed = false;
         sampleOriginals.delete(key);
+        if (r.presetManaged && s.presets) delete s.presets.applied;
         s.notice = { tone: 'good', title: `${row.label} is back how it was (preview)`, lines: [] };
       });
       return;
@@ -214,6 +215,8 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           s.driver.busyKey = '';
           s.notice = { tone: ok ? 'good' : 'bad', title: ok ? `${row.label} is back how it was` : `${row.label} wasn't put back`, lines: [...r.problems, ...r.notes] };
+          // Part of a preset went back by hand, so the Rust side unmarked it too.
+          if (r.applied.length > 0 && row.presetManaged && s.presets) delete s.presets.applied;
         });
         actions.loadDriver('');
       })

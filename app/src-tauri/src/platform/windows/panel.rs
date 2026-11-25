@@ -263,6 +263,10 @@ pub fn put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, S
     for step in &back {
         backup.forget(step);
     }
+    if !back.is_empty() {
+        // Part of the preset is back to how it was, so the preset isn't on any more.
+        preset_is_custom_now(&mut backup, s, &mut report);
+    }
     if back.len() == saved.len() {
         report.applied.push(format!("{}: put back", s.label));
     } else {
