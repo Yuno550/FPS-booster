@@ -47,8 +47,12 @@ const BEST_NAMES: &[&str] = &[
     "cpu package",
     "core (tctl/tdie)",
     "cpu (tctl/tdie)",
+    // Older Ryzen with an offset: LibreHardwareMonitor splits it in two, and
+    // Tdie is the true heat (Tctl has the offset added).
+    "core (tdie)",
     "tdie",
     "cpu die (average)",
+    "core (tctl)",
     "tctl",
     "core max",
     "cpu core max",
@@ -213,6 +217,8 @@ mod tests {
     fn picks_the_package_or_tdie_first() {
         assert_eq!(pick(&pairs(&[("Core #1", 60.0), ("Core Max", 66.0), ("CPU Package", 58.04)])), Some(58.0));
         assert_eq!(pick(&pairs(&[("Core Average", 50.0), ("Core (Tctl/Tdie)", 71.25)])), Some(71.3));
+        assert_eq!(pick(&pairs(&[("Core (Tctl)", 72.0), ("Core (Tdie)", 62.0)])), Some(62.0), "offset Ryzen: Tdie, not Tctl");
+        assert_eq!(pick(&pairs(&[("Core (Tctl)", 72.0)])), Some(72.0));
         assert_eq!(pick(&pairs(&[("core max ", 64.0)])), Some(64.0), "case and spaces don't matter");
         assert_eq!(pick(&pairs(&[("Core #1", 60.0)])), None, "one core alone isn't the CPU");
         assert_eq!(pick(&pairs(&[("CPU Package", 0.0), ("Core Max", 61.0)])), Some(61.0), "a dead sensor is skipped");
