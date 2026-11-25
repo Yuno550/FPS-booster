@@ -9,6 +9,7 @@ import { percentChange, scoreLabel, temp, timeAgo } from '../format.js';
 import { sampleChecks } from '../mock.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Check } from '../types.js';
+import { fixesThatDoSomething } from './fixes.js';
 
 interface Stat {
   key: string;
@@ -112,15 +113,16 @@ function head(s: AppState): SafeHtml {
       </header>`;
   }
 
-  // Same list the Fixes screen picks for you, so the two screens agree.
-  const recommended = s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly);
+  // The safe fixes the Fixes screen picks for you, by its own rule (so
+  // "Startup apps" with no app ticked isn't counted), so the two screens agree.
+  const recommended = fixesThatDoSomething(s.fixes).filter((f) => f.risk === 'safe');
   const gain = Math.min(100 - score, recommended.reduce((sum, f) => sum + f.gain, 0));
   return html`
     <header class="page-head">
       <div class="head-text">
         <h1>${scoreLabel(score)}</h1>
         <p class="lead">${recommended.length > 0
-          ? `${recommended.length} safe fixes could add about ${gain} points.`
+          ? `${recommended.length} safe ${recommended.length === 1 ? 'fix' : 'fixes'} could add about ${gain} points.`
           : 'Nothing left to fix right now.'}</p>
       </div>
       <div class="head-actions">

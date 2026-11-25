@@ -76,6 +76,23 @@ s.scan.phase = 'done';
 s.settingsArea = 'general';
 s.real = false;
 
+// Home counts the same safe fixes as the Fixes plan: not "Startup apps" with
+// no app ticked, and one fix is "1 safe fix".
+{
+  const f = initialState();
+  const lead = () => renderHome(f).value.match(/<p class="lead">([^<]*)</)[1];
+  const startup = { id: 'startup', title: 'Turn off startup apps', why: 'w', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true,
+    apps: [{ id: 'HKCU:\\Run|A', name: 'A', command: '', needsAdmin: false, usuallySafe: true, selected: false }] };
+  const power = { id: 'power', title: 'Power plan', why: 'w', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 5, selected: true };
+  f.fixes = [power, startup];
+  f.lastScan.score = 50;
+  assert.equal(lead(), '1 safe fix could add about 5 points.', 'no app ticked: Startup apps not counted');
+  const plan = renderFixes(f).value;
+  assert.ok(plan.includes('>1 fix<'), 'the Fixes plan says the same');
+  startup.apps[0].selected = true;
+  assert.equal(lead(), '2 safe fixes could add about 9 points.');
+}
+
 // Home in the real app: the graphics card box shows only once Windows counts it.
 {
   const h = initialState();
