@@ -597,11 +597,15 @@ function Disable-StartupItem($Item) {
 # ===========================================================================
 
 function Get-SafeTempRoot {
-    # We use %LOCALAPPDATA%\Temp (your normal user temp folder) instead of
-    # %TEMP%, because %TEMP% is sometimes a short "NAME~1" path that is hard
-    # to check safely.
-    if ([string]::IsNullOrEmpty($env:LOCALAPPDATA) -or [string]::IsNullOrEmpty($env:USERPROFILE)) { return $null }
-    $localDir = $env:LOCALAPPDATA.TrimEnd('\')
+    # We use your app data folder's Temp (your normal user temp folder)
+    # instead of %TEMP%, because %TEMP% is sometimes a short "NAME~1" path
+    # that is hard to check safely. Both folders are asked of Windows itself,
+    # not read from the LOCALAPPDATA and USERPROFILE settings, which any
+    # program you run can change.
+    $localDir = [Environment]::GetFolderPath('LocalApplicationData')
+    $profileDir = [Environment]::GetFolderPath('UserProfile')
+    if ([string]::IsNullOrEmpty($localDir) -or [string]::IsNullOrEmpty($profileDir)) { return $null }
+    $localDir = $localDir.TrimEnd('\')
     $temp = Join-Path $localDir 'Temp'
     if (-not (Test-Path -LiteralPath $temp -PathType Container)) { return $null }
     $localItem = Get-Item -LiteralPath $localDir -Force
@@ -610,12 +614,64 @@ function Get-SafeTempRoot {
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
     if ($localItem.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $null }
     $full = $item.FullName.TrimEnd('\')
-    $profileDir = $env:USERPROFILE.TrimEnd('\')
+    $profileDir = $profileDir.TrimEnd('\')
     # Must be inside your user profile...
     if (-not $full.StartsWith($profileDir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $null }
     # ...and be exactly %LOCALAPPDATA%\Temp, not any folder called Temp.
     if (-not [string]::Equals($full, $localItem.FullName.TrimEnd('\') + '\Temp', [StringComparison]::OrdinalIgnoreCase)) { return $null }
     return $full
+}
+
+# Right before a delete: every folder from the temp folder down to the file
+# must still be a real folder, not a link or junction, and the file itself a
+# plain file. A program can swap a folder for a junction after the walk, and
+# a delete through it would land somewhere else. (GetAttributes looks at a
+# link itself, never where it points.) The app goes further and deletes
+# through the open file; this narrows the gap as far as plain PowerShell can.
+function Test-TempPathStillPlain([string]$Root, [string]$Path) {
+    $rootDir = $Root.TrimEnd('\')
+    if (-not $Path.StartsWith($rootDir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    $parts = $Path.Substring($rootDir.Length + 1).Split('\')
+    foreach ($part in $parts) {
+        if ($part -eq '' -or $part -eq '.' -or $part -eq '..') { return $false }
+    }
+    $dirs = New-Object System.Collections.ArrayList
+    [void]$dirs.Add($rootDir)
+    $at = $rootDir
+    for ($i = 0; $i -lt $parts.Count - 1; $i++) {
+        $at = $at + '\' + $parts[$i]
+        [void]$dirs.Add($at)
+    }
+    $link = [IO.FileAttributes]::ReparsePoint
+    $folder = [IO.FileAttributes]::Directory
+    foreach ($dir in $dirs) {
+        try { $attr = [System.IO.File]::GetAttributes($dir) } catch { return $false }
+        if (($attr -band $link) -or -not ($attr -band $folder)) { return $false }
+    }
+    try { $attr = [System.IO.File]::GetAttributes($Path) } catch { return $false }
+    if (($attr -band $link) -or ($attr -band $folder)) { return $false }
+    return $true
+}
+
+# Deletes one file Get-OldTempFiles found, after Test-TempPathStillPlain and
+# a fresh look at its age. The read-only mark is only cleared after those
+# checks. True if it's gone.
+function Remove-OldTempFile([string]$Root, [string]$Path, [datetime]$Cutoff) {
+    if (-not (Test-TempPathStillPlain -Root $Root -Path $Path)) { return $false }
+    $info = New-Object System.IO.FileInfo($Path)
+    if (-not $info.Exists -or $info.LastWriteTime -ge $Cutoff -or $info.CreationTime -ge $Cutoff) { return $false }
+    $attr = $info.Attributes
+    $readOnly = [bool]($attr -band [IO.FileAttributes]::ReadOnly)
+    if ($readOnly) {
+        [System.IO.File]::SetAttributes($Path, [IO.FileAttributes]([int]$attr -band (-bnot [int][IO.FileAttributes]::ReadOnly)))
+    }
+    try { [System.IO.File]::Delete($Path) }
+    catch {
+        # Still there (often an open app is using it): put the mark back.
+        if ($readOnly) { try { [System.IO.File]::SetAttributes($Path, $attr) } catch { } }
+        return $false
+    }
+    return (-not [System.IO.File]::Exists($Path))
 }
 
 function Get-OldTempFiles([string]$Root) {
@@ -1102,12 +1158,13 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             $root = Get-SafeTempRoot       # check the folder again right before deleting
             if (-not $root) { throw 'Temp folder did not pass the safety check, so nothing was deleted.' }
             $deleted = 0; $freed = 0; $left = 0
+            $cutoff = (Get-Date).AddDays(-1)
             foreach ($f in Get-OldTempFiles $root) {
-                try {
-                    Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop
-                    $deleted++; $freed += $f.Length
-                }
-                catch { $left++ }   # in use or locked: leave it alone
+                # Each file is checked again right before it goes.
+                $gone = $false
+                try { $gone = Remove-OldTempFile -Root $root -Path $f.FullName -Cutoff $cutoff } catch { $gone = $false }
+                if ($gone) { $deleted++; $freed += $f.Length }
+                else { $left++ }   # in use, locked, or no longer safe: leave it alone
             }
             Write-Host ("    Deleted {0} files, freed {1} MB." -f $deleted, [math]::Round($freed / 1MB)) -ForegroundColor Green
             if ($left -gt 0) {
