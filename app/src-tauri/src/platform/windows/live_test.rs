@@ -901,3 +901,55 @@ fn live_hardware_reads_only() {
     assert_eq!(super::pcie::read(""), None);
     assert_eq!(super::files::load_backup().ok(), before, "reading saved nothing");
 }
+
+/// "Start with Windows": on saves the old value first and reads it back,
+/// off puts it back, and both Undo all and `fps-booster.ps1 -Undo` take it
+/// off again. The scan never offers to turn FrameForge's own line off.
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_start_with_windows_on_off_and_undo() {
+    use frameforge_core::backup::registry_id;
+    use frameforge_core::startup::{run_command, RUN_KEY, RUN_NAME};
+
+    assert!(reg::read(RUN_KEY, RUN_NAME).is_none(), "the runner starts without FrameForge in its Run list");
+    let exe = std::env::current_exe().expect("own path").display().to_string();
+    let id = registry_id(RUN_KEY, RUN_NAME);
+
+    // On: in the backup first, then written and read back.
+    let s = super::startup::set(true).expect("turns on");
+    assert!(s.on && !s.other_copy && !s.off_in_task_manager, "{s:?}");
+    assert_eq!(reg::read_text(RUN_KEY, RUN_NAME).as_deref(), Some(run_command(&exe).as_str()));
+    assert!(files::load_backup().expect("backup").has(&id), "the old value (none) is saved");
+    assert_eq!(super::startup::status().expect("status"), s, "status reads the same");
+    let items = startup_items().expect("startup list");
+    assert!(items.iter().any(|i| i.name == RUN_NAME), "the scan sees the line");
+    assert!(!frameforge_core::rules::startup_offer(&items).iter().any(|i| i.name == RUN_NAME), "...but never offers to turn it off");
+
+    // Off: put back from the backup, and the entry leaves the backup.
+    let s = super::startup::set(false).expect("turns off");
+    assert!(!s.on);
+    assert!(reg::read(RUN_KEY, RUN_NAME).is_none(), "the line is gone");
+    assert!(!files::load_backup().expect("backup").has(&id), "nothing left to undo");
+    // Off again is fine.
+    assert!(!super::startup::set(false).expect("off twice").on);
+
+    // On, then Undo all.
+    super::startup::set(true).expect("on again");
+    let r = super::undo().expect("undo all");
+    assert!(r.left.is_empty(), "{:?}", r.left);
+    assert!(reg::read(RUN_KEY, RUN_NAME).is_none(), "Undo all took it off");
+
+    // On, then the script's -Undo, which shares the backup file.
+    super::startup::set(true).expect("on for the script");
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(r"..\..\fps-booster.ps1");
+    let ps = sys::system32().join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let out = Command::new(ps)
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .arg("-Undo")
+        .output()
+        .expect("run fps-booster.ps1 -Undo");
+    println!("{}", String::from_utf8_lossy(&out.stdout));
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(reg::read(RUN_KEY, RUN_NAME).is_none(), "fps-booster.ps1 -Undo took it off");
+}

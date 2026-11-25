@@ -10,6 +10,7 @@ mod dxgi;
 mod files;
 mod fixes;
 mod fps_test;
+mod instance;
 mod live;
 #[cfg(test)]
 mod live_test;
@@ -22,6 +23,7 @@ mod processes;
 mod registry;
 mod restore;
 mod scan;
+mod startup;
 mod sys;
 mod temp_clean;
 mod usb;
@@ -31,6 +33,7 @@ use frameforge_core::runs::TestRun;
 use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
 
 pub use fps_test::PresentMonStatus;
+pub use frameforge_core::startup::StartupStatus;
 
 pub const SUPPORTED: bool = true;
 
@@ -174,4 +177,19 @@ pub fn open_tools_folder() -> Result<(), String> {
 /// Records `seconds` of the game with PresentMon and works out the fps.
 pub fn fps_test(game: &str, seconds: u32) -> Result<TestRun, String> {
     fps_test::run(game, seconds)
+}
+
+/// "Start with Windows" as the Run list has it now. Only reads.
+pub fn startup_status() -> Result<StartupStatus, String> {
+    startup::status()
+}
+
+/// Turns "Start with Windows" on (after saving the old value) or off, then reads it back.
+pub fn set_startup(on: bool) -> Result<StartupStatus, String> {
+    startup::set(on)
+}
+
+/// True when no other FrameForge runs. Otherwise shows that one's window.
+pub fn claim_single_instance() -> bool {
+    instance::claim()
 }

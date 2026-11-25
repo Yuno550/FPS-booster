@@ -4,6 +4,6 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 // A file:// address, so import() works with Windows paths like D:\a\...
 const dist = pathToFileURL(resolve('dist')).href;
-for (const file of ['store-test.mjs', 'profiles-test.mjs', 'views-test.mjs', 'hardware-test.mjs', 'profiles-sim.mjs', 'actions-sim.mjs', 'phase2-test.mjs', 'phase3-test.mjs']) {
+for (const file of ['store-test.mjs', 'profiles-test.mjs', 'views-test.mjs', 'hardware-test.mjs', 'profiles-sim.mjs', 'actions-sim.mjs', 'phase2-test.mjs', 'phase3-test.mjs', 'phase4-test.mjs']) {
   execFileSync(process.execPath, [resolve('tests', file), dist], { stdio: 'inherit' });
 }

@@ -293,7 +293,51 @@ function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
         <button class="btn" data-action="addProfile" data-key="profile-add">Add profile</button>
       </div>
       ${s.real ? '' : html`<p class="group-note">In this preview no games are watched.</p>`}
+      ${shareBlock(s, presetsOn ? name : null)}
     </section>`;
+}
+
+/** "Copy to share" and "Add shared profiles". Only game file names, presets
+ *  and switches go in or out. A paste adds nothing until Add is pressed. */
+function shareBlock(s: AppState, presetName: ((id: string) => string) | null): SafeHtml {
+  const sh = s.share;
+  const preview = sh.preview;
+  const mine = new Set(s.settings.profiles.map((g) => g.exe));
+  const line = (g: GameProfile): string => {
+    const parts = [presetName ? presetName(g.preset) : '', g.gameMode ? 'Game mode' : '', g.graphicsCard ? 'the graphics card' : ''].filter(Boolean);
+    const what = parts.length === 0 ? 'nothing switched on' : parts.join(', ');
+    return mine.has(g.exe) ? `${what}. Replaces your profile for this game.` : `${what}.`;
+  };
+  return html`
+    <div class="share-row">
+      <button class="btn btn-small" data-action="copyShare" data-key="share-copy"
+        ${s.settings.profiles.length === 0 ? html`aria-disabled="true"` : ''}>${icon('copy')}<span>Copy to share</span></button>
+      <button class="btn btn-small" data-action="toggleSharePaste" data-key="share-open" aria-expanded="${String(sh.open)}">Add shared profiles</button>
+    </div>
+    <p class="hint">Shared text holds only game file names, presets and switches. No folders, PC names or anything about you.</p>
+    ${sh.text ? html`<label class="share-box"><span class="hint">The clipboard didn't take it. Select this text and copy it yourself:</span>
+      <textarea readonly rows="8" data-key="share-text">${sh.text}</textarea></label>` : ''}
+    ${sh.open ? html`
+      <label class="share-box">
+        <span class="hint">Paste profiles someone copied with Copy to share. You see them before anything is added.</span>
+        <textarea rows="6" data-model="sharePaste" data-key="share-paste" spellcheck="false" autocomplete="off">${s.drafts.sharePaste}</textarea>
+      </label>
+      <div class="share-row">
+        <button class="btn btn-small" data-action="previewShare" data-key="share-read">Read profiles</button>
+        <button class="link" data-action="toggleSharePaste" data-key="share-close">Cancel</button>
+      </div>` : ''}
+    ${preview ? html`
+      <div class="share-preview" role="group" aria-labelledby="share-preview-title">
+        <p class="row-title" id="share-preview-title">${preview.profiles.length} shared ${preview.profiles.length === 1 ? 'profile' : 'profiles'} to add</p>
+        <ul class="list">${preview.profiles.map((g) => html`
+          <li class="row"><div class="row-text"><p class="row-title">${g.exe}</p><p class="row-sub">${line(g)}</p></div></li>`)}
+        </ul>
+        ${preview.skipped.length ? html`<p class="group-note">Left out: ${preview.skipped.join(' ')}</p>` : ''}
+        <div class="share-row">
+          <button class="btn btn-small btn-primary" data-action="addShared" data-key="share-add">Add ${preview.profiles.length === 1 ? 'this profile' : `these ${preview.profiles.length}`}</button>
+          <button class="btn btn-small" data-action="toggleSharePaste" data-key="share-cancel">Cancel</button>
+        </div>
+      </div>` : ''}`;
 }
 
 /** One driver setting: what it does, the value now and the choices. */

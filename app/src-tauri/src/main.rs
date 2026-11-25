@@ -15,8 +15,21 @@
 
 mod platform;
 
-use frameforge_core::runs::TestRun;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use frameforge_core::model::{ApplyReport, GameModeReport, LiveStats, ScanReport, UndoReport};
+use frameforge_core::runs::TestRun;
+use frameforge_core::startup::StartupStatus;
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+
+/// "Keep running in the tray when closed", from Settings. Off at start.
+static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(false);
+/// Started by Windows at sign-in (`--tray`): the window starts hidden.
+static STARTED_IN_TRAY: AtomicBool = AtomicBool::new(false);
+/// The tray icon is there, so a hidden window can be opened again.
+static TRAY_OK: AtomicBool = AtomicBool::new(false);
 
 /// Runs slow work on a background thread, so the window never freezes.
 /// `async` lets the screen keep animating while we wait.
@@ -167,8 +180,106 @@ fn startup_check() -> bool {
     platform::startup_check()
 }
 
+/// "Start with Windows" as Windows has it now. Only reads.
+#[tauri::command]
+async fn start_with_windows_status() -> Result<StartupStatus, String> {
+    in_background(platform::startup_status).await
+}
+
+/// Turns "Start with Windows" on (old value saved first) or off, and reads it back.
+#[tauri::command]
+async fn set_start_with_windows(on: bool) -> Result<StartupStatus, String> {
+    in_background(move || platform::set_startup(on)).await
+}
+
+/// The Settings switch "Keep running in the tray when closed".
+#[tauri::command]
+fn set_close_to_tray(on: bool) {
+    CLOSE_TO_TRAY.store(on, Ordering::SeqCst);
+}
+
+/// True when Windows started FrameForge hidden in the tray, so the screens
+/// wait to run the startup scan until the window is opened.
+#[tauri::command]
+fn started_in_tray() -> bool {
+    STARTED_IN_TRAY.load(Ordering::SeqCst)
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// The tray icon: Open FrameForge, Revert all now and Quit. Revert all now
+/// opens the window and asks the screens to run the same Undo all as
+/// Settings, so there's one way to put things back.
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open FrameForge", true, None::<&str>)?;
+    let revert = MenuItem::with_id(app, "revert", "Revert all now", true, None::<&str>)?;
+    let line = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit FrameForge", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &revert, &line, &quit])?;
+    let mut tray = TrayIconBuilder::with_id("frameforge")
+        .tooltip("FrameForge")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show_main(app),
+            "revert" => {
+                show_main(app);
+                let _ = app.emit("tray-revert-all", ());
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
 fn main() {
+    // Already running (in the tray, say): that window comes forward instead.
+    if !platform::claim_single_instance() {
+        return;
+    }
     tauri::Builder::default()
+        .setup(|app| {
+            let in_tray = frameforge_core::startup::started_in_tray(std::env::args());
+            let tray_ok = build_tray(app).is_ok();
+            TRAY_OK.store(tray_ok, Ordering::SeqCst);
+            // Without a tray icon a hidden window could never be opened again.
+            let hidden = in_tray && tray_ok;
+            STARTED_IN_TRAY.store(hidden, Ordering::SeqCst);
+            if !hidden {
+                if let Some(w) = app.get_webview_window("main") {
+                    w.show()?;
+                }
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if CLOSE_TO_TRAY.load(Ordering::SeqCst) && TRAY_OK.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             app_mode,
             run_scan,
@@ -191,7 +302,11 @@ fn main() {
             fps_test,
             gpu_choices,
             remove_gpu_choice,
-            startup_check
+            startup_check,
+            start_with_windows_status,
+            set_start_with_windows,
+            set_close_to_tray,
+            started_in_tray
         ])
         .build(tauri::generate_context!())
         .expect("FrameForge failed to start")

@@ -6,6 +6,8 @@ use frameforge_core::runs::TestRun;
 use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
 use serde::Serialize;
 
+pub use frameforge_core::startup::StartupStatus;
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PresentMonStatus {
@@ -101,3 +103,15 @@ pub fn startup_check() -> bool {
 }
 
 pub fn clean_exit() {}
+
+pub fn startup_status() -> Result<StartupStatus, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn set_startup(_on: bool) -> Result<StartupStatus, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn claim_single_instance() -> bool {
+    true
+}

@@ -6,12 +6,13 @@
 //
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
-import type { ApplyReport, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, LiveReading, PresentMonStatus, ScanReport, UndoReport, UsbReport } from './types.js';
+import type { ApplyReport, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, LiveReading, PresentMonStatus, ScanReport, StartupStatus, UndoReport, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
 interface TauriGlobal {
   core?: { invoke?: Invoke };
+  event?: { listen?: (event: string, handler: () => void) => Promise<() => void> };
 }
 
 /** Finds Tauri's invoke, if we're inside the app. */
@@ -80,7 +81,21 @@ export const backend = {
   removeGpuChoice: (path: string) => call<void>('remove_gpu_choice', { path }),
   /** True once per start when the last run closed while Game mode was on. */
   startupCheck: () => call<boolean>('startup_check'),
+  /** "Start with Windows" as Windows has it. Only reads. */
+  startWithWindowsStatus: () => call<StartupStatus>('start_with_windows_status'),
+  /** Adds FrameForge to Windows' startup list (backed up first) or takes it off, then reads it back. */
+  setStartWithWindows: (on: boolean) => call<StartupStatus>('set_start_with_windows', { on }),
+  /** Closing the window hides it in the tray instead of quitting. */
+  setCloseToTray: (on: boolean) => call<void>('set_close_to_tray', { on }),
+  /** True when Windows started FrameForge hidden in the tray. */
+  startedInTray: () => call<boolean>('started_in_tray'),
 };
+
+/** Runs `handler` each time the Rust side sends `event`. Does nothing in the preview. */
+export function onEvent(event: string, handler: () => void): void {
+  const tauri = (globalThis as { __TAURI__?: TauriGlobal }).__TAURI__;
+  void tauri?.event?.listen?.(event, handler).catch(() => { /* no events */ });
+}
 
 /** Rust errors arrive as plain text. Anything else gets a general message. */
 export function errorText(e: unknown): string {
