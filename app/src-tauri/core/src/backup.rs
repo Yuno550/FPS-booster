@@ -496,6 +496,24 @@ fn step_for(e: &Entry) -> UndoStep {
     }
 }
 
+/// Turns a step that would write back a whole DirectX settings text into
+/// one that puts back only FrameForge's entries (see parse::directx_undo).
+/// `now` is that value as it is today. Other steps come back as they are.
+pub fn merge_directx(step: UndoStep, now: Option<&str>) -> UndoStep {
+    let (id, path, name, saved) = match &step {
+        UndoStep::SetRegistry { id, path, name, data: RegData::Str(s) } => (id.clone(), path.clone(), name.clone(), Some(s.clone())),
+        UndoStep::DeleteRegistry { id, path, name } => (id.clone(), path.clone(), name.clone(), None),
+        _ => return step,
+    };
+    if !path.eq_ignore_ascii_case(crate::paths::DIRECTX_USER) {
+        return step;
+    }
+    match crate::parse::directx_undo(now, saved.as_deref()) {
+        Some(text) => UndoStep::SetRegistry { id, path, name, data: RegData::Str(text) },
+        None => UndoStep::DeleteRegistry { id, path, name },
+    }
+}
+
 /// The parts Undo all puts back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UndoPart {
@@ -534,6 +552,20 @@ mod tests {
 
     const RUN: &str = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     const IFEO: &str = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\sethc.exe";
+
+    #[test]
+    fn directx_undo_step_keeps_other_settings() {
+        let dx = crate::paths::DIRECTX_USER.to_string();
+        let set = UndoStep::SetRegistry { id: "x".into(), path: dx.clone(), name: "DirectXUserGlobalSettings".into(), data: RegData::Str("SwapEffectUpgradeEnable=0;".into()) };
+        match merge_directx(set, Some("SwapEffectUpgradeEnable=1;AutoHDREnable=1;")) {
+            UndoStep::SetRegistry { data: RegData::Str(t), .. } => assert_eq!(t, "SwapEffectUpgradeEnable=0;AutoHDREnable=1;"),
+            other => panic!("{other:?}"),
+        }
+        let del = UndoStep::DeleteRegistry { id: "y".into(), path: dx, name: "C:\\g.exe".into() };
+        assert!(matches!(merge_directx(del, Some("GpuPreference=2;")), UndoStep::DeleteRegistry { .. }));
+        let other = UndoStep::DeleteRegistry { id: "z".into(), path: "HKCU:\\Software\\X".into(), name: "A".into() };
+        assert!(matches!(merge_directx(other.clone(), Some("GpuPreference=2;")), UndoStep::DeleteRegistry { ref path, .. } if path == "HKCU:\\Software\\X"));
+    }
 
     #[test]
     fn undo_all_ends_on_the_plan_from_before_frameforge() {

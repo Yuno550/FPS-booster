@@ -570,6 +570,33 @@ function Remove-RegValueChecked([string]$Path, [string]$Name) {
     if (Test-RegValuePresent -Path $Path -Name $Name) { throw "Windows didn't remove $Path\$Name" }
 }
 
+# DirectX keeps several graphics settings in one text, like
+# "SwapEffectUpgradeEnable=1;AutoHDREnable=1;". Undo puts back only the
+# entries FrameForge sets, read against the text as it is now, so a setting
+# changed since (Auto HDR, say) isn't undone with it. Same as the app.
+# Returns the text to write, or $null to delete the value.
+$script:DirectXUser = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+$script:DirectXKeysFrameForgeSets = @('SwapEffectUpgradeEnable', 'GpuPreference')
+function Merge-DirectXUndo([AllowNull()][string]$Now, [AllowNull()][string]$Saved, [bool]$Existed) {
+    $parts = New-Object System.Collections.ArrayList
+    foreach ($p in ("$Now" -split ';')) { if ($p.Trim()) { [void]$parts.Add($p) } }
+    $savedParts = @("$Saved" -split ';' | Where-Object { $_.Trim() })
+    foreach ($key in $script:DirectXKeysFrameForgeSets) {
+        $old = $savedParts | Where-Object { ($_ -split '=', 2)[0].Trim() -eq $key } | Select-Object -First 1
+        $at = -1
+        for ($i = $parts.Count - 1; $i -ge 0; $i--) {
+            if (($parts[$i] -split '=', 2)[0].Trim() -eq $key) { $parts.RemoveAt($i); $at = $i }
+        }
+        if ($old) {
+            $entry = "$key=$((($old -split '=', 2)[1]).Trim())"
+            if ($at -ge 0) { $parts.Insert($at, $entry) } else { [void]$parts.Add($entry) }
+        }
+    }
+    $text = ($parts | ForEach-Object { "$_;" }) -join ''
+    if (-not $text -and -not $Existed) { return $null }
+    return $text
+}
+
 function Test-WholeNumber($n) { return ($n -is [int] -or $n -is [long]) }
 
 # Turns a value saved in the backup file back into what the registry needs,
@@ -769,7 +796,15 @@ function Invoke-Undo {
                 if ($e.Existed -isnot [bool]) {
                     throw "the backup doesn't say whether the value was there before"
                 }
-                if ($e.Existed) {
+                if ($path -eq $script:DirectXUser -and (-not $e.Existed -or [string]$e.Kind -eq 'String')) {
+                    $saved = $null
+                    if ($e.Existed) { $saved = ConvertFrom-BackupValue -Kind 'String' -Value $e.Value }
+                    $now = Get-RegValue -Path $path -Name ([string]$e.Name)
+                    $merged = Merge-DirectXUndo -Now ([string]$now) -Saved $saved -Existed ([bool]$e.Existed)
+                    if ($null -eq $merged) { Remove-RegValueChecked -Path $path -Name ([string]$e.Name) }
+                    else { Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $merged -Kind 'String' }
+                }
+                elseif ($e.Existed) {
                     $value = ConvertFrom-BackupValue -Kind ([string]$e.Kind) -Value $e.Value
                     Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $value -Kind ([string]$e.Kind)
                 }

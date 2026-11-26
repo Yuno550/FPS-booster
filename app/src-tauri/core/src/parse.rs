@@ -405,6 +405,38 @@ pub fn with_directx_setting(settings: Option<&str>, key: &str, value: &str) -> S
     out
 }
 
+/// The same text without one entry.
+pub fn without_directx_setting(settings: &str, key: &str) -> String {
+    settings
+        .split(';')
+        .filter(|p| !p.trim().is_empty())
+        .filter(|p| !p.split_once('=').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key)))
+        .map(|p| format!("{p};"))
+        .collect()
+}
+
+/// The entries FrameForge itself sets in DirectX's settings texts.
+pub const DIRECTX_KEYS_FRAMEFORGE_SETS: &[&str] = &["SwapEffectUpgradeEnable", "GpuPreference"];
+
+/// Undo for one of DirectX's settings texts. `now` is the text today and
+/// `saved` the one from before FrameForge (None: there was no value). Only
+/// FrameForge's own entries go back to how they were; anything Windows or
+/// you changed since (Auto HDR, say) stays. None means delete the value.
+pub fn directx_undo(now: Option<&str>, saved: Option<&str>) -> Option<String> {
+    let mut out = now.unwrap_or("").to_string();
+    for key in DIRECTX_KEYS_FRAMEFORGE_SETS {
+        out = match directx_setting(saved, key) {
+            Some(v) => with_directx_setting(Some(&out), key, v),
+            None => without_directx_setting(&out, key),
+        };
+    }
+    if out.is_empty() && saved.is_none() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
 /// "Optimizations for windowed games": Some(true) on, Some(false) off,
 /// None when Windows has no setting saved yet.
 pub fn windowed_optimizations(settings: Option<&str>) -> Option<bool> {
@@ -453,6 +485,22 @@ pub fn is_reparse_point(attributes: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn directx_undo_puts_back_only_frameforges_entries() {
+        use super::directx_undo;
+        // Auto HDR was turned on after the fix: it stays.
+        assert_eq!(
+            directx_undo(Some("SwapEffectUpgradeEnable=1;AutoHDREnable=1;"), Some("SwapEffectUpgradeEnable=0;")).as_deref(),
+            Some("SwapEffectUpgradeEnable=0;AutoHDREnable=1;")
+        );
+        // No value before: FrameForge's entry goes, the rest stays.
+        assert_eq!(directx_undo(Some("GpuPreference=2;AutoHDREnable=1;"), None).as_deref(), Some("AutoHDREnable=1;"));
+        // No value before and nothing else since: the value is deleted.
+        assert_eq!(directx_undo(Some("GpuPreference=2;"), None), None);
+        // The saved text had no GpuPreference: it's removed, not left at 2.
+        assert_eq!(directx_undo(Some("VRROptimizeEnable=0;GpuPreference=2;"), Some("VRROptimizeEnable=1;")).as_deref(), Some("VRROptimizeEnable=0;"));
+    }
+
     #[test]
     fn a_list_from_the_screens_is_capped() {
         let many: Vec<String> = (0..500).map(|i| format!("fix{i}")).collect();

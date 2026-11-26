@@ -531,6 +531,21 @@ pub fn gpu_choices() -> Result<Vec<String>, String> {
     Ok(frameforge_core::backup::gpu_choice_paths(&files::load_backup()?))
 }
 
+/// A DirectX settings text goes back entry by entry: only what FrameForge
+/// set, read against the value as it is now, so a setting changed since
+/// (Auto HDR, say) isn't undone with it.
+fn with_directx_merged(step: UndoStep) -> UndoStep {
+    let target = match &step {
+        UndoStep::SetRegistry { path, name, .. } | UndoStep::DeleteRegistry { path, name, .. } if path.eq_ignore_ascii_case(DIRECTX_USER) => {
+            Some((path.clone(), name.clone()))
+        }
+        _ => None,
+    };
+    let Some((path, name)) = target else { return step };
+    let now = reg::read_text(&path, &name);
+    frameforge_core::backup::merge_directx(step, now.as_deref())
+}
+
 /// Puts one program's graphics choice back to how it was before FrameForge,
 /// and drops it from the backup. Only for a program FrameForge set.
 pub fn remove_gpu_choice(exe_path: &str) -> Result<(), String> {
@@ -540,7 +555,7 @@ pub fn remove_gpu_choice(exe_path: &str) -> Result<(), String> {
         return Err("FrameForge didn't set that program, so it was left alone".into());
     };
     let id = frameforge_core::backup::registry_id(DIRECTX_USER, &name);
-    match backup.undo_step_for(DIRECTX_USER, &name) {
+    match backup.undo_step_for(DIRECTX_USER, &name).map(with_directx_merged) {
         Some(UndoStep::SetRegistry { path, name, data, .. }) => reg::restore(&path, &name, &data)?,
         Some(UndoStep::DeleteRegistry { path, name, .. }) => reg::delete(&path, &name)?,
         Some(UndoStep::Broken { reason, .. }) => return Err(reason),
@@ -619,6 +634,7 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
     }
 
     for step in backup.undo_steps() {
+        let step = with_directx_merged(step);
         if chosen.as_ref().is_some_and(|ids| !ids.iter().any(|i| i == step.id())) {
             continue;
         }
