@@ -1440,7 +1440,7 @@ function Show-Report($Scan) {
     $unknown = @($Scan.Checks | Where-Object { $_.Status -eq 'Unknown' -and -not $_.Ignored }).Count
     if ($unknown -gt 0) {
         Write-Host ''
-        Write-Host "  [ ?? ] means Couldn't verify: $unknown setting(s) Windows didn't report. They cost no points and get no fix." -ForegroundColor DarkGray
+        Write-Host "  [ ?? ] means Couldn't verify ($unknown here). Those cost no points and get no fix." -ForegroundColor DarkGray
     }
     Write-Score $Scan.Score 'FPS SCORE'
 }
