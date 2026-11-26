@@ -13,10 +13,12 @@ export function buildReport(s: AppState): string {
   // matches whole words, and the app's own labels (like "Gaming laptop")
   // are left alone, so a PC called "Gaming" doesn't mangle them.
   const name = s.pc.name?.trim() ?? '';
+  // Any C:\Users\name\ folder loses its user name too, in any case.
   const hide = (text: string): string => {
-    if (name.length < 3 || name === '…') return text;
+    const noUser = text.replace(/([A-Za-z]:\\Users\\)[^\\/\r\n]+/gi, '$1[user]');
+    if (name.length < 2 || name === '…') return noUser;
     const safe = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return text.replace(new RegExp(`(^|[^\\w-])${safe}(?![\\w-])`, 'g'), '$1[PC name]');
+    return noUser.replace(new RegExp(`(^|[^\\w-])${safe}(?![\\w-])`, 'gi'), '$1[PC name]');
   };
   const lines = [
     `FrameForge ${APP_VERSION}${s.real ? '' : ' (preview, sample data)'}`,
