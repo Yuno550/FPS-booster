@@ -91,4 +91,22 @@ const { buildReport } = await import(`${dist}/js/report.js`);
   assert.ok(!r.includes('IFTI-RIG') && r.includes('Read on [PC name]'), 'the PC name stays out');
 }
 
+// The scan clamps its score at 0, so ignoring one check on a PC that lost
+// more than 100 points still shows 0 until the rest add up to less than 100.
+{
+  const s = initialState();
+  s.scan = { phase: 'done', found: [
+    { area: 'A', status: 'bad', detail: '', penalty: 60 },
+    { area: 'B', status: 'bad', detail: '', penalty: 50 },
+    { area: 'C', status: 'warn', detail: '', penalty: 10 },
+  ] };
+  s.lastScan = { ...s.lastScan, score: 0 };
+  s.settings.ignoredChecks = [];
+  assert.equal(shownScore(s), 0);
+  s.settings.ignoredChecks = ['C'];
+  assert.equal(shownScore(s), 0, '110 points still count');
+  s.settings.ignoredChecks = ['C', 'B'];
+  assert.equal(shownScore(s), 40);
+}
+
 console.log('phase A screens: ok');
