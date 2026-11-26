@@ -417,8 +417,33 @@ pub fn variable_refresh(settings: Option<&str>) -> Option<bool> {
     directx_setting(settings, "VRROptimizeEnable").map(|v| v == "1")
 }
 
+/// How one of FrameForge's files is named in a message, without the
+/// user's own folder (and so their Windows user name) in it.
+pub fn app_file_shown(name: &str) -> String {
+    format!(r"%LOCALAPPDATA%\FpsBooster\{name}")
+}
+
+/// FILE_ATTRIBUTE_REPARSE_POINT: a link or junction. FrameForge's own
+/// folder and files must never be one (see files::folder).
+pub fn is_reparse_point(attributes: u32) -> bool {
+    attributes & 0x400 != 0
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_file_in_a_message_has_no_user_name() {
+        assert_eq!(super::app_file_shown("backup.json"), r"%LOCALAPPDATA%\FpsBooster\backup.json");
+    }
+
+    #[test]
+    fn a_junction_or_link_is_spotted() {
+        assert!(super::is_reparse_point(0x10 | 0x400), "junction (folder + reparse)");
+        assert!(super::is_reparse_point(0x400 | 0x20));
+        assert!(!super::is_reparse_point(0x10), "plain folder");
+        assert!(!super::is_reparse_point(0x20 | 0x80), "plain file");
+    }
+
     #[test]
     fn undo_writes_only_known_machine_keys() {
         use super::undo_may_write;

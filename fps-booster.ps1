@@ -177,11 +177,26 @@ function Read-JsonFile([string]$Path) {
 
 # Writes the whole file next to the real one, makes sure it's on the disk,
 # then swaps it in. A crash halfway can't leave a half-written backup.
+# Run as administrator, the script must never follow a link or junction
+# that another program put in your own app data folder, or it could write
+# over or move a file somewhere only administrators may change.
+function Assert-NoLink([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($item -and ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        throw "$(Split-Path -Leaf $Path) is a link to somewhere else, so nothing was written. Delete the link and try again."
+    }
+}
+
 function Write-FileSafely([string]$Path, [string]$Text) {
-    [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $Path))
+    $folder = Split-Path -Parent $Path
+    Assert-NoLink $folder
+    [void][System.IO.Directory]::CreateDirectory($folder)
     $tmp = "$Path.script.tmp"
+    Assert-NoLink $Path
+    # A left-over temp file (or a link in its place) is removed, not opened.
+    if (Test-Path -LiteralPath $tmp) { Assert-NoLink $tmp; Remove-Item -LiteralPath $tmp -Force }
     $bytes = $script:Utf8NoBom.GetBytes($Text)
-    $stream = [System.IO.File]::Open($tmp, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    $stream = [System.IO.File]::Open($tmp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
     try {
         $stream.Write($bytes, 0, $bytes.Length)
         $stream.Flush($true)
@@ -806,6 +821,8 @@ function Invoke-Undo {
     if ($notRestored.Count -eq 0) {
         # Keep the old file with a timestamp instead of deleting it.
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        Assert-NoLink (Split-Path -Parent $BackupPath)
+        Assert-NoLink $BackupPath
         Move-Item -LiteralPath $BackupPath -Destination "$BackupPath.restored-$stamp" -Force
         Write-Host ''
         Write-Host '  Everything is back to how it was. Sign out and back in so visual changes show.' -ForegroundColor Green
