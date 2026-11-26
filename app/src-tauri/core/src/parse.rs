@@ -423,6 +423,13 @@ pub fn app_file_shown(name: &str) -> String {
     format!(r"%LOCALAPPDATA%\FpsBooster\{name}")
 }
 
+/// Caps a list the screens send in: at most `items` entries, each at most
+/// `len` letters. Longer entries are dropped, not cut, so a cut name can't
+/// turn into another one.
+pub fn capped(list: Vec<String>, items: usize, len: usize) -> Vec<String> {
+    list.into_iter().filter(|s| s.chars().count() <= len).take(items).collect()
+}
+
 /// The settings a program FrameForge starts as administrator (Windows
 /// PowerShell, powercfg) keeps from FrameForge's own. Everything else is
 /// left out: COR_PROFILER, DOTNET_* and the like make .NET load a DLL of
@@ -446,6 +453,14 @@ pub fn is_reparse_point(attributes: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_list_from_the_screens_is_capped() {
+        let many: Vec<String> = (0..500).map(|i| format!("fix{i}")).collect();
+        assert_eq!(super::capped(many, 64, 100).len(), 64);
+        let long = vec!["a".repeat(101), "power".into()];
+        assert_eq!(super::capped(long, 64, 100), vec!["power".to_string()]);
+    }
+
     #[test]
     fn a_child_program_doesnt_get_a_profiler_or_path() {
         for bad in ["COR_ENABLE_PROFILING", "COR_PROFILER", "COR_PROFILER_PATH", "CORECLR_PROFILER", "DOTNET_STARTUP_HOOKS", "PATH", "PSModulePath", "SystemRoot", "windir"] {

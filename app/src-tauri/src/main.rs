@@ -35,6 +35,8 @@ static TRAY_OK: AtomicBool = AtomicBool::new(false);
 /// Changes (and fps tests) running right now. Quit and closing the window
 /// wait for these instead of stopping one halfway.
 static CHANGING: BusyCount = BusyCount::new();
+/// One fps test at a time: two PresentMon runs would fight over the game.
+static FPS_TEST: frameforge_core::busy::OneAtATime = frameforge_core::busy::OneAtATime::new();
 
 /// Runs slow work on a background thread, so the window never freezes.
 /// `async` lets the screen keep animating while we wait.
@@ -66,6 +68,8 @@ async fn run_scan() -> Result<ScanReport, String> {
 /// starts from plus its name, see `rules::startup_id`).
 #[tauri::command]
 async fn apply_fixes(ids: Vec<String>, startup: Vec<String>) -> Result<ApplyReport, String> {
+    let ids = frameforge_core::parse::capped(ids, 64, 64);
+    let startup = frameforge_core::parse::capped(startup, 256, 1024);
     let _changing = CHANGING.enter();
     in_background(move || platform::apply(&ids, &startup)).await
 }
@@ -86,7 +90,10 @@ async fn undo_all() -> Result<UndoReport, String> {
 
 #[tauri::command]
 async fn set_game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<String>) -> Result<GameModeReport, String> {
-    let game = game.and_then(|g| frameforge_core::profiles::normalize_exe(&g));
+    let game = match game {
+        Some(g) => Some(frameforge_core::profiles::normalize_exe(&g).ok_or("That game's file name isn't one FrameForge can use, so Game mode wasn't changed.")?),
+        None => None,
+    };
     let _changing = CHANGING.enter();
     in_background(move || platform::game_mode(on, power_plan, calm_apps, game.as_deref())).await
 }
@@ -176,6 +183,7 @@ async fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
 /// On a background thread like the others, so the window never waits on it.
 #[tauri::command]
 async fn running_games(exes: Vec<String>) -> Result<Vec<String>, String> {
+    let exes = frameforge_core::parse::capped(exes, 64, 260);
     in_background(move || Ok(platform::running_games(&exes))).await
 }
 
@@ -200,6 +208,7 @@ fn open_tools_folder() -> Result<(), String> {
 /// The real fps test: records `seconds` of `game` (like "cs2.exe") with PresentMon.
 #[tauri::command]
 async fn fps_test(game: String, seconds: u32) -> Result<TestRun, String> {
+    let _one = FPS_TEST.try_take().ok_or("An fps test is already running. Wait for it to finish, then try again.")?;
     let _changing = CHANGING.enter();
     in_background(move || platform::fps_test(&game, seconds)).await
 }
