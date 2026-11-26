@@ -723,7 +723,21 @@ function Update-GameModePlan([string]$Guid, [string]$Name) {
     Write-FileSafely -Path $script:GameModePath -Text $json
 }
 
+# What only the FrameForge app can put back: GPU driver settings and the
+# refresh rate (gpu-backup.json), and the background apps Game mode calmed
+# (calm.json). -Undo says so instead of leaving them unmentioned.
+function Show-AppOnlyUndo {
+    $dir = Split-Path -Parent $script:GameModePath
+    if (Test-Path -LiteralPath (Join-Path $dir 'gpu-backup.json')) {
+        Write-Host '  [NOTE] GPU preset and driver panel changes are still saved. Open FrameForge and use Undo all to put them back.' -ForegroundColor Yellow
+    }
+    if (Test-Path -LiteralPath (Join-Path $dir 'calm.json')) {
+        Write-Host "  [NOTE] Game mode is still on in FrameForge. Turn it off there to put your background apps back." -ForegroundColor Yellow
+    }
+}
+
 function Invoke-Undo {
+    Show-AppOnlyUndo
     if (-not (Test-Path -LiteralPath $BackupPath)) {
         Write-Host "  No backup found at $BackupPath, so there is nothing to undo." -ForegroundColor Yellow
         return
@@ -846,7 +860,15 @@ function Invoke-Undo {
                 if ((Get-ActivePowerGuid) -eq $scheme) { Switch-PowerPlanChecked $scheme }
                 # Windows keeps a changed setting here, so read it back.
                 $now = Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$scheme\$sub\$set" 'ACSettingIndex'
-                if ($null -ne $now -and $now -ne $value) { throw "Windows still shows $now for $label" }
+                if ($null -eq $now) {
+                    # Not in the registry: ask powercfg. A value that can't be
+                    # read at all isn't "back", so the entry is kept.
+                    $q = (& $script:PowerCfg /query $scheme $sub $set | Out-String)
+                    $m = [regex]::Match($q, '(?im)^\s*Current AC Power Setting Index:\s*0x([0-9a-f]+)')
+                    if ($m.Success) { $now = [Convert]::ToInt64($m.Groups[1].Value, 16) }
+                }
+                if ($null -eq $now) { throw "Windows didn't say what $label is now, so it stays in the backup" }
+                if ($now -ne $value) { throw "Windows still shows $now for $label" }
                 Write-Host "  [ OK ] $label back to $value" -ForegroundColor Green
             }
             else { throw 'unknown kind of entry' }
