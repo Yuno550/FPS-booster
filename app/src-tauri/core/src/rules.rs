@@ -12,6 +12,7 @@
 use crate::device::{self, DeviceKind};
 use crate::model::*;
 use crate::hw;
+use crate::noise;
 use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP};
 use crate::preview;
 use crate::parse::{self, gb, mb, thousands, BALANCED_GUID, HIGH_PERF_GUID, ULTIMATE_GUID};
@@ -126,6 +127,10 @@ struct Facts {
     anim_on: bool,
     transparency_on: bool,
     bg_apps_on: bool,
+    /// Windows 11 Widgets or web results in Start search are on.
+    widgets_on: bool,
+    /// Some Windows tips, suggestions or ads switch is on.
+    tips_on: bool,
     /// Windows 11 "Optimizations for windowed games" is off. Some(true)
     /// when someone turned it off on purpose (the value says 0).
     windowed_off: Option<bool>,
@@ -573,6 +578,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                 .iter()
                 .map(|i| {
                     let usually_safe = parse::is_usually_safe_startup(&i.name, &i.command);
+                    let noisy = crate::noise::is_noisy_startup(&i.name, &i.command);
                     let needs_admin = i.machine;
                     StartupChoice {
                         id: startup_id(&i.approved_key, &i.name),
@@ -580,6 +586,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                         command: i.command.clone(),
                         needs_admin,
                         usually_safe,
+                        noisy,
                         // Pre-pick only the easy ones, and never one we can't change.
                         selected: usually_safe && (!needs_admin || r.is_admin),
                     }
@@ -992,6 +999,56 @@ pub fn build_report(r: &Readings) -> ScanReport {
         ));
     }
 
+    // --- Calm Windows: Widgets, tips and ads, overlays (read only) -------
+    // Only judged when the values were read, so a PC we couldn't read is
+    // never flagged. Not set counts as on, because that's Windows' default.
+    let widgets_read = r.calm_regs.iter().any(|x| x.name == "TaskbarDa");
+    let widgets_on = is_win11 && noise::still_on("widgets", &r.calm_regs);
+    if is_win11 && widgets_read {
+        if widgets_on {
+            checks.push(Check::new(
+                "Widgets",
+                Status::Warn,
+                "Widgets and web results in Start search are on",
+                2,
+                "Turn off (fix available)",
+            ));
+        } else {
+            checks.push(Check::new("Widgets", Status::Good, "Off", 0, ""));
+        }
+    }
+    let tips_read = r.calm_regs.iter().any(|x| x.path == crate::paths::CONTENT_DELIVERY);
+    let tips_on = noise::still_on("tips", &r.calm_regs);
+    if tips_read {
+        if tips_on {
+            checks.push(Check::new(
+                "Tips and ads",
+                Status::Warn,
+                "Windows tips, suggested apps or the advertising ID are on",
+                1,
+                "Turn off (fix available)",
+            ));
+        } else {
+            checks.push(Check::new("Tips and ads", Status::Good, "Off", 0, ""));
+        }
+    }
+    let noise = noise::summary(r.processes.as_deref().ok(), &r.calm_regs, is_win11, bg_apps_on && !is_win11);
+    let listed: Vec<String> = noise
+        .sources
+        .iter()
+        .filter(|x| x.id == "overlays" || x.id == "rgb")
+        .flat_map(|x| x.apps.iter().cloned())
+        .collect();
+    if !listed.is_empty() {
+        checks.push(Check::new(
+            "Overlays and RGB apps",
+            Status::Info,
+            format!("Running: {}", listed.join(", ")),
+            0,
+            "FrameForge never closes these. Turn off any overlay you don't use in its own settings.",
+        ));
+    }
+
     // Windows 11's "Optimizations for windowed games" moves DirectX 10 and
     // 11 games in windowed or borderless mode to a faster way of showing
     // frames, which lowers input lag. The switch is in Settings from 22H2.
@@ -1057,6 +1114,8 @@ pub fn build_report(r: &Readings) -> ScanReport {
         anim_on,
         transparency_on,
         bg_apps_on,
+        widgets_on,
+        tips_on,
         windowed_off,
         is_win11,
         startup,
@@ -1103,6 +1162,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         device: kind,
         built_in_graphics: built_in,
         two_gpus: device::has_two_gpus(gpu_list),
+        noise,
     }
 }
 
@@ -1141,33 +1201,7 @@ fn driver_place(gpu: &GpuReading) -> (String, &'static str) {
 /// Windows' own bookkeeping entries.
 fn group_processes(rows: &[ProcessSample]) -> Vec<ProcessSample> {
     let skip = ["idle", "system", "registry", "memory compression", "system idle process"];
-    let mut out: Vec<ProcessSample> = Vec::new();
-    for row in rows {
-        // Windows lists "chrome.exe"; the script showed "chrome".
-        let name = row
-            .name
-            .strip_suffix(".exe")
-            .or_else(|| row.name.strip_suffix(".EXE"))
-            .unwrap_or(&row.name);
-        if skip.contains(&name.to_lowercase().as_str()) {
-            continue;
-        }
-        match out.iter_mut().find(|p| p.name.eq_ignore_ascii_case(name)) {
-            Some(p) => {
-                p.cpu += row.cpu;
-                p.ram_mb += row.ram_mb;
-            }
-            None => out.push(ProcessSample {
-                name: name.to_string(),
-                cpu: row.cpu,
-                ram_mb: row.ram_mb,
-            }),
-        }
-    }
-    for p in &mut out {
-        p.cpu = (p.cpu * 10.0).round() / 10.0; // one decimal, like the script
-    }
-    out
+    noise::group(rows).into_iter().filter(|p| !skip.contains(&p.name.to_lowercase().as_str())).collect()
 }
 
 /// Builds the fix list from what the scan found. Each fix is off unless it's
@@ -1306,6 +1340,24 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.",
             Risk::Moderate,
             f.penalty("Background apps").max(1),
+        ));
+    }
+    if f.widgets_on {
+        fixes.push(fix(
+            "widgets",
+            "Turn off Widgets and web results in Start search".into(),
+            "Widgets and its web views stop waking up in the background. Start search still finds your apps, files and settings.",
+            Risk::Safe,
+            f.penalty("Widgets").max(1),
+        ));
+    }
+    if f.tips_on {
+        fixes.push(fix(
+            "tips",
+            "Turn off Windows tips, suggestions and ads".into(),
+            "Stops tips pop-ups, suggested apps in Start and the advertising ID. Your own switches only. Windows services and updates aren't touched.",
+            Risk::Safe,
+            f.penalty("Tips and ads").max(1),
         ));
     }
     if f.temp_bytes > 50 * 1_048_576 {
@@ -2515,5 +2567,89 @@ mod tests {
         virt.adapter_vram = Some(0);
         r.displays = Ok(vec![virt]);
         assert!(!has(&build_report(&r), "Screen cable"));
+    }
+
+    fn calm_regs(value: Option<u32>) -> Vec<RegReading> {
+        crate::noise::calm_reads()
+            .iter()
+            .map(|tg| RegReading { path: tg.path.into(), name: tg.name.into(), value })
+            .collect()
+    }
+
+    #[test]
+    fn calm_windows_checks_and_fixes() {
+        // Not read: nothing flagged, nothing offered.
+        let rep = build_report(&gaming_pc());
+        assert!(!has(&rep, "Widgets") && !has(&rep, "Tips and ads"));
+        assert!(rep.fixes.iter().all(|f| f.id != "widgets" && f.id != "tips"));
+
+        // Windows' defaults: both on.
+        let mut r = gaming_pc();
+        r.windows_build = 22631;
+        r.calm_regs = calm_regs(None);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Widgets").status, Status::Warn);
+        assert_eq!(check(&rep, "Widgets").penalty, 2);
+        assert_eq!(check(&rep, "Tips and ads").status, Status::Warn);
+        let w = rep.fixes.iter().find(|f| f.id == "widgets").expect("widgets fix");
+        assert!(w.undoable && !w.needs_admin && w.risk == Risk::Safe && w.gain >= 1);
+        let tips = rep.fixes.iter().find(|f| f.id == "tips").expect("tips fix");
+        assert!(tips.undoable && !tips.needs_admin);
+        // No claim of fps anywhere in their words.
+        for f in [w, tips] {
+            assert!(!format!("{} {}", f.title, f.why).to_lowercase().contains("fps"));
+        }
+        assert!(rep.noise.sources.iter().any(|s| s.id == "widgets" && s.fix.as_deref() == Some("widgets")));
+
+        // All off: good, no fix.
+        r.calm_regs = calm_regs(Some(0));
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Widgets").status, Status::Good);
+        assert_eq!(check(&rep, "Tips and ads").status, Status::Good);
+        assert!(rep.fixes.iter().all(|f| f.id != "widgets" && f.id != "tips"));
+
+        // Windows 10: no Widgets check, tips still judged.
+        r.windows_build = 19045;
+        r.calm_regs = calm_regs(None);
+        let rep = build_report(&r);
+        assert!(!has(&rep, "Widgets"));
+        assert!(rep.fixes.iter().all(|f| f.id != "widgets"));
+        assert!(rep.fixes.iter().any(|f| f.id == "tips"));
+    }
+
+    #[test]
+    fn overlays_and_rgb_are_info_only() {
+        let mut r = gaming_pc();
+        r.processes = Ok(vec![
+            ProcessSample { name: "Discord.exe".into(), cpu: 0.4, ram_mb: 300.0 },
+            ProcessSample { name: "iCUE.exe".into(), cpu: 0.2, ram_mb: 150.0 },
+            ProcessSample { name: "svchost.exe".into(), cpu: 2.0, ram_mb: 900.0 },
+        ]);
+        let rep = build_report(&r);
+        let c = check(&rep, "Overlays and RGB apps");
+        assert_eq!(c.status, Status::Info);
+        assert_eq!(c.penalty, 0);
+        assert_eq!(c.detail, "Running: Discord, iCUE");
+        assert_eq!(rep.noise.count, Some(2));
+        assert_eq!(rep.noise.top[0].name, "Discord");
+        assert!(rep.noise.sources.iter().filter(|s| s.id == "overlays" || s.id == "rgb").all(|s| s.fix.is_none()));
+        assert!(rep.fixes.iter().all(|f| !f.title.contains("Discord") && !f.title.contains("iCUE")));
+    }
+
+    #[test]
+    fn noisy_startup_apps_are_tagged_not_picked() {
+        let mut r = gaming_pc();
+        r.startup = Ok(vec![
+            item("OneDrive", r#"C:\Users\a\OneDrive.exe /background"#, false, None),
+            item("MyTool", r#"C:\Tools\mytool.exe"#, false, None),
+            item("Corsair iCUE5 Software", r#"C:\Program Files\Corsair\iCUE.exe --autorun"#, false, None),
+        ]);
+        let rep = build_report(&r);
+        let apps = rep.fixes.iter().find(|f| f.id == "startup").and_then(|f| f.apps.clone()).expect("startup fix");
+        let by = |n: &str| apps.iter().find(|a| a.name == n).unwrap();
+        assert!(by("OneDrive").noisy);
+        assert!(by("Corsair iCUE5 Software").noisy);
+        assert!(!by("Corsair iCUE5 Software").selected, "noisy alone never picks an app");
+        assert!(!by("MyTool").noisy);
     }
 }

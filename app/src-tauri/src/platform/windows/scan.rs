@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use frameforge_core::model::{MediaType, Readings, StartupItem};
+use frameforge_core::model::{MediaType, Readings, RegReading, StartupItem};
 use frameforge_core::temp;
 
 use wmi::WMIConnection;
@@ -263,6 +263,11 @@ pub fn read_all() -> Readings {
         taskbar_animations: reg::read_u32(EXPLORER_ADVANCED, "TaskbarAnimations"),
         transparency: reg::read_u32(PERSONALIZE, "EnableTransparency"),
         background_apps_disabled: reg::read_u32(BACKGROUND_APPS, "GlobalUserDisabled"),
+        // Calm Windows: every value the widgets and tips fixes set, read only.
+        calm_regs: frameforge_core::noise::calm_reads()
+            .into_iter()
+            .map(|t| RegReading { path: t.path.into(), name: t.name.into(), value: reg::read_u32(t.path, t.name) })
+            .collect(),
         directx_settings: reg::read_text(DIRECTX_USER, DIRECTX_GLOBAL),
         mouse_speed: reg::read_text(MOUSE, "MouseSpeed"),
         usb_suspend_ac,

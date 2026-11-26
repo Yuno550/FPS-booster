@@ -356,6 +356,59 @@ fn live_phase_two_fixes_apply_then_undo() {
     power::set_active(&plan(&plan_before)).expect("put the runner's plan back");
 }
 
+/// Calm Windows: Widgets, Start web search, tips and ads. The preview reads
+/// first, the fixes save each value (missing ones too) and read it back,
+/// and Undo puts every one back as it was.
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_calm_windows_fixes_apply_then_undo() {
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let admin = is_admin();
+    let mut targets = frameforge_core::preview::targets_for("widgets", false, None, admin);
+    targets.extend(frameforge_core::preview::targets_for("tips", false, None, admin));
+    let before: Vec<Option<RegData>> = targets.iter().map(|t| reg::read(t.path, t.name)).collect();
+    println!("admin {admin}, before: {before:?}");
+
+    // Windows' defaults (one value missing, one on), so both fixes are offered.
+    reg::delete(ADVERTISING, "Enabled").expect("clear the advertising ID value");
+    reg::restore(CONTENT_DELIVERY, "SoftLandingEnabled", &RegData::Dword(1)).expect("seed tips on");
+    let scan = super::scan().expect("scan");
+    println!("noise: {:?}", scan.noise);
+    assert!(scan.noise.count.is_some(), "the process list was read");
+    let tips = scan.fixes.iter().find(|f| f.id == "tips").expect("tips fix offered");
+    assert_eq!(tips.changes.len(), 8);
+    assert!(tips.changes.iter().any(|c| c.place.ends_with(r"AdvertisingInfo\Enabled") && c.now == "Not set (Windows default)"));
+    assert!(!files::backup_path().unwrap().exists(), "the scan and preview only read");
+
+    let ids: Vec<String> = ["widgets", "tips"].iter().map(|s| s.to_string()).collect();
+    let report = super::apply(&ids, &[]).expect("apply runs");
+    println!("applied: {:?}\nproblems: {:?}\nnotes: {:?}", report.applied, report.problems, report.notes);
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    for t in &targets {
+        let now = reg::read(t.path, t.name);
+        if t.name == "TaskbarDa" && now != Some(t.new.clone()) {
+            // Some Windows builds refuse this one. The note says so.
+            assert!(report.notes.iter().any(|n| n.contains("Widgets button")));
+            continue;
+        }
+        assert_eq!(now, Some(t.new.clone()), "{}\\{}", t.path, t.name);
+    }
+
+    let undo = super::undo().expect("undo runs");
+    println!("undo: {undo:?}");
+    assert!(undo.left.is_empty(), "nothing left after Undo: {:?}", undo.left);
+    assert_eq!(reg::read(ADVERTISING, "Enabled"), None, "a value that wasn't there is gone again");
+    assert_eq!(reg::read_u32(CONTENT_DELIVERY, "SoftLandingEnabled"), Some(1));
+    assert!(!files::backup_path().unwrap().exists(), "backup retired after a full Undo");
+
+    for (t, v) in targets.iter().zip(&before) {
+        match v {
+            Some(v) => reg::restore(t.path, t.name, v).expect("put the runner's value back"),
+            None => reg::delete(t.path, t.name).expect("remove the seeded value"),
+        }
+    }
+}
+
 /// The crash watchdog: a mark from a run that's gone, with Game mode on,
 /// asks for recovery once; this run's own mark never does.
 #[test]
@@ -398,6 +451,7 @@ fn live_game_mode_switches_and_comes_back() {
     let off = super::game_mode(false, true, false, None).expect("game mode off");
     println!("off: {off:?}");
     assert!(!off.on);
+    assert_eq!(off.restored, 0, "nothing was calmed");
     assert_eq!(active_guid(), BALANCED, "back to Balanced");
     assert!(!super::game_mode_is_on());
 

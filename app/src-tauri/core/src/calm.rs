@@ -1,5 +1,5 @@
-//! "Calm background apps": while Game mode is on, browsers, launchers and
-//! cloud sync apps run in Windows' efficiency mode, so the game gets the CPU
+//! "Calm background apps": while Game mode is on, browsers, launchers,
+//! cloud sync apps and RGB suites run in Windows' efficiency mode, so the game gets the CPU
 //! first. Ported from the way AltHarbor calms Roblox clients.
 //!
 //! Efficiency mode is what Task Manager's leaf button does: EcoQoS plus a
@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 
 /// The programs that get calmed, by file name. Chat, voice, music, capture
 /// and anti-cheat programs are never on it: they need to keep up in real
-/// time. Steam itself (steam.exe) isn't either, only its web pages.
+/// time. Steam itself (steam.exe) isn't either, only its web pages. In-game
+/// overlays (Discord, Overwolf, Steam's) never are: they draw inside the
+/// game, so slowing them would make the overlay lag.
 pub const CALM_APPS: &[&str] = &[
     // Browsers
     "chrome.exe",
@@ -41,6 +43,13 @@ pub const CALM_APPS: &[&str] = &[
     "onedrive.exe",
     "dropbox.exe",
     "googledrivefs.exe",
+    // RGB and device suites: their lighting keeps running at low priority.
+    "icue.exe",
+    "armourycrate.exe",
+    "lghub.exe",
+    "steelseriesgg.exe",
+    "signalrgb.exe",
+    "nzxt cam.exe",
 ];
 
 pub fn is_calm_app(name: &str) -> bool {
@@ -127,6 +136,24 @@ pub fn note(calmed: usize, freed: u64) -> String {
     s
 }
 
+/// The sentence for Home when Game mode turns off, after the power plan's.
+pub fn note_off(restored: usize) -> String {
+    match restored {
+        0 => String::new(),
+        1 => "1 background app is back to normal.".into(),
+        n => format!("{n} background apps are back to normal."),
+    }
+}
+
+/// Puts two Home sentences together, skipping an empty one.
+pub fn join_notes(a: &str, b: &str) -> String {
+    match (a.trim().is_empty(), b.trim().is_empty()) {
+        (true, _) => b.trim().to_string(),
+        (_, true) => a.trim().to_string(),
+        _ => format!("{} {}", a.trim(), b.trim()),
+    }
+}
+
 /// Reads `fsutil behavior query DisableDeleteNotify`. Some(true) means TRIM
 /// is on for NTFS. The NTFS line wins; older Windows prints one line with
 /// no file system name.
@@ -200,7 +227,22 @@ mod tests {
     fn only_known_background_apps() {
         assert!(is_calm_app("Chrome.exe"));
         assert!(is_calm_app("ONEDRIVE.EXE"));
-        for never in ["discord.exe", "spotify.exe", "obs64.exe", "steam.exe", "explorer.exe", "dwm.exe", "svchost.exe", "frameforge.exe"] {
+        assert!(is_calm_app("iCUE.exe") && is_calm_app("lghub.exe"));
+        for never in [
+            "discord.exe",
+            "spotify.exe",
+            "obs64.exe",
+            "steam.exe",
+            "explorer.exe",
+            "dwm.exe",
+            "svchost.exe",
+            "frameforge.exe",
+            "overwolf.exe",
+            "gameoverlayui.exe",
+            "rtss.exe",
+            "nvidia overlay.exe",
+            "gamebar.exe",
+        ] {
             assert!(!is_calm_app(never), "{never}");
         }
         assert!(CALM_APPS.iter().all(|a| *a == a.to_lowercase()));
@@ -233,6 +275,23 @@ mod tests {
         assert_eq!(note(1, 0), "1 background app runs in efficiency mode.");
         assert_eq!(note(4, 50 * 1024 * 1024), "4 background apps run in efficiency mode.");
         assert_eq!(note(4, 1_288_490_189), "4 background apps run in efficiency mode. Freed 1.2 GB of RAM.");
+    }
+
+    #[test]
+    fn notes_when_game_mode_turns_off() {
+        assert_eq!(note_off(0), "");
+        assert_eq!(note_off(1), "1 background app is back to normal.");
+        assert_eq!(note_off(14), "14 background apps are back to normal.");
+        assert_eq!(join_notes("Back to Balanced.", &note_off(3)), "Back to Balanced. 3 background apps are back to normal.");
+        assert_eq!(join_notes("", &note_off(3)), "3 background apps are back to normal.");
+        assert_eq!(join_notes("Back to Balanced.", ""), "Back to Balanced.");
+    }
+
+    #[test]
+    fn overlays_are_never_calmed() {
+        for overlay in crate::noise::OVERLAYS {
+            assert!(!is_calm_app(&format!("{overlay}.exe")), "{overlay}");
+        }
     }
 
     #[test]

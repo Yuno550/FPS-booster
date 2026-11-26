@@ -43,7 +43,7 @@ pub fn scan() -> Result<ScanReport, String> {
     // "What will this change?": each registry value as it is now, read
     // fresh, from the same list the fixes apply.
     let x3d = frameforge_core::hw::is_dual_ccd_x3d(&r.cpu_name);
-    frameforge_core::preview::fill_registry(&mut report.fixes, x3d, r.gpu_scheduling, registry::read);
+    frameforge_core::preview::fill_registry(&mut report.fixes, x3d, r.gpu_scheduling, r.is_admin, registry::read);
     Ok(report)
 }
 
