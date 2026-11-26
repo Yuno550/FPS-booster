@@ -160,6 +160,10 @@ $script:BackupEntries = New-Object System.Collections.ArrayList
 $script:BackupIds = @{}
 $script:GuidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 
+# powercfg by its full path in the real System32 (asked of Windows), so a
+# powercfg.exe or .bat in the current folder or on PATH never runs instead.
+$script:PowerCfg = Join-Path ([Environment]::GetFolderPath('System')) 'powercfg.exe'
+
 # The FrameForge app keeps its Game mode file next to the backup.
 $script:GameModePath = Join-Path $env:LOCALAPPDATA 'FpsBooster\gamemode.json'
 
@@ -639,14 +643,14 @@ function Set-RegValue([string]$Path, [string]$Name, $Value, [string]$Kind) {
 # --- Power plan ------------------------------------------------------------
 
 function Get-ActivePowerGuid {
-    $out = powercfg /getactivescheme | Out-String
+    $out = & $script:PowerCfg /getactivescheme | Out-String
     return [regex]::Match($out, $script:GuidRx).Value.ToLower()
 }
 
 # Switches plan, then asks Windows which plan is active. Throws unless it took.
 function Switch-PowerPlanChecked([string]$Guid) {
     if ($Guid -notmatch "^$($script:GuidRx)$") { throw "'$Guid' is not a power plan id" }
-    powercfg /setactive $Guid | Out-Null
+    & $script:PowerCfg /setactive $Guid | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "powercfg could not switch to $Guid" }
     if ((Get-ActivePowerGuid) -ne $Guid.ToLower()) { throw "Windows didn't switch the power plan to $Guid" }
 }
@@ -668,7 +672,7 @@ $script:BalancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
 
 # The power plans Windows lists, or $null when powercfg can't list them.
 function Get-PowerPlanList {
-    try { $out = @(powercfg /list) } catch { return $null }
+    try { $out = @(& $script:PowerCfg /list) } catch { return $null }
     if ($LASTEXITCODE -ne 0) { return $null }
     $plans = New-Object System.Collections.ArrayList
     foreach ($line in $out) {
@@ -801,7 +805,7 @@ function Invoke-Undo {
                     Write-Host "  [NOTE] ${label}: that power plan isn't on this PC any more, so there was nothing to put back." -ForegroundColor Yellow
                     continue
                 }
-                powercfg /setacvalueindex $scheme $sub $set $value | Out-Null
+                & $script:PowerCfg /setacvalueindex $scheme $sub $set $value | Out-Null
                 if ($LASTEXITCODE -ne 0) { throw "powercfg could not change $label" }
                 # A plan's new values are used once it's switched on again.
                 if ((Get-ActivePowerGuid) -eq $scheme) { Switch-PowerPlanChecked $scheme }
@@ -1050,14 +1054,14 @@ function Invoke-Scan {
     $scan.PowerTarget = $null
     try {
         $plans = @()
-        foreach ($line in (powercfg /list)) {
+        foreach ($line in (& $script:PowerCfg /list)) {
             $m = [regex]::Match($line, $guidRx)
             if ($m.Success) {
                 $nameMatch = [regex]::Match($line, '\(([^)]*)\)')
                 $plans += [pscustomobject]@{ Guid = $m.Value.ToLower(); Name = $nameMatch.Groups[1].Value }
             }
         }
-        $activeGuid = [regex]::Match((powercfg /getactivescheme | Out-String), $guidRx).Value.ToLower()
+        $activeGuid = [regex]::Match((& $script:PowerCfg /getactivescheme | Out-String), $guidRx).Value.ToLower()
         # No plan id means nothing to go back to, so no power fix is offered.
         if ($activeGuid -notmatch "^$guidRx$") { throw "Windows didn't say which power plan is active" }
         $active = $plans | Where-Object { $_.Guid -eq $activeGuid } | Select-Object -First 1
