@@ -543,7 +543,7 @@ pub fn remove_gpu_choice(exe_path: &str) -> Result<(), String> {
         return Err("FrameForge didn't set that program, so it was left alone".into());
     };
     let id = frameforge_core::backup::registry_id(DIRECTX_USER, &name);
-    match backup.undo_steps().into_iter().find(|s| s.id() == id) {
+    match backup.undo_step_for(DIRECTX_USER, &name) {
         Some(UndoStep::SetRegistry { path, name, data, .. }) => reg::restore(&path, &name, &data)?,
         Some(UndoStep::DeleteRegistry { path, name, .. }) => reg::delete(&path, &name)?,
         Some(UndoStep::Broken { reason, .. }) => return Err(reason),

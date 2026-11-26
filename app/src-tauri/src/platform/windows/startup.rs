@@ -53,7 +53,7 @@ pub fn set(on: bool) -> Result<StartupStatus, String> {
 fn turn_off(exe: &str) -> Result<(), String> {
     let mut backup = files::load_backup()?;
     let id = registry_id(RUN_KEY, RUN_NAME);
-    match backup.undo_steps().into_iter().find(|s| s.id() == id) {
+    match backup.undo_step_for(RUN_KEY, RUN_NAME) {
         Some(UndoStep::SetRegistry { path, name, data, .. }) => reg::restore(&path, &name, &data)?,
         Some(UndoStep::DeleteRegistry { path, name, .. }) => reg::delete(&path, &name)?,
         Some(UndoStep::Broken { reason, .. }) => return Err(reason),

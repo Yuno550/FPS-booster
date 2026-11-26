@@ -373,6 +373,34 @@ impl Backup {
         self.entries.iter().map(step_for).collect()
     }
 
+    /// The one Undo step for this exact registry value, for putting a single
+    /// setting back on its own (Start with Windows, one game's graphics
+    /// choice). The backup file can be edited by any program you run, so a
+    /// second entry for the same value, an entry aimed at another key, or
+    /// one Undo may not write comes back Broken and nothing is written.
+    pub fn undo_step_for(&self, path: &str, name: &str) -> Option<UndoStep> {
+        let id = registry_id(path, name);
+        let mut found = self.entries.iter().filter(|e| e.id.eq_ignore_ascii_case(&id));
+        let first = found.next()?;
+        let left_alone = |reason: &str| Some(UndoStep::Broken { id: id.clone(), reason: reason.into() });
+        if found.next().is_some() {
+            return left_alone("the backup holds this setting more than once, so it was left alone");
+        }
+        let step = step_for(first);
+        let same = |p: &str, n: &str| p.eq_ignore_ascii_case(path) && n.eq_ignore_ascii_case(name);
+        let ok = match &step {
+            UndoStep::SetRegistry { path: p, name: n, data, .. } => same(p, n) && crate::parse::undo_may_write_value(p, n, Some(data)),
+            UndoStep::DeleteRegistry { path: p, name: n, .. } => same(p, n) && crate::parse::undo_may_write_value(p, n, None),
+            UndoStep::Broken { .. } => true,
+            _ => false,
+        };
+        if ok {
+            Some(step)
+        } else {
+            left_alone("the saved entry isn't the setting FrameForge changed, so it was left alone")
+        }
+    }
+
     /// Drops one entry, once it has been put back on its own.
     pub fn remove(&mut self, id: &str) {
         self.entries.retain(|e| e.id != id);
@@ -406,6 +434,12 @@ fn step_for(e: &Entry) -> UndoStep {
             // Only the two parts of the registry FrameForge ever changes.
             if crate::parse::split_reg_path(path).is_none() {
                 return broken("the saved registry path isn't one FrameForge uses");
+            }
+            // The app and the script both write the id from the path and
+            // name. One that doesn't match was edited by something else,
+            // which could use it to aim a single-setting Undo elsewhere.
+            if !e.id.eq_ignore_ascii_case(&registry_id(path, name)) {
+                return broken("the saved entry's name doesn't match its registry path");
             }
             // Only a clear "it wasn't there" may delete a value. A missing
             // answer is a damaged entry: deleting would remove a live value.
@@ -467,6 +501,54 @@ mod tests {
     use super::*;
 
     const GAMEBAR: &str = "HKCU:\\Software\\Microsoft\\GameBar";
+
+
+    fn reg_entry(id: &str, path: &str, name: &str, value: &str) -> Entry {
+        Entry {
+            id: id.into(),
+            kind_of_entry: "Registry".into(),
+            path: Some(path.into()),
+            name: Some(name.into()),
+            existed: Some(true),
+            kind: Some("String".into()),
+            value: Some(BackupValue::Text(value.into())),
+            ..Default::default()
+        }
+    }
+
+    const RUN: &str = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    const IFEO: &str = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\sethc.exe";
+
+    #[test]
+    fn a_planted_entry_cant_aim_start_with_windows_at_hklm() {
+        // The id says the Run key, the path says somewhere else.
+        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "FrameForge"), IFEO, "Debugger", "cmd.exe")], ..Default::default() };
+        assert!(matches!(b.undo_steps()[0], UndoStep::Broken { .. }), "Undo all leaves it alone too");
+        assert!(matches!(b.undo_step_for(RUN, "FrameForge"), Some(UndoStep::Broken { .. })));
+    }
+
+    #[test]
+    fn a_second_entry_for_the_same_value_is_left_alone() {
+        let id = registry_id(RUN, "FrameForge");
+        let b = Backup { entries: vec![reg_entry(&id, RUN, "FrameForge", "a"), reg_entry(&id, RUN, "FrameForge", "b")], ..Default::default() };
+        assert!(matches!(b.undo_step_for(RUN, "FrameForge"), Some(UndoStep::Broken { .. })));
+    }
+
+    #[test]
+    fn a_matching_entry_is_put_back() {
+        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "FrameForge"), RUN, "FrameForge", "\"C:\\x.exe\"")], ..Default::default() };
+        match b.undo_step_for(RUN, "FrameForge") {
+            Some(UndoStep::SetRegistry { path, name, .. }) => assert!(path == RUN && name == "FrameForge"),
+            other => panic!("expected a restore, got {other:?}"),
+        }
+        assert_eq!(b.undo_step_for(RUN, "Other"), None, "nothing saved for another value");
+    }
+
+    #[test]
+    fn a_matching_hklm_entry_outside_the_allowlist_is_left_alone() {
+        let b = Backup { entries: vec![reg_entry(&registry_id(IFEO, "Debugger"), IFEO, "Debugger", "cmd.exe")], ..Default::default() };
+        assert!(matches!(b.undo_step_for(IFEO, "Debugger"), Some(UndoStep::Broken { .. })));
+    }
 
     #[test]
     fn raw_bytes_round_trip() {
