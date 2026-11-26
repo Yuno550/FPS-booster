@@ -15,6 +15,7 @@
 //! - `fps`    : reads Intel PresentMon's CSV for the real fps test.
 //! - `calm`   : calming background apps while Game mode is on.
 //! - `noise`  : the Background noise card: what runs and what wakes up (read only).
+//! - `state`  : whether a setting is On, Off or Unknown, and how we checked.
 //! - `live`   : graphics card use from Windows' GPU Engine counters.
 //! - `cpu_heat` : CPU heat from a monitor app you already run (HWiNFO...).
 //! - `usb`    : the USB port finder (which port your mouse and keyboard are in).
@@ -49,6 +50,7 @@ pub mod profiles;
 pub mod rules;
 pub mod runs;
 pub mod startup;
+pub mod state;
 pub mod temp;
 pub mod usb;
 

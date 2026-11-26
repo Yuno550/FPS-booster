@@ -15,6 +15,7 @@ use crate::hw;
 use crate::noise;
 use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP};
 use crate::preview;
+use crate::state;
 use crate::parse::{self, gb, mb, thousands, BALANCED_GUID, HIGH_PERF_GUID, ULTIMATE_GUID};
 
 /// The fastest plan this PC has that isn't active yet: Ultimate Performance
@@ -255,9 +256,12 @@ pub fn build_report(r: &Readings) -> ScanReport {
         Err(e) => checks.push(could_not_read("Power plan", e)),
     }
 
-    // --- Game Mode (no value = Windows default, which is on) -------------
-    let game_mode_off = r.game_mode == Some(0);
-    if game_mode_off {
+    // --- Game Mode (no value = Windows default, see state.rs) ------------
+    let gm = state::game_mode(r.game_mode, r.windows_build, state::failed(&r.unreadable, "gameMode"));
+    let game_mode_off = gm.is_off();
+    if gm.is_unknown() {
+        checks.push(Check::unknown("Game Mode", &gm));
+    } else if game_mode_off {
         checks.push(Check::new(
             "Game Mode",
             Status::Bad,
@@ -268,9 +272,9 @@ pub fn build_report(r: &Readings) -> ScanReport {
             } else {
                 "Turn it on so Windows puts your game first (fix available)"
             },
-        ));
+        ).with(&gm));
     } else {
-        checks.push(Check::new("Game Mode", Status::Good, "On", 0, ""));
+        checks.push(Check::new("Game Mode", Status::Good, "On", 0, "").with(&gm));
     }
 
     // --- Ryzen X3D with two core groups: Game Bar and AMD's driver --------
@@ -302,15 +306,19 @@ pub fn build_report(r: &Readings) -> ScanReport {
     }
 
     // --- Xbox Game Bar capture ------------------------------------------
-    let dvr_on = !(r.app_capture == Some(0) || r.dvr_store == Some(0));
-    if dvr_on && r.historical_capture == Some(1) {
+    let cap = state::capture(r.app_capture, r.dvr_store, r.game_dvr_policy, state::failed(&r.unreadable, "capture"));
+    let recording = state::background_recording(r.historical_capture, &cap);
+    let dvr_on = cap.is_on();
+    if cap.is_unknown() {
+        checks.push(Check::unknown("Game Bar capture", &cap));
+    } else if dvr_on && recording.is_on() {
         checks.push(Check::new(
             "Game Bar capture",
             Status::Bad,
             "Background recording is ON (records your games all the time)",
             10,
             "Turn off Game Bar capture (fix available)",
-        ));
+        ).with(&recording));
     } else if dvr_on {
         checks.push(Check::new(
             "Game Bar capture",
@@ -318,34 +326,25 @@ pub fn build_report(r: &Readings) -> ScanReport {
             "Capture is enabled",
             4,
             "Turn off Game Bar capture if you record with something else (fix available)",
-        ));
+        ).with(&cap));
     } else {
-        checks.push(Check::new("Game Bar capture", Status::Good, "Off", 0, ""));
+        checks.push(Check::new("Game Bar capture", Status::Good, "Off", 0, "").with(&cap));
     }
 
     // --- GPU scheduling (changed only by the opt-in trial in Fixes) -------
-    match r.gpu_scheduling {
-        Some(2) => checks.push(Check::new(
-            "GPU scheduling",
-            Status::Good,
-            "Hardware-accelerated GPU scheduling is on",
-            0,
-            "",
-        )),
-        Some(1) => checks.push(Check::new(
+    let hags = state::gpu_scheduling(r.gpu_scheduling, state::failed(&r.unreadable, "hags"));
+    if hags.is_on() {
+        checks.push(Check::new("GPU scheduling", Status::Good, "Hardware-accelerated GPU scheduling is on", 0, "").with(&hags));
+    } else if hags.is_off() {
+        checks.push(Check::new(
             "GPU scheduling",
             Status::Warn,
             "Supported but off",
             3,
             "Some games run smoother with it on and some stutter more. Try it under Try it and test in Fixes, and compare.",
-        )),
-        _ => checks.push(Check::new(
-            "GPU scheduling",
-            Status::Info,
-            "Not set (older GPU or driver may not support it)",
-            0,
-            "",
-        )),
+        ).with(&hags));
+    } else {
+        checks.push(Check::unknown("GPU scheduling", &hags));
     }
 
     // --- GPU driver age --------------------------------------------------
@@ -768,7 +767,12 @@ pub fn build_report(r: &Readings) -> ScanReport {
     }
 
     // --- Variable refresh rate (read only) -----------------------------------
-    let vrr_windows = parse::variable_refresh(r.directx_settings.as_deref());
+    let vrr = state::variable_refresh(parse::variable_refresh(r.directx_settings.as_deref()), state::failed(&r.unreadable, "directx"));
+    let vrr_windows = match vrr.state {
+        crate::model::SettingState::On => Some(true),
+        crate::model::SettingState::Off => Some(false),
+        crate::model::SettingState::Unknown { .. } => None,
+    };
     if let Some(d) = main_screen {
         let range = d.vrr_range.filter(|(lo, hi)| hi > lo).map(|(lo, hi)| format!(" Your screen's range is {lo} to {hi} Hz."));
         if d.vrr_capable == Some(true) || vrr_windows.is_some() {
@@ -784,7 +788,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     "Check that G-SYNC or FreeSync is on in the NVIDIA or AMD app and in the screen's own menu".to_string(),
                 ),
             };
-            checks.push(Check::new("Variable refresh", Status::Info, detail.trim_end().to_string(), 0, tip));
+            checks.push(Check::new("Variable refresh", Status::Info, detail.trim_end().to_string(), 0, tip).with(&vrr));
         }
     }
 
@@ -961,8 +965,11 @@ pub fn build_report(r: &Readings) -> ScanReport {
     }
 
     // --- Visual effects, transparency, background apps ----------------------
-    let anim_on = !(r.visual_fx == Some(2) || (r.min_animate.as_deref() == Some("0") && r.taskbar_animations == Some(0)));
-    if anim_on {
+    let anim = state::animations(r.visual_fx, r.min_animate.as_deref(), r.taskbar_animations, state::failed(&r.unreadable, "visualFx"));
+    let anim_on = anim.is_on();
+    if anim.is_unknown() {
+        checks.push(Check::unknown("Visual effects", &anim));
+    } else if anim_on {
         let (penalty, tip) = if low_end {
             (6, "Switch to best performance (fix available)")
         } else {
@@ -974,12 +981,14 @@ pub fn build_report(r: &Readings) -> ScanReport {
             "Animations and shadows are on",
             penalty,
             tip,
-        ));
+        ).with(&anim));
     } else {
-        checks.push(Check::new("Visual effects", Status::Good, "Set for performance", 0, ""));
+        checks.push(Check::new("Visual effects", Status::Good, "Set for performance", 0, "").with(&anim));
     }
-    let transparency_on = r.transparency != Some(0);
-    let bg_apps_on = r.background_apps_disabled != Some(1);
+    let transparency = state::switch_default_on(r.transparency, 0, state::failed(&r.unreadable, "transparency"));
+    let bg_apps = state::switch_default_on(r.background_apps_disabled.map(|v| u32::from(v != 1)), 0, state::failed(&r.unreadable, "bgApps"));
+    let transparency_on = transparency.is_on();
+    let bg_apps_on = bg_apps.is_on();
     if low_end && transparency_on {
         checks.push(Check::new(
             "Transparency",
@@ -987,7 +996,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             "See-through taskbar and menus are on",
             2,
             "Turn off (fix available)",
-        ));
+        ).with(&transparency));
     }
     if low_end && bg_apps_on && !is_win11 {
         checks.push(Check::new(
@@ -996,7 +1005,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             "Store apps can run in the background",
             2,
             "Turn off (fix available)",
-        ));
+        ).with(&bg_apps));
     }
 
     // --- Calm Windows: Widgets, tips and ads, overlays (read only) -------
@@ -1052,41 +1061,52 @@ pub fn build_report(r: &Readings) -> ScanReport {
     // Windows 11's "Optimizations for windowed games" moves DirectX 10 and
     // 11 games in windowed or borderless mode to a faster way of showing
     // frames, which lowers input lag. The switch is in Settings from 22H2.
-    let windowed = crate::parse::windowed_optimizations(r.directx_settings.as_deref());
-    let windowed_off = if r.windows_build >= 22621 && windowed != Some(true) {
-        checks.push(Check::new(
-            "Windowed games",
-            Status::Warn,
-            "Optimizations for windowed games are off",
-            2,
-            "Lowers input lag in borderless and windowed games (fix available)",
-        ));
-        Some(windowed == Some(false))
-    } else {
-        if r.windows_build >= 22621 {
-            checks.push(Check::new("Windowed games", Status::Good, "Optimizations for windowed games are on", 0, ""));
+    let saved_windowed = crate::parse::windowed_optimizations(r.directx_settings.as_deref());
+    let windowed = state::windowed(saved_windowed, r.windows_build, state::failed(&r.unreadable, "directx"));
+    let windowed_off = match &windowed {
+        Some(v) if v.is_off() => {
+            checks.push(Check::new(
+                "Windowed games",
+                Status::Warn,
+                "Optimizations for windowed games are off",
+                2,
+                "Lowers input lag in borderless and windowed games (fix available)",
+            ).with(v));
+            Some(saved_windowed == Some(false))
         }
-        None
+        Some(v) if v.is_on() => {
+            checks.push(Check::new("Windowed games", Status::Good, "Optimizations for windowed games are on", 0, "").with(v));
+            None
+        }
+        Some(v) => {
+            checks.push(Check::unknown("Windowed games", v));
+            None
+        }
+        None => None,
     };
 
     // --- Mouse: Enhance pointer precision --------------------------------
     // It speeds the pointer up when you move fast, so the same hand movement
     // turns the camera a different amount. Not an fps setting.
-    let mouse_accel_on = r.mouse_speed.as_deref().is_some_and(|v| v.trim() != "0");
-    match r.mouse_speed.as_deref().map(str::trim) {
-        Some("0") => checks.push(Check::new("Mouse", Status::Good, "Enhance pointer precision is off", 0, "")),
-        Some(_) => checks.push(Check::new(
+    let mouse = state::mouse_accel(r.mouse_accel_live, r.mouse_speed.as_deref(), state::failed(&r.unreadable, "mouse"));
+    let mouse_accel_on = mouse.is_on();
+    if mouse.is_off() {
+        checks.push(Check::new("Mouse", Status::Good, "Enhance pointer precision is off", 0, "").with(&mouse));
+    } else if mouse_accel_on {
+        checks.push(Check::new(
             "Mouse",
             Status::Info,
             "Enhance pointer precision is on",
             0,
             "It changes how far the pointer moves with how fast you move. Many players aim more evenly with it off (fix available).",
-        )),
-        None => {}
+        ).with(&mouse));
+    } else {
+        checks.push(Check::unknown("Mouse", &mouse));
     }
 
     // --- USB selective suspend ---------------------------------------------
-    let usb_suspend_on = r.usb_suspend_ac == Some(1);
+    let usb = state::usb_suspend(r.usb_suspend_ac, state::failed(&r.unreadable, "usbSuspend"));
+    let usb_suspend_on = usb.is_on();
     if usb_suspend_on {
         checks.push(Check::new(
             "USB power saving",
@@ -1094,7 +1114,19 @@ pub fn build_report(r: &Readings) -> ScanReport {
             "USB selective suspend is on",
             0,
             "Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available).",
-        ));
+        ).with(&usb));
+    } else if usb.is_off() {
+        checks.push(Check::new("USB power saving", Status::Good, "USB selective suspend is off", 0, "").with(&usb));
+    } else if r.power.is_ok() {
+        // When the power plan itself couldn't be read, its row says so.
+        checks.push(Check::unknown("USB power saving", &usb));
+    }
+
+    // Every row says how it was checked.
+    for c in checks.iter_mut() {
+        if c.source.is_none() {
+            c.source = state::source_for(&c.area).map(str::to_string);
+        }
     }
 
     // --- Score: start at 100, take off each penalty -----------------------
@@ -1179,7 +1211,7 @@ fn screen_is_on_built_in(d: &DisplayReading) -> bool {
 }
 
 fn could_not_read(area: &str, error: &str) -> Check {
-    Check::new(area, Status::Info, format!("Could not read: {error}"), 0, "")
+    Check::unknown(area, &state::Verdict::unknown(format!("Couldn't verify: {error}"), "Windows didn't answer"))
 }
 
 /// Where to get a new driver, and the version in the maker's own style.
@@ -2108,14 +2140,93 @@ mod tests {
     }
 
     #[test]
-    fn failed_reads_become_info() {
+    fn failed_reads_become_couldnt_verify() {
         let mut r = Readings::blank();
         r.startup = Err("access denied".into());
         let rep = build_report(&r);
         let c = check(&rep, "Startup apps");
-        assert_eq!(c.status, Status::Info);
-        assert_eq!(c.detail, "Could not read: access denied");
+        assert_eq!(c.status, Status::Unknown);
+        assert_eq!(c.detail, "Couldn't verify: access denied");
+        assert_eq!(c.penalty, 0);
+        assert!(matches!(c.state, Some(SettingState::Unknown { .. })));
         assert!(rep.score <= 100);
+    }
+
+    #[test]
+    fn no_false_off_from_a_missing_value() {
+        // Windows 11 24H2 with nothing saved: windowed games and the mouse
+        // are on by default, so neither is Off and no windowed fix is offered.
+        let mut r = gaming_pc();
+        r.windows_build = 26100;
+        r.directx_settings = None;
+        r.mouse_speed = None;
+        r.mouse_accel_live = None;
+        r.game_mode = None;
+        let rep = build_report(&r);
+        let w = check(&rep, "Windowed games");
+        assert_eq!(w.status, Status::Good);
+        assert_eq!(w.state, Some(SettingState::On));
+        assert!(w.source.as_deref().unwrap().contains("24H2"));
+        assert!(!rep.fixes.iter().any(|f| f.id == "windowed"));
+        assert_eq!(check(&rep, "Mouse").state, Some(SettingState::On));
+        assert_eq!(check(&rep, "Game Mode").state, Some(SettingState::On));
+        // 23H2 with nothing saved really is off.
+        r.windows_build = 22631;
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Windowed games").state, Some(SettingState::Off));
+    }
+
+    #[test]
+    fn a_blocked_read_costs_nothing_and_offers_no_fix() {
+        let mut r = gaming_pc();
+        r.game_mode = None;
+        r.unreadable = vec![("gameMode".into(), "access denied".into()), ("capture".into(), "access denied".into())];
+        let before = build_report(&gaming_pc()).score;
+        let rep = build_report(&r);
+        let gm = check(&rep, "Game Mode");
+        assert_eq!(gm.status, Status::Unknown);
+        assert_eq!(gm.penalty, 0);
+        assert!(gm.tip.is_none());
+        assert_eq!(check(&rep, "Game Bar capture").status, Status::Unknown);
+        assert!(!rep.fixes.iter().any(|f| f.id == "gamemode" || f.id == "dvr"));
+        assert!(rep.score >= before, "unknown never lowers the score");
+    }
+
+    #[test]
+    fn live_mouse_and_capture_policy_win() {
+        let mut r = gaming_pc();
+        r.mouse_speed = Some("1".into());
+        r.mouse_accel_live = Some(false);
+        r.app_capture = Some(1);
+        r.dvr_store = Some(1);
+        r.historical_capture = Some(1);
+        r.game_dvr_policy = Some(0);
+        let rep = build_report(&r);
+        let m = check(&rep, "Mouse");
+        assert_eq!(m.state, Some(SettingState::Off));
+        assert!(m.source.as_deref().unwrap().contains("live"));
+        let c = check(&rep, "Game Bar capture");
+        assert_eq!(c.status, Status::Good);
+        assert!(c.source.as_deref().unwrap().contains("policy"));
+        assert!(!rep.fixes.iter().any(|f| f.id == "dvr" || f.id == "mouse"));
+    }
+
+    #[test]
+    fn gpu_scheduling_not_set_is_couldnt_verify() {
+        let mut r = gaming_pc();
+        r.gpu_scheduling = None;
+        let rep = build_report(&r);
+        let c = check(&rep, "GPU scheduling");
+        assert_eq!(c.status, Status::Unknown);
+        assert_eq!(c.penalty, 0);
+    }
+
+    #[test]
+    fn every_row_says_how_it_was_checked() {
+        let rep = build_report(&gaming_pc());
+        for c in &rep.checks {
+            assert!(c.source.as_deref().is_some_and(|s| !s.is_empty()), "{} has no source", c.area);
+        }
     }
 
     #[test]

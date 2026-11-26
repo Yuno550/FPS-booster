@@ -4,6 +4,9 @@
 
 pub const GAMEBAR: &str = r"HKCU:\Software\Microsoft\GameBar";
 pub const GAMEDVR: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR";
+/// Group Policy for Game Bar capture (AllowGameDVR). Read only, never written.
+pub const GAMEDVR_POLICY_MACHINE: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR";
+pub const GAMEDVR_POLICY_USER: &str = r"HKCU:\Software\Policies\Microsoft\Windows\GameDVR";
 pub const GAMECONFIG: &str = r"HKCU:\System\GameConfigStore";
 pub const GRAPHICS: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
 pub const VISUAL_FX: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects";

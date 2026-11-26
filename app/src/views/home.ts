@@ -7,7 +7,7 @@ import { isBusy } from '../busy.js';
 import type { Tone } from '../components/charts.js';
 import { statusMark, toggle } from '../components/controls.js';
 import { scoreRing } from '../components/scoreRing.js';
-import { percentChange, scoreLabel, temp, timeAgo } from '../format.js';
+import { isIgnored, percentChange, scoreLabel, shownScore, temp, timeAgo } from '../format.js';
 import { sampleChecks } from '../mock.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
@@ -69,21 +69,29 @@ function meter(c: Stat): SafeHtml {
     </span>`;
 }
 
-function checkRow(c: Check): SafeHtml {
+/** One check: what it found, how it was read and, on rows worth a look,
+ *  a reversible Ignore. */
+function checkRow(c: Check, ignored = false): SafeHtml {
+  const canIgnore = ignored || c.status === 'bad' || c.status === 'warn' || c.status === 'unknown';
   return html`
-    <li class="row">
+    <li class="row ${ignored ? 'row-ignored' : ''}">
       <div class="row-text">
         <p class="row-title">${c.area}</p>
         <p class="row-sub">${(c.tip ?? c.detail).replace(' (fix available)', '')}</p>
+        ${c.source ? html`<p class="row-note">${t('home.howChecked', { source: c.source })}</p>` : ''}
       </div>
       ${statusMark(c.status)}
+      ${canIgnore
+        ? html`<button class="link row-ignore" data-action="toggleIgnoreCheck" data-arg="${c.area}" data-key="ignore-${c.area}"
+            aria-label="${ignored ? t('home.stopIgnoringLabel', { area: c.area }) : t('home.ignoreLabel', { area: c.area })}">${ignored ? t('home.stopIgnoring') : t('home.ignore')}</button>`
+        : ''}
     </li>`;
 }
 
 /** Title, one line under it, and the buttons on the right. Changes with the check. */
 function head(s: AppState): SafeHtml {
   const { phase, found } = s.scan;
-  const score = s.lastScan.score;
+  const score = shownScore(s);
 
   if (phase === 'idle') {
     return html`
@@ -152,7 +160,7 @@ function strip(s: AppState, problems: Check[]): SafeHtml {
 
 function scoreCard(s: AppState): SafeHtml {
   const { phase } = s.scan;
-  const score = phase === 'idle' ? null : s.lastScan.score;
+  const score = phase === 'idle' ? null : shownScore(s);
   return html`
     <article class="card score-card">
       <p class="card-title">${t('home.score.title')}</p>
@@ -333,9 +341,12 @@ function recoveryBanner(s: AppState): SafeHtml {
 }
 
 export function renderHome(s: AppState): SafeHtml {
-  const found = s.scan.found;
+  const found = s.scan.found.filter((c) => !isIgnored(s, c));
+  const ignored = s.scan.found.filter((c) => isIgnored(s, c));
   const problems = found.filter((c) => c.status === 'bad' || c.status === 'warn').sort((a, b) => b.penalty - a.penalty);
-  const passed = found.filter((c) => !problems.includes(c));
+  // "Couldn't verify" isn't a problem, but it isn't a pass either, so it stays in view.
+  const unsure = found.filter((c) => c.status === 'unknown');
+  const passed = found.filter((c) => !problems.includes(c) && !unsure.includes(c));
   const results = resultsCard(s);
 
   return html`
@@ -362,7 +373,7 @@ export function renderHome(s: AppState): SafeHtml {
           : ''}
       </div>
       <ul class="list">
-        ${problems.map(checkRow)}
+        ${problems.map((c) => checkRow(c))}
         ${s.scan.phase === 'done' && problems.length === 0
           ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.allGood.title')}</p><p class="row-sub">${t('home.allGood.sub')}</p></div></li>`
           : ''}
@@ -372,8 +383,14 @@ export function renderHome(s: AppState): SafeHtml {
         ${s.scan.phase === 'running'
           ? html`<li class="row row-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li>`
           : ''}
-        ${s.showAllChecks ? passed.map(checkRow) : ''}
+        ${s.scan.phase === 'done' ? unsure.map((c) => checkRow(c)) : ''}
+        ${s.showAllChecks ? passed.map((c) => checkRow(c)) : ''}
       </ul>
+      ${s.scan.phase === 'done' && ignored.length > 0
+        ? html`<h3 class="group-sub" id="ignored-title">${t('home.ignoredTitle', { n: ignored.length })}</h3>
+            <p class="group-note">${t('home.ignoredNote')}</p>
+            <ul class="list" aria-labelledby="ignored-title">${ignored.map((c) => checkRow(c, true))}</ul>`
+        : ''}
     </section>`;
 }
 

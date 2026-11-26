@@ -2,9 +2,11 @@
 // helper needs to reproduce a problem (PC type, Windows, CPU, GPU, RAM and
 // every check) and leaves out the PC's name.
 import { APP_VERSION } from './version.js';
-import type { AppState } from './types.js';
+import { shownScore } from './format.js';
+import type { AppState, Check } from './types.js';
 
-const statusWord = { good: 'OK', warn: 'Could be better', bad: 'Problem', info: 'Info' } as const;
+const statusWord = { good: 'OK', warn: 'Could be better', bad: 'Problem', info: 'Info', unknown: "Couldn't verify" } as const;
+const stateWord = { on: 'on', off: 'off', unknown: 'not verified' } as const;
 
 export function buildReport(s: AppState): string {
   // Swap the PC name for a placeholder in text read from the PC. It only
@@ -25,14 +27,24 @@ export function buildReport(s: AppState): string {
     `RAM: ${hide(s.pc.ram)}`,
     `Storage: ${hide(s.pc.storage)}`,
     `Run as administrator: ${s.isAdmin ? 'yes' : 'no'}`,
-    `Score: ${s.lastScan.score}/100`,
+    `Score: ${s.lastScan.score}/100${shownScore(s) !== s.lastScan.score ? ` (${shownScore(s)} without ignored checks)` : ''}`,
   ];
   if (s.presets) {
     lines.push(`GPU preset on: ${s.presets.presets.find((p) => p.id === s.presets?.applied)?.name ?? 'none'}`);
   }
   lines.push('', 'Checks:');
+  const ignored = new Set(s.settings.ignoredChecks);
+  // Each check says what it found, the setting's state when it has one, and
+  // how it was read, so a helper can tell "off" from "couldn't verify".
+  const extra = (c: Check): string => {
+    const bits = [];
+    if (c.state) bits.push(`state: ${stateWord[c.state.kind]}`);
+    if (c.source) bits.push(`checked: ${hide(c.source)}`);
+    if (ignored.has(c.area)) bits.push('ignored');
+    return bits.length ? ` [${bits.join('; ')}]` : '';
+  };
   for (const c of s.scan.found) {
-    lines.push(`- ${c.area}: ${statusWord[c.status]}. ${hide(c.detail)}${c.penalty > 0 ? ` (-${c.penalty})` : ''}`);
+    lines.push(`- ${c.area}: ${statusWord[c.status]}. ${hide(c.detail)}${c.penalty > 0 ? ` (-${c.penalty})` : ''}${extra(c)}`);
   }
   return lines.join('\n');
 }

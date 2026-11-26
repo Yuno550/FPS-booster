@@ -1,0 +1,297 @@
+//! Whether a Windows setting is On, Off or Unknown, and how we know.
+//!
+//! A missing registry value isn't Off. It means Windows uses its own default,
+//! which can differ between Windows 10 and 11, so each rule here knows the
+//! default for this build. A value Windows wouldn't let us read, or a call it
+//! doesn't support, is Unknown: no points off and no fix (see rules.rs).
+
+use crate::model::SettingState;
+
+/// Windows 10 1903, the first build with Game Mode on by default.
+pub const WIN10_1903: u32 = 18362;
+/// Windows 11 22H2, the first with "Optimizations for windowed games".
+pub const WIN11_22H2: u32 = 22621;
+/// Windows 11 24H2, where those optimizations are on by default.
+pub const WIN11_24H2: u32 = 26100;
+
+/// A setting's state and a few words on how we checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verdict {
+    pub state: SettingState,
+    pub source: String,
+}
+
+impl Verdict {
+    pub fn on(source: impl Into<String>) -> Verdict {
+        Verdict { state: SettingState::On, source: source.into() }
+    }
+    pub fn off(source: impl Into<String>) -> Verdict {
+        Verdict { state: SettingState::Off, source: source.into() }
+    }
+    pub fn unknown(reason: impl Into<String>, source: impl Into<String>) -> Verdict {
+        Verdict { state: SettingState::Unknown { reason: reason.into() }, source: source.into() }
+    }
+    fn of(on: bool, source: impl Into<String>) -> Verdict {
+        if on { Verdict::on(source) } else { Verdict::off(source) }
+    }
+    pub fn is_on(&self) -> bool {
+        self.state == SettingState::On
+    }
+    pub fn is_off(&self) -> bool {
+        self.state == SettingState::Off
+    }
+    pub fn is_unknown(&self) -> bool {
+        matches!(self.state, SettingState::Unknown { .. })
+    }
+}
+
+/// Why Windows wouldn't let us read a setting, if it didn't.
+pub fn failed<'a>(unreadable: &'a [(String, String)], id: &str) -> Option<&'a str> {
+    unreadable.iter().find(|(k, _)| k == id).map(|(_, why)| why.as_str())
+}
+
+fn blocked(why: &str) -> Verdict {
+    Verdict::unknown(format!("Couldn't verify: {why}"), "Windows wouldn't let FrameForge read this")
+}
+
+const REGISTRY: &str = "Read from Windows' settings";
+
+/// Game Mode. Missing = on from Windows 10 1903; before that the default
+/// changed between builds, so we don't guess.
+pub fn game_mode(raw: Option<u32>, build: u32, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    match raw {
+        Some(v) => Verdict::of(v != 0, REGISTRY),
+        None if build >= WIN10_1903 => Verdict::on("Windows default, on (not set)"),
+        None => Verdict::unknown(
+            "Couldn't verify: not set, and this Windows 10 version's default isn't certain",
+            "Not set",
+        ),
+    }
+}
+
+/// Game Bar capture. A policy that turns it off wins. Missing values mean
+/// Windows' default, which is capture allowed.
+pub fn capture(app: Option<u32>, store: Option<u32>, policy: Option<u32>, failed: Option<&str>) -> Verdict {
+    if policy == Some(0) {
+        return Verdict::off("Turned off by a Windows policy");
+    }
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    if app == Some(0) || store == Some(0) {
+        return Verdict::off(REGISTRY);
+    }
+    if app.is_none() && store.is_none() {
+        Verdict::on("Windows default, on (not set)")
+    } else {
+        Verdict::on(REGISTRY)
+    }
+}
+
+/// Background recording ("Record what happened"). Off unless set, and off
+/// whenever capture itself is off.
+pub fn background_recording(hist: Option<u32>, capture: &Verdict) -> Verdict {
+    if !capture.is_on() {
+        return Verdict { state: if capture.is_off() { SettingState::Off } else { capture.state.clone() }, source: capture.source.clone() };
+    }
+    match hist {
+        Some(v) => Verdict::of(v == 1, REGISTRY),
+        None => Verdict::off("Windows default, off (not set)"),
+    }
+}
+
+/// Hardware-accelerated GPU scheduling: 2 on, 1 off. Missing means Windows
+/// decides by graphics card and driver, which we can't see from here.
+pub fn gpu_scheduling(raw: Option<u32>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    match raw {
+        Some(2) => Verdict::on(REGISTRY),
+        Some(1) => Verdict::off(REGISTRY),
+        Some(n) => Verdict::unknown(format!("Couldn't verify: Windows reports an unexpected value ({n})"), REGISTRY),
+        None => Verdict::unknown(
+            "Couldn't verify: not set, so Windows decides by graphics card and driver",
+            "Not set",
+        ),
+    }
+}
+
+/// "Optimizations for windowed games". None when this Windows doesn't have
+/// the switch. Missing = on from 24H2, off on 22H2 and 23H2.
+pub fn windowed(saved: Option<bool>, build: u32, failed: Option<&str>) -> Option<Verdict> {
+    if build < WIN11_22H2 {
+        return None;
+    }
+    if let Some(why) = failed {
+        return Some(blocked(why));
+    }
+    Some(match saved {
+        Some(on) => Verdict::of(on, REGISTRY),
+        None if build >= WIN11_24H2 => Verdict::on("Windows 11 24H2 default, on (not set)"),
+        None => Verdict::off("Windows 11 22H2 and 23H2 default, off (not set)"),
+    })
+}
+
+/// Windows' "Variable refresh rate" for games. Its default isn't the same
+/// on every PC, so not set stays Unknown.
+pub fn variable_refresh(saved: Option<bool>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    match saved {
+        Some(on) => Verdict::of(on, REGISTRY),
+        None => Verdict::unknown("Couldn't verify: not set, so Windows uses its own default", "Not set"),
+    }
+}
+
+/// "Enhance pointer precision". The live answer from Windows wins over the
+/// saved one. Missing = on, Windows' default.
+pub fn mouse_accel(live: Option<bool>, saved: Option<&str>, failed: Option<&str>) -> Verdict {
+    if let Some(on) = live {
+        return Verdict::of(on, "Read live from Windows' mouse settings");
+    }
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    match saved.map(str::trim) {
+        Some(v) => Verdict::of(v != "0", REGISTRY),
+        None => Verdict::on("Windows default, on (not set)"),
+    }
+}
+
+/// USB selective suspend, from the plan in use. Windows always answers for
+/// its own setting, so no answer is Unknown, never off.
+pub fn usb_suspend(ac: Option<u32>, failed: Option<&str>) -> Verdict {
+    match (ac, failed) {
+        (Some(v), _) => Verdict::of(v != 0, "Read from your active power plan"),
+        (None, Some(why)) => blocked(why),
+        (None, None) => Verdict::unknown("Couldn't verify: the power plan didn't answer", "Read from your active power plan"),
+    }
+}
+
+/// Animations and shadows. "Let Windows choose" (not set) means on.
+pub fn animations(vfx: Option<u32>, min_animate: Option<&str>, taskbar: Option<u32>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    if vfx == Some(2) || (min_animate == Some("0") && taskbar == Some(0)) {
+        return Verdict::off(REGISTRY);
+    }
+    if vfx.is_none() && min_animate.is_none() && taskbar.is_none() {
+        Verdict::on("Windows default, on (not set)")
+    } else {
+        Verdict::on(REGISTRY)
+    }
+}
+
+/// A plain on/off switch whose default (not set) is on: transparency, Store
+/// apps in the background. `off` is the value that means off.
+pub fn switch_default_on(raw: Option<u32>, off: u32, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    match raw {
+        Some(v) => Verdict::of(v != off, REGISTRY),
+        None => Verdict::on("Windows default, on (not set)"),
+    }
+}
+
+/// How we checked, for checks that aren't about one switch.
+pub fn source_for(area: &str) -> Option<&'static str> {
+    Some(match area {
+        "Power plan" | "Laptop power mode" | "Battery saver" => "Read from Windows' power settings",
+        "PC type" | "Charger" => "Read from Windows' system info",
+        "GPU driver" | "Other GPU" | "RAM size" | "RAM speed" | "RAM" | "RAM channels" | "CPU" => "Read from Windows' hardware list",
+        "Startup apps" => "Read from your startup list",
+        "Background CPU" | "Top RAM users" | "Background" | "Overlays and RGB apps" => "Measured over 2 seconds",
+        "Disk space" | "Drive type" | "Temp files" | "Shader cache" => "Read from your drives",
+        "SSD TRIM" => "Read with fsutil",
+        "Refresh rate" | "Variable refresh" => "Read from Windows' display settings",
+        "PCIe lanes" | "Resizable BAR" => "Read from the graphics card's driver",
+        "Memory Integrity" => "Read from Windows' security status",
+        "Connection" => "Read from your network adapters",
+        "Widgets" | "Tips and ads" => REGISTRY,
+        "X3D driver" | "Xbox Game Bar" => "Read from your installed drivers and apps",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_value_is_never_off_where_windows_defaults_on() {
+        assert!(game_mode(None, 22631, None).is_on());
+        assert!(game_mode(None, WIN10_1903, None).is_on());
+        assert!(game_mode(None, 17763, None).is_unknown(), "old Windows 10: no guess");
+        assert!(game_mode(Some(0), 22631, None).is_off());
+        assert!(capture(None, None, None, None).is_on());
+        assert!(mouse_accel(None, None, None).is_on());
+        assert!(animations(None, None, None, None).is_on());
+        assert!(switch_default_on(None, 0, None).is_on());
+        assert!(switch_default_on(None, 1, None).is_on());
+        assert!(switch_default_on(Some(1), 1, None).is_off());
+        assert!(game_mode(None, 22631, None).source.contains("not set"));
+    }
+
+    #[test]
+    fn windowed_games_follow_the_build() {
+        assert_eq!(windowed(None, 22000, None), None, "no switch before 22H2");
+        assert!(windowed(None, WIN11_24H2, None).unwrap().is_on(), "24H2 turns it on by default");
+        assert!(windowed(None, 22631, None).unwrap().is_off(), "23H2 default is off");
+        assert!(windowed(Some(false), WIN11_24H2, None).unwrap().is_off(), "a saved choice wins");
+        assert!(windowed(Some(true), 22621, None).unwrap().is_on());
+        assert!(windowed(None, 26100, None).unwrap().source.contains("24H2"));
+    }
+
+    #[test]
+    fn a_blocked_read_is_unknown_not_off() {
+        let why = Some("access denied");
+        for v in [
+            game_mode(None, 22631, why),
+            capture(None, None, None, why),
+            gpu_scheduling(None, why),
+            windowed(None, 22631, why).unwrap(),
+            variable_refresh(None, why),
+            mouse_accel(None, None, why),
+            usb_suspend(None, why),
+            animations(None, None, None, why),
+            switch_default_on(None, 0, why),
+        ] {
+            assert!(v.is_unknown(), "{v:?}");
+            assert!(matches!(&v.state, SettingState::Unknown { reason } if reason.contains("access denied")));
+        }
+        assert!(usb_suspend(None, None).is_unknown(), "no answer is never off");
+        assert_eq!(failed(&[("mouse".into(), "denied".into())], "mouse"), Some("denied"));
+        assert_eq!(failed(&[("mouse".into(), "denied".into())], "gameMode"), None);
+    }
+
+    #[test]
+    fn live_answers_and_policies_win() {
+        assert!(mouse_accel(Some(false), Some("1"), None).is_off());
+        assert!(mouse_accel(Some(true), Some("0"), Some("denied")).is_on());
+        assert!(mouse_accel(Some(true), None, None).source.contains("live"));
+        let by_policy = capture(Some(1), Some(1), Some(0), None);
+        assert!(by_policy.is_off() && by_policy.source.contains("policy"));
+        assert!(capture(Some(1), None, Some(1), None).is_on(), "a policy that allows it changes nothing");
+        assert!(background_recording(Some(1), &by_policy).is_off());
+        assert!(background_recording(None, &capture(None, None, None, None)).is_off());
+        assert!(background_recording(Some(1), &capture(None, None, None, None)).is_on());
+    }
+
+    #[test]
+    fn gpu_scheduling_and_refresh_never_guess() {
+        assert!(gpu_scheduling(Some(2), None).is_on());
+        assert!(gpu_scheduling(Some(1), None).is_off());
+        assert!(gpu_scheduling(None, None).is_unknown());
+        assert!(gpu_scheduling(Some(7), None).is_unknown());
+        assert!(variable_refresh(None, None).is_unknown());
+        assert!(variable_refresh(Some(true), None).is_on());
+        assert!(usb_suspend(Some(1), None).is_on() && usb_suspend(Some(0), None).is_off());
+    }
+}

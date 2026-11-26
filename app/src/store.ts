@@ -45,16 +45,24 @@ function loadSettings(): void {
     const from = saved as Record<string, unknown>;
     const into = state.settings as unknown as Record<string, unknown>;
     for (const key of Object.keys(state.settings) as (keyof Settings)[]) {
-      if (key === 'profiles' || !Object.prototype.hasOwnProperty.call(from, key)) continue;
+      if (key === 'profiles' || key === 'ignoredChecks' || !Object.prototype.hasOwnProperty.call(from, key)) continue;
       const value = from[key];
       if (typeof value !== typeof into[key]) continue;
       if (key === 'tempUnit' && value !== 'C' && value !== 'F') continue;
       into[key] = value;
     }
     state.settings.profiles = loadProfiles(from.profiles);
+    state.settings.ignoredChecks = loadIgnored(from.ignoredChecks);
   } catch {
     /* keep the defaults */
   }
+}
+
+/** Keeps only short check names, once each. */
+function loadIgnored(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  const names = list.filter((a): a is string => typeof a === 'string' && a.trim() !== '' && a.length <= 80);
+  return [...new Set(names)].slice(0, 60);
 }
 
 /** Keeps only profiles with the right shape and a clean file name. */

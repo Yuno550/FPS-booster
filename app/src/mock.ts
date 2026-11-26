@@ -25,13 +25,55 @@ export function seededRandom(seed: number): () => number {
 
 const hoursAgo = (h: number): string => new Date(Date.now() - h * 3600_000).toISOString();
 
-export const sampleChecks: Check[] = [
+/** How each check was read, the same notes the Rust side gives
+ *  (core/src/state.rs), so the preview shows the "How we checked" line too. */
+const SAMPLE_SOURCES: Record<string, string> = {
+  'Power plan': "Read from Windows' power settings",
+  'Laptop power mode': "Read from Windows' power settings",
+  'Battery saver': "Read from Windows' power settings",
+  'USB power saving': "Read from Windows' power settings",
+  'PC type': "Read from Windows' system info",
+  Charger: "Read from Windows' system info",
+  'GPU driver': "Read from Windows' hardware list",
+  'Other GPU': "Read from Windows' hardware list",
+  'RAM size': "Read from Windows' hardware list",
+  'RAM speed': "Read from Windows' hardware list",
+  'RAM channels': "Read from Windows' hardware list",
+  'Startup apps': 'Read from your startup list',
+  'Background CPU': 'Measured over 2 seconds',
+  'Overlays and RGB apps': 'Measured over 2 seconds',
+  'Disk space': 'Read from your drives',
+  'Drive type': 'Read from your drives',
+  'Temp files': 'Read from your drives',
+  'Shader caches': 'Read from your drives',
+  'Refresh rate': "Read from Windows' display settings",
+  'Variable refresh': "Read from Windows' display settings",
+  'PCIe lanes': "Read from the graphics card's driver",
+  'Resizable BAR': "Read from the graphics card's driver",
+  'Memory Integrity': "Read from Windows' security status",
+  Connection: 'Read from your network adapters',
+  Mouse: "Read live from Windows' mouse settings",
+  'Game Mode': "Read from Windows' settings",
+  'Game Bar capture': "Read from Windows' settings",
+  'GPU scheduling': "Read from Windows' settings",
+  'Visual effects': "Read from Windows' settings",
+  'Windowed games': "Read from Windows' settings",
+  Widgets: "Read from Windows' settings",
+  'Tips and ads': "Read from Windows' settings",
+};
+
+/** Adds the "How we checked" note to sample checks that don't have one. */
+export function withSources(checks: Check[]): Check[] {
+  return checks.map((c) => (c.source || !SAMPLE_SOURCES[c.area] ? c : { ...c, source: SAMPLE_SOURCES[c.area] }));
+}
+
+export const sampleChecks: Check[] = withSources([
   { area: 'PC type', status: 'info', detail: 'Desktop PC with NVIDIA GeForce RTX 3060 12 GB', penalty: 0 },
   { area: 'Power plan', status: 'warn', detail: 'Balanced is active', penalty: 8, tip: 'Switch to High performance (fix available)' },
-  { area: 'Game Mode', status: 'bad', detail: 'Off', penalty: 10, tip: 'Turn it on so Windows puts your game first (fix available)' },
-  { area: 'Game Bar capture', status: 'warn', detail: 'Capture is enabled', penalty: 4, tip: 'Turn it off if you record with something else (fix available)' },
+  { area: 'Game Mode', status: 'bad', detail: 'Off', penalty: 10, state: { kind: 'off' }, tip: 'Turn it on so Windows puts your game first (fix available)' },
+  { area: 'Game Bar capture', status: 'warn', detail: 'Capture is enabled', penalty: 4, state: { kind: 'on' }, tip: 'Turn it off if you record with something else (fix available)' },
   { area: 'Refresh rate', status: 'bad', detail: 'Your screen runs at 60 Hz but can do 144 Hz', penalty: 10, tip: 'Switch to the top rate (fix available)' },
-  { area: 'GPU scheduling', status: 'good', detail: 'Hardware-accelerated GPU scheduling is on', penalty: 0 },
+  { area: 'GPU scheduling', status: 'good', detail: 'Hardware-accelerated GPU scheduling is on', penalty: 0, state: { kind: 'on' } },
   { area: 'GPU driver', status: 'warn', detail: 'NVIDIA GeForce RTX 3060, driver is 7 months old', penalty: 8, tip: 'A newer driver is likely out. Get it from NVIDIA.' },
   { area: 'RAM size', status: 'good', detail: '16 GB installed', penalty: 0 },
   { area: 'RAM speed', status: 'warn', detail: 'DDR4 at 2133 MT/s, the default speed, so XMP or EXPO is likely off', penalty: 6, tip: 'If your RAM box says a higher speed: Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. FrameForge never touches the BIOS.' },
@@ -42,7 +84,8 @@ export const sampleChecks: Check[] = [
   { area: 'Tips and ads', status: 'warn', detail: 'Windows tips, suggested apps or the advertising ID are on', penalty: 1, tip: 'Turn off (fix available)' },
   { area: 'Overlays and RGB apps', status: 'info', detail: 'Running: Discord, iCUE', penalty: 0, tip: "FrameForge never closes these. Turn off any overlay you don't use in its own settings." },
   { area: 'Visual effects', status: 'warn', detail: 'Animations and shadows are on', penalty: 3, tip: 'Set to best performance (fix available)' },
-  { area: 'Windowed games', status: 'warn', detail: 'Optimizations for windowed games are off', penalty: 2, tip: 'Lowers input lag in borderless and windowed games (fix available)' },
+  { area: 'Windowed games', status: 'warn', detail: 'Optimizations for windowed games are off', penalty: 2, state: { kind: 'off' }, tip: 'Lowers input lag in borderless and windowed games (fix available)' },
+  { area: 'Variable refresh', status: 'unknown', detail: "Couldn't verify: not set, so Windows uses its own default", penalty: 0, state: { kind: 'unknown', reason: "Couldn't verify: not set, so Windows uses its own default" }, source: 'Not set' },
   { area: 'Disk space', status: 'good', detail: '212 GB free of 931 GB (23%)', penalty: 0 },
   { area: 'Drive type', status: 'good', detail: 'Windows is on an SSD', penalty: 0 },
   { area: 'Memory Integrity', status: 'info', detail: 'On', penalty: 0, tip: 'A Windows security feature. FrameForge only shows it and never changes it' },
@@ -51,9 +94,9 @@ export const sampleChecks: Check[] = [
   { area: 'Connection', status: 'info', detail: 'Online on Wi-Fi', penalty: 0, tip: 'An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router' },
   { area: 'Temp files', status: 'info', detail: '1,840 MB of old temp files', penalty: 0, tip: 'Cleanup frees disk space. It does not raise fps by itself.' },
   { area: 'Shader caches', status: 'info', detail: '612 MB of old shader cache files', penalty: 0, tip: 'Clearing them frees space and can fix stutter after a driver update. Games rebuild them, so the first minutes may stutter.' },
-  { area: 'Mouse', status: 'info', detail: 'Enhance pointer precision is on', penalty: 0, tip: 'It changes how far the pointer moves with how fast you move. Many players aim more evenly with it off (fix available).' },
-  { area: 'USB power saving', status: 'info', detail: 'USB selective suspend is on', penalty: 0, tip: 'Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available).' },
-];
+  { area: 'Mouse', status: 'info', detail: 'Enhance pointer precision is on', penalty: 0, state: { kind: 'on' }, tip: 'It changes how far the pointer moves with how fast you move. Many players aim more evenly with it off (fix available).' },
+  { area: 'USB power saving', status: 'info', detail: 'USB selective suspend is on', penalty: 0, state: { kind: 'on' }, tip: 'Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available).' },
+]);
 
 /** Same rule as the script: start at 100 and take off each penalty. */
 export function scoreFrom(checks: Check[]): number {
@@ -189,6 +232,7 @@ export function initialState(): AppState {
     notice: null,
     gameModeNote: '',
     gameModeCounts: null,
+    ignoreNews: null,
     noise: sampleNoise(),
     welcome: true,
     gameMode: false,
@@ -237,6 +281,7 @@ export function initialState(): AppState {
       reduceMotion: false,
       profiles: [],
       language: 'en',
+      ignoredChecks: [],
     },
     live: makeLive(),
     usb: { phase: 'done', report: sampleUsb(), before: null, checkedAt: hoursAgo(0), error: '' },

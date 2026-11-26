@@ -8,7 +8,7 @@ import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
 import { refreshGpuChoices, watchGames } from './profiles.js';
 import { isBusy } from './busy.js';
-import { gameModeNews } from './format.js';
+import { gameModeNews, shownScore } from './format.js';
 import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
@@ -224,6 +224,7 @@ let oneOff: News | null = null;
 let lastUsbCheckedAt = '';
 let lastRecovery = false;
 let lastCounts: AppState['gameModeCounts'] = null;
+let lastIgnore: AppState['ignoreNews'] = null;
 
 /** What screen readers should hear while it lasts: a notice or something running. */
 function liveMessage(s: AppState): News | null {
@@ -242,7 +243,7 @@ function liveMessage(s: AppState): News | null {
 
 /** Updates the live region, only when the news changes, so a redraw doesn't repeat it. */
 function announce(s: AppState, scanFinished: boolean): void {
-  if (scanFinished && !s.notice) oneOff = { text: t('live.scanDone', { score: s.lastScan.score }), key: {} };
+  if (scanFinished && !s.notice) oneOff = { text: t('live.scanDone', { score: shownScore(s) }), key: {} };
   if (s.usb.checkedAt !== lastUsbCheckedAt) {
     lastUsbCheckedAt = s.usb.checkedAt;
     const moved = usbChanges(s);
@@ -253,6 +254,14 @@ function announce(s: AppState, scanFinished: boolean): void {
     lastCounts = s.gameModeCounts;
     const said = gameModeNews(s.gameModeCounts);
     if (said) oneOff = { text: said, key: s.gameModeCounts };
+  }
+  // Said once after each Ignore or Stop ignoring.
+  if (s.ignoreNews !== lastIgnore) {
+    lastIgnore = s.ignoreNews;
+    if (s.ignoreNews) {
+      const { area, ignored } = s.ignoreNews;
+      oneOff = { text: ignored ? t('live.ignored', { area }) : t('live.unignored', { area }), key: s.ignoreNews };
+    }
   }
   // Said once when the start-up check finds Game mode left on by a crash.
   if (s.needsRecovery && !lastRecovery) oneOff = { text: t('live.recovery'), key: {} };

@@ -1,7 +1,7 @@
 // Turning numbers and dates into friendly text.
 import { t } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
-import type { CheckStatus, GameModeCounts, Risk, Settings } from './types.js';
+import type { AppState, Check, CheckStatus, GameModeCounts, Risk, Settings } from './types.js';
 
 /** One plain sentence about the score, the way a person would say it. */
 export function scoreLabel(score: number): string {
@@ -50,7 +50,19 @@ export function dateTime(iso: string): string {
 }
 
 const riskKeys: Record<Risk, TextKey> = { safe: 'risk.safe', moderate: 'risk.moderate', risky: 'risk.risky' };
-const statusKeys: Record<CheckStatus, TextKey> = { good: 'status.good', warn: 'status.warn', bad: 'status.bad', info: 'status.info' };
+const statusKeys: Record<CheckStatus, TextKey> = { good: 'status.good', warn: 'status.warn', bad: 'status.bad', info: 'status.info', unknown: 'status.unknown' };
+
+/** True when the person chose to ignore this check. */
+export function isIgnored(s: AppState, c: Check): boolean {
+  return s.settings.ignoredChecks.includes(c.area);
+}
+
+/** The score without the points of ignored checks, so ignoring a check the
+ *  person doesn't care about stops it pulling the score down. */
+export function shownScore(s: AppState): number {
+  const back = s.scan.found.filter((c) => isIgnored(s, c)).reduce((sum, c) => sum + c.penalty, 0);
+  return Math.max(0, Math.min(100, s.lastScan.score + back));
+}
 
 /** A fix's risk in words, like "Safe". */
 export function riskText(risk: Risk): string {

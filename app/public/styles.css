@@ -329,6 +329,10 @@ h1 {
 .row-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .row-title { font-weight: 500; }
 .row-sub { color: var(--text-2); font-size: var(--t-sm); }
+.row-note { color: var(--text-3); font-size: var(--t-xs, 12px); margin-top: 2px; }
+.row-ignore { flex: none; font-size: var(--t-sm); }
+.row-ignored .row-title, .row-ignored .row-sub { opacity: 0.7; }
+.group-sub { font-size: var(--t-sm); font-weight: 600; color: var(--text-2); padding: var(--s-3) var(--s-1) 0; }
 .row-how { color: var(--text-2); font-size: var(--t-sm); margin-top: var(--s-1); }
 .row-how strong { color: var(--text); font-weight: 600; }
 .row-meta { color: var(--text-3); font-size: var(--t-xs); margin-top: var(--s-1); }
@@ -365,6 +369,9 @@ h1 {
 .status-warn .dot { background: var(--orange); box-shadow: 0 0 8px rgba(252, 115, 77, 0.55); }
 .status-bad .dot { background: var(--pink); box-shadow: 0 0 8px rgba(216, 57, 149, 0.6); }
 .status-bad { color: var(--text); }
+/* Couldn't verify: a hollow ring, neutral, so it never reads as a problem. */
+.status-unknown .dot { background: transparent; border: 1.5px solid var(--text-3); }
+.status-unknown { color: var(--text-3); }
 
 /* ---------- On/off switch ---------- */
 
