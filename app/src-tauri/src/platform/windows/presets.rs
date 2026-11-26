@@ -418,6 +418,14 @@ fn undo_steps(keep_by_hand: bool) -> Result<UndoReport, String> {
         });
     }
     let mut report = UndoReport::default();
+    let dropped = backup.drop_unknown();
+    if dropped > 0 {
+        report.notes.push(format!(
+            "{dropped} saved {} in the GPU backup FrameForge never changes, so Undo left {} alone.",
+            if dropped == 1 { "entry was for a setting" } else { "entries were for settings" },
+            if dropped == 1 { "it" } else { "them" },
+        ));
+    }
     let mut steps = backup.restore_steps();
     if keep_by_hand {
         // Undo preset turns the preset off, whatever it leaves in place.
