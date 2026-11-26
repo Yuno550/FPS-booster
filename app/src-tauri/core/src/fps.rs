@@ -267,7 +267,38 @@ pub fn signed_by_intel(out: &str) -> bool {
     let status = lines.next().unwrap_or("");
     let signer = lines.next().unwrap_or("");
     let root = lines.next().unwrap_or("");
-    status == "Valid" && signer.split(',').any(|part| part.trim() == "O=Intel Corporation") && root == MACHINE_ROOT
+    status == "Valid" && dn_parts(signer).iter().any(|part| part == "O=Intel Corporation") && root == MACHINE_ROOT
+}
+
+/// Splits a certificate's name ("CN=x, O=y") into its parts. A comma inside
+/// quotes or after a backslash belongs to the value, so a name like
+/// OU="a, O=Intel Corporation, b" is one part and doesn't pass for Intel.
+fn dn_parts(dn: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut part = String::new();
+    let mut quoted = false;
+    let mut escaped = false;
+    for c in dn.chars() {
+        if escaped {
+            part.push(c);
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' => {
+                part.push(c);
+                escaped = true;
+            }
+            '"' => {
+                part.push(c);
+                quoted = !quoted;
+            }
+            ',' | ';' if !quoted => parts.push(std::mem::take(&mut part).trim().to_string()),
+            _ => part.push(c),
+        }
+    }
+    parts.push(part.trim().to_string());
+    parts
 }
 
 #[cfg(test)]
@@ -288,6 +319,9 @@ mod tests {
         // An older check that printed no third line.
         assert!(!signed_by_intel(&format!("Valid\n{intel}\n")));
         assert!(!signed_by_intel(&format!("Valid\n{intel}\nMachineRootX\n")));
+        // Intel's name hidden inside another part's quoted or escaped value.
+        assert!(!signed_by_intel("Valid\nCN=Evil, OU=\"a, O=Intel Corporation, b\", O=Evil\nMachineRoot\n"));
+        assert!(!signed_by_intel("Valid\nCN=Evil\\, O=Intel Corporation, O=Evil\nMachineRoot\n"));
     }
 
     fn csv(rows: &[(&str, &str)]) -> String {
