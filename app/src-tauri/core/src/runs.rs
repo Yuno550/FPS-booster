@@ -10,7 +10,7 @@ use crate::autopsy::Autopsy;
 use crate::backup::{Backup, POWER_ID};
 use crate::fps::FpsResult;
 use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND};
-use crate::preview::{registry_targets, HAGS_OFF, HAGS_ON};
+use crate::preview::{HAGS_OFF, HAGS_ON};
 
 /// NVAPI_GPU_PERF_DECREASE bits, from NVIDIA's nvapi.h (R620 SDK).
 pub const NV_THERMAL: u32 = 0x0000_0001;
@@ -352,7 +352,9 @@ pub const REVERTABLE_FIXES: [&str; 12] =
 /// least one setting it changes.
 pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
     let reg_ids = |id: &str, now: Option<u32>| -> Vec<String> {
-        registry_targets(id, false, now).iter().map(|t| crate::backup::registry_id(t.path, t.name)).collect()
+        // With the administrator-only values, so reverting a fix applied as
+        // administrator puts those back too.
+        crate::preview::targets_for(id, false, now, true).iter().map(|t| crate::backup::registry_id(t.path, t.name)).collect()
     };
     let mut wanted: Vec<(&str, Vec<String>)> = Vec::new();
     for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse"] {
@@ -641,5 +643,21 @@ mod tests {
         let fixes: Vec<String> = fix_entries(&b).into_iter().map(|(id, _)| id).collect();
         assert_eq!(fixes, applied_fixes(&b));
         assert!(fixes.iter().all(|f| REVERTABLE_FIXES.contains(&f.as_str())), "every fix in effect can be reverted");
+    }
+
+    #[test]
+    fn revert_widgets_includes_the_administrator_only_value() {
+        use crate::paths::*;
+        let mut b = Backup::new("PC");
+        b.entries.push(reg_entry(EXPLORER_ADVANCED, "TaskbarDa"));
+        b.entries.push(reg_entry(SEARCH, "BingSearchEnabled"));
+        b.entries.push(reg_entry(EXPLORER_POLICY, "DisableSearchBoxSuggestions"));
+        let ids = entries_to_revert(&b, &["widgets".into()]);
+        assert_eq!(ids.len(), 3, "{ids:?}");
+        assert!(ids.contains(&crate::backup::registry_id(EXPLORER_POLICY, "DisableSearchBoxSuggestions")));
+        // The policy value alone still counts as the fix in effect.
+        let mut only = Backup::new("PC");
+        only.entries.push(reg_entry(EXPLORER_POLICY, "DisableSearchBoxSuggestions"));
+        assert_eq!(applied_fixes(&only), ["widgets"]);
     }
 }

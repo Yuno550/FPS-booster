@@ -99,6 +99,7 @@ assert.ok(o.includes('No measurable gain.'));
 assert.ok(o.includes(`data-action="revertChanges" data-arg="${b.id}"`));
 
 // 3. Revert sends only what changed between the tests, then checks Windows again.
+update((st) => { if (st.presets) st.presets.applied = 'maxfps'; });
 actions.revertChanges(b.id);
 assert.equal(getState().busy, 'revert');
 actions.revertChanges(b.id);
@@ -112,6 +113,7 @@ assert.equal(s.history[s.history.length - 1].note, 'Reverted after an fps test')
 
 // 4. Already undone: says so and doesn't scan.
 win.revert = { restored: 0, left: [], nothingToUndo: true, notes: [] };
+update((st) => { if (st.presets) st.presets.applied = 'maxfps'; });
 actions.revertChanges(b.id);
 await settle();
 assert.deepEqual(win.calls.splice(0), ['revert gamemode,power preset=true']);
@@ -119,6 +121,7 @@ assert.equal(getState().notice.title, 'Nothing to revert');
 
 // 5. Something couldn't be put back: the notice lists it.
 win.revert = { restored: 1, left: ['Game Mode: access denied'], nothingToUndo: false, notes: [] };
+update((st) => { if (st.presets) st.presets.applied = 'maxfps'; });
 actions.revertChanges(b.id);
 await settle();
 win.calls.splice(0);
@@ -127,12 +130,23 @@ assert.ok(getState().notice.lines.includes('Game Mode: access denied'));
 
 // 6. A failure is said plainly, and the app isn't left busy.
 win.fail = true;
+update((st) => { if (st.presets) st.presets.applied = 'maxfps'; });
 actions.revertChanges(b.id);
 await settle();
 assert.deepEqual(win.calls.splice(0), ['revert gamemode,power preset=true']);
 assert.equal(getState().notice.title, "Revert didn't run");
 assert.deepEqual(getState().notice.lines, ['The backup file is locked']);
 assert.equal(getState().busy, null);
+
+// 6b. The preset changed after test B: Revert puts back only the fixes and
+// says why the preset stayed.
+win.fail = false;
+win.revert = { restored: 2, left: [], nothingToUndo: false, notes: [] };
+update((st) => { if (st.presets) st.presets.applied = 'balanced'; });
+actions.revertChanges(b.id);
+await settle();
+assert.deepEqual(win.calls.splice(0), ['revert gamemode,power preset=false', 'scan'], 'the preset picked after B stays');
+assert.ok(getState().notice.lines.some((l) => l.startsWith('The graphics preset changed after test B')));
 
 // 7. A test that helped is never reverted.
 win.fail = false;

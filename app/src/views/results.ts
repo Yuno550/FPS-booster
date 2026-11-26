@@ -113,7 +113,7 @@ function proofBlock(s: AppState, a: FpsRun, b: FpsRun): SafeHtml {
       <p><strong>${t('proof.revertTitle')}</strong> ${t('proof.revertBody', { list: changes.join(', ') })}</p>
       ${backTo}
       ${latest
-        ? html`<button class="btn" data-action="revertChanges" data-arg="${b.id}" data-key="proof-revert" ${isBusy(s) ? 'disabled' : ''}>${t('proof.revertButton')}</button>`
+        ? html`<button class="btn" data-action="revertChanges" data-arg="${b.id}" data-key="proof-revert" ${isBusy(s) ? html`aria-disabled="true"` : ''}>${t('proof.revertButton')}</button>`
         : html`<p class="row-sub">${t('proof.notLatest')}</p>`}
     </div>`;
 }

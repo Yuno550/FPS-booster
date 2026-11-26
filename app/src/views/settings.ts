@@ -30,6 +30,7 @@ function startupRow(s: AppState): SafeHtml {
   const on = s.real ? s.startup?.on === true : s.settings.startWithWindows;
   const busy = s.real && isBusy(s);
   const notes: string[] = [];
+  if (s.real && s.startupUnread) notes.push(t('settings.startWithWindows.unread'));
   if (s.real && s.startup?.otherCopy) notes.push(t('settings.startWithWindows.otherCopy'));
   if (s.real && s.startup?.on && s.startup.offInTaskManager) notes.push(t('settings.startWithWindows.offInTm'));
   return html`

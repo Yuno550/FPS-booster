@@ -95,9 +95,9 @@ const run = (over) => ({
   assert.ok(o.includes('No measurable gain.'));
   assert.ok(o.includes('Revert in 1 click puts back only what changed between A and B: '));
   assert.ok(o.includes('data-action="revertChanges" data-arg="b"'));
-  assert.ok(!o.includes('proof-revert" disabled'));
+  assert.ok(!o.includes('proof-revert" aria-disabled'));
   s.busy = 'scan';
-  assert.ok(/data-key="proof-revert" disabled/.test(renderResults(s).value), 'no second change while one runs');
+  assert.ok(/data-key="proof-revert" aria-disabled="true"/.test(renderResults(s).value), 'no second change while one runs');
   s.busy = null;
 
   // B isn't the newest test: no button, only the note.

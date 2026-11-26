@@ -414,6 +414,8 @@ export interface BackgroundNoise {
 
 export interface ApplyReport {
   applied: string[];
+  /** Fixes Windows was already set for: nothing changed. */
+  unchanged?: string[];
   problems: string[];
   notes: string[];
   /** Only for a GPU preset: whether it's now marked as on. */
@@ -580,6 +582,8 @@ export interface AppState {
   drafts: { profileExe: string; profilePreset: string; fpsGame: string; fpsSeconds: number; fpsName: string; sharePaste: string };
   /** "Start with Windows" as Windows has it. Null in the preview or before the first read. */
   startup: StartupStatus | null;
+  /** True when Windows' startup list couldn't be read, so On or Off isn't known. */
+  startupUnread?: boolean;
   /** The ask before turning "Start with Windows" on is showing. */
   startupAsk: boolean;
   /** Shared profiles: the copy text (shown when the clipboard failed), the
@@ -623,6 +627,8 @@ export interface AppState {
   gameMode: boolean;
   pc: PcInfo;
   lastScan: { date: string; score: number };
+  /** The score the ring showed when a check started, ignored checks left out. */
+  lastShown?: number;
   scan: { phase: Phase; found: Check[] };
   /** Home shows the problems first. This opens the checks that passed too. */
   showAllChecks: boolean;

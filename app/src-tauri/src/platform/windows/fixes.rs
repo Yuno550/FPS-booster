@@ -85,6 +85,10 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
             _ => unreachable!("ORDER only holds known ids"),
         };
         match result {
+            Ok(Some(note)) if note.starts_with(UNCHANGED) => {
+                report.unchanged.push(title(id).to_string());
+                report.notes.push(note[UNCHANGED.len()..].to_string());
+            }
             Ok(note) => {
                 report.applied.push(title(id).to_string());
                 if let Some(note) = note {
@@ -124,12 +128,21 @@ fn title(id: &str) -> &'static str {
 
 type FixResult = Result<Option<String>, String>;
 
+/// Starts the note of a fix that had nothing to do, so it isn't counted as
+/// applied. Only this file and `presets` make these notes.
+const UNCHANGED: &str = "\u{1}";
+
+/// A fix that found Windows already set the way it wants.
+pub(super) fn unchanged(note: impl Into<String>) -> FixResult {
+    Ok(Some(format!("{UNCHANGED}{}", note.into())))
+}
+
 /// What Game mode and the power fix say on Ryzen X3D chips, where they keep the plan.
 const X3D_KEPT: &str = "Kept your power plan: Ryzen X3D chips need Balanced to put games on the cache cores.";
 
 fn fix_power(backup: &mut Backup) -> FixResult {
     if is_x3d() {
-        return Ok(Some(X3D_KEPT.into()));
+        return unchanged(X3D_KEPT);
     }
     let now = power::read()?;
     // While Game mode is on, the plan it goes back to is the one to fix, or
@@ -137,7 +150,7 @@ fn fix_power(backup: &mut Backup) -> FixResult {
     if let Some(saved) = files::read_game_mode_plan()? {
         let after = PowerReading { plans: now.plans.clone(), active_guid: saved.guid.clone() };
         let Some(target) = rules::power_target(&after) else {
-            return Ok(Some("Power plan was already set for speed.".into()));
+            return unchanged("Power plan was already set for speed.");
         };
         if backup.record_power(&saved.guid, &saved.name) {
             files::save_backup(backup)?;
@@ -151,7 +164,7 @@ fn fix_power(backup: &mut Backup) -> FixResult {
         return Ok(Some(format!("Game mode is on, so {} stays on after you turn Game mode off.", target.name)));
     }
     let Some(target) = rules::power_target(&now) else {
-        return Ok(Some("Power plan was already set for speed.".into()));
+        return unchanged("Power plan was already set for speed.");
     };
     let active = rules::active_plan(&now);
     if backup.record_power(&active.guid, &active.name) {
@@ -196,7 +209,7 @@ fn fix_windowed_games(backup: &mut Backup) -> FixResult {
     }
     let now = reg::read_text(DIRECTX_USER, DIRECTX_GLOBAL);
     if parse::windowed_optimizations(now.as_deref()) == Some(true) {
-        return Ok(Some("Optimizations for windowed games were already on.".into()));
+        return unchanged("Optimizations for windowed games were already on.");
     }
     let new = parse::with_directx_setting(now.as_deref(), "SwapEffectUpgradeEnable", "1");
     reg::set_with_backup(backup, DIRECTX_USER, DIRECTX_GLOBAL, RegData::Str(new))?;
@@ -306,7 +319,7 @@ fn fix_usb_suspend(backup: &mut Backup) -> FixResult {
         return Err("Windows wouldn't say how USB selective suspend is set on this power plan".into());
     };
     if now == 0 {
-        return Ok(Some("USB selective suspend was already off.".into()));
+        return unchanged("USB selective suspend was already off.");
     }
     if backup.record_power_setting(&scheme, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, "USB selective suspend", now) {
         files::save_backup(backup)?;
@@ -321,7 +334,7 @@ fn fix_usb_suspend(backup: &mut Backup) -> FixResult {
 /// the old value back.
 fn fix_hags(backup: &mut Backup, admin: bool) -> FixResult {
     match reg::read_u32(GRAPHICS, "HwSchMode") {
-        Some(preview::HAGS_ON) => return Ok(Some("GPU scheduling was already on.".into())),
+        Some(preview::HAGS_ON) => return unchanged("GPU scheduling was already on."),
         Some(preview::HAGS_OFF) => {}
         _ => return Err("your graphics card or its driver doesn't offer GPU scheduling, so nothing changed".into()),
     }

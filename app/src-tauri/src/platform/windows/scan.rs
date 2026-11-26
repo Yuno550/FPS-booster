@@ -250,8 +250,15 @@ pub fn read_all() -> Readings {
         .and_then(|g| frameforge_core::rules::main_gpu(g))
         .map(|g| g.name.clone())
         .unwrap_or_default();
-    let cpu_name = wmi.as_ref().map(wmi_reads::cpu_name).unwrap_or_else(|_| "Unknown CPU".into());
-    let x3d = frameforge_core::hw::is_dual_ccd_x3d(&cpu_name);
+    // WMI can fail or come back empty. The registry holds the same name, and
+    // the fixes read it there, so the scan and the fixes agree on X3D.
+    let quick = cpu_name_quick();
+    let cpu_name = match wmi.as_ref().map(wmi_reads::cpu_name) {
+        Ok(n) if n != "Unknown CPU" => n,
+        _ if !quick.trim().is_empty() => quick.trim().to_string(),
+        _ => "Unknown CPU".into(),
+    };
+    let x3d = frameforge_core::hw::is_dual_ccd_x3d(&quick);
     // Only a graphics card has a PCIe link worth judging.
     let gpu_bus = if frameforge_core::device::is_dedicated(&gpu_name) { pcie::read(&gpu_name) } else { None };
 
@@ -316,7 +323,12 @@ pub fn read_all() -> Readings {
         // Calm Windows: every value the widgets and tips fixes set, read only.
         calm_regs: frameforge_core::noise::calm_reads()
             .into_iter()
-            .map(|t| RegReading { path: t.path.into(), name: t.name.into(), value: reg::read_u32(t.path, t.name) })
+            .map(|t| RegReading {
+                path: t.path.into(),
+                name: t.name.into(),
+                value: reg::read_u32(t.path, t.name),
+                error: reg::read_error(t.path, t.name),
+            })
             .collect(),
         directx_settings,
         mouse_speed,

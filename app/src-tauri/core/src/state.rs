@@ -50,7 +50,7 @@ pub fn failed<'a>(unreadable: &'a [(String, String)], id: &str) -> Option<&'a st
     unreadable.iter().find(|(k, _)| k == id).map(|(_, why)| why.as_str())
 }
 
-fn blocked(why: &str) -> Verdict {
+pub fn blocked(why: &str) -> Verdict {
     Verdict::unknown(format!("Couldn't verify: {why}"), "Windows wouldn't let FrameForge read this")
 }
 

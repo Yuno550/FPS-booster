@@ -7,7 +7,7 @@ import { isBusy } from '../busy.js';
 import type { Tone } from '../components/charts.js';
 import { statusMark, toggle } from '../components/controls.js';
 import { scoreRing } from '../components/scoreRing.js';
-import { isIgnored, percentChange, scoreLabel, shownScore, temp, timeAgo } from '../format.js';
+import { isIgnored, percentChange, scoreLabel, shownFixes, shownScore, temp, timeAgo } from '../format.js';
 import { sampleChecks } from '../mock.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
@@ -128,7 +128,7 @@ function head(s: AppState): SafeHtml {
 
   // The safe fixes the Fixes screen picks for you, by its own rule (so
   // "Startup apps" with no app ticked isn't counted), so the two screens agree.
-  const recommended = fixesThatDoSomething(s.fixes).filter((f) => f.risk === 'safe' && !f.trial);
+  const recommended = fixesThatDoSomething(shownFixes(s)).filter((f) => f.risk === 'safe' && !f.trial);
   const gain = Math.min(100 - score, recommended.reduce((sum, f) => sum + f.gain, 0));
   return html`
     <header class="page-head">
@@ -370,7 +370,7 @@ export function renderHome(s: AppState): SafeHtml {
         <h2 class="group-title" id="found-title">${t('home.found')}</h2>
         ${s.scan.phase === 'done' && passed.length > 0
           ? html`<button class="link" data-action="toggleAllChecks" data-key="home-more" aria-expanded="${String(s.showAllChecks)}">
-              ${s.showAllChecks ? t('home.hidePassed') : t('home.showPassed', { n: passed.length })}
+              ${s.showAllChecks ? t('home.hidePassed') : (passed.length === 1 ? t('home.showPassed1') : t('home.showPassed', { n: passed.length }))}
             </button>`
           : ''}
       </div>

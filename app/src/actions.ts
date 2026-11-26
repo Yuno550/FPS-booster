@@ -15,7 +15,7 @@ import { languages, t } from './i18n/index.js';
 import { fixName, nameForRun, newRunId, pickedPair, presetName, proofFor } from './compare.js';
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { isBusy } from './busy.js';
-import { restorableFixes } from './format.js';
+import { restorableFixes, shownFixes, shownScore } from './format.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Notice, Route, Settings } from './types.js';
 
@@ -30,8 +30,9 @@ export function refreshStartup(): void {
   if (!getState().real) return;
   backend
     .startWithWindowsStatus()
-    .then((st) => update((s) => { s.startup = st; }))
-    .catch(() => update((s) => { s.startup = null; }));
+    .then((st) => update((s) => { s.startup = st; s.startupUnread = false; }))
+    // Not read isn't Off: the switch says so and asks Windows again on a press.
+    .catch(() => update((s) => { s.startupUnread = true; }));
 }
 
 /** Preview only: each sample driver setting as it was before you changed it. */
@@ -73,7 +74,7 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
   if (getState().scan.phase === 'running') return null;
   const previous = getState().scan;
   const changeNotice = keepNotice ? getState().notice : null;
-  update((s) => { s.scan = { phase: 'running', found: [] }; });
+  update((s) => { s.lastShown = shownScore(s); s.scan = { phase: 'running', found: [] }; });
   try {
     const report = await backend.scan();
     const date = new Date().toISOString();
@@ -96,7 +97,8 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
       s.reportText = '';
     });
     saveHistory();
-    return report.score;
+    // The score the ring shows: ignored checks left out.
+    return shownScore(getState());
   } catch (e) {
     // Put the last results back, so a failed check doesn't look like "all clear".
     update((s) => {
@@ -130,7 +132,7 @@ function sampleScan(): void {
   // Sample: we "find" one check every 300 ms so you can see the animation.
   window.clearInterval(scanTimer);
   const checks = sampleChecksNow();
-  update((s) => { s.scan = { phase: 'running', found: [] }; });
+  update((s) => { s.lastShown = shownScore(s); s.scan = { phase: 'running', found: [] }; });
   scanTimer = window.setInterval(() => {
     update((s) => {
       s.scan.found.push({ ...checks[s.scan.found.length] });
@@ -219,7 +221,7 @@ export const actions: Record<string, (arg: string) => void> = {
         update((s) => {
           s.busy = null;
           s.driver.busyKey = '';
-          s.notice = { tone: ok ? 'good' : 'bad', title: ok ? `${row.label}: ${pick.label}` : `${row.label} didn't change`, lines: [...r.problems, ...r.notes] };
+          s.notice = { tone: ok ? 'good' : 'bad', title: ok ? `${row.label}: ${pick.label}` : t('notice.driverDidntChange', { name: row.label }), lines: [...r.problems, ...r.notes] };
           if (ok && row.presetManaged && s.presets) delete s.presets.applied;
           // A hand change is undone with its own Put back, not Undo preset,
           // so it doesn't show the Undo preset button.
@@ -425,7 +427,7 @@ export const actions: Record<string, (arg: string) => void> = {
       s.fpsRuns = s.fpsRuns.filter((r) => r.id !== arg);
       if (s.compare.a === arg) s.compare.a = '';
       if (s.compare.b === arg) s.compare.b = '';
-      s.notice = { tone: 'good', title: `Removed ${run.name} (${run.game})`, lines: [] };
+      s.notice = { tone: 'good', title: t('notice.runRemoved', { name: run.name, game: run.game }), lines: [] };
     });
     if (s0.real) saveFpsRuns();
   },
@@ -486,21 +488,24 @@ export const actions: Record<string, (arg: string) => void> = {
 
   toggleGameMode() {
     const s0 = getState();
-    if (!s0.real) {
-      // The sample's counts, so the preview says what the app would.
-      update((s) => {
-        s.gameMode = !s.gameMode;
-        s.gameModeNote = s.gameMode ? '' : t('home.gm.sampleBack');
-        s.gameModeCounts = s.gameMode ? { calmed: SAMPLE_CALMED, restored: 0 } : { calmed: 0, restored: SAMPLE_CALMED };
-      });
-      return;
-    }
+    // The same rules in the preview and the app: not during a check, and not
+    // on when both things Game mode does are turned off in Settings.
     if (isBusy(s0)) return;
     const turnOn = !s0.gameMode;
     if (turnOn && !s0.settings.gameModePowerPlan && !s0.settings.gameModeCalmApps) {
-      // Nothing to switch: both things Game mode does are turned off in Settings.
-      // It stays off, because nothing on the PC would show it as on.
+      // Nothing to switch, so it stays off: nothing on the PC would show it as on.
       update((s) => { s.gameModeNote = t('notice.thePowerPlanAnd'); });
+      return;
+    }
+    if (!s0.real) {
+      // The sample's counts, so the preview says what the app would. With
+      // Calm apps off in Settings, no apps are calmed.
+      const n = s0.settings.gameModeCalmApps ? SAMPLE_CALMED : 0;
+      update((s) => {
+        s.gameMode = turnOn;
+        s.gameModeNote = turnOn ? '' : t('home.gm.sampleBack');
+        s.gameModeCounts = turnOn ? { calmed: n, restored: 0 } : { calmed: 0, restored: n };
+      });
       return;
     }
     update((s) => { s.busy = 'gameMode'; });
@@ -550,9 +555,10 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!s0.real || isBusy(s0)) return;
     const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.id) ?? [];
     // "Startup apps" with every app unticked has nothing to do, so leave it out.
-    const picked = s0.fixes.filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0));
+    // None for a check the person ignored: those aren't on the screen.
+    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0));
     if (picked.length === 0) return;
-    const before = s0.lastScan.score;
+    const before = shownScore(s0);
 
     update((s) => { s.busy = 'apply'; s.notice = null; });
     // The restore point comes first. If it fails, nothing changes, so the
@@ -566,11 +572,13 @@ export const actions: Record<string, (arg: string) => void> = {
         // The Windows side reads every change back, so "applied" only holds
         // fixes Windows really kept. Anything else is in "problems".
         const n = r.applied.length;
+        // Fixes Windows was already set for changed nothing, and didn't fail.
+        const unchanged = r.unchanged?.length ?? 0;
         // Count fixes, not lines: one fix can add a line per startup app.
-        const failed = Math.max(0, picked.length - n);
+        const failed = Math.max(0, picked.length - n - unchanged);
         const applyNotice: Notice = {
-          tone: n > 0 ? 'good' : 'bad',
-          title: fixTitle(n, failed),
+          tone: n > 0 || (unchanged > 0 && failed === 0) ? 'good' : 'bad',
+          title: n === 0 && unchanged > 0 && failed === 0 ? t('notice.fixesAlreadySet') : fixTitle(n, failed),
           lines: [...restoreNotes, ...r.problems, ...r.notes],
         };
         update((s) => {
@@ -616,12 +624,12 @@ export const actions: Record<string, (arg: string) => void> = {
           if (r.nothingToUndo) {
             s.notice = { tone: 'good', title: t('notice.nothingToUndo'), lines: notes.length ? notes : [t('notice.frameforgeHasntChangedAny')] };
           } else if (r.left.length === 0) {
-            s.notice = { tone: 'good', title: t('notice.everythingIsBackHow'), lines: [t('notice.undoRestored', { n: r.restored }), ...notes] };
+            s.notice = { tone: 'good', title: t('notice.everythingIsBackHow'), lines: [(r.restored === 1 ? t('notice.undoRestored1') : t('notice.undoRestored', { n: r.restored })), ...notes] };
           } else {
             s.notice = {
               tone: 'bad',
-              title: t('notice.undoLeftTitle', { n: r.left.length }),
-              lines: [t('notice.undoLeft', { n: r.restored }), ...r.left, ...notes],
+              title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })),
+              lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes],
             };
           }
         });
@@ -664,14 +672,26 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!pair || pair[1].id !== arg || s0.fpsRuns[s0.fpsRuns.length - 1]?.id !== arg) return;
     const p = proofFor(pair[0], pair[1]);
     if (!p || p.verdict !== 'revert' || (p.fixes.length === 0 && !p.preset)) return;
-    const what = [...p.fixes.map(fixName), ...(p.preset ? [t('proof.thePreset', { name: presetName(pair[1].tags?.preset) })] : [])].join(', ');
+    // The preset goes back only if it is still the one test B ran with. A
+    // preset picked or a driver setting changed by hand since B wasn't
+    // tested, so Revert leaves it alone.
+    // (The preview's sample tests weren't run with its sample preset, so
+    // this only applies in the app.)
+    const presetMoved = s0.real && p.preset && (s0.presets?.applied ?? null) !== (pair[1].tags?.preset ?? null);
+    const preset = p.preset && !presetMoved;
+    const movedLine = presetMoved ? [t('notice.revertPresetMovedLine')] : [];
+    if (p.fixes.length === 0 && !preset) {
+      update((s) => { s.notice = { tone: 'bad', title: t('notice.revertPresetMoved'), lines: movedLine }; });
+      return;
+    }
+    const what = [...p.fixes.map(fixName), ...(preset ? [t('proof.thePreset', { name: presetName(pair[1].tags?.preset) })] : [])].join(', ');
     if (!s0.real) {
-      update((s) => { s.notice = { tone: 'good', title: t('notice.revertPreview'), lines: [t('notice.revertPreviewLine', { list: what })] }; });
+      update((s) => { s.notice = { tone: 'good', title: t('notice.revertPreview'), lines: [t('notice.revertPreviewLine', { list: what }), ...movedLine] }; });
       return;
     }
     update((s) => { s.busy = 'revert'; s.notice = null; });
     backend
-      .revertChanges(p.fixes, p.preset)
+      .revertChanges(p.fixes, preset)
       .then(async (r) => {
         const notes = r.notes ?? [];
         update((s) => {
@@ -679,13 +699,13 @@ export const actions: Record<string, (arg: string) => void> = {
           if (r.nothingToUndo) {
             s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
           } else if (r.left.length === 0) {
-            s.notice = { tone: 'good', title: t('notice.revertDone'), lines: [t('notice.revertDoneLine', { list: what }), ...notes] };
+            s.notice = { tone: 'good', title: t('notice.revertDone'), lines: [t('notice.revertDoneLine', { list: what }), ...movedLine, ...notes] };
           } else {
-            s.notice = { tone: 'bad', title: t('notice.undoLeftTitle', { n: r.left.length }), lines: [t('notice.undoLeft', { n: r.restored }), ...r.left, ...notes] };
+            s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
           }
         });
         if (!r.nothingToUndo) {
-          if (p.preset) {
+          if (preset) {
             gpuChangedByHand();
             refreshGpuChoices();
           }
@@ -721,7 +741,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.knownGood = info;
         s.drift = null;
         s.driftOpen = false;
-        s.notice = { tone: 'good', title: t('notice.knownGoodSaved'), lines: [t('notice.knownGoodSavedLine', { n: info.checks })] };
+        s.notice = { tone: 'good', title: t('notice.knownGoodSaved'), lines: [(info.checks === 1 ? t('notice.knownGoodSavedLine1') : t('notice.knownGoodSavedLine', { n: info.checks }))] };
       }))
       .catch((e) => update((s) => {
         s.busy = null;
@@ -786,21 +806,27 @@ export const actions: Record<string, (arg: string) => void> = {
       .then(async (notes) => {
         const lines = [...notes];
         let applied = 0;
+        // Fixes Windows already had: nothing to do, and nothing went wrong.
+        let unchanged = 0;
+        let problems = 0;
         if (fixes.length > 0) {
           const r = await backend.apply(fixes.map((f) => f.id), []);
           applied += r.applied.length;
+          unchanged += r.unchanged?.length ?? 0;
+          problems += r.problems.length;
           lines.push(...r.problems, ...r.notes);
         }
         if (card) {
           const r = await backend.applyPreset(card.id);
           applied += r.applied.length;
+          problems += r.problems.length;
           lines.push(...r.problems, ...r.notes);
           if (r.applied.length > 0) {
             gpuChangedByHand();
             update((s) => { if (s.presets) s.presets.hasBackup = true; });
           }
         }
-        const notice: Notice = applied > 0
+        const notice: Notice = applied > 0 || (unchanged > 0 && problems === 0)
           ? { tone: 'good', title: t('notice.restoreDone'), lines: [t('notice.restoreDoneLine', { list: what.join(', ') }), ...lines] }
           : { tone: 'bad', title: t('notice.restoreNothing'), lines };
         update((s) => { s.busy = null; s.driftOpen = false; s.notice = notice; });
@@ -896,7 +922,7 @@ export const actions: Record<string, (arg: string) => void> = {
       // Preview: pretend, so you can see how Apply and Undo feel.
       update((s) => {
         if (s.presets) s.presets.applied = id;
-        s.notice = { tone: 'good', title: t('notice.presetOnPreview', { name: card.name }), lines: [t('notice.presetOnPreviewLine', { n: card.auto.length })] };
+        s.notice = { tone: 'good', title: t('notice.presetOnPreview', { name: card.name }), lines: [(card.auto.length === 1 ? t('notice.presetOnPreviewLine1') : t('notice.presetOnPreviewLine', { n: card.auto.length }))] };
       });
       return;
     }
@@ -919,7 +945,7 @@ export const actions: Record<string, (arg: string) => void> = {
         });
         // Your pick: a running game's profile leaves it on when the game closes.
         if (r.applied.length > 0) gpuChangedByHand();
-        await realScan(`${card.name} preset`, r.applied.length, true);
+        await realScan(t('notice.presetNote', { name: card.name }), r.applied.length, true);
       })
       .catch(async (e) => {
         update((s) => {
@@ -928,7 +954,7 @@ export const actions: Record<string, (arg: string) => void> = {
           // backup), so the check below shows what the PC has now.
           s.notice = { tone: 'bad', title: t('notice.presetMaybePartly', { name: card.name }), lines: [errorText(e)] };
         });
-        await realScan(`${card.name} preset`, 0, true);
+        await realScan(t('notice.presetNote', { name: card.name }), 0, true);
       });
   },
 
@@ -939,9 +965,18 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!s0.real) {
       update((s) => {
         if (s.presets) delete s.presets.applied;
+        // Only the rows a preset manages go back. A hand change to another
+        // row keeps its value and its own Put back.
+        for (const r of s.driver.panel?.rows ?? []) {
+          const old = sampleOriginals.get(r.key);
+          if (!r.presetManaged || !old) continue;
+          r.now = old.now;
+          r.nowText = old.nowText;
+          r.changed = false;
+          sampleOriginals.delete(r.key);
+        }
         s.notice = { tone: 'good', title: t('notice.presetUndonePreview'), lines: [t('notice.inTheAppThis3')] };
       });
-      actions.loadDriver('');
       return;
     }
     update((s) => { s.busy = 'undoPreset'; s.notice = null; });
@@ -1023,6 +1058,10 @@ export const actions: Record<string, (arg: string) => void> = {
   toggleSetting(key) {
     if (key === 'startWithWindows') {
       const s0 = getState();
+      if (s0.real && s0.startupUnread) {
+        refreshStartup();
+        return;
+      }
       const on = s0.real ? s0.startup?.on === true : s0.settings.startWithWindows;
       if (on) actions.setStartup('off');
       // Turning it on changes Windows' startup list, so it asks first.
@@ -1035,7 +1074,15 @@ export const actions: Record<string, (arg: string) => void> = {
     });
     saveSettings();
     if (key === 'closeToTray' && getState().real) {
-      void backend.setCloseToTray(getState().settings.closeToTray).catch(() => { /* stays as it was */ });
+      const want = getState().settings.closeToTray;
+      // If Windows' side didn't take it, the switch goes back to what's true.
+      void backend.setCloseToTray(want).catch((e) => {
+        update((s) => {
+          s.settings.closeToTray = !want;
+          s.notice = { tone: 'bad', title: t('notice.closeToTrayFailed'), lines: [errorText(e)] };
+        });
+        saveSettings();
+      });
     }
   },
 

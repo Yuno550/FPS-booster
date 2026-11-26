@@ -202,7 +202,9 @@ pub fn build_report(r: &Readings) -> ScanReport {
     // Only "built-in" when we could read the GPUs, none is a card, and none
     // is missing its driver (that one might be a card).
     let built_in = device::only_built_in(gpu_list);
-    let low_end = (ram_gb > 0 && ram_gb < 12) || r.cores <= 4 || !device::is_dedicated(&gpu_name);
+    // A GPU list Windows didn't give says nothing about the card, the same
+    // as RAM we couldn't read.
+    let low_end = (ram_gb > 0 && ram_gb < 12) || r.cores <= 4 || (!gpu_name.is_empty() && !device::is_dedicated(&gpu_name));
 
     // --- Power plan -----------------------------------------------------
     let x3d = hw::is_dual_ccd_x3d(&r.cpu_name);
@@ -244,11 +246,14 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     format!("Switch to {} (fix available)", t.name),
                 ));
             } else {
+                // Many laptops only have Balanced, and speed comes from the
+                // Power mode slider, which this check doesn't read. So no
+                // points off for something it can't see or fix.
                 checks.push(Check::new(
                     "Power plan",
-                    Status::Warn,
-                    format!("{} is active", active.name),
-                    8,
+                    Status::Info,
+                    format!("{} is active, the only plan here", active.name),
+                    0,
                     "No High Performance plan here. Use Settings > System > Power > Power mode > Best performance.",
                 ));
             }
@@ -1017,9 +1022,13 @@ pub fn build_report(r: &Readings) -> ScanReport {
     // --- Calm Windows: Widgets, tips and ads, overlays (read only) -------
     // Only judged when the values were read, so a PC we couldn't read is
     // never flagged. Not set counts as on, because that's Windows' default.
+    // A value Windows wouldn't give is Couldn't verify, never "on".
     let widgets_read = r.calm_regs.iter().any(|x| x.name == "TaskbarDa");
     let widgets_on = is_win11 && noise::still_on("widgets", &r.calm_regs);
-    if is_win11 && widgets_read {
+    let widgets_blocked = noise::read_error("widgets", &r.calm_regs);
+    if is_win11 && widgets_read && widgets_blocked.is_some() && !widgets_on {
+        checks.push(Check::unknown("Widgets", &state::blocked(widgets_blocked.as_deref().unwrap_or_default())));
+    } else if is_win11 && widgets_read {
         if widgets_on {
             checks.push(Check::new(
                 "Widgets",
@@ -1034,7 +1043,10 @@ pub fn build_report(r: &Readings) -> ScanReport {
     }
     let tips_read = r.calm_regs.iter().any(|x| x.path == crate::paths::CONTENT_DELIVERY);
     let tips_on = noise::still_on("tips", &r.calm_regs);
-    if tips_read {
+    let tips_blocked = noise::read_error("tips", &r.calm_regs);
+    if tips_read && tips_blocked.is_some() && !tips_on {
+        checks.push(Check::unknown("Tips and ads", &state::blocked(tips_blocked.as_deref().unwrap_or_default())));
+    } else if tips_read {
         if tips_on {
             checks.push(Check::new(
                 "Tips and ads",
@@ -1349,7 +1361,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Turn off transparency effects".into(),
             "Makes the taskbar and menus solid. Saves a little GPU work.",
             Risk::Safe,
-            f.penalty("Transparency").max(1),
+            f.penalty("Transparency"),
         );
         // On a strong PC this barely matters, so we don't pick it for you.
         t.selected = f.low_end;
@@ -1379,7 +1391,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Stop Store apps running in the background".into(),
             "Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.",
             Risk::Moderate,
-            f.penalty("Background apps").max(1),
+            f.penalty("Background apps"),
         ));
     }
     if f.widgets_on {
@@ -1388,7 +1400,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Turn off Widgets and web results in Start search".into(),
             "Widgets and its web views stop waking up in the background. Start search still finds your apps, files and settings.",
             Risk::Safe,
-            f.penalty("Widgets").max(1),
+            f.penalty("Widgets"),
         ));
     }
     if f.tips_on {
@@ -1397,7 +1409,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Turn off Windows tips, suggestions and ads".into(),
             "Stops tips pop-ups, suggested apps in Start and the advertising ID. Your own switches only. Windows services and updates aren't touched.",
             Risk::Safe,
-            f.penalty("Tips and ads").max(1),
+            f.penalty("Tips and ads"),
         ));
     }
     if f.temp_bytes > 50 * 1_048_576 {
@@ -1877,7 +1889,10 @@ mod tests {
             active_guid: "381b4222-f694-41f0-9685-ff5bb260df2e".into(),
         });
         let rep = build_report(&r);
-        assert_eq!(check(&rep, "Power plan").penalty, 8);
+        // Only Balanced: the Power mode slider decides, which isn't read, so
+        // no points off and no fix.
+        assert_eq!(check(&rep, "Power plan").penalty, 0);
+        assert_eq!(check(&rep, "Power plan").status, Status::Info);
         assert!(rep.fixes.iter().all(|f| f.id != "power"));
 
         // Ultimate wins over High performance, even as a renamed copy.
@@ -1921,6 +1936,13 @@ mod tests {
         let rep = build_report(&r);
         assert_eq!(check(&rep, "GPU driver").penalty, 25);
         assert!(rep.looks_low_end, "no gaming card");
+
+        // A GPU list Windows didn't give: not low-end on that alone.
+        let mut r = gaming_pc();
+        r.gpus = Err("WMI didn't answer".into());
+        let rep = build_report(&r);
+        assert!(!rep.looks_low_end, "an unread GPU list isn't a weak GPU");
+        assert!(!has(&rep, "Transparency"), "no low-end-only rows");
 
         // A virtual machine's adapter, with Windows' 2006 date: not "20 years old".
         let vm = |name: &str| GpuReading { name: name.into(), driver_version: "10.0.26100.1150".into(), driver_date: Some((2006, 6, 21)) };
@@ -2745,8 +2767,49 @@ mod tests {
     fn calm_regs(value: Option<u32>) -> Vec<RegReading> {
         crate::noise::calm_reads()
             .iter()
-            .map(|tg| RegReading { path: tg.path.into(), name: tg.name.into(), value })
+            .map(|tg| RegReading { path: tg.path.into(), name: tg.name.into(), value, error: None })
             .collect()
+    }
+
+    #[test]
+    fn a_fix_promises_points_only_where_a_check_took_them() {
+        // A strong PC with transparency on: no Transparency row, so the
+        // fix is offered with no points promised.
+        let mut r = gaming_pc();
+        r.transparency = Some(1);
+        let rep = build_report(&r);
+        assert!(!rep.looks_low_end && !has(&rep, "Transparency"));
+        let t = rep.fixes.iter().find(|f| f.id == "transparency").expect("still offered");
+        assert_eq!(t.gain, 0);
+        assert!(!t.selected);
+    }
+
+    #[test]
+    fn calm_windows_values_windows_wont_give_are_couldnt_verify() {
+        let mut r = gaming_pc();
+        r.windows_build = 22631;
+        // Everything off, but Windows refused every read: not "on", no fix.
+        r.calm_regs = calm_regs(Some(0)).into_iter().map(|mut x| {
+            x.value = None;
+            x.error = Some("Windows said access denied".into());
+            x
+        }).collect();
+        let rep = build_report(&r);
+        for area in ["Widgets", "Tips and ads"] {
+            let c = check(&rep, area);
+            assert_eq!(c.status, Status::Unknown, "{area}");
+            assert_eq!(c.penalty, 0, "{area}");
+            assert!(c.detail.contains("access denied"), "{}", c.detail);
+        }
+        assert!(rep.fixes.iter().all(|f| f.id != "widgets" && f.id != "tips"));
+        // One value refused, another plainly on: still on, the fix is offered.
+        let mut regs = calm_regs(Some(0));
+        regs[0].value = None;
+        regs[0].error = Some("Windows said access denied".into());
+        regs[1].value = Some(1);
+        r.calm_regs = regs;
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Widgets").status, Status::Warn);
     }
 
     #[test]

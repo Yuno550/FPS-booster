@@ -29,7 +29,7 @@ function restorePreview(s: AppState): SafeHtml {
       </ul>
       <p class="hint">${t('drift.backupNote')}</p>
       <div class="callout-actions">
-        <button class="btn btn-primary" data-action="restoreSetup" data-key="drift-restore-now" ${busy ? 'disabled' : ''}>${s.busy === 'restore' ? t('drift.restoring') : t('drift.restoreNow')}</button>
+        <button class="btn btn-primary" data-action="restoreSetup" data-key="drift-restore-now" ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'restore' ? t('drift.restoring') : t('drift.restoreNow')}</button>
         <button class="btn" data-action="toggleDriftRestore" data-key="drift-cancel">${t('drift.cancel')}</button>
       </div>
     </div>`;
@@ -52,7 +52,7 @@ export function driftBanner(s: AppState): SafeHtml {
         ${n ? html`<ul class="drift-list">${d.items.map((i) => html`<li><strong>${i.area}:</strong> ${t('drift.wasNow', { was: i.was, now: i.now })}</li>`)}</ul>` : ''}
         ${d.explainOnly > 0 ? html`<p class="row-sub">${d.explainOnly === 1 ? t('drift.explainOne') : t('drift.explainMany', { n: d.explainOnly })}</p>` : ''}
         ${canRestore && !s.driftOpen
-          ? html`<div class="callout-actions"><button class="btn btn-primary" data-action="toggleDriftRestore" data-key="drift-open" aria-expanded="false" aria-controls="drift-preview" ${isBusy(s) ? 'disabled' : ''}>${t('drift.restore')}</button></div>`
+          ? html`<div class="callout-actions"><button class="btn btn-primary" data-action="toggleDriftRestore" data-key="drift-open" aria-expanded="false" aria-controls="drift-preview" ${isBusy(s) ? html`aria-disabled="true"` : ''}>${t('drift.restore')}</button></div>`
           : ''}
         ${canRestore && s.driftOpen ? restorePreview(s) : ''}
       </div>
@@ -63,7 +63,8 @@ export function driftBanner(s: AppState): SafeHtml {
 export function knownGoodPanel(s: AppState): SafeHtml {
   if (s.scan.phase !== 'done') return html``;
   const k = s.knownGood;
-  const busy = isBusy(s) ? 'disabled' : '';
+  // aria-disabled, not disabled: a disabled button drops keyboard focus.
+  const busy = isBusy(s) ? html`aria-disabled="true"` : '';
   return html`
     <section class="group" aria-labelledby="known-good-title">
       <h2 class="group-title" id="known-good-title">${t('drift.knownGood')}</h2>

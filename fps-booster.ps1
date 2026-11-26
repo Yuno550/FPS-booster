@@ -1074,7 +1074,9 @@ function Invoke-Scan {
             }
             else {
                 $tip = 'No High Performance plan here. Use Settings > System > Power > Power mode > Best performance.'
-                $checks.Add((New-Check 'Power plan' 'Warn' "$($scan.ActivePowerName) is active" 8 $tip)) | Out-Null
+                # Speed comes from the Power mode slider here, which the
+                # script doesn't read, so no points off.
+                $checks.Add((New-Check 'Power plan' 'Info' "$($scan.ActivePowerName) is active, the only plan here" 0 $tip)) | Out-Null
             }
         }
     }
@@ -1344,16 +1346,24 @@ function Invoke-Scan {
     # --- Calm Windows: Widgets, tips and ads, overlays (read only) ----------
     # The same switches FrameForge's app reads. A missing value means Windows'
     # default, which is on.
-    $calmOn = { param($path, $name) $v = Get-RegValue $path $name; return ($null -eq $v -or $v -ne 0) }
+    # A value Windows wouldn't give is Couldn't verify, never "on".
+    $calmRead = { param($list)
+        $reads = @($list | ForEach-Object { Read-RegSetting $_.Path $_.Name })
+        $on = [bool](@($reads | Where-Object { -not $_.Error -and ($null -eq $_.Value -or $_.Value -ne 0) }).Count)
+        return [pscustomobject]@{ On = $on; Error = (Get-FirstError $reads) }
+    }
     $scan.WidgetsOn = $false
     if ($scan.IsWin11) {
-        $scan.WidgetsOn = (& $calmOn $script:ExplorerAdvancedKey 'TaskbarDa') -or (& $calmOn $script:SearchKey 'BingSearchEnabled')
-        if ($scan.WidgetsOn) { $checks.Add((New-Check 'Widgets' 'Warn' 'Widgets or web results in Start search are on' 2 'Turn off (fix available)')) | Out-Null }
+        $w = & $calmRead @(@{ Path = $script:ExplorerAdvancedKey; Name = 'TaskbarDa' }, @{ Path = $script:SearchKey; Name = 'BingSearchEnabled' })
+        $scan.WidgetsOn = $w.On
+        if ($w.On) { $checks.Add((New-Check 'Widgets' 'Warn' 'Widgets or web results in Start search are on' 2 'Turn off (fix available)')) | Out-Null }
+        elseif ($w.Error) { $checks.Add((New-UnknownCheck 'Widgets' (Get-BlockedState $w.Error))) | Out-Null }
         else { $checks.Add((New-Check 'Widgets' 'Good' 'Off' 0 '')) | Out-Null }
     }
-    $scan.TipsOn = $false
-    foreach ($t in $script:TipsValues) { if (& $calmOn $t.Path $t.Name) { $scan.TipsOn = $true } }
-    if ($scan.TipsOn) { $checks.Add((New-Check 'Tips and ads' 'Warn' 'Windows tips, suggestions or the advertising ID are on' 1 'Turn off (fix available)')) | Out-Null }
+    $tips = & $calmRead $script:TipsValues
+    $scan.TipsOn = $tips.On
+    if ($tips.On) { $checks.Add((New-Check 'Tips and ads' 'Warn' 'Windows tips, suggestions or the advertising ID are on' 1 'Turn off (fix available)')) | Out-Null }
+    elseif ($tips.Error) { $checks.Add((New-UnknownCheck 'Tips and ads' (Get-BlockedState $tips.Error))) | Out-Null }
     else { $checks.Add((New-Check 'Tips and ads' 'Good' 'Off' 0 '')) | Out-Null }
     if ($scan.ProcessNames) {
         $seen = @($script:OverlayApps + $script:RgbApps | Where-Object { $scan.ProcessNames -contains $_ })
@@ -1363,7 +1373,8 @@ function Invoke-Scan {
     }
 
     # --- Does this look like a low-end PC? --------------------------------
-    $scan.LooksLowEnd = ($scan.RamGB -gt 0 -and $scan.RamGB -lt 12) -or ($scan.Cores -le 4) -or (-not $scan.HasDedicatedGpu)
+    # A GPU list Windows didn't give says nothing about the card.
+    $scan.LooksLowEnd = ($scan.RamGB -gt 0 -and $scan.RamGB -lt 12) -or ($scan.Cores -le 4) -or ($scan.GpuName -and -not $scan.HasDedicatedGpu)
 
     # Every row says how it was checked, and -Ignore leaves rows out of the
     # score (100 minus the penalties of the rows that still count).
