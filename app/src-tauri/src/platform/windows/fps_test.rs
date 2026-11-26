@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use frameforge_core::autopsy::{self, Load, Snapshot};
 use frameforge_core::fps;
 use frameforge_core::profiles::normalize_exe;
 use frameforge_core::runs::{self, RunTags, TestRun, Throttle};
@@ -288,7 +289,8 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let sampler = {
         let stop = stop.clone();
-        std::thread::spawn(move || sample(&stop))
+        let game = game.clone();
+        std::thread::spawn(move || sample(&stop, &game))
     };
     let stop_sampler = || {
         stop.store(true, Ordering::Relaxed);
@@ -332,7 +334,7 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
             }
         }
     };
-    let throttle = stop_sampler();
+    let (throttle, snapshots) = stop_sampler();
     let text = std::fs::read(&csv).map(|b| fps::csv_text(&b)).map_err(|_| {
         if status.success() {
             "PresentMon didn't save any frames. Keep the game in front while the test runs.".to_string()
@@ -341,30 +343,103 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
         }
     })?;
     // The run folder, with the copy and the CSV, is deleted when `run_dir` drops.
-    let result = fps::parse_presentmon(&text, &game)?;
+    let frames = fps::parse_presentmon_frames(&text, &game)?;
+    let result = fps::summarize_frames(&frames, &game)?;
     let refresh = super::display::read()
         .ok()
         .and_then(|d| d.into_iter().find(|s| s.primary))
         .map(|s| s.current_hz as f64)
         .filter(|hz| *hz > 0.0);
+    let diagnosis = runs::diagnose(&result, &throttle, refresh);
+    let advice = runs::advice(&diagnosis, &result, &advice_inputs());
     Ok(TestRun {
-        diagnosis: runs::diagnose(&result, &throttle, refresh),
+        diagnosis,
         throttle_notes: runs::throttle_notes(&throttle),
         throttle,
         tags,
+        autopsy: autopsy::autopsy(&frames, &snapshots),
+        advice,
         result,
     })
 }
 
+/// What the PC is like, for advice that fits it. Quick reads only (no
+/// 2-second process sample), and every one may be missing.
+fn advice_inputs() -> runs::AdviceInputs {
+    let wmi = super::wmi_reads::connect(None).ok();
+    let power = super::scan::power_source();
+    let device = frameforge_core::device::DeviceReading {
+        chassis_types: wmi.as_ref().map(super::wmi_reads::chassis_types).unwrap_or_default(),
+        has_battery: wmi.as_ref().map(super::wmi_reads::has_battery).unwrap_or(false),
+        power,
+    };
+    let gpu_name = wmi
+        .as_ref()
+        .and_then(|c| super::wmi_reads::gpus(c).ok())
+        .and_then(|g| frameforge_core::rules::main_gpu(&g).map(|m| m.name.clone()))
+        .unwrap_or_default();
+    let narrow_pcie = if frameforge_core::device::is_dedicated(&gpu_name) {
+        super::pcie::read(&gpu_name).and_then(|b| match frameforge_core::hw::link_verdict(&b.link) {
+            frameforge_core::hw::LinkVerdict::Narrow { width, max_width } => Some((width, max_width)),
+            _ => None,
+        })
+    } else {
+        None
+    };
+    let single_channel = wmi.as_ref().and_then(|c| super::wmi_reads::ram(c).ok()).is_some_and(|r| r.sticks.len() == 1);
+    let usb_suspend_on = super::power::read()
+        .ok()
+        .and_then(|p| super::power::read_ac(&p.active_guid, frameforge_core::paths::USB_SUBGROUP, frameforge_core::paths::USB_SELECTIVE_SUSPEND))
+        .is_some_and(|v| v != 0);
+    runs::AdviceInputs {
+        laptop: frameforge_core::device::is_portable(&device),
+        on_battery: power.is_some_and(|p| p.on_battery),
+        x3d: super::scan::is_x3d(),
+        narrow_pcie,
+        single_channel,
+        usb_suspend_on,
+    }
+}
+
+/// Counter paths for the once-a-second snapshots: video memory in use, and
+/// each program's CPU time and read and write bytes (files and network).
+const SNAPSHOT_COUNTERS: [&str; 3] = [
+    r"\GPU Adapter Memory(*)\Dedicated Usage",
+    r"\Process(*)\% Processor Time",
+    r"\Process(*)\IO Data Bytes/sec",
+];
+
+/// The busiest program in one counter's list, other than the game and
+/// Windows' totals. `scale` turns the raw number into what's shown.
+fn busiest(list: Option<Vec<(String, f64)>>, game: &str, scale: f64) -> Option<Load> {
+    let mut best: Option<Load> = None;
+    for (name, value) in list.unwrap_or_default() {
+        let Some(name) = autopsy::clean_process(&name, game) else { continue };
+        let value = value / scale;
+        if value.is_finite() && best.as_ref().is_none_or(|b| value > b.value) {
+            best = Some(Load { name, value });
+        }
+    }
+    best
+}
+
 /// Reads the graphics card once a second until `stop` is set: NVIDIA's
-/// slowdown reasons, AMD's hotspot heat, and Windows' own GPU use and heat.
-/// Only reads; a reading the PC doesn't have is skipped.
-pub(super) fn sample(stop: &AtomicBool) -> Throttle {
+/// slowdown reasons, AMD's hotspot heat, and Windows' own GPU use and heat,
+/// plus a snapshot for the stutter autopsy (video memory and the busiest
+/// other programs). Only reads; a reading the PC doesn't have is skipped.
+pub(super) fn sample(stop: &AtomicBool, game: &str) -> (Throttle, Vec<Snapshot>) {
     let mut t = Throttle::default();
+    let mut snaps: Vec<Snapshot> = Vec::new();
+    let started = Instant::now();
     let nvidia = super::presets::open_nvidia_perf().ok();
     let amd = super::presets::open_amd().ok();
     let amd_gpus = amd.as_ref().and_then(|a| a.adlx.gpus().ok()).unwrap_or_default();
     let monitor = amd.as_ref().and_then(|a| a.adlx.monitor().ok());
+    let counters = super::live::Counters::open(&SNAPSHOT_COUNTERS);
+    let cores = std::thread::available_parallelism().map(|n| n.get() as f64).unwrap_or(1.0);
+    let vram_total_mb = super::dxgi::screens().iter().map(|s| s.vram as f64 / 1_048_576.0).fold(None, |m: Option<f64>, v| {
+        if v > 0.0 { Some(m.map_or(v, |m| m.max(v))) } else { m }
+    });
     let (mut use_sum, mut use_count) = (0.0, 0u32);
     let _ = super::live::gpu_percent(); // the first call starts Windows' counters
     let max = |a: Option<f64>, b: f64| Some(a.map_or(b, |a| a.max(b)));
@@ -379,8 +454,10 @@ pub(super) fn sample(stop: &AtomicBool) -> Throttle {
         if stop.load(Ordering::Relaxed) {
             break;
         }
+        let mut snap = Snapshot { at: started.elapsed().as_secs_f64(), vram_total_mb, ..Snapshot::default() };
         if let Some(bits) = nvidia.as_ref().and_then(|n| n.perf.reasons()) {
             t.add_nvidia(bits);
+            snap.nv_reasons = Some(bits);
         }
         if let (Some(a), Some(m)) = (&amd, &monitor) {
             for g in &amd_gpus {
@@ -396,6 +473,15 @@ pub(super) fn sample(stop: &AtomicBool) -> Throttle {
             use_sum += u;
             use_count += 1;
         }
+        if let Some(c) = counters.as_ref().filter(|c| c.collect()) {
+            snap.vram_used_mb = c
+                .values(0)
+                .and_then(|v| v.into_iter().map(|(_, b)| b).filter(|b| b.is_finite()).reduce(f64::max))
+                .map(|b| b / 1_048_576.0);
+            snap.top_cpu = busiest(c.values(1), game, cores);
+            snap.top_disk = busiest(c.values(2), game, 1_048_576.0);
+        }
+        snaps.push(snap);
     }
     if use_count > 0 {
         t.gpu_use_avg = Some(use_sum / use_count as f64);
@@ -404,7 +490,7 @@ pub(super) fn sample(stop: &AtomicBool) -> Throttle {
     drop(monitor);
     drop(amd_gpus);
     drop(amd);
-    t
+    (t, snaps)
 }
 
 /// What the PC was set to during the test: the GPU preset, the driver

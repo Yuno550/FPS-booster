@@ -708,13 +708,26 @@ fn live_fps_sampler_only_reads() {
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let handle = {
         let stop = stop.clone();
-        std::thread::spawn(move || super::fps_test::sample(&stop))
+        std::thread::spawn(move || super::fps_test::sample(&stop, "nogame.exe"))
     };
     std::thread::sleep(Duration::from_millis(3500));
     let started = Instant::now();
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
-    let t = handle.join().expect("sampler finished");
+    let (t, snaps) = handle.join().expect("sampler finished");
     println!("sampler: {t:?}, stopped in {:?}", started.elapsed());
+    println!("snapshots: {snaps:?}");
+    // Stutter autopsy snapshots: one a second, in order, with sane numbers.
+    assert!((2..=4).contains(&snaps.len()), "about one a second: {}", snaps.len());
+    assert!(snaps.windows(2).all(|w| w[1].at > w[0].at));
+    for s in &snaps {
+        if let Some(c) = &s.top_cpu {
+            assert!(c.value >= 0.0 && c.value <= 100.5, "share of the whole CPU: {}", c.value);
+            assert!(!c.name.contains('#') && !c.name.eq_ignore_ascii_case("_total") && !c.name.eq_ignore_ascii_case("idle"));
+        }
+        if let Some(d) = &s.top_disk {
+            assert!(d.value >= 0.0, "{}", d.value);
+        }
+    }
     assert!(started.elapsed() < Duration::from_secs(2), "stops promptly");
     assert_eq!(t.nv_samples, 0, "no NVIDIA card on the runner");
     if let Some(u) = t.gpu_use_avg {
@@ -1058,4 +1071,46 @@ fn live_scan_states_match_windows() {
         None => reg::delete(GAMEBAR, "AutoGameModeEnabled").expect("put Game Mode back"),
     }
     assert!(!files::backup_path().unwrap().exists(), "the scan never writes a backup");
+}
+
+#[test]
+#[ignore = "changes Game Mode and transparency, then puts them back; run on CI with --ignored --test-threads=1"]
+fn live_revert_only_the_changes_between_tests() {
+    use frameforge_core::paths::{GAMEBAR, PERSONALIZE};
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let gm_before = reg::read(GAMEBAR, "AutoGameModeEnabled");
+    let tr_before = reg::read(PERSONALIZE, "EnableTransparency");
+    // Both off, so both fixes are offered.
+    reg::restore(GAMEBAR, "AutoGameModeEnabled", &RegData::Dword(0)).expect("seed Game Mode off");
+    reg::restore(PERSONALIZE, "EnableTransparency", &RegData::Dword(1)).expect("seed transparency on");
+    let ids: Vec<String> = ["gamemode", "transparency"].iter().map(|s| s.to_string()).collect();
+    let report = super::apply(&ids, &[]).expect("apply runs");
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(reg::read_u32(GAMEBAR, "AutoGameModeEnabled"), Some(1));
+    assert_eq!(reg::read_u32(PERSONALIZE, "EnableTransparency"), Some(0));
+
+    // "Revert in 1 click" for the transparency fix only.
+    let r = super::revert_changes(&["transparency".to_string()], false).expect("revert runs");
+    println!("revert: {r:?}");
+    assert!(r.left.is_empty(), "{:?}", r.left);
+    assert_eq!(r.restored, 1);
+    assert_eq!(reg::read_u32(PERSONALIZE, "EnableTransparency"), Some(1), "transparency is back");
+    assert_eq!(reg::read_u32(GAMEBAR, "AutoGameModeEnabled"), Some(1), "Game Mode stays fixed");
+    let left = frameforge_core::runs::applied_fixes(&files::load_backup().expect("backup still there"));
+    assert_eq!(left, ["gamemode"], "only Game Mode's original is still saved");
+
+    // A fix that isn't applied: nothing to undo, nothing changed.
+    let none = super::revert_changes(&["vfx".to_string()], false).expect("revert runs");
+    assert!(none.nothing_to_undo);
+
+    let undo = super::undo().expect("undo runs");
+    assert!(undo.left.is_empty(), "{:?}", undo.left);
+    assert_eq!(reg::read_u32(GAMEBAR, "AutoGameModeEnabled"), Some(0), "Undo all still puts Game Mode back");
+    assert!(!files::backup_path().unwrap().exists(), "backup retired after a full Undo");
+    for (name, path, v) in [("AutoGameModeEnabled", GAMEBAR, gm_before), ("EnableTransparency", PERSONALIZE, tr_before)] {
+        match v {
+            Some(v) => reg::restore(path, name, &v).expect("put the runner's value back"),
+            None => reg::delete(path, name).expect("remove the seeded value"),
+        }
+    }
 }

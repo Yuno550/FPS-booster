@@ -67,6 +67,7 @@ export const backend = {
   usbPorts: () => call<UsbReport>('usb_ports'),
   applyPreset: (id: string) => call<ApplyReport>('apply_preset', { id }),
   undoPreset: () => call<UndoReport>('undo_preset'),
+  revertChanges: (fixes: string[], preset: boolean) => call<UndoReport>('revert_changes', { fixes, preset }),
   driverPanel: (laptop: boolean, lowEnd: boolean) => call<DriverPanel>('driver_panel', { laptop, lowEnd }),
   driverSet: (key: string, choice: string, laptop: boolean, lowEnd: boolean) =>
     call<ApplyReport>('driver_set', { key, choice, laptop, lowEnd }),

@@ -58,6 +58,7 @@ extern "system" {
     fn PdhOpenQueryW(source: *const u16, user: usize, query: *mut isize) -> u32;
     fn PdhAddEnglishCounterW(query: isize, path: *const u16, user: usize, counter: *mut isize) -> u32;
     fn PdhCollectQueryData(query: isize) -> u32;
+    fn PdhCloseQuery(query: isize) -> u32;
     fn PdhGetFormattedCounterArrayW(counter: isize, format: u32, size: *mut u32, count: *mut u32, items: *mut CounterItem) -> u32;
 }
 
@@ -112,10 +113,65 @@ fn engine_readings(q: &GpuQuery) -> Option<Vec<(String, f64)>> {
     if unsafe { PdhCollectQueryData(q.query) } != 0 {
         return None;
     }
+    counter_array(q.counter)
+}
+
+/// A counter query of its own, closed when dropped: for the fps test's
+/// once-a-second snapshots (see fps_test.rs). Only reads.
+pub(super) struct Counters {
+    query: isize,
+    counters: Vec<Option<isize>>,
+}
+
+impl Counters {
+    /// Opens a query with these counter paths. A path Windows doesn't know
+    /// is skipped (its values are None). None if no query could be opened.
+    pub(super) fn open(paths: &[&str]) -> Option<Counters> {
+        let mut query = 0isize;
+        // Safety: a place for Windows to write the handle into.
+        if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 {
+            return None;
+        }
+        let counters = paths
+            .iter()
+            .map(|p| {
+                let path = wide(p);
+                let mut counter = 0isize;
+                // Safety: a valid query and a null-ended path that outlives the call.
+                (unsafe { PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) } == 0).then_some(counter)
+            })
+            .collect();
+        let c = Counters { query, counters };
+        // The first sample: a rate needs two.
+        c.collect();
+        Some(c)
+    }
+
+    /// Takes a new sample of every counter.
+    pub(super) fn collect(&self) -> bool {
+        // Safety: the query stays open until drop.
+        unsafe { PdhCollectQueryData(self.query) == 0 }
+    }
+
+    /// Counter `i`'s (instance name, value) list from the last sample.
+    pub(super) fn values(&self, i: usize) -> Option<Vec<(String, f64)>> {
+        counter_array((*self.counters.get(i)?)?)
+    }
+}
+
+impl Drop for Counters {
+    fn drop(&mut self) {
+        // Safety: closed once; the counters go with it.
+        unsafe { PdhCloseQuery(self.query) };
+    }
+}
+
+/// One counter's (instance name, value) list from the last sample.
+fn counter_array(counter: isize) -> Option<Vec<(String, f64)>> {
     let format = PDH_FMT_DOUBLE | PDH_FMT_NOCAP100;
     let (mut size, mut count) = (0u32, 0u32);
     // Safety: asking for the size only, with no buffer.
-    let first = unsafe { PdhGetFormattedCounterArrayW(q.counter, format, &mut size, &mut count, std::ptr::null_mut()) };
+    let first = unsafe { PdhGetFormattedCounterArrayW(counter, format, &mut size, &mut count, std::ptr::null_mut()) };
     if first != PDH_MORE_DATA || size == 0 {
         return None;
     }
@@ -123,7 +179,7 @@ fn engine_readings(q: &GpuQuery) -> Option<Vec<(String, f64)>> {
     let mut buf = vec![0u64; (size as usize).div_ceil(8)];
     let items = buf.as_mut_ptr().cast::<CounterItem>();
     // Safety: a buffer of at least `size` bytes, as Windows asked for.
-    if unsafe { PdhGetFormattedCounterArrayW(q.counter, format, &mut size, &mut count, items) } != 0 {
+    if unsafe { PdhGetFormattedCounterArrayW(counter, format, &mut size, &mut count, items) } != 0 {
         return None;
     }
     let mut out = Vec::with_capacity(count as usize);

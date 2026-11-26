@@ -6,6 +6,7 @@
 //! Everything here only reads. The Windows side samples the card while
 //! PresentMon records and hands the readings in.
 
+use crate::autopsy::Autopsy;
 use crate::backup::{Backup, POWER_ID};
 use crate::fps::FpsResult;
 use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND};
@@ -240,37 +241,182 @@ pub struct TestRun {
     pub throttle: Throttle,
     pub throttle_notes: Vec<ThrottleNote>,
     pub tags: RunTags,
+    /// What lined up with the hitches. None on older tests.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub autopsy: Option<Autopsy>,
+    /// What to try next for this PC and this limit.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub advice: Vec<String>,
 }
 
-/// The fixes in effect, worked out from the backup: a fix counts when the
-/// backup holds the original of at least one setting it changes.
-pub fn applied_fixes(backup: &Backup) -> Vec<String> {
-    let has = |id: &str| backup.entries.iter().any(|e| e.id.eq_ignore_ascii_case(id));
-    let reg = |path: &str, name: &str| has(&crate::backup::registry_id(path, name));
-    let mut out = Vec::new();
+/// What the PC is like, for advice that fits it. Read once after a test.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AdviceInputs {
+    /// A laptop or gaming laptop.
+    pub laptop: bool,
+    pub on_battery: bool,
+    /// An AMD Ryzen X3D chip with two parts (the 7950X3D kind).
+    pub x3d: bool,
+    /// The graphics card's lanes now and at most, when fewer are in use.
+    pub narrow_pcie: Option<(u32, u32)>,
+    /// One RAM stick.
+    pub single_channel: bool,
+    /// USB selective suspend is on (Windows can put USB devices to sleep).
+    pub usb_suspend_on: bool,
+}
+
+/// What to try next, from the likely limit and what the PC is like. Advice
+/// only: nothing here is changed, and no line promises an fps number.
+pub fn advice(d: &Diagnosis, r: &FpsResult, pc: &AdviceInputs) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if pc.laptop && pc.on_battery {
+        out.push("You were on battery, and laptops hold the CPU and graphics card back unplugged. Plug in and test again.".into());
+    }
+    match d.kind.as_str() {
+        "cpu" => {
+            if pc.x3d {
+                out.push("Your Ryzen X3D chip puts games on its cache cores only with Windows' Balanced power plan and Game Bar on. Keep both on while you play.".into());
+            }
+            if pc.single_channel {
+                out.push("You have one RAM stick. CPU-limited games often gain from a second matching stick (dual channel).".into());
+            }
+            if pc.laptop && !pc.on_battery {
+                out.push("On a laptop, set Windows' power mode to Best performance while plugged in.".into());
+            }
+            out.push("Lower CPU-heavy game settings first: view distance, crowd and physics detail.".into());
+        }
+        "gpu" => {
+            if let Some((w, max)) = pc.narrow_pcie {
+                out.push(format!("The graphics card runs on x{w} of its x{max} lanes. Check it sits in the top slot all the way in. FrameForge never changes this."));
+            }
+            out.push("Lower the resolution or graphics settings, or turn on DLSS, FSR or XeSS in the game.".into());
+        }
+        "vsync" => out.push("Turn vsync off in the game, then test again to see the PC's real limit.".into()),
+        "cap" => out.push("Raise or remove the fps cap in the game or the driver, then test again.".into()),
+        _ => {}
+    }
+    if pc.usb_suspend_on && r.stutter_spikes > 0 {
+        out.push("If your mouse, keyboard or headset cuts out during games, the USB power saving fix can help.".into());
+    }
+    out
+}
+
+/// Keep or Revert: two tests of the same game, before and after a change.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
+pub struct ProofInput {
+    pub game: String,
+    pub frames: usize,
+    pub avg_fps: f64,
+    pub low1_fps: f64,
+    pub driver: Option<String>,
+}
+
+/// The gain, in percent, that counts as real (two runs of the same game on
+/// the same settings differ by about this much anyway).
+pub const PROOF_GAIN_PCT: f64 = 3.0;
+/// Fewer frames than this and the 1% low rests on too few frames.
+pub const PROOF_MIN_FRAMES: usize = 2000;
+
+/// "keep": B beat A by `PROOF_GAIN_PCT` or more on the average or the 1%
+/// lows, and neither got that much worse. "revert": it didn't. "unfair":
+/// the two tests can't be compared (another game or driver, or too few frames).
+pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
+    let same_driver = match (&a.driver, &b.driver) {
+        (Some(x), Some(y)) => x == y,
+        _ => false,
+    };
+    if !a.game.eq_ignore_ascii_case(&b.game) || !same_driver || a.frames.min(b.frames) < PROOF_MIN_FRAMES {
+        return "unfair";
+    }
+    if !(a.avg_fps > 0.0 && a.low1_fps > 0.0 && b.avg_fps > 0.0 && b.low1_fps > 0.0) {
+        return "unfair";
+    }
+    let change = |x: f64, y: f64| (y - x) / x * 100.0;
+    let (avg, low) = (change(a.avg_fps, b.avg_fps), change(a.low1_fps, b.low1_fps));
+    let gained = avg >= PROOF_GAIN_PCT || low >= PROOF_GAIN_PCT;
+    let lost = avg <= -PROOF_GAIN_PCT || low <= -PROOF_GAIN_PCT;
+    if gained && !lost {
+        "keep"
+    } else {
+        "revert"
+    }
+}
+
+/// The fixes Keep or Revert may put back, by id.
+pub const REVERTABLE_FIXES: [&str; 12] =
+    ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend"];
+
+/// Each fix FrameForge has applied and not undone, with the backup entries
+/// that belong to it. A fix counts when the backup holds the original of at
+/// least one setting it changes.
+pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
+    let reg_ids = |id: &str, now: Option<u32>| -> Vec<String> {
+        registry_targets(id, false, now).iter().map(|t| crate::backup::registry_id(t.path, t.name)).collect()
+    };
+    let mut wanted: Vec<(&str, Vec<String>)> = Vec::new();
     for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse"] {
-        if registry_targets(id, false, None).iter().any(|t| reg(t.path, t.name)) {
-            out.push(id.to_string());
+        wanted.push((id, reg_ids(id, None)));
+    }
+    let mut hags = reg_ids("hags", Some(HAGS_ON));
+    hags.extend(reg_ids("hags", Some(HAGS_OFF)));
+    wanted.push(("hags", hags));
+    wanted.push(("windowed", vec![crate::backup::registry_id(DIRECTX_USER, DIRECTX_GLOBAL)]));
+
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    for (id, ids) in wanted {
+        let held: Vec<String> = backup
+            .entries
+            .iter()
+            .filter(|e| ids.iter().any(|i| i.eq_ignore_ascii_case(&e.id)))
+            .map(|e| e.id.clone())
+            .collect();
+        if !held.is_empty() {
+            out.push((id.to_string(), held));
         }
     }
-    let hags = [Some(HAGS_ON), Some(HAGS_OFF)]
-        .iter()
-        .any(|now| registry_targets("hags", false, *now).iter().any(|t| reg(t.path, t.name)));
-    if hags {
-        out.push("hags".into());
-    }
-    if reg(DIRECTX_USER, DIRECTX_GLOBAL) {
-        out.push("windowed".into());
-    }
-    if backup.entries.iter().any(|e| e.id == POWER_ID || e.kind_of_entry == "PowerPlan") {
-        out.push("power".into());
-    }
-    let usb = backup
+    let power: Vec<String> = backup
         .entries
         .iter()
-        .any(|e| e.kind_of_entry == "PowerSetting" && e.setting.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(USB_SELECTIVE_SUSPEND)));
-    if usb {
-        out.push("usb-suspend".into());
+        .filter(|e| e.id == POWER_ID || e.kind_of_entry == "PowerPlan")
+        .map(|e| e.id.clone())
+        .collect();
+    if !power.is_empty() {
+        out.push(("power".into(), power));
+    }
+    let usb: Vec<String> = backup
+        .entries
+        .iter()
+        .filter(|e| e.kind_of_entry == "PowerSetting" && e.setting.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(USB_SELECTIVE_SUSPEND)))
+        .map(|e| e.id.clone())
+        .collect();
+    if !usb.is_empty() {
+        out.push(("usb-suspend".into(), usb));
+    }
+    out
+}
+
+/// The fixes in effect, by id.
+pub fn applied_fixes(backup: &Backup) -> Vec<String> {
+    fix_entries(backup).into_iter().map(|(id, _)| id).collect()
+}
+
+/// The backup entries to put back to undo only these fixes. An entry that
+/// another fix still in effect also uses is left alone, so reverting one fix
+/// never undoes part of another.
+pub fn entries_to_revert(backup: &Backup, fixes: &[String]) -> Vec<String> {
+    let all = fix_entries(backup);
+    let mut out: Vec<String> = Vec::new();
+    for (id, entries) in &all {
+        if !fixes.iter().any(|f| f == id) {
+            continue;
+        }
+        for e in entries {
+            let shared = all.iter().any(|(other, es)| other != id && !fixes.contains(other) && es.contains(e));
+            if !shared && !out.contains(e) {
+                out.push(e.clone());
+            }
+        }
     }
     out
 }
@@ -419,5 +565,81 @@ mod tests {
         assert!(!stale_run_folder("FrameForge-PresentMon-1-2-3", now));
         assert!(!stale_run_folder("MyGame-1234-1", now), "not ours");
         assert!(!stale_run_folder(&made(2 * hour).to_lowercase(), now), "exact name only");
+    }
+
+    fn diag_of(kind: &str) -> Diagnosis {
+        diag(kind, "", String::new(), false)
+    }
+
+    #[test]
+    fn advice_fits_the_limit_and_the_pc() {
+        let r = summarize(&uneven(), "g.exe").unwrap();
+        let none = AdviceInputs::default();
+        let cpu = advice(&diag_of("cpu"), &r, &AdviceInputs { x3d: true, single_channel: true, ..none.clone() });
+        assert!(cpu.iter().any(|a| a.contains("X3D")) && cpu.iter().any(|a| a.contains("one RAM stick")));
+        assert!(cpu.iter().all(|a| !a.contains("lanes")), "lanes are GPU advice");
+        let gpu = advice(&diag_of("gpu"), &r, &AdviceInputs { narrow_pcie: Some((8, 16)), x3d: true, ..none.clone() });
+        assert!(gpu[0].contains("x8 of its x16 lanes") && gpu[0].contains("never changes"));
+        assert!(gpu.iter().all(|a| !a.contains("X3D")), "X3D is CPU advice");
+        let battery = advice(&diag_of("gpu"), &r, &AdviceInputs { laptop: true, on_battery: true, ..none.clone() });
+        assert!(battery[0].contains("Plug in"));
+        assert!(advice(&diag_of("vsync"), &r, &none)[0].contains("vsync off"));
+        assert!(advice(&diag_of("unknown"), &r, &none).is_empty());
+        // USB advice only when the test had hitches.
+        let usb = AdviceInputs { usb_suspend_on: true, ..none.clone() };
+        assert_eq!(advice(&diag_of("unknown"), &r, &usb).is_empty(), r.stutter_spikes == 0);
+        let smooth = summarize(&[16.0; 100], "g.exe").unwrap();
+        assert!(advice(&diag_of("unknown"), &smooth, &usb).is_empty());
+        // No fps numbers are promised.
+        for line in cpu.iter().chain(&gpu) {
+            assert!(!line.contains("% more") && !line.contains("fps more"), "{line}");
+        }
+    }
+
+    fn proof_in(avg: f64, low: f64) -> ProofInput {
+        ProofInput { game: "cs2.exe".into(), frames: 5000, avg_fps: avg, low1_fps: low, driver: Some("1".into()) }
+    }
+
+    #[test]
+    fn keep_or_revert() {
+        let a = proof_in(100.0, 60.0);
+        assert_eq!(proof(&a, &proof_in(103.0, 60.0)), "keep", "3% more on average");
+        assert_eq!(proof(&a, &proof_in(100.0, 62.0)), "keep", "about 3% higher 1% lows");
+        assert_eq!(proof(&a, &proof_in(102.0, 61.0)), "revert", "under 3% is noise");
+        assert_eq!(proof(&a, &proof_in(110.0, 50.0)), "revert", "more fps but worse stutter");
+        assert_eq!(proof(&a, &proof_in(90.0, 60.0)), "revert");
+        let mut other = proof_in(120.0, 70.0);
+        other.game = "valorant.exe".into();
+        assert_eq!(proof(&a, &other), "unfair", "another game");
+        let mut driver = proof_in(120.0, 70.0);
+        driver.driver = Some("2".into());
+        assert_eq!(proof(&a, &driver), "unfair", "another driver");
+        let mut unknown = proof_in(120.0, 70.0);
+        unknown.driver = None;
+        assert_eq!(proof(&a, &unknown), "unfair", "driver not known");
+        let mut few = proof_in(120.0, 70.0);
+        few.frames = PROOF_MIN_FRAMES - 1;
+        assert_eq!(proof(&a, &few), "unfair", "too few frames");
+        assert_eq!(proof(&proof_in(0.0, 0.0), &proof_in(100.0, 60.0)), "unfair");
+        let mut upper = proof_in(110.0, 60.0);
+        upper.game = "CS2.EXE".into();
+        assert_eq!(proof(&a, &upper), "keep", "game names match in any case");
+    }
+
+    #[test]
+    fn revert_only_the_named_fixes() {
+        use crate::paths::*;
+        let mut b = Backup::new("PC");
+        b.entries.push(reg_entry(GAMEBAR, "AutoGameModeEnabled"));
+        b.entries.push(reg_entry(GRAPHICS, "HwSchMode"));
+        b.entries.push(Entry { id: POWER_ID.into(), kind_of_entry: "PowerPlan".into(), ..Default::default() });
+        let ids = entries_to_revert(&b, &["hags".into(), "power".into()]);
+        assert_eq!(ids, [crate::backup::registry_id(GRAPHICS, "HwSchMode"), POWER_ID.to_string()]);
+        assert!(entries_to_revert(&b, &["gamemode".into()]).iter().all(|i| i.contains("AutoGameModeEnabled")));
+        assert!(entries_to_revert(&b, &["vfx".into()]).is_empty(), "not applied: nothing to put back");
+        assert!(entries_to_revert(&b, &[]).is_empty());
+        let fixes: Vec<String> = fix_entries(&b).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(fixes, applied_fixes(&b));
+        assert!(fixes.iter().all(|f| REVERTABLE_FIXES.contains(&f.as_str())), "every fix in effect can be reverted");
     }
 }

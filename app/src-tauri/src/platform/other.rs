@@ -58,6 +58,10 @@ pub fn undo_preset() -> Result<UndoReport, String> {
     Err(ONLY_WINDOWS.into())
 }
 
+pub fn revert_changes(_fixes: &[String], _preset: bool) -> Result<UndoReport, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
 pub fn driver_panel(_laptop: bool, _low_end: bool) -> Result<frameforge_core::driver_panel::DriverPanel, String> {
     Err(ONLY_WINDOWS.into())
 }

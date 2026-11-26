@@ -12,7 +12,7 @@ import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
 import { gameModeCounts, gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
 import { languages, t } from './i18n/index.js';
-import { nameForRun, newRunId } from './compare.js';
+import { fixName, nameForRun, newRunId, pickedPair, presetName, proofFor } from './compare.js';
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { isBusy } from './busy.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
@@ -643,6 +643,51 @@ export const actions: Record<string, (arg: string) => void> = {
       .catch((e) => update((s) => {
         s.busy = null;
         s.notice = { tone: 'bad', title: t('notice.undoDidntRun'), lines: [errorText(e)] };
+      }));
+  },
+
+  /** Keep or Revert: puts back only the fixes (and the GPU preset) that
+   *  changed between the compared tests A and B, when B didn't measurably
+   *  help. Only for the newest test, so nothing changed since is touched. */
+  revertChanges(arg) {
+    const s0 = getState();
+    if (isBusy(s0)) return;
+    const pair = pickedPair(s0.fpsRuns, s0.compare);
+    if (!pair || pair[1].id !== arg || s0.fpsRuns[s0.fpsRuns.length - 1]?.id !== arg) return;
+    const p = proofFor(pair[0], pair[1]);
+    if (!p || p.verdict !== 'revert' || (p.fixes.length === 0 && !p.preset)) return;
+    const what = [...p.fixes.map(fixName), ...(p.preset ? [t('proof.thePreset', { name: presetName(pair[1].tags?.preset) })] : [])].join(', ');
+    if (!s0.real) {
+      update((s) => { s.notice = { tone: 'good', title: t('notice.revertPreview'), lines: [t('notice.revertPreviewLine', { list: what })] }; });
+      return;
+    }
+    update((s) => { s.busy = 'revert'; s.notice = null; });
+    backend
+      .revertChanges(p.fixes, p.preset)
+      .then(async (r) => {
+        const notes = r.notes ?? [];
+        update((s) => {
+          s.busy = null;
+          if (r.nothingToUndo) {
+            s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+          } else if (r.left.length === 0) {
+            s.notice = { tone: 'good', title: t('notice.revertDone'), lines: [t('notice.revertDoneLine', { list: what }), ...notes] };
+          } else {
+            s.notice = { tone: 'bad', title: t('notice.undoLeftTitle', { n: r.left.length }), lines: [t('notice.undoLeft', { n: r.restored }), ...r.left, ...notes] };
+          }
+        });
+        if (!r.nothingToUndo) {
+          if (p.preset) {
+            gpuChangedByHand();
+            refreshGpuChoices();
+          }
+          // Check again, so the screens show what Windows has now.
+          await realScan(t('notice.revertHistory'), 0, true);
+        }
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
       }));
   },
 
