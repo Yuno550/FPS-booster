@@ -6,6 +6,7 @@
 //
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
+import { t } from './i18n/index.js';
 import type { ApplyReport, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, LiveReading, PresentMonStatus, ScanReport, StartupStatus, UndoReport, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
@@ -48,7 +49,7 @@ export function connect(): Promise<boolean> {
  *  answer, waits for it instead of failing. */
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (!invoke) await connect();
-  if (!invoke) throw new Error('Not connected to the Windows app.');
+  if (!invoke) throw new Error(t('error.notConnected'));
   return invoke<T>(command, args);
 }
 
@@ -101,5 +102,5 @@ export function onEvent(event: string, handler: () => void): void {
 export function errorText(e: unknown): string {
   if (typeof e === 'string' && e.trim()) return e;
   if (e instanceof Error && e.message) return e.message;
-  return 'Something went wrong.';
+  return t('error.unknown');
 }

@@ -7,6 +7,7 @@ import type { TextKey } from './i18n/en.js';
 import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
 import { refreshGpuChoices, watchGames } from './profiles.js';
+import { isBusy } from './busy.js';
 import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
@@ -61,14 +62,14 @@ function notice(n: Notice | null): SafeHtml {
  */
 function topbar(s: AppState): SafeHtml {
   const picked = s.fixes.filter((f) => f.selected && !f.infoOnly).length;
-  const checking = s.scan.phase === 'running' || s.busy !== null;
+  const checking = isBusy(s);
   return html`
     <header class="topbar">
       <div class="brand">
         <img src="assets/logo.svg" alt="" width="22" height="22"/>
         <span>${APP_NAME}</span>
       </div>
-      <nav class="topnav" aria-label="Main">
+      <nav class="topnav" aria-label="${t('nav.label')}">
         <ul>
           ${(Object.keys(screens) as Route[]).map((r) => html`
             <li>
@@ -229,24 +230,24 @@ function liveMessage(s: AppState): News | null {
   if (s.busy === 'startup') return { text: t('settings.startWithWindows.busy'), key: 'startup' };
   if (s.share.preview) {
     const n = s.share.preview.profiles.length;
-    return { text: `${n} shared ${n === 1 ? 'profile' : 'profiles'} ready. Nothing is added until you press the Add button.`, key: s.share.preview };
+    return { text: n === 1 ? t('live.shareOne') : t('live.shareMany', { n }), key: s.share.preview };
   }
-  if (s.scan.phase === 'running') return { text: 'Checking your PC. Nothing on your PC changes.', key: 'scan' };
-  if (s.fpsTest === 'running') return { text: `Recording ${s.drafts.fpsSeconds} seconds. Keep the game in front.`, key: 'fps' };
-  if (s.bench.phase === 'running') return { text: 'Recording the sample fps test.', key: 'bench' };
+  if (s.scan.phase === 'running') return { text: t('live.scan'), key: 'scan' };
+  if (s.fpsTest === 'running') return { text: t('live.fps', { n: s.drafts.fpsSeconds }), key: 'fps' };
+  if (s.bench.phase === 'running') return { text: t('live.bench'), key: 'bench' };
   return null;
 }
 
 /** Updates the live region, only when the news changes, so a redraw doesn't repeat it. */
 function announce(s: AppState, scanFinished: boolean): void {
-  if (scanFinished && !s.notice) oneOff = { text: `Check finished. Your score is ${s.lastScan.score}.`, key: {} };
+  if (scanFinished && !s.notice) oneOff = { text: t('live.scanDone', { score: s.lastScan.score }), key: {} };
   if (s.usb.checkedAt !== lastUsbCheckedAt) {
     lastUsbCheckedAt = s.usb.checkedAt;
     const moved = usbChanges(s);
     if (moved.length > 0) oneOff = { text: moved.join(' '), key: {} };
   }
   // Said once when the start-up check finds Game mode left on by a crash.
-  if (s.needsRecovery && !lastRecovery) oneOff = { text: 'FrameForge closed last time without turning Game mode off. Put it all back is on the Home screen.', key: {} };
+  if (s.needsRecovery && !lastRecovery) oneOff = { text: t('live.recovery'), key: {} };
   lastRecovery = s.needsRecovery;
   const live = liveMessage(s);
   if (live) oneOff = null;
@@ -393,11 +394,16 @@ void connect().then((real) => {
   // Undo all as Settings, with its notice on screen.
   onEvent('tray-revert-all', () => {
     const now = getState();
-    if (now.busy || now.scan.phase === 'running') {
-      update((x) => { x.notice = { tone: 'bad', title: 'FrameForge is busy', lines: ['Wait for the current check or change to finish, then choose Revert all now again.'] }; });
+    if (isBusy(now)) {
+      update((x) => { x.notice = { tone: 'bad', title: t('tray.busyTitle'), lines: [t('tray.busy')] }; });
       return;
     }
     actions.undoAll('');
+  });
+  // Quit (from the tray) or closing the window waits while a change or fps
+  // test runs, so nothing is left halfway. Say why it didn't close.
+  onEvent('quit-while-busy', () => {
+    update((x) => { x.notice = { tone: 'bad', title: t('quit.busyTitle'), lines: [t('quit.busy')] }; });
   });
   // Game profiles need the GPU presets that a check reads, so they also
   // start one (a check only reads, it never changes anything).

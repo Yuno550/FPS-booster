@@ -1,12 +1,14 @@
 // Turning numbers and dates into friendly text.
+import { t } from './i18n/index.js';
+import type { TextKey } from './i18n/en.js';
 import type { CheckStatus, Risk, Settings } from './types.js';
 
 /** One plain sentence about the score, the way a person would say it. */
 export function scoreLabel(score: number): string {
-  if (score >= 90) return 'Your PC is tuned up';
-  if (score >= 75) return 'Your PC is running well';
-  if (score >= 55) return 'Your PC can go faster';
-  return 'Your PC needs some fixes';
+  if (score >= 90) return t('score.tuned');
+  if (score >= 75) return t('score.good');
+  if (score >= 55) return t('score.faster');
+  return t('score.needsFixes');
 }
 
 /** The score's color: blue is good, orange is so-so, pink needs work. */
@@ -30,10 +32,10 @@ export function percentChange(before: number, after: number): string {
 export function timeAgo(iso: string, now = new Date()): string {
   const then = new Date(iso);
   const minutes = Math.round((now.getTime() - then.getTime()) / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return t('time.justNow');
+  if (minutes < 60) return t('time.minutes', { n: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return t('time.hours', { n: hours });
   return shortDate(iso);
 }
 
@@ -47,5 +49,15 @@ export function dateTime(iso: string): string {
   });
 }
 
-export const riskText: Record<Risk, string> = { safe: 'Safe', moderate: 'Moderate', risky: 'Risky' };
-export const statusText: Record<CheckStatus, string> = { good: 'Good', warn: 'Could be better', bad: 'Slowing games', info: 'Note' };
+const riskKeys: Record<Risk, TextKey> = { safe: 'risk.safe', moderate: 'risk.moderate', risky: 'risk.risky' };
+const statusKeys: Record<CheckStatus, TextKey> = { good: 'status.good', warn: 'status.warn', bad: 'status.bad', info: 'status.info' };
+
+/** A fix's risk in words, like "Safe". */
+export function riskText(risk: Risk): string {
+  return t(riskKeys[risk]);
+}
+
+/** A check's result in words, like "Could be better". */
+export function statusText(status: CheckStatus): string {
+  return t(statusKeys[status]);
+}

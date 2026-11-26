@@ -15,8 +15,15 @@ export function setLanguage(code: string): void {
   current = languages.find((l) => l.code === code)?.texts ?? en;
 }
 
+/** Fills {name}-style blanks in `text` from `vars`. A blank with no value
+ *  stays as it is. */
+export function fillBlanks(text: string, vars: Record<string, string | number>): string {
+  // Only the caller's own values: `in` would also find names every object
+  // has, like {constructor}, and put JavaScript's own code in the text.
+  return text.replace(/\{(\w+)\}/g, (all, name: string) => (Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : all));
+}
+
 /** The text for `key`, with {name}-style blanks filled from `vars`. */
 export function t(key: TextKey, vars: Record<string, string | number> = {}): string {
-  const text = current[key] ?? en[key];
-  return text.replace(/\{(\w+)\}/g, (all, name: string) => (name in vars ? String(vars[name]) : all));
+  return fillBlanks(current[key] ?? en[key], vars);
 }

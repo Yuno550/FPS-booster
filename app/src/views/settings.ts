@@ -2,6 +2,7 @@
 // right, each with a label on the left and the control on the right.
 // They're saved on this PC (local storage). Rows for features that aren't
 // built yet say so, and their switch is off and locked.
+import { isBusy } from '../busy.js';
 import { toggle } from '../components/controls.js';
 import { languages, t } from '../i18n/index.js';
 import type { TextKey } from '../i18n/en.js';
@@ -27,7 +28,7 @@ function row(s: AppState, key: BoolSetting, titleKey: TextKey, descKey: TextKey,
 function startupRow(s: AppState): SafeHtml {
   const title = t('settings.startWithWindows');
   const on = s.real ? s.startup?.on === true : s.settings.startWithWindows;
-  const busy = s.real && (s.busy !== null || s.scan.phase === 'running');
+  const busy = s.real && isBusy(s);
   const notes: string[] = [];
   if (s.real && s.startup?.otherCopy) notes.push(t('settings.startWithWindows.otherCopy'));
   if (s.real && s.startup?.on && s.startup.offInTaskManager) notes.push(t('settings.startWithWindows.offInTm'));
@@ -62,7 +63,7 @@ function undoRow(s: AppState): SafeHtml {
           : t('settings.undo.preview')}</p>
       </div>
       <button class="btn btn-small" data-action="undoAll" data-key="undo" aria-describedby="undo-note"
-        ${!s.real || s.busy !== null || s.scan.phase === 'running' ? html`aria-disabled="true"` : ''}>${busy ? t('settings.undo.busy') : t('settings.undo.button')}</button>
+        ${!s.real || isBusy(s) ? html`aria-disabled="true"` : ''}>${busy ? t('settings.undo.busy') : t('settings.undo.button')}</button>
     </li>`;
 }
 

@@ -2,6 +2,8 @@
 // Top to bottom it answers: How is my PC? What should I do? Is it working?
 // Rule we follow (from Apple's design guide): one main button per screen,
 // show the problems first, hide the rest until asked.
+import { t } from '../i18n/index.js';
+import { isBusy } from '../busy.js';
 import type { Tone } from '../components/charts.js';
 import { statusMark, toggle } from '../components/controls.js';
 import { scoreRing } from '../components/scoreRing.js';
@@ -33,24 +35,24 @@ function stats(s: AppState): Stat[] {
     // shows while HWiNFO or LibreHardwareMonitor is open, named after it.
     const total = live.ramTotal || 1;
     return [
-      { key: 'cpu', label: 'CPU', value: live.cpu.length ? `${Math.round(last(live.cpu))}` : '–', unit: '%', series: live.cpu, min: 0, max: 100, tone: 'blue' },
+      { key: 'cpu', label: t('home.stat.cpu'), value: live.cpu.length ? `${Math.round(last(live.cpu))}` : '–', unit: '%', series: live.cpu, min: 0, max: 100, tone: 'blue' },
       ...(live.gpu.length
-        ? [{ key: 'gpu', label: 'Graphics card', value: `${Math.round(last(live.gpu))}`, unit: '%', series: live.gpu, min: 0, max: 100, tone: 'blue' } as Stat]
+        ? [{ key: 'gpu', label: t('home.stat.gpu'), value: `${Math.round(last(live.gpu))}`, unit: '%', series: live.gpu, min: 0, max: 100, tone: 'blue' } as Stat]
         : []),
-      { key: 'ram', label: 'Memory', value: live.ramUsed.length ? last(live.ramUsed).toFixed(1) : '–', unit: live.ramTotal ? ` of ${live.ramTotal} GB` : '', series: live.ramUsed, min: 0, max: total, tone: 'blue' },
+      { key: 'ram', label: t('home.stat.ram'), value: live.ramUsed.length ? last(live.ramUsed).toFixed(1) : '–', unit: live.ramTotal ? t('home.stat.ramOf', { total: live.ramTotal }) : '', series: live.ramUsed, min: 0, max: total, tone: 'blue' },
       ...(live.gpuTemp.length
-        ? [{ key: 'gputemp', label: 'Graphics card heat', value: temp(last(live.gpuTemp), settings.tempUnit), unit: '', series: live.gpuTemp, min: 30, max: 95, tone: 'orange' } as Stat]
+        ? [{ key: 'gputemp', label: t('home.stat.gpuTemp'), value: temp(last(live.gpuTemp), settings.tempUnit), unit: '', series: live.gpuTemp, min: 30, max: 95, tone: 'orange' } as Stat]
         : []),
       ...(live.cpuTemp.length
-        ? [{ key: 'temp', label: 'CPU heat', value: temp(last(live.cpuTemp), settings.tempUnit), unit: live.cpuTempFrom ? ` from ${live.cpuTempFrom}` : '', series: live.cpuTemp, min: 30, max: 95, tone: 'orange' } as Stat]
+        ? [{ key: 'temp', label: t('home.stat.cpuTemp'), value: temp(last(live.cpuTemp), settings.tempUnit), unit: live.cpuTempFrom ? t('home.stat.from', { source: live.cpuTempFrom }) : '', series: live.cpuTemp, min: 30, max: 95, tone: 'orange' } as Stat]
         : []),
     ];
   }
   return [
-    { key: 'cpu', label: 'CPU', value: `${Math.round(last(live.cpu))}`, unit: '%', series: live.cpu, min: 0, max: 100, tone: 'blue' },
-    { key: 'gpu', label: 'Graphics card', value: `${Math.round(last(live.gpu))}`, unit: '%', series: live.gpu, min: 0, max: 100, tone: 'blue' },
-    { key: 'ram', label: 'Memory', value: last(live.ramUsed).toFixed(1), unit: ` of ${live.ramTotal} GB`, series: live.ramUsed, min: 0, max: live.ramTotal, tone: 'blue' },
-    { key: 'temp', label: 'CPU heat', value: temp(last(live.cpuTemp), settings.tempUnit), unit: '', series: live.cpuTemp, min: 30, max: 95, tone: 'orange' },
+    { key: 'cpu', label: t('home.stat.cpu'), value: `${Math.round(last(live.cpu))}`, unit: '%', series: live.cpu, min: 0, max: 100, tone: 'blue' },
+    { key: 'gpu', label: t('home.stat.gpu'), value: `${Math.round(last(live.gpu))}`, unit: '%', series: live.gpu, min: 0, max: 100, tone: 'blue' },
+    { key: 'ram', label: t('home.stat.ram'), value: last(live.ramUsed).toFixed(1), unit: t('home.stat.ramOf', { total: live.ramTotal }), series: live.ramUsed, min: 0, max: live.ramTotal, tone: 'blue' },
+    { key: 'temp', label: t('home.stat.cpuTemp'), value: temp(last(live.cpuTemp), settings.tempUnit), unit: '', series: live.cpuTemp, min: 30, max: 95, tone: 'orange' },
   ];
 }
 
@@ -86,11 +88,11 @@ function head(s: AppState): SafeHtml {
     return html`
       <header class="page-head">
         <div class="head-text">
-          <h1>Let's check your PC</h1>
-          <p class="lead">It takes a few seconds and only reads settings.</p>
+          <h1>${t('home.idle.title')}</h1>
+          <p class="lead">${t('home.idle.lead')}</p>
         </div>
         <div class="head-actions">
-          <button class="btn btn-primary" data-action="startScan" data-key="home-scan">Check my PC</button>
+          <button class="btn btn-primary" data-action="startScan" data-key="home-scan">${t('home.scan')}</button>
         </div>
       </header>`;
   }
@@ -103,13 +105,13 @@ function head(s: AppState): SafeHtml {
     return html`
       <header class="page-head">
         <div class="head-text">
-          <h1>Checking your PC</h1>
+          <h1>${t('home.running.title')}</h1>
           <p class="lead">${s.real
-            ? 'Reading power, graphics, memory, startup apps and storage. Nothing on your PC changes.'
-            : `Looking at ${current.area.toLowerCase()}. ${found.length} of ${total} done. Nothing on your PC changes.`}</p>
+            ? t('home.running.real')
+            : t('home.running.sample', { area: current.area.toLowerCase(), done: found.length, total })}</p>
           ${s.real
-            ? html`<div class="progress progress-busy" role="progressbar" aria-label="Checking your PC"><span></span></div>`
-            : html`<div class="progress" role="progressbar" aria-label="Check progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span data-w="${pct}"></span></div>`}
+            ? html`<div class="progress progress-busy" role="progressbar" aria-label="${t('home.running.label')}"><span></span></div>`
+            : html`<div class="progress" role="progressbar" aria-label="${t('home.running.progress')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span data-w="${pct}"></span></div>`}
         </div>
       </header>`;
   }
@@ -123,12 +125,12 @@ function head(s: AppState): SafeHtml {
       <div class="head-text">
         <h1>${scoreLabel(score)}</h1>
         <p class="lead">${recommended.length > 0
-          ? `${recommended.length} safe ${recommended.length === 1 ? 'fix' : 'fixes'} could add about ${gain} points.`
-          : 'Nothing left to fix right now.'}</p>
+          ? recommended.length === 1 ? t('home.done.oneFix', { gain }) : t('home.done.manyFixes', { n: recommended.length, gain })
+          : t('home.done.nothing')}</p>
       </div>
       <div class="head-actions">
-        <button class="btn" data-action="startScan" data-key="home-scan">Check again</button>
-        ${recommended.length > 0 ? html`<button class="btn btn-primary" data-action="go" data-arg="fixes" data-key="home-fixes">See fixes</button>` : ''}
+        <button class="btn" data-action="startScan" data-key="home-scan">${t('home.scanAgain')}</button>
+        ${recommended.length > 0 ? html`<button class="btn btn-primary" data-action="go" data-arg="fixes" data-key="home-fixes">${t('home.seeFixes')}</button>` : ''}
       </div>
     </header>`;
 }
@@ -138,10 +140,10 @@ function strip(s: AppState, problems: Check[]): SafeHtml {
   const chip = s.scan.phase !== 'done'
     ? ''
     : problems.length === 0
-      ? html`<span class="chip chip-good"><span class="dot" aria-hidden="true"></span>Nothing slowing you down</span>`
-      : html`<span class="chip chip-warn"><span class="dot" aria-hidden="true"></span>${problems.length} ${problems.length === 1 ? 'thing' : 'things'} to look at</span>`;
+      ? html`<span class="chip chip-good"><span class="dot" aria-hidden="true"></span>${t('home.chip.good')}</span>`
+      : html`<span class="chip chip-warn"><span class="dot" aria-hidden="true"></span>${problems.length === 1 ? t('home.chip.one') : t('home.chip.many', { n: problems.length })}</span>`;
   return html`
-    <section class="strip" aria-label="Right now">
+    <section class="strip" aria-label="${t('home.strip')}">
       ${chip}
       ${stats(s).map(meter)}
     </section>`;
@@ -152,11 +154,11 @@ function scoreCard(s: AppState): SafeHtml {
   const score = phase === 'idle' ? null : s.lastScan.score;
   return html`
     <article class="card score-card">
-      <p class="card-title">PC score</p>
+      <p class="card-title">${t('home.score.title')}</p>
       <div class="card-ring ${phase === 'running' ? 'is-dim' : ''}">${scoreRing(score, 120)}</div>
       <p class="card-foot hint">${phase === 'running'
-        ? 'This only reads settings.'
-        : s.lastScan.date ? `Last checked ${timeAgo(s.lastScan.date)}` : 'Not checked yet'}</p>
+        ? t('home.score.reading')
+        : s.lastScan.date ? t('home.score.last', { when: timeAgo(s.lastScan.date) }) : t('home.score.never')}</p>
     </article>`;
 }
 
@@ -164,10 +166,10 @@ function gameModeCard(s: AppState): SafeHtml {
   return html`
     <article class="card">
       <div class="card-top">
-        <p class="card-title" id="gm-label">Game mode</p>
-        ${toggle({ on: s.gameMode, label: 'Game mode', action: 'toggleGameMode', key: 'gm', busy: s.real && s.busy !== null })}
+        <p class="card-title" id="gm-label">${t('home.gm.title')}</p>
+        ${toggle({ on: s.gameMode, label: t('home.gm.title'), action: 'toggleGameMode', key: 'gm', busy: s.real && isBusy(s) })}
       </div>
-      <p class="card-value">${s.gameMode ? 'On' : 'Off'}</p>
+      <p class="card-value">${s.gameMode ? t('home.gm.on') : t('home.gm.off')}</p>
       <p class="card-sub">${gameModeText(s)}</p>
     </article>`;
 }
@@ -180,13 +182,13 @@ function presetCard(s: AppState): SafeHtml {
   const pick = name(p?.recommended);
   return html`
     <article class="card">
-      <p class="card-title">GPU preset</p>
-      <p class="card-value">${on ?? pick ?? 'Not picked'}</p>
+      <p class="card-title">${t('home.preset.title')}</p>
+      <p class="card-value">${on ?? pick ?? t('home.preset.none')}</p>
       <p class="card-sub">${!p
-        ? 'Check your PC first, so FrameForge knows your graphics card.'
-        : on ? `On for your ${p.gpu}` : pick ? `Suggested for your ${p.gpu}` : `Settings for your ${p.gpu}`}</p>
+        ? t('home.preset.scanFirst')
+        : t(on ? 'home.preset.on' : pick ? 'home.preset.suggested' : 'home.preset.for', { gpu: p.gpu })}</p>
       <div class="card-actions">
-        <button class="btn btn-small" data-action="go" data-arg="presets" data-key="home-presets">Open presets</button>
+        <button class="btn btn-small" data-action="go" data-arg="presets" data-key="home-presets">${t('home.preset.open')}</button>
       </div>
     </article>`;
 }
@@ -203,26 +205,26 @@ function resultsCard(s: AppState): SafeHtml {
     const compare = first !== latest && before > 0;
     return html`
       <article class="card">
-        <p class="card-title">Before and after</p>
+        <p class="card-title">${t('home.results.title')}</p>
         <p class="card-value">${compare
-          ? html`${before} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only"> to </span> ${after} <span class="card-unit">fps</span>
+          ? html`${before} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> ${after} <span class="card-unit">fps</span>
             <span class="delta">${percentChange(before, after)}</span>`
           : html`${after} <span class="card-unit">fps</span>`}</p>
-        <p class="card-sub">${compare ? `${latest.game}, first test and latest` : `${latest.game}, your latest test`}</p>
+        <p class="card-sub">${t(compare ? 'home.results.compare' : 'home.results.latest', { game: latest.game })}</p>
         <div class="card-actions">
-          <button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">See results</button>
+          <button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">${t('home.results.see')}</button>
         </div>
       </article>`;
   }
   const avg = (k: 'before' | 'after') => Math.round(s.games.reduce((sum, g) => sum + g[k].avg, 0) / s.games.length);
   return html`
     <article class="card">
-      <p class="card-title">Before and after</p>
-      <p class="card-value">${avg('before')} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only"> to </span> ${avg('after')} <span class="card-unit">fps</span>
+      <p class="card-title">${t('home.results.title')}</p>
+      <p class="card-value">${avg('before')} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> ${avg('after')} <span class="card-unit">fps</span>
         <span class="delta">${percentChange(avg('before'), avg('after'))}</span></p>
-      <p class="card-sub">Average of ${s.games.length} games (sample numbers)</p>
+      <p class="card-sub">${t('home.results.sample', { n: s.games.length })}</p>
       <div class="card-actions">
-        <button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">See results</button>
+        <button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">${t('home.results.see')}</button>
       </div>
     </article>`;
 }
@@ -230,36 +232,36 @@ function resultsCard(s: AppState): SafeHtml {
 function gameModeText(s: AppState): string {
   if (!s.real) {
     return s.gameMode
-      ? 'On. Using High performance while you play. 4 background apps run in efficiency mode (sample).'
-      : 'Turn on before you play. Uses the fastest power plan and calms background apps. Turn off to put it all back.';
+      ? t('home.gm.sampleOn')
+      : t('home.gm.sampleOff');
   }
-  if (s.busy === 'gameMode') return 'Switching…';
+  if (s.busy === 'gameMode') return t('home.gm.switching');
   if (s.gameModeNote) return s.gameModeNote;
   return s.gameMode
-    ? 'On. FrameForge puts everything back when you turn it off.'
+    ? t('home.gm.onReal')
     : offText(s);
 }
 
 function offText(s: AppState): string {
   const { gameModePowerPlan: plan, gameModeCalmApps: calm } = s.settings;
-  if (plan && calm) return 'Turn on before you play. Uses the fastest power plan and calms background apps, and puts both back when you turn it off.';
-  if (plan) return 'Turn on before you play. Switches to the fastest power plan, and back when you turn it off.';
-  if (calm) return 'Turn on before you play. Calms background apps, and puts them back when you turn it off.';
-  return 'Both Game mode switches are off in Settings.';
+  if (plan && calm) return t('home.gm.offBoth');
+  if (plan) return t('home.gm.offPlan');
+  if (calm) return t('home.gm.offCalm');
+  return t('home.gm.offNone');
 }
 
 /** After a crash or power cut with Game mode on, its changes are still in
  *  place. This offers to put them back. */
 function recoveryBanner(s: AppState): SafeHtml {
   if (!s.needsRecovery) return html``;
-  const busy = s.busy !== null;
+  const busy = isBusy(s);
   return html`
     <div class="callout callout-wrap" role="note" aria-labelledby="recover-text">
       ${icon('info')}
-      <p id="recover-text">FrameForge closed last time without turning Game mode off, maybe after a crash or a power cut. Your power plan and background apps may still be changed.</p>
+      <p id="recover-text">${t('home.recover.text')}</p>
       <div class="callout-actions">
-        <button class="btn btn-primary" data-action="recoverGameMode" data-key="recover" ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'gameMode' ? 'Putting back…' : 'Put it all back'}</button>
-        <button class="btn" data-action="dismissRecovery" data-key="recover-keep">Keep Game mode on</button>
+        <button class="btn btn-primary" data-action="recoverGameMode" data-key="recover" ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'gameMode' ? t('home.recover.putting') : t('home.recover.put')}</button>
+        <button class="btn" data-action="dismissRecovery" data-key="recover-keep">${t('home.recover.keep')}</button>
       </div>
     </div>`;
 }
@@ -275,7 +277,7 @@ export function renderHome(s: AppState): SafeHtml {
     ${recoveryBanner(s)}
     ${strip(s, problems)}
 
-    <section class="cards ${results.value ? '' : 'cards-3'}" aria-label="At a glance">
+    <section class="cards ${results.value ? '' : 'cards-3'}" aria-label="${t('home.glance')}">
       ${scoreCard(s)}
       ${gameModeCard(s)}
       ${presetCard(s)}
@@ -284,20 +286,20 @@ export function renderHome(s: AppState): SafeHtml {
 
     <section class="group" aria-labelledby="found-title">
       <div class="group-head">
-        <h2 class="group-title" id="found-title">What we found</h2>
+        <h2 class="group-title" id="found-title">${t('home.found')}</h2>
         ${s.scan.phase === 'done' && passed.length > 0
           ? html`<button class="link" data-action="toggleAllChecks" data-key="home-more" aria-expanded="${String(s.showAllChecks)}">
-              ${s.showAllChecks ? 'Hide the checks that passed' : `Show ${passed.length} checks that passed`}
+              ${s.showAllChecks ? t('home.hidePassed') : t('home.showPassed', { n: passed.length })}
             </button>`
           : ''}
       </div>
       <ul class="list">
         ${problems.map(checkRow)}
         ${s.scan.phase === 'done' && problems.length === 0
-          ? html`<li class="row"><div class="row-text"><p class="row-title">Nothing is slowing your games</p><p class="row-sub">Check again after big Windows updates.</p></div></li>`
+          ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.allGood.title')}</p><p class="row-sub">${t('home.allGood.sub')}</p></div></li>`
           : ''}
         ${s.scan.phase === 'idle'
-          ? html`<li class="row"><div class="row-text"><p class="row-title">Nothing checked yet</p><p class="row-sub">Press Check my PC. It only reads settings.</p></div></li>`
+          ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.none.title')}</p><p class="row-sub">${t('home.none.sub')}</p></div></li>`
           : ''}
         ${s.scan.phase === 'running'
           ? html`<li class="row row-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li>`

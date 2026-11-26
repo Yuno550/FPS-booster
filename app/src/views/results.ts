@@ -4,11 +4,14 @@
 // Two numbers matter for fps:
 //   Average fps = how smooth it is most of the time.
 //   1% low      = the worst moments. Higher means less stutter.
+import { t } from '../i18n/index.js';
+import { isBusy } from '../busy.js';
 import { frameTimeChart, trendChart } from '../components/charts.js';
 import { dateTime, percentChange, shortDate } from '../format.js';
 import { frameTimes } from '../mock.js';
 import { CLOSE_PCT, compareRuns, pickedPair, PRESET_NAMES } from '../compare.js';
 import type { Verdict } from '../compare.js';
+import type { TextKey } from '../i18n/en.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, FpsRun } from '../types.js';
 
@@ -16,7 +19,7 @@ function bigCompare(label: string, before: number, after: number): SafeHtml {
   return html`
     <div class="compare">
       <p class="stat-label">${label}</p>
-      <p class="compare-nums"><span class="before">${before}</span><span class="arrow" aria-hidden="true">→</span><span>${after}</span><span class="stat-unit"> fps</span></p>
+      <p class="compare-nums"><span class="before">${before}</span><span class="arrow" aria-hidden="true">→</span><span>${after}</span><span class="stat-unit">${t('results.fps')}</span></p>
       <span class="delta">${percentChange(before, after)}</span>
     </div>`;
 }
@@ -30,25 +33,25 @@ function fpsTest(s: AppState): SafeHtml {
   if (!s.real) {
     return html`
       <section class="group" aria-labelledby="fps-title">
-        <h2 class="group-title" id="fps-title">Real fps test</h2>
-        <p class="group-note">In the Windows app, this records your own game with Intel's free PresentMon tool and saves the average, 1% and 0.1% lows and stutter spikes here, so you can compare two tests side by side.</p>
+        <h2 class="group-title" id="fps-title">${t('results.fpsTitle')}</h2>
+        <p class="group-note">${t('results.sampleNote')}</p>
       </section>
       ${fpsRuns(s)}`;
   }
   if (!pm?.found) {
     return html`
       <section class="group" aria-labelledby="fps-title">
-        <h2 class="group-title" id="fps-title">Real fps test</h2>
+        <h2 class="group-title" id="fps-title">${t('results.fpsTitle')}</h2>
         <div class="panel">
-          <p>FrameForge measures fps with Intel's free PresentMon tool. FrameForge doesn't download anything, so it's a one-time setup:</p>
+          <p>${t('results.setup.intro')}</p>
           <ol class="steps">
-            <li>On Intel's PresentMon releases page, download the file named like PresentMon-2.x.x-x64.exe: <span class="mono">${PRESENTMON_PAGE}</span></li>
-            <li>Open FrameForge's tools folder and put that file in it.</li>
-            <li>Press Check again.</li>
+            <li>${t('results.setup.step1')} <span class="mono">${PRESENTMON_PAGE}</span></li>
+            <li>${t('results.setup.step2')}</li>
+            <li>${t('results.setup.step3')}</li>
           </ol>
           <div class="field-row">
-            <button class="btn" data-action="openToolsFolder" data-key="fps-folder">Open tools folder</button>
-            <button class="btn" data-action="checkPresentMon" data-key="fps-recheck">Check again</button>
+            <button class="btn" data-action="openToolsFolder" data-key="fps-folder">${t('results.setup.folder')}</button>
+            <button class="btn" data-action="checkPresentMon" data-key="fps-recheck">${t('results.setup.recheck')}</button>
           </div>
         </div>
       </section>
@@ -56,28 +59,33 @@ function fpsTest(s: AppState): SafeHtml {
   }
   return html`
     <section class="group" aria-labelledby="fps-title">
-      <h2 class="group-title" id="fps-title">Real fps test</h2>
-      <p class="group-note">Start the game and get into a match or level. Then run the test and keep playing until it's done. Run it once before fixes and once after.</p>
-      <div class="pills" role="group" aria-label="How long to record">
+      <h2 class="group-title" id="fps-title">${t('results.fpsTitle')}</h2>
+      <p class="group-note">${t('results.howTo')}</p>
+      <div class="pills" role="group" aria-label="${t('results.howLong')}">
         ${[30, 60, 120].map((n) => html`
           <button class="pill ${s.drafts.fpsSeconds === n ? 'is-active' : ''}" aria-pressed="${String(s.drafts.fpsSeconds === n)}"
-            data-action="setFpsSeconds" data-arg="${n}" data-key="fps-secs-${n}">${n} seconds</button>`)}
+            data-action="setFpsSeconds" data-arg="${n}" data-key="fps-secs-${n}">${t('results.seconds', { n })}</button>`)}
       </div>
       <div class="field-row">
-        <input class="field" type="text" placeholder="Game file name, like cs2.exe" aria-label="Game file name"
+        <input class="field" type="text" placeholder="${t('results.gamePlaceholder')}" aria-label="${t('results.gameLabel')}"
           value="${s.drafts.fpsGame}" data-model="fpsGame" data-enter="runFpsTest" data-key="fps-game" spellcheck="false" autocomplete="off">
-        <input class="field" type="text" placeholder="Name (optional), like After Max FPS" aria-label="Name this test"
+        <input class="field" type="text" placeholder="${t('results.namePlaceholder')}" aria-label="${t('results.nameLabel')}"
           value="${s.drafts.fpsName}" data-model="fpsName" data-enter="runFpsTest" data-key="fps-name" maxlength="40" autocomplete="off">
-        <button class="btn btn-primary" data-action="runFpsTest" data-key="fps-run" ${running ? html`aria-disabled="true"` : ''}>
-          ${running ? 'Recording…' : 'Run test'}</button>
+        <button class="btn btn-primary" data-action="runFpsTest" data-key="fps-run" ${isBusy(s) ? html`aria-disabled="true"` : ''}>
+          ${running ? t('results.recording') : t('results.run')}</button>
       </div>
-      ${running ? html`<p class="group-note">Recording ${s.drafts.fpsSeconds} seconds. Keep the game in front.</p>` : ''}
-      <p class="group-note">Using ${pm.found}. It needs FrameForge to run as administrator, or your account in the Performance Log Users group.</p>
+      ${running ? html`<p class="group-note">${t('results.recordingNote', { n: s.drafts.fpsSeconds })}</p>` : ''}
+      <p class="group-note">${t('results.using', { tool: pm.found })}</p>
     </section>
     ${fpsRuns(s)}`;
 }
 
-const VERDICT_TEXT: Record<Verdict, string> = { better: 'Better', worse: 'Worse', close: 'Too close to call', none: 'No number' };
+const VERDICT_KEYS: Record<Verdict, TextKey> = {
+  better: 'results.verdict.better',
+  worse: 'results.verdict.worse',
+  close: 'results.verdict.close',
+  none: 'results.verdict.none',
+};
 
 function runOption(r: FpsRun, picked: FpsRun): SafeHtml {
   return html`<option value="${r.id}" ${r.id === picked.id ? html`selected` : ''}>${r.name} · ${r.game} · ${shortDate(r.date)}</option>`;
@@ -92,32 +100,32 @@ function comparePanel(s: AppState): SafeHtml {
   const newestFirst = [...s.fpsRuns].reverse();
   return html`
     <section class="group" aria-labelledby="ab-title">
-      <h2 class="group-title" id="ab-title">Compare two tests</h2>
+      <h2 class="group-title" id="ab-title">${t('results.compare')}</h2>
       <div class="panel">
         <div class="ab-picks">
           <label class="ab-pick"><span class="stat-label">A</span>
-            <select class="field" data-change="pickRunA" data-key="ab-a" aria-label="Test A">${newestFirst.map((r) => runOption(r, a))}</select></label>
+            <select class="field" data-change="pickRunA" data-key="ab-a" aria-label="${t('results.testA')}">${newestFirst.map((r) => runOption(r, a))}</select></label>
           <label class="ab-pick"><span class="stat-label">B</span>
-            <select class="field" data-change="pickRunB" data-key="ab-b" aria-label="Test B">${newestFirst.map((r) => runOption(r, b))}</select></label>
+            <select class="field" data-change="pickRunB" data-key="ab-b" aria-label="${t('results.testB')}">${newestFirst.map((r) => runOption(r, b))}</select></label>
         </div>
         <p class="ab-summary">${c.summary}</p>
         ${c.lines.length ? html`
           <table class="ab-table">
-            <caption class="sr-only">${a.name} (A) and ${b.name} (B)</caption>
-            <thead><tr><th scope="col"></th><th scope="col">A</th><th scope="col">B</th><th scope="col">Change</th></tr></thead>
+            <caption class="sr-only">${t('results.caption', { a: a.name, b: b.name })}</caption>
+            <thead><tr><th scope="col"></th><th scope="col">A</th><th scope="col">B</th><th scope="col">${t('results.change')}</th></tr></thead>
             <tbody>
               ${c.lines.map((l) => html`
                 <tr>
                   <th scope="row">${l.label}</th>
                   <td>${l.a}</td>
                   <td>${l.b}</td>
-                  <td><span class="ab-verdict ab-${l.verdict}">${l.change ? `${l.change} · ` : ''}${VERDICT_TEXT[l.verdict]}</span></td>
+                  <td><span class="ab-verdict ab-${l.verdict}">${l.change ? `${l.change} · ` : ''}${t(VERDICT_KEYS[l.verdict])}</span></td>
                 </tr>`)}
             </tbody>
           </table>` : ''}
         ${c.settings.length ? html`<ul class="ab-notes">${c.settings.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
         ${c.warnings.length ? html`<ul class="ab-notes ab-warn">${c.warnings.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
-        <p class="group-note">Under ${CLOSE_PCT}% is too close to call: two runs on the same settings differ about that much. A stutter spike is a frame that took over twice as long as usual.</p>
+        <p class="group-note">${t('results.closeNote', { pct: CLOSE_PCT })}</p>
       </div>
     </section>`;
 }
@@ -126,15 +134,15 @@ function comparePanel(s: AppState): SafeHtml {
 function runDetails(r: FpsRun): SafeHtml {
   const bits: string[] = [];
   if (r.tags) {
-    bits.push(`Preset: ${r.tags.preset ? PRESET_NAMES[r.tags.preset] ?? r.tags.preset : 'none'}`);
-    bits.push(`${r.tags.fixes.length} ${r.tags.fixes.length === 1 ? 'fix' : 'fixes'} on`);
-    if (r.tags.driver) bits.push(`driver ${r.tags.driver}`);
+    bits.push(t('results.tag.preset', { name: r.tags.preset ? PRESET_NAMES[r.tags.preset] ?? r.tags.preset : t('results.tag.noPreset') }));
+    bits.push(r.tags.fixes.length === 1 ? t('results.tag.oneFix') : t('results.tag.manyFixes', { n: r.tags.fixes.length }));
+    if (r.tags.driver) bits.push(t('results.tag.driver', { version: r.tags.driver }));
   }
   if (!r.diagnosis && !r.throttleNotes?.length && bits.length === 0) return html``;
   return html`
     <div class="run-details">
-      ${r.diagnosis ? html`<p class="run-diag run-${r.diagnosis.kind}"><strong>${r.diagnosis.title}${r.diagnosis.rough ? ' (rough guess)' : ''}.</strong> ${r.diagnosis.detail}</p>` : ''}
-      ${r.throttleNotes?.length ? html`<ul class="run-notes">${r.throttleNotes.map((n) => html`<li class="run-note-${n.level}">${n.level === 'bad' ? html`<span class="sr-only">Warning: </span>` : ''}${n.text}</li>`)}</ul>` : ''}
+      ${r.diagnosis ? html`<p class="run-diag run-${r.diagnosis.kind}"><strong>${r.diagnosis.title}${r.diagnosis.rough ? t('results.rough') : ''}.</strong> ${r.diagnosis.detail}</p>` : ''}
+      ${r.throttleNotes?.length ? html`<ul class="run-notes">${r.throttleNotes.map((n) => html`<li class="run-note-${n.level}">${n.level === 'bad' ? html`<span class="sr-only">${t('results.warning')}</span>` : ''}${n.text}</li>`)}</ul>` : ''}
       ${bits.length ? html`<p class="row-sub">${bits.join(' · ')}</p>` : ''}
     </div>`;
 }
@@ -145,20 +153,20 @@ function fpsRuns(s: AppState): SafeHtml {
   return html`
     ${comparePanel(s)}
     <section class="group" aria-labelledby="fps-runs-title">
-      <h2 class="group-title" id="fps-runs-title">Your tests</h2>
+      <h2 class="group-title" id="fps-runs-title">${t('results.yourTests')}</h2>
       <ul class="list">
         ${[...runs].reverse().map((r) => html`
           <li class="row run-row">
             <div class="row-text">
               <p class="row-title">${r.name} <span class="muted">· ${r.game}</span></p>
-              <p class="row-sub">${dateTime(r.date)} · ${Math.round(r.seconds)} s · 1% low ${Math.round(r.low1Fps)} · 0.1% low ${Math.round(r.low01Fps)}${r.stutterSpikes !== undefined ? ` · ${r.stutterSpikes} stutter ${r.stutterSpikes === 1 ? 'spike' : 'spikes'}` : ''}</p>
+              <p class="row-sub">${dateTime(r.date)} · ${t('results.run.seconds', { n: Math.round(r.seconds) })} · ${t('results.run.low1', { n: Math.round(r.low1Fps) })} · ${t('results.run.low01', { n: Math.round(r.low01Fps) })}${r.stutterSpikes !== undefined ? ` · ${r.stutterSpikes === 1 ? t('results.run.oneSpike') : t('results.run.spikes', { n: r.stutterSpikes })}` : ''}</p>
               ${runDetails(r)}
             </div>
-            <p class="row-value">${Math.round(r.avgFps)} fps</p>
-            <button class="btn btn-small" data-action="deleteFpsRun" data-arg="${r.id}" data-key="del-${r.id}" aria-label="Remove ${r.name}, ${r.game}">Remove</button>
+            <p class="row-value">${t('results.run.fps', { n: Math.round(r.avgFps) })}</p>
+            <button class="btn btn-small" data-action="deleteFpsRun" data-arg="${r.id}" data-key="del-${r.id}" aria-label="${t('results.run.removeLabel', { name: r.name, game: r.game })}">${t('results.run.remove')}</button>
           </li>`)}
       </ul>
-      ${s.real ? '' : html`<p class="group-note">Sample tests, to show how they look.</p>`}
+      ${s.real ? '' : html`<p class="group-note">${t('results.sampleTests')}</p>`}
     </section>`;
 }
 
@@ -170,8 +178,8 @@ export function renderResults(s: AppState): SafeHtml {
   return html`
     <header class="page-head">
       <div class="head-text">
-        <h1>Results</h1>
-        <p class="lead">What the fixes did to your games, and how your score changed.</p>
+        <h1>${t('results.title')}</h1>
+        <p class="lead">${t('results.lead')}</p>
       </div>
     </header>
 
@@ -179,12 +187,12 @@ export function renderResults(s: AppState): SafeHtml {
 
     ${s.real ? '' : html`<section class="group" aria-labelledby="ba-title">
       <div class="group-head">
-        <h2 class="group-title" id="ba-title">Before and after</h2>
+        <h2 class="group-title" id="ba-title">${t('results.ba')}</h2>
         <button class="btn btn-small" data-action="runBench" data-key="bench-run" ${running ? html`aria-disabled="true"` : ''}>
-          ${running ? 'Testing…' : 'Test again'}
+          ${running ? t('results.testing') : t('results.testAgain')}
         </button>
       </div>
-      <div class="pills" role="group" aria-label="Pick a game">
+      <div class="pills" role="group" aria-label="${t('results.pickGame')}">
         ${s.games.map((g, i) => html`
           <button class="pill ${i === s.bench.game ? 'is-active' : ''}" aria-pressed="${String(i === s.bench.game)}"
             data-action="pickGame" data-arg="${i}" data-key="game-${i}">${g.game}</button>`)}
@@ -193,42 +201,42 @@ export function renderResults(s: AppState): SafeHtml {
         ${running
           ? html`
             <div class="bench-running">
-              <p>Recording ${game.game}. The sample takes 5 seconds, a real test about a minute.</p>
+              <p>${t('results.benchRunning', { game: game.game })}</p>
               <div class="progress"><span data-w="${s.bench.progress}"></span></div>
             </div>`
           : ''}
         <div class="compare-row">
-          ${bigCompare('Average', game.before.avg, game.after.avg)}
-          ${bigCompare('Worst moments (1% low)', game.before.low1, game.after.low1)}
+          ${bigCompare(t('results.average'), game.before.avg, game.after.avg)}
+          ${bigCompare(t('results.low1'), game.before.low1, game.after.low1)}
         </div>
         <div class="chart-head">
-          <p class="row-sub">Time per frame in ${game.game}. Lower and flatter is smoother.</p>
+          <p class="row-sub">${t('results.frameNote', { game: game.game })}</p>
           <div class="legend">
-            <span><span class="swatch swatch-before"></span>Before</span>
-            <span><span class="swatch swatch-after"></span>After</span>
+            <span><span class="swatch swatch-before"></span>${t('results.before')}</span>
+            <span><span class="swatch swatch-after"></span>${t('results.after')}</span>
           </div>
         </div>
         ${frameTimeChart(frameTimes(game, 'before'), frameTimes(game, 'after'))}
       </div>
-      <p class="group-note">Sample numbers, to show how results look.</p>
+      <p class="group-note">${t('results.sampleNumbers')}</p>
     </section>
 
     <section class="group" aria-labelledby="games-title">
-      <h2 class="group-title" id="games-title">All games</h2>
+      <h2 class="group-title" id="games-title">${t('results.allGames')}</h2>
       <ul class="list">
         ${s.games.map((g) => html`
           <li class="row">
             <div class="row-text"><p class="row-title">${g.game}</p></div>
-            <p class="row-value"><span class="muted">${g.before.avg} →</span> ${g.after.avg} fps</p>
+            <p class="row-value"><span class="muted">${g.before.avg} →</span> ${t('results.run.fps', { n: g.after.avg })}</p>
             <span class="delta">${percentChange(g.before.avg, g.after.avg)}</span>
           </li>`)}
       </ul>
     </section>`}
 
     <section class="group" aria-labelledby="trend-title">
-      <h2 class="group-title" id="trend-title">Score over time</h2>
+      <h2 class="group-title" id="trend-title">${t('results.trend')}</h2>
       ${scans.length === 0
-        ? html`<p class="group-note">No checks yet. Your score shows here after the first one.</p>`
+        ? html`<p class="group-note">${t('results.noScans')}</p>`
         : html`<div class="panel">${trendChart(s.history.map((h) => h.score), s.history.map((h) => shortDate(h.date)))}</div>`}
       <ul class="list">
         ${scans.map((h, i) => {
@@ -238,12 +246,12 @@ export function renderResults(s: AppState): SafeHtml {
             <li class="row">
               <div class="row-text">
                 <p class="row-title">${h.note}</p>
-                <p class="row-sub">${dateTime(h.date)}${h.fixesApplied > 0 ? ` · ${h.fixesApplied} ${h.fixesApplied === 1 ? 'fix' : 'fixes'} applied` : ''}</p>
+                <p class="row-sub">${dateTime(h.date)}${h.fixesApplied > 0 ? ` · ${h.fixesApplied === 1 ? t('results.oneFixApplied') : t('results.fixesApplied', { n: h.fixesApplied })}` : ''}</p>
               </div>
               <p class="row-value">${h.score}</p>
               ${prev
                 ? html`<span class="delta ${diff < 0 ? 'delta-down' : ''}">${diff >= 0 ? `+${diff}` : `${diff}`}</span>`
-                : html`<span class="delta delta-none">First</span>`}
+                : html`<span class="delta delta-none">${t('results.first')}</span>`}
             </li>`;
         })}
       </ul>

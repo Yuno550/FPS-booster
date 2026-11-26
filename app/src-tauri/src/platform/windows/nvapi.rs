@@ -141,9 +141,10 @@ impl Drs {
     /// Safety: `query` must be nvapi64.dll's real nvapi_QueryInterface (or a
     /// test fake that follows the same rules).
     pub unsafe fn open(query: QueryInterface) -> Result<Drs, String> {
+        // Unload is found first: once NVAPI is started, every way out must stop it.
         let init: unsafe extern "C" fn() -> i32 = find(query, INITIALIZE)?;
-        check(init())?;
         let unload: unsafe extern "C" fn() -> i32 = find(query, UNLOAD)?;
+        check(init())?;
         let result = (|| {
             let create: unsafe extern "C" fn(*mut Session) -> i32 = find(query, CREATE_SESSION)?;
             let destroy: unsafe extern "C" fn(Session) -> i32 = find(query, DESTROY_SESSION)?;
@@ -255,9 +256,10 @@ impl Perf {
     ///
     /// Safety: as for `Drs::open`.
     pub unsafe fn open(query: QueryInterface) -> Result<Perf, String> {
+        // Unload is found first: once NVAPI is started, every way out must stop it.
         let init: unsafe extern "C" fn() -> i32 = find(query, INITIALIZE)?;
-        check(init())?;
         let unload: unsafe extern "C" fn() -> i32 = find(query, UNLOAD)?;
+        check(init())?;
         let result = (|| {
             let list: unsafe extern "C" fn(*mut [GpuHandle; MAX_PHYSICAL_GPUS], *mut u32) -> i32 = find(query, ENUM_PHYSICAL_GPUS)?;
             let reasons = find(query, GET_PERF_DECREASE_INFO)?;
@@ -399,6 +401,23 @@ mod tests {
             // The second card doesn't answer: the first still counts.
             _ => -1,
         }
+    }
+    /// A driver that has Initialize but not Unload.
+    unsafe extern "C" fn no_unload(id: u32) -> *mut c_void {
+        if id == UNLOAD {
+            std::ptr::null_mut()
+        } else {
+            query(id)
+        }
+    }
+    /// Regression: Unload was looked up after Initialize, so a driver
+    /// without it was left started.
+    #[test]
+    fn never_left_started_without_unload() {
+        OPEN.with(|o| *o.borrow_mut() = 0);
+        assert!(unsafe { Drs::open(no_unload) }.is_err());
+        assert!(unsafe { Perf::open(no_unload) }.is_err());
+        assert_eq!(OPEN.with(|o| *o.borrow()), 0, "Initialize was never called without a way to undo it");
     }
     unsafe extern "C" fn old_driver(id: u32) -> *mut c_void {
         if id == GET_SETTING {

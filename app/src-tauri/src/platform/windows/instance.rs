@@ -5,19 +5,14 @@
 
 use std::ffi::c_void;
 
+use frameforge_core::startup::{instance_verdict, Instance};
+
 use super::{processes, sys};
 
 /// Per sign-in session, so two people signed in to one PC each get their own.
 const NAME: &str = r"Local\FrameForge.App";
-const ERROR_ALREADY_EXISTS: u32 = 183;
 const SW_SHOW: i32 = 5;
 const SW_RESTORE: i32 = 9;
-
-#[link(name = "kernel32")]
-extern "system" {
-    fn CreateMutexW(attributes: *const c_void, initial_owner: i32, name: *const u16) -> *mut c_void;
-    fn GetLastError() -> u32;
-}
 
 #[link(name = "user32")]
 extern "system" {
@@ -29,22 +24,23 @@ extern "system" {
 /// True when this is the only copy. Otherwise shows the running copy's
 /// window and returns false, and this copy should quit.
 pub fn claim() -> bool {
-    let name = sys::wide(NAME);
-    // Safety: a 0-ended name; no security attributes (the session's default).
-    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
-    let error = unsafe { GetLastError() };
-    if handle.is_null() {
-        // Can't tell: better two copies than none.
-        return true;
-    }
-    if error != ERROR_ALREADY_EXISTS {
+    // Made with permissions every copy can open, so a copy running as
+    // administrator and one that isn't still see each other.
+    let (handle, error) = sys::open_shared_mutex(NAME);
+    match instance_verdict(!handle.is_null(), error) {
         // Kept open until FrameForge exits; Windows closes it then.
-        return true;
+        Instance::First => true,
+        // Can't tell: better two copies than none.
+        Instance::CantTell => true,
+        Instance::AlreadyRunning => {
+            if !handle.is_null() {
+                // Safety: the handle we just got.
+                unsafe { sys::CloseHandle(handle) };
+            }
+            bring_forward();
+            false
+        }
     }
-    // Safety: the handle we just got.
-    unsafe { sys::CloseHandle(handle) };
-    bring_forward();
-    false
 }
 
 /// Shows the window titled "FrameForge" that belongs to a program with this

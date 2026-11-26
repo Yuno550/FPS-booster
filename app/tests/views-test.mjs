@@ -196,7 +196,7 @@ s.real = false;
   const u = initialState();
   let o = renderPorts(u).value;
   assert.ok(o.includes('Right port') && o.includes('Move it') && o.includes('1 to move'), 'sample shows both badges');
-  assert.ok(o.includes('through USB2.1 Hub') && o.includes("What Windows can't tell"));
+  assert.ok(o.includes('through USB2.1 Hub') && o.includes('What Windows can&#39;t tell'));
   assert.ok(o.includes('Busy: Logitech BRIO (webcam)'), 'busy controller named');
   u.usb.before = sampleUsb(false);
   u.usb.report = sampleUsb(true);
@@ -231,7 +231,7 @@ s.real = false;
   // The first look failed: the error and Refresh, no loading row forever.
   u.usb = { phase: 'idle', report: null, before: null, checkedAt: '', error: 'Windows didn\'t list its devices (code 3).' };
   o = renderPorts(u).value;
-  assert.ok(o.includes("Couldn't look at the USB ports") && o.includes('Press Refresh to try again'), 'the error shows');
+  assert.ok(o.includes('Couldn&#39;t look at the USB ports') && o.includes('Press Refresh to try again'), 'the error shows');
   assert.ok(o.includes('data-action="checkPorts"') && !o.includes('aria-disabled'), 'Refresh can be pressed');
   assert.ok(!o.includes('skeleton'), 'no loading row after a failed first look');
   // Not looked yet: the loading row, as the look starts on its own.

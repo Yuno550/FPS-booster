@@ -154,7 +154,7 @@ const settingsPage = (s) => { s.route = 'settings'; s.settingsArea = 'general'; 
   actions.copyShare('');
   assert.equal(getState().share.text, copied);
   let out = renderPresets(getState()).value;
-  assert.ok(out.includes("The clipboard didn't take it"));
+  assert.ok(out.includes('The clipboard didn&#39;t take it'));
 
   actions.toggleSharePaste('');
   assert.equal(getState().share.open, true);

@@ -17,6 +17,7 @@ mod platform;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use frameforge_core::busy::BusyCount;
 use frameforge_core::model::{ApplyReport, GameModeReport, LiveStats, ScanReport, UndoReport};
 use frameforge_core::runs::TestRun;
 use frameforge_core::startup::StartupStatus;
@@ -30,6 +31,10 @@ static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(false);
 static STARTED_IN_TRAY: AtomicBool = AtomicBool::new(false);
 /// The tray icon is there, so a hidden window can be opened again.
 static TRAY_OK: AtomicBool = AtomicBool::new(false);
+
+/// Changes (and fps tests) running right now. Quit and closing the window
+/// wait for these instead of stopping one halfway.
+static CHANGING: BusyCount = BusyCount::new();
 
 /// Runs slow work on a background thread, so the window never freezes.
 /// `async` lets the screen keep animating while we wait.
@@ -61,24 +66,28 @@ async fn run_scan() -> Result<ScanReport, String> {
 /// starts from plus its name, see `rules::startup_id`).
 #[tauri::command]
 async fn apply_fixes(ids: Vec<String>, startup: Vec<String>) -> Result<ApplyReport, String> {
+    let _changing = CHANGING.enter();
     in_background(move || platform::apply(&ids, &startup)).await
 }
 
 /// Makes a Windows restore point. Returns a note to show.
 #[tauri::command]
 async fn make_restore_point() -> Result<String, String> {
+    let _changing = CHANGING.enter();
     in_background(platform::restore_point).await
 }
 
 /// Puts back every setting from the backup file.
 #[tauri::command]
 async fn undo_all() -> Result<UndoReport, String> {
+    let _changing = CHANGING.enter();
     in_background(platform::undo).await
 }
 
 #[tauri::command]
 async fn set_game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<String>) -> Result<GameModeReport, String> {
     let game = game.and_then(|g| frameforge_core::profiles::normalize_exe(&g));
+    let _changing = CHANGING.enter();
     in_background(move || platform::game_mode(on, power_plan, calm_apps, game.as_deref())).await
 }
 
@@ -91,12 +100,14 @@ fn game_mode_is_on() -> bool {
 /// Applies a GPU preset: "maxfps", "balanced" or "quality".
 #[tauri::command]
 async fn apply_preset(id: String) -> Result<ApplyReport, String> {
+    let _changing = CHANGING.enter();
     in_background(move || platform::apply_preset(&id)).await
 }
 
 /// Puts back the GPU settings and refresh rate from before any preset.
 #[tauri::command]
 async fn undo_preset() -> Result<UndoReport, String> {
+    let _changing = CHANGING.enter();
     in_background(platform::undo_preset).await
 }
 
@@ -109,12 +120,14 @@ async fn driver_panel(laptop: bool, low_end: bool) -> Result<frameforge_core::dr
 /// Changes one driver panel setting. The old value is saved first.
 #[tauri::command]
 async fn driver_set(key: String, choice: String, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
+    let _changing = CHANGING.enter();
     in_background(move || platform::driver_set(&key, &choice, laptop, low_end)).await
 }
 
 /// Puts one driver panel setting back to how it was before FrameForge.
 #[tauri::command]
 async fn driver_put_back(key: String, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
+    let _changing = CHANGING.enter();
     in_background(move || platform::driver_put_back(&key, laptop, low_end)).await
 }
 
@@ -142,6 +155,7 @@ async fn running_games(exes: Vec<String>) -> Result<Vec<String>, String> {
 /// "Use the graphics card" for a game profile's game, while it runs.
 #[tauri::command]
 async fn use_graphics_card(exe: String) -> Result<frameforge_core::model::GpuChoice, String> {
+    let _changing = CHANGING.enter();
     in_background(move || platform::use_graphics_card(&exe)).await
 }
 
@@ -159,6 +173,7 @@ fn open_tools_folder() -> Result<(), String> {
 /// The real fps test: records `seconds` of `game` (like "cs2.exe") with PresentMon.
 #[tauri::command]
 async fn fps_test(game: String, seconds: u32) -> Result<TestRun, String> {
+    let _changing = CHANGING.enter();
     in_background(move || platform::fps_test(&game, seconds)).await
 }
 
@@ -171,6 +186,7 @@ async fn gpu_choices() -> Result<Vec<String>, String> {
 /// Puts one game's graphics choice back to Windows' own.
 #[tauri::command]
 async fn remove_gpu_choice(path: String) -> Result<(), String> {
+    let _changing = CHANGING.enter();
     in_background(move || platform::remove_gpu_choice(&path)).await
 }
 
@@ -189,6 +205,7 @@ async fn start_with_windows_status() -> Result<StartupStatus, String> {
 /// Turns "Start with Windows" on (old value saved first) or off, and reads it back.
 #[tauri::command]
 async fn set_start_with_windows(on: bool) -> Result<StartupStatus, String> {
+    let _changing = CHANGING.enter();
     in_background(move || platform::set_startup(on)).await
 }
 
@@ -232,7 +249,15 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 show_main(app);
                 let _ = app.emit("tray-revert-all", ());
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                if CHANGING.busy() {
+                    // Stopping now would end a change or test halfway.
+                    show_main(app);
+                    let _ = app.emit("quit-while-busy", ());
+                } else {
+                    app.exit(0);
+                }
+            }
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -277,6 +302,10 @@ fn main() {
                 if CLOSE_TO_TRAY.load(Ordering::SeqCst) && TRAY_OK.load(Ordering::SeqCst) {
                     api.prevent_close();
                     let _ = window.hide();
+                } else if CHANGING.busy() {
+                    // Closing would quit in the middle of a change or test.
+                    api.prevent_close();
+                    let _ = window.emit("quit-while-busy", ());
                 }
             }
         })

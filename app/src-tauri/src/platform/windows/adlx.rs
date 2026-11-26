@@ -206,8 +206,14 @@ impl Adlx {
         };
         let get: unsafe extern "system" fn(Obj, *mut Obj) -> i32 = method(system, SYSTEM_GET_3D_SETTINGS);
         let mut services: Obj = std::ptr::null_mut();
-        check(get(system, &mut services), "opening 3D settings")?;
-        adlx.settings = Some(Owned(services));
+        let code = get(system, &mut services);
+        // Owned first, so an object that comes with an error is still released.
+        let services = Owned(services);
+        check(code, "opening 3D settings")?;
+        if services.0.is_null() {
+            return Err("AMD Software has no 3D settings".into());
+        }
+        adlx.settings = Some(services);
         Ok(adlx)
     }
 
@@ -602,7 +608,6 @@ mod tests {
         OK
     }
     unsafe extern "system" fn get_services(_: Obj, out: *mut Obj) -> i32 {
-        let n = nothing as *const () as usize;
         let mut t = base();
         t.extend([
             get_anti_lag as *const () as usize,
@@ -668,6 +673,21 @@ mod tests {
             get_perf as *const () as usize,
         ];
         // The system object is never released, so don't count it.
+        *out = Box::into_raw(Box::new(Fake {
+            table: leak_table(t),
+            feature: None,
+        })) as Obj;
+        OK
+    }
+    /// A driver whose 3D settings come back with an error and an object.
+    unsafe extern "system" fn get_services_failing(sys: Obj, out: *mut Obj) -> i32 {
+        get_services(sys, out);
+        6
+    }
+    unsafe extern "C" fn init_failing_services(_: u64, out: *mut Obj) -> i32 {
+        let n = nothing as *const () as usize;
+        let mut t = vec![n; 10];
+        t[7] = get_services_failing as *const () as usize;
         *out = Box::into_raw(Box::new(Fake {
             table: leak_table(t),
             feature: None,
@@ -759,6 +779,18 @@ mod tests {
         // `init` checks it was asked for OLDER or SDK_VERSION.
         let adlx = unsafe { Adlx::open(init, terminate, Some(query_older)) }.unwrap();
         drop(adlx);
+    }
+
+    /// Regression: an object that came with an error was never released.
+    #[test]
+    fn failed_open_releases_and_shuts_down() {
+        with(|s| {
+            s.live = 0;
+            s.terminated = false;
+        });
+        assert!(unsafe { Adlx::open(init_failing_services, terminate, None) }.is_err());
+        assert_eq!(with(|s| s.live), 0, "the 3D settings object was released");
+        assert!(with(|s| s.terminated), "ADLX was shut down");
     }
 
     #[test]

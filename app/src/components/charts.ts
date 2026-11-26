@@ -1,5 +1,6 @@
 // Hand-made SVG charts. No chart library, so the app stays small and you can
 // see exactly how a chart is just math that turns numbers into x,y points.
+import { t } from '../i18n/index.js';
 import { html, SafeHtml } from '../ui.js';
 
 export type Tone = 'blue' | 'orange' | 'pink';
@@ -43,11 +44,11 @@ export function frameTimeChart(before: number[], after: number[]): SafeHtml {
     const y = h - f * h;
     return html`
       <line x1="0" x2="${w}" y1="${y}" y2="${y}" class="chart-grid"/>
-      <text x="4" y="${Math.max(12, y - 4)}" class="chart-label">${Math.round(f * max)} ms</text>`;
+      <text x="4" y="${Math.max(12, y - 4)}" class="chart-label">${t('chart.ms', { n: Math.round(f * max) })}</text>`;
   });
   return html`
     <svg class="frame-chart" viewBox="0 0 ${w} ${h}" role="img"
-      aria-label="Frame time before and after. The after line is lower and has fewer spikes.">
+      aria-label="${t('chart.frameTimes')}">
       ${gridLines}
       <polyline points="${toPoints(before, w, h, 0, max)}" class="line-before" fill="none" vector-effect="non-scaling-stroke"/>
       <polyline points="${toPoints(after, w, h, 0, max)}" class="line-after" fill="none" vector-effect="non-scaling-stroke"/>
@@ -67,7 +68,7 @@ export function trendChart(scores: number[], labels: string[]): SafeHtml {
   const line = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   return html`
     <svg class="trend-chart" viewBox="0 0 ${w} ${h}" role="img"
-      aria-label="${`Score history: ${scores.join(', ')}`}">
+      aria-label="${t('chart.scoreHistory', { scores: scores.join(', ') })}">
       ${[0, 50, 100].map((v) => {
         const y = pad + innerH - (v / 100) * innerH;
         return html`<line x1="${pad}" x2="${w - pad}" y1="${y}" y2="${y}" class="chart-grid"/>`;

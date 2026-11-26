@@ -40,7 +40,7 @@ impl RegData {
     /// Text in the registry is UTF-16: two bytes per character.
     /// Returns None for types FrameForge never needs.
     pub fn from_raw(code: u32, bytes: &[u8]) -> Option<RegData> {
-        let units = |b: &[u8]| -> Vec<u16> { b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() };
+        let units = |b: &[u8]| -> Vec<u16> { b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect() };
         let utf16 = |b: &[u8]| -> String {
             let mut units = units(b);
             // Only the 0s at the very end close the text. Anything before them

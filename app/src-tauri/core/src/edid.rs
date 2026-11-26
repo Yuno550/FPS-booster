@@ -37,10 +37,17 @@ impl Edid {
 }
 
 /// One 18-byte detailed timing. None for other descriptors.
-fn timing(d: &[u8]) -> Option<(u32, u32, u32)> {
+/// A detailed timing descriptor. None when `d` isn't one (a pixel clock of 0
+/// means a text or range descriptor). Some(None) for a timing that isn't a
+/// usable mode: an interlaced one (its numbers are per half-frame, so
+/// 1920x1080i would read as 1920x540) or one with zero sizes.
+fn timing(d: &[u8]) -> Option<Option<(u32, u32, u32)>> {
     let clock = u16::from_le_bytes([d[0], d[1]]) as u64 * 10_000;
     if clock == 0 {
         return None;
+    }
+    if d[17] & 0x80 != 0 {
+        return Some(None);
     }
     let h_active = d[2] as u32 | ((d[4] as u32 >> 4) << 8);
     let h_blank = d[3] as u32 | ((d[4] as u32 & 0xF) << 8);
@@ -48,10 +55,10 @@ fn timing(d: &[u8]) -> Option<(u32, u32, u32)> {
     let v_blank = d[6] as u32 | ((d[7] as u32 & 0xF) << 8);
     let total = (h_active + h_blank) as u64 * (v_active + v_blank) as u64;
     if total == 0 || h_active == 0 || v_active == 0 {
-        return None;
+        return Some(None);
     }
     let hz = ((clock as f64) / total as f64).round() as u32;
-    Some((h_active, v_active, hz))
+    Some(Some((h_active, v_active, hz)))
 }
 
 /// The range-limits descriptor (tag 0xFD).
@@ -114,7 +121,7 @@ pub fn parse(bytes: &[u8]) -> Option<Edid> {
     for start in [54, 72, 90, 108] {
         let d = &bytes[start..start + 18];
         if let Some(t) = timing(d) {
-            out.modes.push(t);
+            out.modes.extend(t);
         } else if let Some(r) = range(d) {
             out.range = Some(r);
         }
@@ -137,7 +144,7 @@ pub fn parse(bytes: &[u8]) -> Option<Edid> {
             if i >= 4 {
                 while i + 18 <= 127 {
                     match timing(&block[i..i + 18]) {
-                        Some(t) => out.modes.push(t),
+                        Some(t) => out.modes.extend(t),
                         None => break,
                     }
                     i += 18;
@@ -228,6 +235,27 @@ mod tests {
         assert_eq!(e.top_rate_at(1920, 1080), None);
         assert_eq!(e.range, Some((48, 144)));
         assert_eq!(e.vrr, None);
+    }
+
+    /// Regression: an interlaced mode (1080i) was read as 1920x540.
+    #[test]
+    fn interlaced_modes_are_left_out() {
+        let mut i1080 = dtd(1920, 540, 280, 22, 7425);
+        i1080[17] |= 0x80;
+        let e = parse(&base([t(QHD60), i1080, t(QHD144), [0; 18]], 0)).unwrap();
+        assert!(e.modes.iter().all(|m| m.1 != 540), "{:?}", e.modes);
+        assert_eq!(e.top_rate_at(2560, 1440), Some(144), "modes after it are still read");
+        // In a CTA block too, without stopping the list.
+        let mut cta = vec![0u8; 128];
+        cta[0] = 0x02;
+        cta[2] = 4;
+        cta[4..22].copy_from_slice(&i1080);
+        cta[22..40].copy_from_slice(&t(QHD144));
+        let mut bytes = base([t(QHD60), [0; 18], [0; 18], [0; 18]], 1);
+        bytes.extend(cta);
+        let e = parse(&bytes).unwrap();
+        assert!(e.modes.iter().all(|m| m.1 != 540));
+        assert_eq!(e.top_rate_at(2560, 1440), Some(144));
     }
 
     #[test]
