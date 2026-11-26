@@ -312,6 +312,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
 }
 
 fn main() {
+    platform::safe_dll_search();
     // Already running (in the tray, say): that window comes forward instead.
     if !platform::claim_single_instance() {
         return;

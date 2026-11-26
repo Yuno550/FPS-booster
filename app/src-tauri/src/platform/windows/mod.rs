@@ -222,6 +222,11 @@ pub fn set_startup(on: bool) -> Result<StartupStatus, String> {
     startup::set(on)
 }
 
+/// Run first thing: later DLL loads skip the current folder and PATH.
+pub fn safe_dll_search() {
+    sys::safe_dll_search();
+}
+
 /// True when no other FrameForge runs. Otherwise shows that one's window.
 pub fn claim_single_instance() -> bool {
     instance::claim()
