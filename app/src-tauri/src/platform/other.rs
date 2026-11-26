@@ -22,6 +22,18 @@ pub fn scan() -> Result<ScanReport, String> {
     Err(ONLY_WINDOWS.into())
 }
 
+pub fn save_known_good() -> Result<frameforge_core::drift::KnownGoodInfo, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn forget_known_good() -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn own_usage() -> Option<frameforge_core::footprint::Usage> {
+    None
+}
+
 pub fn apply(_ids: &[String], _startup: &[String]) -> Result<ApplyReport, String> {
     Err(ONLY_WINDOWS.into())
 }

@@ -1,7 +1,7 @@
 // Turning numbers and dates into friendly text.
 import { t } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
-import type { AppState, Check, CheckStatus, GameModeCounts, Risk, Settings } from './types.js';
+import type { AppState, Check, CheckStatus, Fix, GameModeCounts, Risk, Settings } from './types.js';
 
 /** One plain sentence about the score, the way a person would say it. */
 export function scoreLabel(score: number): string {
@@ -80,4 +80,16 @@ export function gameModeNews(c: GameModeCounts | null): string {
   if (c && c.calmed > 0) return c.calmed === 1 ? t('live.calmedOne') : t('live.calmed', { n: c.calmed });
   if (c && c.restored > 0) return c.restored === 1 ? t('live.restoredOne') : t('live.restored', { n: c.restored });
   return '';
+}
+
+/** The Drift Guard fixes this check still offers. Only ones FrameForge
+ *  makes and can undo: never startup picks, cleaners or explain-only steps. */
+export function restorableFixes(s: AppState): Fix[] {
+  const ids = s.drift?.fixes ?? [];
+  return s.fixes.filter((f) => ids.includes(f.id) && !f.infoOnly && f.undoable && f.id !== 'startup');
+}
+
+/** A date saved as seconds since 1970, for the screen. */
+export function savedDate(secs: number): string {
+  return shortDate(new Date(secs * 1000).toISOString());
 }

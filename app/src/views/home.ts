@@ -14,6 +14,7 @@ import { html, SafeHtml } from '../ui.js';
 import type { TextKey } from '../i18n/en.js';
 import type { AppState, Check, NoiseSource, NoiseSourceId } from '../types.js';
 import { fixesThatDoSomething } from './fixes.js';
+import { driftBanner, knownGoodPanel } from '../components/drift.js';
 
 interface Stat {
   key: string;
@@ -352,6 +353,7 @@ export function renderHome(s: AppState): SafeHtml {
   return html`
     ${head(s)}
     ${recoveryBanner(s)}
+    ${driftBanner(s)}
     ${strip(s, problems)}
 
     <section class="cards ${results.value ? '' : 'cards-3'}" aria-label="${t('home.glance')}">
@@ -391,7 +393,9 @@ export function renderHome(s: AppState): SafeHtml {
             <p class="group-note">${t('home.ignoredNote')}</p>
             <ul class="list" aria-labelledby="ignored-title">${ignored.map((c) => checkRow(c, true))}</ul>`
         : ''}
-    </section>`;
+    </section>
+
+    ${knownGoodPanel(s)}`;
 }
 
 /**

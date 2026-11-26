@@ -344,6 +344,45 @@ export interface ScanReport {
   twoGpus: boolean;
   /** What runs in the background right now (see core/src/noise.rs). Read only. */
   noise: BackgroundNoise;
+  /** "My Known-Good Setup", when one is saved (core/src/drift.rs). */
+  knownGood?: KnownGoodInfo;
+  /** What changed since then. Only read, never changed. */
+  drift?: Drift;
+}
+
+/** What FrameForge itself uses, with its WebView2 processes (core/src/footprint.rs). */
+export interface OwnUsage {
+  ramMb: number;
+  /** Percent of the whole CPU. Missing on the first reading. */
+  cpu?: number | null;
+  processes: number;
+}
+
+/** The saved "My Known-Good Setup". */
+export interface KnownGoodInfo {
+  /** Seconds since 1970, UTC. */
+  savedAt: number;
+  score: number;
+  checks: number;
+}
+
+/** One row of the Drift Banner. */
+export interface DriftItem {
+  area: string;
+  was: string;
+  now: string;
+}
+
+/** What changed since the known-good copy (core/src/drift.rs). */
+export interface Drift {
+  savedAt: number;
+  items: DriftItem[];
+  /** Fixes that put the changed settings back. */
+  fixes: string[];
+  /** The GPU preset to apply again. */
+  preset?: string;
+  /** Changed rows FrameForge only explains. */
+  explainOnly: number;
 }
 
 /** One program on the Background noise card. */
@@ -526,7 +565,7 @@ export interface AppState {
   /** Running as administrator. Some startup apps need it. */
   isAdmin: boolean;
   /** Applying fixes or undoing, so buttons can say "Applying...". */
-  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'revert' | 'profile' | 'driver' | 'startup' | null;
+  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'revert' | 'knownGood' | 'restore' | 'profile' | 'driver' | 'startup' | null;
   /** GPU presets from the last check. Null before the first one. */
   presets: PresetsInfo | null;
   /** The last check found built-in graphics and a graphics card. */
@@ -570,6 +609,13 @@ export interface AppState {
   gameModeCounts: GameModeCounts | null;
   /** The last Ignore or Stop ignoring, said once by the screen reader. */
   ignoreNews: { area: string; ignored: boolean } | null;
+  /** Drift Guard: the saved copy, what changed since, and whether
+   *  "Restore my setup" shows what it will change. */
+  knownGood: KnownGoodInfo | null;
+  drift: Drift | null;
+  driftOpen: boolean;
+  /** FrameForge's own RAM and CPU, for the status bar. */
+  own: OwnUsage | null;
   /** The Background noise card. null before a check. */
   noise: BackgroundNoise | null;
   /** True until the person closes the first-run welcome. */
