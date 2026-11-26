@@ -498,6 +498,24 @@ pub fn safe_dll_search() {
     }
 }
 
+/// Starts `cmd` with only the plain Windows settings (see
+/// parse::child_env_keep), and PATH, SystemRoot and windir from Windows'
+/// own folders, so nothing set by whatever started FrameForge loads into a
+/// program it runs as administrator.
+#[cfg(windows)]
+pub fn plain_env(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    cmd.env_clear();
+    for (name, value) in std::env::vars_os() {
+        if name.to_str().is_some_and(frameforge_core::parse::child_env_keep) {
+            cmd.env(name, value);
+        }
+    }
+    let win = windows_folder();
+    let sys32 = system32();
+    let path = format!("{};{};{}", sys32.display(), win.display(), sys32.join(r"WindowsPowerShell\v1.0").display());
+    cmd.env("SystemRoot", &win).env("windir", &win).env("PATH", path)
+}
+
 /// For deleting a temp file through an open handle (see temp_clean.rs).
 pub const DELETE: u32 = 0x0001_0000;
 pub const FILE_READ_ATTRIBUTES: u32 = 0x0080;

@@ -34,7 +34,7 @@ pub fn make() -> Result<String, String> {
     if !super::scan::is_admin() {
         return Err("A restore point needs FrameForge to run as administrator. Right-click FrameForge and pick Run as administrator, or turn off \"Make a restore point first\" in Settings.".into());
     }
-    let out = Command::new(powershell())
+    let out = super::sys::plain_env(&mut Command::new(powershell()))
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
         // So PowerShell 7's module folders don't stop Windows PowerShell
         // loading its own.

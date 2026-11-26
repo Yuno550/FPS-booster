@@ -120,7 +120,7 @@ pub(super) fn signature(exe: &Path) -> Result<String, String> {
             } catch { } finally { $store.Close() } \
         }; \
         if ($built -and $trusted -and $root.Subject -eq $root.Issuer) { 'MachineRoot' } else { 'NoMachineRoot' }";
-    let out = Command::new(super::restore::powershell())
+    let out = super::sys::plain_env(&mut Command::new(super::restore::powershell()))
         .args(["-NoProfile", "-NonInteractive", "-Command", CHECK])
         .env("FRAMEFORGE_CHECK", exe)
         // PowerShell 7 points this at its own modules, which Windows

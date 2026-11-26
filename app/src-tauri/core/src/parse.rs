@@ -423,6 +423,21 @@ pub fn app_file_shown(name: &str) -> String {
     format!(r"%LOCALAPPDATA%\FpsBooster\{name}")
 }
 
+/// The settings a program FrameForge starts as administrator (Windows
+/// PowerShell, powercfg) keeps from FrameForge's own. Everything else is
+/// left out: COR_PROFILER, DOTNET_* and the like make .NET load a DLL of
+/// someone else's choosing into it. PATH, SystemRoot and windir are set
+/// from Windows' own folders instead.
+pub fn child_env_keep(name: &str) -> bool {
+    const KEEP: &[&str] = &[
+        "ALLUSERSPROFILE", "APPDATA", "COMPUTERNAME", "ComSpec", "HOMEDRIVE", "HOMEPATH",
+        "LOCALAPPDATA", "NUMBER_OF_PROCESSORS", "OS", "PATHEXT", "PROCESSOR_ARCHITECTURE",
+        "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "PUBLIC",
+        "SystemDrive", "TEMP", "TMP", "USERDOMAIN", "USERNAME", "USERPROFILE",
+    ];
+    KEEP.iter().any(|k| k.eq_ignore_ascii_case(name))
+}
+
 /// FILE_ATTRIBUTE_REPARSE_POINT: a link or junction. FrameForge's own
 /// folder and files must never be one (see files::folder).
 pub fn is_reparse_point(attributes: u32) -> bool {
@@ -431,6 +446,15 @@ pub fn is_reparse_point(attributes: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_child_program_doesnt_get_a_profiler_or_path() {
+        for bad in ["COR_ENABLE_PROFILING", "COR_PROFILER", "COR_PROFILER_PATH", "CORECLR_PROFILER", "DOTNET_STARTUP_HOOKS", "PATH", "PSModulePath", "SystemRoot", "windir"] {
+            assert!(!super::child_env_keep(bad), "{bad}");
+        }
+        assert!(super::child_env_keep("TEMP"));
+        assert!(super::child_env_keep("userprofile"));
+    }
+
     #[test]
     fn a_file_in_a_message_has_no_user_name() {
         assert_eq!(super::app_file_shown("backup.json"), r"%LOCALAPPDATA%\FpsBooster\backup.json");
