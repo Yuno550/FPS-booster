@@ -311,6 +311,18 @@ impl GpuBackup {
     }
 
     /// Drops one entry after it was put back.
+    /// A step read before `match_moved_amd`, with its GPU id changed to the
+    /// one it moved to, so `forget` finds the entry under its new id.
+    pub fn moved_step(step: &Restore, moved: &[(String, String)]) -> Restore {
+        let mut step = step.clone();
+        if let Restore::Amd(s) = &mut step {
+            if let Some((_, new)) = moved.iter().find(|(old, _)| *old == s.gpu) {
+                s.gpu = new.clone();
+            }
+        }
+        step
+    }
+
     pub fn forget(&mut self, step: &Restore) {
         match step {
             Restore::Nvidia(s) => {
@@ -422,6 +434,21 @@ mod tests {
         assert!(b.record_display("\\\\.\\DISPLAY1", 60));
         assert!(!b.record_display("\\\\.\\DISPLAY1", 144));
         assert_eq!(b.restore_steps().len(), 4);
+    }
+
+    #[test]
+    fn put_back_after_a_gpu_id_change_clears_the_entry() {
+        let mut b = GpuBackup::new();
+        b.record_amd("old", AmdSetting::AntiLag, false, None);
+        b.name_amd_gpu("old", "Radeon RX 7800 XT");
+        // Read before the ids are matched, as the driver panel does.
+        let step = b.restore_steps().remove(0);
+        let moved = b.match_moved_amd(&[("new".into(), "Radeon RX 7800 XT".into())]);
+        assert_eq!(moved, vec![("old".to_string(), "new".to_string())]);
+        b.forget(&step);
+        assert_eq!(b.amd.len(), 1, "the old step no longer matches");
+        b.forget(&GpuBackup::moved_step(&step, &moved));
+        assert!(b.amd.is_empty(), "the moved step does");
     }
 
     #[test]
