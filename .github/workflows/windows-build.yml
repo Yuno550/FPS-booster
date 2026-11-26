@@ -6,12 +6,16 @@
 # They also install the app, start it, and uninstall it.
 name: Windows build
 
-# Pushes to this repo, and pull requests from forks (a pull request from this
-# repo's own branch already runs on push, so it isn't built twice).
+# FOR NOW (Nov 26, 2026): only merges into main are built, to save Actions
+# minutes. Branches and pull requests get no Windows check before they merge.
+# To switch back, put these lines under "on:" again:
+#   push:
+#     branches: [main, "claude/**", "feat/**", "fix/**"]
+#   pull_request:
+# You can still start a build by hand from the Actions tab (workflow_dispatch).
 on:
   push:
-    branches: [main, "claude/**", "feat/**", "fix/**"]
-  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
