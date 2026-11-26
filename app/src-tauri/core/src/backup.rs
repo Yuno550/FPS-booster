@@ -496,6 +496,22 @@ fn step_for(e: &Entry) -> UndoStep {
     }
 }
 
+/// The parts Undo all puts back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UndoPart {
+    /// Game mode: background apps, and the power plan from before it.
+    GameMode,
+    /// Everything in backup.json, the power plan from before any fix too.
+    Fixes,
+    /// GPU driver settings and the refresh rate.
+    GpuPreset,
+}
+
+/// Undo all's order. Game mode goes first: it puts back the plan from just
+/// before Game mode (which may be a fix's plan), then the fixes put back
+/// the plan from before FrameForge, so that's the one that stays.
+pub const UNDO_ALL_ORDER: [UndoPart; 3] = [UndoPart::GameMode, UndoPart::Fixes, UndoPart::GpuPreset];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -518,6 +534,22 @@ mod tests {
 
     const RUN: &str = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     const IFEO: &str = "HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\sethc.exe";
+
+    #[test]
+    fn undo_all_ends_on_the_plan_from_before_frameforge() {
+        // Balanced at first, the power fix set High performance, then Game
+        // mode switched to Ultimate (and saved High performance).
+        let mut plan = "Ultimate";
+        for part in UNDO_ALL_ORDER {
+            match part {
+                UndoPart::GameMode => plan = "High performance",
+                UndoPart::Fixes => plan = "Balanced",
+                UndoPart::GpuPreset => {}
+            }
+        }
+        assert_eq!(plan, "Balanced");
+        assert!(UNDO_ALL_ORDER.contains(&UndoPart::GameMode), "Game mode is part of Undo all");
+    }
 
     #[test]
     fn a_planted_entry_cant_aim_start_with_windows_at_hklm() {

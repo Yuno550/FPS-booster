@@ -462,11 +462,30 @@ fn fix_shader_cache() -> FixResult {
 /// Undoes the fixes and the GPU preset. One part failing never stops the
 /// other: each error goes into `left`, so the person sees what stayed.
 pub fn undo_all() -> Result<UndoReport, String> {
+    use frameforge_core::backup::{UndoPart, UNDO_ALL_ORDER};
     let mut report = UndoReport {
         nothing_to_undo: true,
         ..UndoReport::default()
     };
-    for (part, result) in [("Fixes", undo_backup_file()), ("GPU preset", presets::undo())] {
+    for part in UNDO_ALL_ORDER {
+        let (name, result) = match part {
+            UndoPart::GameMode => {
+                // Game mode's power plan (gamemode.json) and the background
+                // apps it calmed (calm.json). An empty calm file still means
+                // Game mode is on, so removing it is a change.
+                if !game_mode_is_on() {
+                    continue;
+                }
+                let result = game_mode(false, false, false, None).map(|r| UndoReport {
+                    restored: r.restored,
+                    notes: [r.note, "Game mode is off now.".to_string()].into_iter().filter(|n| !n.is_empty()).collect(),
+                    ..UndoReport::default()
+                });
+                ("Game mode", result)
+            }
+            UndoPart::Fixes => ("Fixes", undo_backup_file()),
+            UndoPart::GpuPreset => ("GPU preset", presets::undo()),
+        };
         match result {
             Ok(r) => {
                 report.restored += r.restored;
@@ -476,30 +495,8 @@ pub fn undo_all() -> Result<UndoReport, String> {
                 report.nothing_to_undo = report.nothing_to_undo && r.nothing_to_undo;
             }
             Err(e) => {
-                report.left.push(format!("{part}: {e}"));
+                report.left.push(format!("{name}: {e}"));
                 report.nothing_to_undo = false;
-            }
-        }
-    }
-    // Background apps Game mode calmed, if it is still on.
-    // An empty calm file (Game mode on with nothing to calm) restores nothing,
-    // but it is Game mode's "on" mark, so removing it can still turn Game
-    // mode off. Then it is a change, so the screen reads Game mode again.
-    if calm::is_on() {
-        match calm::stop() {
-            Ok(0) => {
-                if !game_mode_is_on() {
-                    report.nothing_to_undo = false;
-                    report.notes.push("Game mode is off now.".into());
-                }
-            }
-            Ok(n) => {
-                report.nothing_to_undo = false;
-                report.restored += n as u32;
-            }
-            Err(e) => {
-                report.nothing_to_undo = false;
-                report.left.push(format!("Background apps: {e}"));
             }
         }
     }
