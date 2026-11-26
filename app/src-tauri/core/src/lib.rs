@@ -26,6 +26,8 @@
 //! - `runs`   : what an fps test means: the likely limit, slowdowns, run tags,
 //!   advice for this PC, and Keep or Revert after a change.
 //! - `autopsy`: what lined up with each hitch during an fps test.
+//! - `drift`  : "My Known-Good Setup" and what changed since, only by reading.
+//! - `footprint`: the RAM and CPU FrameForge itself uses.
 //! - `startup`: FrameForge's own "Start with Windows" line in the Run list.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
@@ -37,8 +39,10 @@ pub mod busy;
 pub mod calm;
 pub mod cpu_heat;
 pub mod device;
+pub mod drift;
 pub mod driver_panel;
 pub mod edid;
+pub mod footprint;
 pub mod fps;
 pub mod gpu;
 pub mod gpu_backup;

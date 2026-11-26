@@ -776,3 +776,17 @@ select.field option { background: var(--surface); color: var(--text); }
   border: 1px solid var(--line-strong); border-radius: var(--radius-small); padding: var(--s-2) var(--s-3);
 }
 .share-box textarea:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+/* Drift Guard: the banner on Home and "My known-good setup". */
+.drift { align-items: flex-start; }
+.drift-body { display: grid; gap: var(--s-2); flex: 1; min-width: 0; }
+.drift-title { margin: 0; font-size: var(--t-md); font-weight: 600; color: var(--text); }
+.drift-list { margin: 0; padding-left: var(--s-5); font-size: var(--t-sm); color: var(--text-2); }
+.drift-list strong { color: var(--text); font-weight: 600; }
+.drift-preview { display: grid; gap: var(--s-2); }
+.known-good { display: grid; gap: var(--s-2); }
+
+/* Zero-overhead Gaming Mode: nothing moves while a profiled game runs or the
+   window is hidden. */
+.quiet *, .quiet *::before, .quiet *::after { animation: none !important; transition: none !important; }
+.status-paused { color: var(--text-2); }

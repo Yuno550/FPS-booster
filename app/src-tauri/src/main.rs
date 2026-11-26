@@ -113,6 +113,24 @@ async fn revert_changes(fixes: Vec<String>, preset: bool) -> Result<UndoReport, 
     in_background(move || platform::revert_changes(&fixes, preset)).await
 }
 
+/// Saves what a fresh, read-only scan finds as "My Known-Good Setup".
+#[tauri::command]
+async fn save_known_good() -> Result<frameforge_core::drift::KnownGoodInfo, String> {
+    in_background(platform::save_known_good).await
+}
+
+/// FrameForge's own RAM and CPU, for the status bar. Only reads.
+#[tauri::command]
+async fn own_usage() -> Result<Option<frameforge_core::footprint::Usage>, String> {
+    in_background(|| Ok(platform::own_usage())).await
+}
+
+/// Deletes "My Known-Good Setup". Changes nothing in Windows.
+#[tauri::command]
+async fn forget_known_good() -> Result<(), String> {
+    in_background(platform::forget_known_good).await
+}
+
 /// Puts back the GPU settings and refresh rate from before any preset.
 #[tauri::command]
 async fn undo_preset() -> Result<UndoReport, String> {
@@ -269,15 +287,22 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             }
             _ => {}
         })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
+        .on_tray_icon_event(|tray, event| match event {
+            TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 ..
-            } = event
-            {
-                show_main(tray.app_handle());
+            } => show_main(tray.app_handle()),
+            // The tooltip says what FrameForge itself uses, read only when the
+            // pointer rests on the icon, so nothing polls while you play.
+            TrayIconEvent::Enter { .. } => {
+                let tray = tray.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let usage = platform::own_usage();
+                    let _ = tray.set_tooltip(Some(frameforge_core::footprint::tooltip(usage.as_ref())));
+                });
             }
+            _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
@@ -331,6 +356,9 @@ fn main() {
             apply_preset,
             undo_preset,
             revert_changes,
+            save_known_good,
+            forget_known_good,
+            own_usage,
             driver_panel,
             driver_set,
             driver_put_back,

@@ -7,7 +7,7 @@
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
 import { t } from './i18n/index.js';
-import type { ApplyReport, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, LiveReading, PresentMonStatus, ScanReport, StartupStatus, UndoReport, UsbReport } from './types.js';
+import type { ApplyReport, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, ScanReport, StartupStatus, UndoReport, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
@@ -67,6 +67,9 @@ export const backend = {
   usbPorts: () => call<UsbReport>('usb_ports'),
   applyPreset: (id: string) => call<ApplyReport>('apply_preset', { id }),
   undoPreset: () => call<UndoReport>('undo_preset'),
+  ownUsage: () => call<OwnUsage | null>('own_usage'),
+  saveKnownGood: () => call<KnownGoodInfo>('save_known_good'),
+  forgetKnownGood: () => call<null>('forget_known_good'),
   revertChanges: (fixes: string[], preset: boolean) => call<UndoReport>('revert_changes', { fixes, preset }),
   driverPanel: (laptop: boolean, lowEnd: boolean) => call<DriverPanel>('driver_panel', { laptop, lowEnd }),
   driverSet: (key: string, choice: string, laptop: boolean, lowEnd: boolean) =>

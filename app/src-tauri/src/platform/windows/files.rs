@@ -4,6 +4,7 @@
 //! - gpu-backup.json : old GPU driver settings and refresh rate, for Undo.
 //! - calm.json : background apps' values from before Game mode calmed them.
 //! - running.txt : FrameForge's process id while it runs (see `calm::needs_recovery`).
+//! - known-good.json : "My Known-Good Setup", what a scan found when the PC played well (see `drift`).
 //! - tools\ : where the person puts Intel's PresentMon for the fps test.
 
 use std::cell::Cell;
@@ -15,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use frameforge_core::backup::Backup;
 use frameforge_core::calm::CalmState;
+use frameforge_core::drift::KnownGood;
 use frameforge_core::gpu_backup::GpuBackup;
 use frameforge_core::model::PowerPlan;
 use frameforge_core::parse;
@@ -285,4 +287,38 @@ pub fn clear_calm() -> Result<(), String> {
 
 pub fn calm_saved() -> bool {
     calm_path().map(|p| p.exists()).unwrap_or(false)
+}
+
+fn known_good_path() -> Result<PathBuf, String> {
+    Ok(folder()?.join("known-good.json"))
+}
+
+/// "My Known-Good Setup". No file, a damaged one or one from another
+/// version all read as none: it is only ever compared, never restored from
+/// directly, so nothing is lost by ignoring a bad copy.
+pub fn load_known_good() -> Option<KnownGood> {
+    let text = fs::read_to_string(known_good_path().ok()?).ok()?;
+    let k: KnownGood = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    k.is_usable().then_some(k)
+}
+
+/// Saved the same safe way as backup.json.
+pub fn save_known_good(k: &KnownGood) -> Result<(), String> {
+    let path = known_good_path()?;
+    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    let json = serde_json::to_string_pretty(k).map_err(|e| e.to_string())?;
+    write_safely(&path, &json).map_err(|e| format!("Could not save your known-good setup: {e}"))
+}
+
+pub fn clear_known_good() -> Result<(), String> {
+    match fs::remove_file(known_good_path()?) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("Could not remove your known-good setup: {e}")),
+    }
+}
+
+/// Seconds since 1970, for the known-good copy's date.
+pub fn now() -> u64 {
+    now_secs()
 }

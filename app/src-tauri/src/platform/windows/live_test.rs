@@ -1114,3 +1114,73 @@ fn live_revert_only_the_changes_between_tests() {
         }
     }
 }
+
+#[test]
+#[ignore = "changes Game Mode, then puts it back; run on CI with --ignored --test-threads=1"]
+fn live_drift_guard_finds_a_setting_that_went_back() {
+    use frameforge_core::paths::GAMEBAR;
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let gm_before = reg::read(GAMEBAR, "AutoGameModeEnabled");
+    reg::restore(GAMEBAR, "AutoGameModeEnabled", &RegData::Dword(1)).expect("seed Game Mode on");
+
+    // Save the known-good copy: only reads Windows, only writes our own file.
+    let info = super::save_known_good().expect("save runs");
+    assert!(info.checks > 10, "{info:?}");
+    assert!(!files::backup_path().unwrap().exists(), "saving the copy changes nothing in Windows");
+    let first = super::scan().expect("scan runs");
+    assert_eq!(first.known_good.as_ref().map(|k| k.saved_at), Some(info.saved_at));
+    assert!(
+        !first.drift.as_ref().is_some_and(|d| d.fixes.iter().any(|f| f == "gamemode")),
+        "nothing went back yet: {:?}",
+        first.drift
+    );
+
+    // Something (like Windows Update) turns Game Mode off again.
+    reg::restore(GAMEBAR, "AutoGameModeEnabled", &RegData::Dword(0)).expect("turn Game Mode off");
+    let drifted = super::scan().expect("scan runs");
+    let d = drifted.drift.expect("the banner shows");
+    println!("drift: {d:?}");
+    assert!(d.fixes.iter().any(|f| f == "gamemode"), "{d:?}");
+    assert!(d.items.iter().any(|i| i.area == "Game Mode"), "{d:?}");
+    assert_eq!(reg::read_u32(GAMEBAR, "AutoGameModeEnabled"), Some(0), "the scan only read");
+
+    // "Restore my setup" uses the normal fix: backup first, then read-back.
+    let applied = super::apply(&["gamemode".to_string()], &[]).expect("apply runs");
+    assert!(applied.problems.is_empty(), "{:?}", applied.problems);
+    assert_eq!(reg::read_u32(GAMEBAR, "AutoGameModeEnabled"), Some(1));
+    assert!(files::backup_path().unwrap().exists(), "the original was saved first");
+    let after = super::scan().expect("scan runs");
+    assert!(!after.drift.as_ref().is_some_and(|d| d.fixes.iter().any(|f| f == "gamemode")), "{:?}", after.drift);
+
+    // Undo still works, and forgetting the copy removes the banner.
+    let undo = super::undo().expect("undo runs");
+    assert!(undo.left.is_empty(), "{:?}", undo.left);
+    super::forget_known_good().expect("forget runs");
+    assert_eq!(files::load_known_good(), None);
+    assert_eq!(super::scan().expect("scan runs").known_good, None);
+    match gm_before {
+        Some(v) => reg::restore(GAMEBAR, "AutoGameModeEnabled", &v).expect("put the runner's value back"),
+        None => reg::delete(GAMEBAR, "AutoGameModeEnabled").expect("remove the seeded value"),
+    }
+}
+
+#[test]
+#[ignore = "reads this PC; run on CI with --ignored"]
+fn live_own_usage_reads_this_process() {
+    let first = super::own_usage().expect("reads its own process");
+    println!("first: {first:?}");
+    assert!(first.processes >= 1);
+    assert!(first.ram_mb > 0 && first.ram_mb < 4096, "{first:?}");
+    // Some work, so the second reading has CPU time to compare.
+    let mut x = 0u64;
+    for i in 0..30_000_000u64 {
+        x = x.wrapping_add(i * i);
+    }
+    std::hint::black_box(x);
+    std::thread::sleep(Duration::from_millis(200));
+    let second = super::own_usage().expect("reads again");
+    println!("second: {second:?}");
+    let cpu = second.cpu.expect("a second reading has a CPU number");
+    assert!((0.0..=100.0).contains(&cpu), "{second:?}");
+    assert!(frameforge_core::footprint::tooltip(Some(&second)).starts_with("FrameForge: "));
+}

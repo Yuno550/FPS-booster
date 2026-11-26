@@ -6,7 +6,7 @@ import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { withPreview } from './samplePreview.js';
 import { sampleFpsRuns } from './sampleRuns.js';
-import type { AppState, BackgroundNoise, Check, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
+import type { AppState, BackgroundNoise, Check, Drift, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
 
 /**
  * A "seeded" random number generator (mulberry32). Same seed = same numbers
@@ -233,6 +233,10 @@ export function initialState(): AppState {
     gameModeNote: '',
     gameModeCounts: null,
     ignoreNews: null,
+    knownGood: null,
+    drift: null,
+    driftOpen: false,
+    own: { ramMb: 148, cpu: 0.3, processes: 5 },
     noise: sampleNoise(),
     welcome: true,
     gameMode: false,
@@ -287,5 +291,20 @@ export function initialState(): AppState {
     usb: { phase: 'done', report: sampleUsb(), before: null, checkedAt: hoursAgo(0), error: '' },
     driver: { phase: 'done', panel: sampleDriverPanel(samplePresets.vendor, samplePresets.maxRefreshHz), error: '', busyKey: '' },
     lowEnd: false,
+  };
+}
+
+/** Preview only: how the Drift Banner looks when Windows turns Game Mode
+ *  and Game Bar capture back after you saved your known-good setup. */
+export function sampleDrift(savedAt: number): Drift {
+  return {
+    savedAt,
+    items: [
+      { area: 'Game Mode', was: 'On', now: 'Off (after a Windows update)' },
+      { area: 'Game Bar capture', was: 'Background recording is off', now: 'Background recording is on' },
+      { area: 'GPU driver', was: 'Version 566.36', now: 'Version 560.94, an older one' },
+    ],
+    fixes: ['gamemode', 'dvr'],
+    explainOnly: 1,
   };
 }

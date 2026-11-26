@@ -9,6 +9,7 @@ import { initialState, LIVE_POINTS, nextLive } from './mock.js';
 import { refreshGpuChoices, watchGames } from './profiles.js';
 import { isBusy } from './busy.js';
 import { gameModeNews, shownScore } from './format.js';
+import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
 import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
@@ -108,6 +109,9 @@ function statusbar(s: AppState): SafeHtml {
       <span>${t('shell.memory')} <b data-status="ram">${n.ram}</b></span>
       <span class="sep" aria-hidden="true"></span>
       <span class="status-gm ${s.gameMode ? 'is-on' : ''}"><span class="dot" aria-hidden="true"></span>${s.gameMode ? t('shell.gameModeOn') : t('shell.gameModeOff')}</span>
+      <span class="sep" aria-hidden="true"></span>
+      <span title="${t('shell.ownTitle')}">${t('shell.own')} <b data-status="own">${ownText(s.own)}</b></span>
+      ${s.activeProfile ? html`<span class="status-paused">${t('shell.paused', { game: s.activeProfile })}</span>` : ''}
       <span class="statusbar-end">${s.real ? `v${APP_VERSION}` : `${t('shell.sample')} · v${APP_VERSION}`}</span>
     </footer>`;
 }
@@ -129,7 +133,15 @@ function tickStatus(root: HTMLElement, s: AppState): void {
   if (cpu) cpu.textContent = n.cpu;
   const ram = root.querySelector('[data-status="ram"]');
   if (ram) ram.textContent = n.ram;
+  const own = root.querySelector('[data-status="own"]');
+  if (own) own.textContent = ownText(s.own);
 }
+
+/** Keeps the page still (no animations or transitions) while quiet. */
+function setQuietClass(): void {
+  document.documentElement.classList.toggle('quiet', isQuiet(getState(), document.hidden));
+}
+document.addEventListener('visibilitychange', setQuietClass);
 
 /**
  * First-run screen: one sentence about what the app does and one button.
@@ -158,8 +170,9 @@ function frame(s: AppState): SafeHtml {
   return html`<div class="frame-behind" inert>${shell(s)}</div>${welcome()}`;
 }
 
+// No animations while a profiled game runs or the window is hidden either.
 const reducedMotion = () =>
-  getState().settings.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  getState().settings.reduceMotion || isQuiet(getState(), document.hidden) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Fills the score ring and counts the number up from 0, about 0.8 seconds. */
 function animateScore(root: HTMLElement): void {
@@ -243,7 +256,10 @@ function liveMessage(s: AppState): News | null {
 
 /** Updates the live region, only when the news changes, so a redraw doesn't repeat it. */
 function announce(s: AppState, scanFinished: boolean): void {
-  if (scanFinished && !s.notice) oneOff = { text: t('live.scanDone', { score: shownScore(s) }), key: {} };
+  if (scanFinished && !s.notice) {
+    const d = s.drift;
+    oneOff = { text: d ? `${t('live.scanDone', { score: shownScore(s) })} ${t('live.drift', { n: Math.max(d.items.length, d.fixes.length) })}` : t('live.scanDone', { score: shownScore(s) }), key: {} };
+  }
   if (s.usb.checkedAt !== lastUsbCheckedAt) {
     lastUsbCheckedAt = s.usb.checkedAt;
     const moved = usbChanges(s);
@@ -291,6 +307,7 @@ function render(): void {
   if (lastRoute === s.route) app.querySelector<HTMLElement>('.main')?.scrollTo(0, scrollTop);
   applyWidths(app);
   document.documentElement.classList.toggle('reduce-motion', s.settings.reduceMotion);
+  setQuietClass();
   document.title = `${t(screens[s.route].label)} · ${APP_NAME}`;
   const scanFinished = lastPhase === 'running' && s.scan.phase === 'done';
   announce(s, scanFinished);
@@ -363,6 +380,10 @@ function blankState(s: AppState): void {
   s.fixes = [];
   s.noise = null;
   s.gameModeCounts = null;
+  s.own = null;
+  s.knownGood = null;
+  s.drift = null;
+  s.driftOpen = false;
   s.presets = null;
   s.openPreset = '';
   s.lastScan = { date: '', score: 0 };
@@ -464,9 +485,16 @@ let liveInFlight = false;
 const MISSES_TO_CLEAR = 2;
 let gpuMissed = 0;
 let gpuTempMissed = 0;
+let ticks = 0;
 window.setInterval(() => {
   if (document.hidden || liveInFlight) return;
   const s = getState();
+  // Zero-overhead Gaming Mode: no readings at all while a profiled game runs.
+  if (isQuiet(s, false)) return;
+  ticks += 1;
+  if (s.real && ticks % OWN_EVERY === 1) {
+    void backend.ownUsage().then((u) => { s.own = u; tickStatus(app, s); }).catch(() => { /* keep the last number */ });
+  }
   if (!s.real) {
     nextLive(s.live, s.gameMode);
     tickStatus(app, s);

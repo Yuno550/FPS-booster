@@ -1195,6 +1195,8 @@ pub fn build_report(r: &Readings) -> ScanReport {
         built_in_graphics: built_in,
         two_gpus: device::has_two_gpus(gpu_list),
         noise,
+        known_good: None,
+        drift: None,
     }
 }
 

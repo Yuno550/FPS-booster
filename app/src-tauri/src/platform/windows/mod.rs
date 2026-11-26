@@ -9,6 +9,7 @@ mod display;
 mod dxgi;
 mod files;
 mod fixes;
+mod footprint;
 mod fps_test;
 mod instance;
 mod live;
@@ -44,7 +45,31 @@ pub fn scan() -> Result<ScanReport, String> {
     // fresh, from the same list the fixes apply.
     let x3d = frameforge_core::hw::is_dual_ccd_x3d(&r.cpu_name);
     frameforge_core::preview::fill_registry(&mut report.fixes, x3d, r.gpu_scheduling, r.is_admin, registry::read);
+    // Drift Guard: compare with "My Known-Good Setup". Only reads.
+    if let Some(known) = files::load_known_good() {
+        report.drift = frameforge_core::drift::diff(&known, &report);
+        report.known_good = Some(known.info());
+    }
     Ok(report)
+}
+
+/// Saves what a fresh scan finds as "My Known-Good Setup". Changes nothing
+/// in Windows: the scan only reads, and the copy is FrameForge's own file.
+pub fn save_known_good() -> Result<frameforge_core::drift::KnownGoodInfo, String> {
+    let r = scan::read_all();
+    let report = frameforge_core::build_report(&r);
+    let known = frameforge_core::drift::snapshot(&report, files::now());
+    files::save_known_good(&known)?;
+    Ok(known.info())
+}
+
+pub fn forget_known_good() -> Result<(), String> {
+    files::clear_known_good()
+}
+
+/// FrameForge's own RAM and CPU, with its WebView2 processes. Only reads.
+pub fn own_usage() -> Option<frameforge_core::footprint::Usage> {
+    footprint::usage()
 }
 
 // Every action below that saves one of FrameForge's files holds the files

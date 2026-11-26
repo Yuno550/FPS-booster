@@ -210,6 +210,13 @@ pub struct ScanReport {
     pub two_gpus: bool,
     /// What runs in the background right now (see noise.rs). Read only.
     pub noise: BackgroundNoise,
+    /// "My Known-Good Setup", when one is saved (see drift.rs). The scan
+    /// itself leaves these empty; the Windows side fills them by reading.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub known_good: Option<crate::drift::KnownGoodInfo>,
+    /// What changed since the known-good copy. Only read, never changed.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub drift: Option<crate::drift::Drift>,
 }
 
 /// The "Background noise" card: what runs besides Windows itself, before

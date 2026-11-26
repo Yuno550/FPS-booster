@@ -7,7 +7,7 @@
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { backend, connect, errorText } from './backend.js';
-import { initialState, SAMPLE_CALMED, sampleChecks, scoreFrom, withSources } from './mock.js';
+import { initialState, SAMPLE_CALMED, sampleChecks, sampleDrift, scoreFrom, withSources } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
 import { gameModeCounts, gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
@@ -15,6 +15,7 @@ import { languages, t } from './i18n/index.js';
 import { fixName, nameForRun, newRunId, pickedPair, presetName, proofFor } from './compare.js';
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { isBusy } from './busy.js';
+import { restorableFixes } from './format.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import type { Fix, Notice, Route, Settings } from './types.js';
 
@@ -88,6 +89,9 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
       if (!report.presets.presets.some((p) => p.id === s.openPreset)) s.openPreset = '';
       s.lastScan = { date, score: report.score };
       s.history.push({ date, score: report.score, fixesApplied, note });
+      s.knownGood = report.knownGood ?? null;
+      s.drift = report.drift ?? null;
+      if (!s.drift) s.driftOpen = false;
       // A report box from before this check would show old results.
       s.reportText = '';
     });
@@ -138,6 +142,10 @@ function sampleScan(): void {
         s.lastScan = { date, score };
         s.history.push({ date, score, fixesApplied: 0, note: t('notice.scanFromThisSession') });
         s.reportText = '';
+        // Preview only: once a copy is saved, the next check shows how the
+        // Drift Banner looks when Windows turns a setting back.
+        s.drift = s.knownGood ? sampleDrift(s.knownGood.savedAt) : null;
+        if (!s.drift) s.driftOpen = false;
       }
     });
   }, 300);
@@ -689,6 +697,123 @@ export const actions: Record<string, (arg: string) => void> = {
         s.busy = null;
         s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
       }));
+  },
+
+  /** Drift Guard: saves what a fresh, read-only check finds as "My
+   *  Known-Good Setup". Changes nothing in Windows. */
+  saveKnownGood() {
+    const s0 = getState();
+    if (isBusy(s0) || s0.scan.phase !== 'done') return;
+    if (!s0.real) {
+      update((s) => {
+        s.knownGood = { savedAt: Math.floor(Date.now() / 1000), score: s.lastScan.score, checks: s.scan.found.length };
+        s.drift = null;
+        s.driftOpen = false;
+        s.notice = { tone: 'good', title: t('notice.knownGoodSaved'), lines: [t('notice.knownGoodPreviewLine')] };
+      });
+      return;
+    }
+    update((s) => { s.busy = 'knownGood'; s.notice = null; });
+    backend
+      .saveKnownGood()
+      .then((info) => update((s) => {
+        s.busy = null;
+        s.knownGood = info;
+        s.drift = null;
+        s.driftOpen = false;
+        s.notice = { tone: 'good', title: t('notice.knownGoodSaved'), lines: [t('notice.knownGoodSavedLine', { n: info.checks })] };
+      }))
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: t('notice.knownGoodNotSaved'), lines: [errorText(e)] };
+      }));
+  },
+
+  /** Deletes the saved copy. Changes nothing in Windows. */
+  forgetKnownGood() {
+    const s0 = getState();
+    if (isBusy(s0) || !s0.knownGood) return;
+    const done = (): void => update((s) => {
+      s.busy = null;
+      s.knownGood = null;
+      s.drift = null;
+      s.driftOpen = false;
+      s.notice = { tone: 'good', title: t('notice.knownGoodForgotten'), lines: [] };
+    });
+    if (!s0.real) {
+      done();
+      return;
+    }
+    update((s) => { s.busy = 'knownGood'; s.notice = null; });
+    backend
+      .forgetKnownGood()
+      .then(done)
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: t('notice.knownGoodNotForgotten'), lines: [errorText(e)] };
+      }));
+  },
+
+  /** Opens or closes what "Restore my setup" will change. Only shows. */
+  toggleDriftRestore() {
+    if (!getState().drift) return;
+    update((s) => { s.driftOpen = !s.driftOpen; });
+  },
+
+  /** "Restore my setup": the normal fixes and preset, each with its backup
+   *  first and read-back from Windows, then a fresh check. */
+  restoreSetup() {
+    const s0 = getState();
+    const d = s0.drift;
+    if (!d || isBusy(s0) || !s0.driftOpen) return;
+    const fixes = restorableFixes(s0);
+    const card = d.preset ? s0.presets?.presets.find((p) => p.id === d.preset) : undefined;
+    if (fixes.length === 0 && !card) return;
+    const what = [...fixes.map((f) => f.title), ...(card ? [t('proof.thePreset', { name: card.name })] : [])];
+    if (!s0.real) {
+      update((s) => {
+        s.drift = null;
+        s.driftOpen = false;
+        s.notice = { tone: 'good', title: t('notice.restorePreview'), lines: [t('notice.restorePreviewLine', { list: what.join(', ') })] };
+      });
+      return;
+    }
+    update((s) => { s.busy = 'restore'; s.notice = null; });
+    const restore: Promise<string[]> = s0.settings.restorePoint
+      ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(t('notice.noFixesBecause', { error: errorText(e) }))))
+      : Promise.resolve([]);
+    restore
+      .then(async (notes) => {
+        const lines = [...notes];
+        let applied = 0;
+        if (fixes.length > 0) {
+          const r = await backend.apply(fixes.map((f) => f.id), []);
+          applied += r.applied.length;
+          lines.push(...r.problems, ...r.notes);
+        }
+        if (card) {
+          const r = await backend.applyPreset(card.id);
+          applied += r.applied.length;
+          lines.push(...r.problems, ...r.notes);
+          if (r.applied.length > 0) {
+            gpuChangedByHand();
+            update((s) => { if (s.presets) s.presets.hasBackup = true; });
+          }
+        }
+        const notice: Notice = applied > 0
+          ? { tone: 'good', title: t('notice.restoreDone'), lines: [t('notice.restoreDoneLine', { list: what.join(', ') }), ...lines] }
+          : { tone: 'bad', title: t('notice.restoreNothing'), lines };
+        update((s) => { s.busy = null; s.driftOpen = false; s.notice = notice; });
+        await realScan(t('notice.restoreHistory'), applied, true);
+      })
+      .catch(async (e) => {
+        update((s) => {
+          s.busy = null;
+          s.notice = { tone: 'bad', title: t('notice.restoreDidntRun'), lines: [errorText(e)] };
+        });
+        // Part of it may have run, so check what Windows has now.
+        await realScan(t('notice.restoreHistory'), 0, true);
+      });
   },
 
   /** Opens or closes "What will this change?" under a fix or preset. Only shows. */

@@ -123,6 +123,31 @@ impl ProcessEntry {
     }
 }
 
+/// PROCESS_MEMORY_COUNTERS_EX, for FrameForge's own memory in the status bar.
+#[repr(C)]
+pub struct MemoryCounters {
+    pub cb: u32,
+    pub page_fault_count: u32,
+    pub peak_working_set_size: usize,
+    pub working_set_size: usize,
+    pub quota_peak_paged_pool_usage: usize,
+    pub quota_paged_pool_usage: usize,
+    pub quota_peak_non_paged_pool_usage: usize,
+    pub quota_non_paged_pool_usage: usize,
+    pub pagefile_usage: usize,
+    pub peak_pagefile_usage: usize,
+    pub private_usage: usize,
+}
+
+impl MemoryCounters {
+    pub fn new() -> MemoryCounters {
+        // Safety: all numbers, so all zeros is valid.
+        let mut m: MemoryCounters = unsafe { std::mem::zeroed() };
+        m.cb = std::mem::size_of::<MemoryCounters>() as u32;
+        m
+    }
+}
+
 pub const TH32CS_SNAPPROCESS: u32 = 0x2;
 /// Enough to ask where a program is installed, and nothing more.
 pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
@@ -177,6 +202,7 @@ extern "system" {
     pub fn GetProcessInformation(process: *mut c_void, class: i32, info: *mut c_void, size: u32) -> i32;
     pub fn SetProcessInformation(process: *mut c_void, class: i32, info: *const c_void, size: u32) -> i32;
     pub fn K32EmptyWorkingSet(process: *mut c_void) -> i32;
+    pub fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut MemoryCounters, size: u32) -> i32;
 }
 
 #[cfg(windows)]
