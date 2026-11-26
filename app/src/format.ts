@@ -1,7 +1,7 @@
 // Turning numbers and dates into friendly text.
 import { t } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
-import type { CheckStatus, Risk, Settings } from './types.js';
+import type { CheckStatus, GameModeCounts, Risk, Settings } from './types.js';
 
 /** One plain sentence about the score, the way a person would say it. */
 export function scoreLabel(score: number): string {
@@ -60,4 +60,12 @@ export function riskText(risk: Risk): string {
 /** A check's result in words, like "Could be better". */
 export function statusText(status: CheckStatus): string {
   return t(statusKeys[status]);
+}
+
+/** What the screen reader says after a Game mode switch: how many apps it
+ *  calmed, or how many it put back. Empty when it changed none. */
+export function gameModeNews(c: GameModeCounts | null): string {
+  if (c && c.calmed > 0) return c.calmed === 1 ? t('live.calmedOne') : t('live.calmed', { n: c.calmed });
+  if (c && c.restored > 0) return c.restored === 1 ? t('live.restoredOne') : t('live.restored', { n: c.restored });
+  return '';
 }

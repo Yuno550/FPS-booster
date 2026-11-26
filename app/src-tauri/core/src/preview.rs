@@ -75,12 +75,57 @@ pub fn registry_targets(id: &str, x3d: bool, hags_now: Option<u32>) -> Vec<RegTa
             t("Pointer speed-up, first step", MOUSE, "MouseThreshold1", Str("0".into())),
             t("Pointer speed-up, second step", MOUSE, "MouseThreshold2", Str("0".into())),
         ],
+        // Calm Windows: Widgets and web results in Start search. TaskbarDa
+        // is the taskbar's Widgets button; with it off, Widgets and its web
+        // views stop waking up in the background. Newer Windows 11 builds
+        // can refuse this write, and the read-back then says so.
+        "widgets" => vec![
+            t("Widgets on the taskbar", EXPLORER_ADVANCED, "TaskbarDa", Dword(0)),
+            t("Web results in Start search", SEARCH, "BingSearchEnabled", Dword(0)),
+        ],
+        // Calm Windows: tips, suggested apps and ads. Your own switches only,
+        // the same ones Settings > Privacy and Settings > Personalization flip.
+        "tips" => vec![
+            t("Suggestions in Start", CONTENT_DELIVERY, "SystemPaneSuggestionsEnabled", Dword(0)),
+            t("Suggested apps in Start", CONTENT_DELIVERY, "SubscribedContent-338388Enabled", Dword(0)),
+            t("Tips and tricks pop-ups", CONTENT_DELIVERY, "SubscribedContent-338389Enabled", Dword(0)),
+            t("Tips about Windows", CONTENT_DELIVERY, "SoftLandingEnabled", Dword(0)),
+            t("Suggested content in Settings", CONTENT_DELIVERY, "SubscribedContent-353694Enabled", Dword(0)),
+            t("Suggested content in Settings (second switch)", CONTENT_DELIVERY, "SubscribedContent-353696Enabled", Dword(0)),
+            t("Advertising ID", ADVERTISING, "Enabled", Dword(0)),
+            t("Tailored experiences", PRIVACY, "TailoredExperiencesWithDiagnosticDataEnabled", Dword(0)),
+        ],
         "hags" => match hags_target(hags_now) {
             Some(new) => vec![t("Hardware-accelerated GPU scheduling", GRAPHICS, "HwSchMode", Dword(new))],
             None => vec![],
         },
         _ => vec![],
     }
+}
+
+/// Extra values a fix sets only when FrameForge runs as administrator,
+/// because Windows lets only administrators write there. Never HKLM.
+pub fn admin_targets(id: &str) -> Vec<RegTarget> {
+    match id {
+        "widgets" => vec![t(
+            "Web suggestions in Start search (policy, as administrator)",
+            EXPLORER_POLICY,
+            "DisableSearchBoxSuggestions",
+            RegData::Dword(1),
+        )],
+        _ => vec![],
+    }
+}
+
+/// Everything a fix sets on this PC: its list, plus the administrator-only
+/// values when FrameForge runs as one. The preview and the Windows code
+/// both use this, so they can't drift apart.
+pub fn targets_for(id: &str, x3d: bool, hags_now: Option<u32>, admin: bool) -> Vec<RegTarget> {
+    let mut v = registry_targets(id, x3d, hags_now);
+    if admin {
+        v.extend(admin_targets(id));
+    }
+    v
 }
 
 /// A registry value in words, for the preview.
@@ -117,9 +162,9 @@ pub fn registry_changes(targets: &[RegTarget], read: impl Fn(&str, &str) -> Opti
 
 /// Adds the registry lines to each fix that has them. Lines the fix list
 /// already made (the power plan, startup apps) stay first.
-pub fn fill_registry(fixes: &mut [Fix], x3d: bool, hags_now: Option<u32>, read: impl Fn(&str, &str) -> Option<RegData>) {
+pub fn fill_registry(fixes: &mut [Fix], x3d: bool, hags_now: Option<u32>, admin: bool, read: impl Fn(&str, &str) -> Option<RegData>) {
     for f in fixes.iter_mut().filter(|f| !f.info_only) {
-        let targets = registry_targets(&f.id, x3d, hags_now);
+        let targets = targets_for(&f.id, x3d, hags_now, admin);
         if !targets.is_empty() {
             f.changes.extend(registry_changes(&targets, &read));
         }
@@ -132,6 +177,7 @@ pub fn restart_for(id: &str) -> Option<&'static str> {
         "windowed" => Some("Restart the game"),
         "vfx" => Some("Some parts show after you sign out"),
         "bgapps" => Some("Sign out and back in"),
+        "widgets" => Some("Sign out and back in"),
         "startup" => Some("Next time Windows starts"),
         "hags" => Some("Restart your PC"),
         _ => None,
@@ -199,9 +245,85 @@ mod tests {
     }
 
     #[test]
+    fn calm_windows_fixes_stay_in_your_own_keys() {
+        for id in ["widgets", "tips"] {
+            let all = targets_for(id, false, None, true);
+            assert!(!all.is_empty());
+            for tg in &all {
+                assert!(tg.path.starts_with(r"HKCU:\"), "{id}: {} isn't your own key", tg.path);
+                assert!(matches!(tg.new, RegData::Dword(_)));
+            }
+        }
+        assert_eq!(registry_targets("widgets", false, None).len(), 2);
+        assert_eq!(registry_targets("tips", false, None).len(), 8);
+        assert!(registry_targets("tips", false, None).iter().all(|tg| tg.new == RegData::Dword(0)));
+    }
+
+    #[test]
+    fn the_search_policy_only_as_administrator() {
+        let plain = targets_for("widgets", false, None, false);
+        let admin = targets_for("widgets", false, None, true);
+        assert!(plain.iter().all(|tg| tg.path != EXPLORER_POLICY));
+        assert_eq!(admin.len(), plain.len() + 1);
+        assert_eq!(admin.last().unwrap().name, "DisableSearchBoxSuggestions");
+        assert!(admin_targets("tips").is_empty() && admin_targets("gamemode").is_empty());
+
+        // The preview shows the policy line only when it will be set.
+        let fix = |id: &str| Fix {
+            id: id.into(),
+            title: String::new(),
+            why: String::new(),
+            risk: crate::model::Risk::Safe,
+            undoable: true,
+            needs_admin: false,
+            info_only: false,
+            gain: 0,
+            how_to: None,
+            selected: false,
+            apps: None,
+            changes: Vec::new(),
+            restart: None,
+            trial: false,
+        };
+        let mut fixes = vec![fix("widgets")];
+        fill_registry(&mut fixes, false, None, false, |_, _| None);
+        assert_eq!(fixes[0].changes.len(), 2);
+        let mut fixes = vec![fix("widgets")];
+        fill_registry(&mut fixes, false, None, true, |_, _| None);
+        assert_eq!(fixes[0].changes.len(), 3);
+        assert!(fixes[0].changes[2].place.ends_with("DisableSearchBoxSuggestions"));
+        assert_eq!(fixes[0].changes[0].now, "Not set (Windows default)");
+    }
+
+    #[test]
+    fn calm_windows_backup_and_undo_plan() {
+        // Saved before each change, "wasn't there" included, and Undo puts
+        // each one back: a set value goes back, a missing one is deleted.
+        let mut b = crate::backup::Backup::new("PC");
+        let all = targets_for("widgets", false, None, true).into_iter().chain(targets_for("tips", false, None, true));
+        let mut expect_delete = 0;
+        let mut expect_set = 0;
+        for (i, tg) in all.enumerate() {
+            let before = (i % 2 == 0).then_some(RegData::Dword(1));
+            if before.is_some() { expect_set += 1 } else { expect_delete += 1 }
+            assert!(b.record_registry(tg.path, tg.name, before.as_ref()));
+            // A second change never overwrites the original.
+            assert!(!b.record_registry(tg.path, tg.name, Some(&tg.new)));
+        }
+        let steps = b.undo_steps();
+        use crate::backup::UndoStep;
+        let sets = steps.iter().filter(|s| matches!(s, UndoStep::SetRegistry { data: RegData::Dword(1), .. })).count();
+        let deletes = steps.iter().filter(|s| matches!(s, UndoStep::DeleteRegistry { .. })).count();
+        assert_eq!((sets, deletes), (expect_set, expect_delete));
+        assert!(steps.iter().any(|s| matches!(s, UndoStep::DeleteRegistry { name, .. } | UndoStep::SetRegistry { name, .. } if name == "DisableSearchBoxSuggestions")));
+    }
+
+    #[test]
     fn restart_flags() {
         assert_eq!(restart_for("hags"), Some("Restart your PC"));
         assert_eq!(restart_for("mouse"), None);
+        assert_eq!(restart_for("widgets"), Some("Sign out and back in"));
+        assert_eq!(restart_for("tips"), None);
         assert_eq!(restart_for("transparency"), None);
     }
 }

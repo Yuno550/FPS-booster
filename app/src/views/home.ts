@@ -11,7 +11,8 @@ import { percentChange, scoreLabel, temp, timeAgo } from '../format.js';
 import { sampleChecks } from '../mock.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
-import type { AppState, Check } from '../types.js';
+import type { TextKey } from '../i18n/en.js';
+import type { AppState, Check, NoiseSource, NoiseSourceId } from '../types.js';
 import { fixesThatDoSomething } from './fixes.js';
 
 interface Stat {
@@ -231,9 +232,8 @@ function resultsCard(s: AppState): SafeHtml {
 
 function gameModeText(s: AppState): string {
   if (!s.real) {
-    return s.gameMode
-      ? t('home.gm.sampleOn')
-      : t('home.gm.sampleOff');
+    if (s.gameMode) return t('home.gm.sampleOn');
+    return s.gameModeNote || t('home.gm.sampleOff');
   }
   if (s.busy === 'gameMode') return t('home.gm.switching');
   if (s.gameModeNote) return s.gameModeNote;
@@ -248,6 +248,72 @@ function offText(s: AppState): string {
   if (plan) return t('home.gm.offPlan');
   if (calm) return t('home.gm.offCalm');
   return t('home.gm.offNone');
+}
+
+const SOURCE_TITLE: Record<NoiseSourceId, TextKey> = {
+  widgets: 'home.noise.src.widgets',
+  cloud: 'home.noise.src.cloud',
+  storeApps: 'home.noise.src.storeApps',
+  tips: 'home.noise.src.tips',
+  overlays: 'home.noise.src.overlays',
+  rgb: 'home.noise.src.rgb',
+};
+
+const SOURCE_WHY: Record<NoiseSourceId, TextKey> = {
+  widgets: 'home.noise.why.widgets',
+  cloud: 'home.noise.why.cloud',
+  storeApps: 'home.noise.why.storeApps',
+  tips: 'home.noise.why.tips',
+  overlays: 'home.noise.why.overlays',
+  rgb: 'home.noise.why.rgb',
+};
+
+/** One noise source: what it is, what's running, and a fix or "info only". */
+function sourceRow(x: NoiseSource): SafeHtml {
+  // Widgets already off, but web views still running: other apps use them too.
+  const why = x.id === 'widgets' && !x.fix ? t('home.noise.why.webviews') : t(SOURCE_WHY[x.id] ?? 'home.noise.why.cloud');
+  return html`
+    <li class="row">
+      <div class="row-text">
+        <p class="row-title">${t(SOURCE_TITLE[x.id] ?? 'home.noise.src.cloud')}</p>
+        <p class="row-sub">${why}</p>
+        ${x.apps.length ? html`<p class="row-meta">${t('home.noise.running', { apps: x.apps.join(', ') })}</p>` : ''}
+      </div>
+      ${x.fix
+        ? html`<button class="btn btn-small" data-action="go" data-arg="fixes" data-key="noise-${x.id}">${t('home.noise.seeFix')}</button>`
+        : html`<span class="tag">${t('home.noise.info')}</span>`}
+    </li>`;
+}
+
+/** "Background noise": what runs besides Windows, read only. Nothing on it
+ *  closes or changes a program. Fixes live on the Fixes screen. */
+function noiseCard(s: AppState): SafeHtml {
+  const n = s.noise;
+  if (!n || s.scan.phase !== 'done') return html``;
+  const lead = n.count === null
+    ? t('home.noise.unread')
+    : n.count === 1 ? t('home.noise.countOne') : t('home.noise.count', { n: n.count });
+  return html`
+    <section class="group" aria-labelledby="noise-title">
+      <div class="group-head">
+        <h2 class="group-title" id="noise-title">${t('home.noise.title')}</h2>
+      </div>
+      <p class="group-note">${lead}</p>
+      ${n.top.length
+        ? html`<ul class="list" aria-label="${t('home.noise.top')}">
+            ${n.top.map((a) => html`
+              <li class="row">
+                <div class="row-text"><p class="row-title">${a.name}</p></div>
+                <span class="row-value">${t('home.noise.app', { ram: a.ramMb.toLocaleString('en-US'), cpu: a.cpu.toFixed(1) })}</span>
+              </li>`)}
+          </ul>`
+        : ''}
+      <ul class="list" aria-label="${t('home.noise.sources')}">
+        ${n.sources.length
+          ? n.sources.map(sourceRow)
+          : html`<li class="row"><div class="row-text"><p class="row-title">${t('home.noise.quiet')}</p></div></li>`}
+      </ul>
+    </section>`;
 }
 
 /** After a crash or power cut with Game mode on, its changes are still in
@@ -283,6 +349,8 @@ export function renderHome(s: AppState): SafeHtml {
       ${presetCard(s)}
       ${results}
     </section>
+
+    ${noiseCard(s)}
 
     <section class="group" aria-labelledby="found-title">
       <div class="group-head">

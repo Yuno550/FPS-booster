@@ -248,7 +248,7 @@ pub fn applied_fixes(backup: &Backup) -> Vec<String> {
     let has = |id: &str| backup.entries.iter().any(|e| e.id.eq_ignore_ascii_case(id));
     let reg = |path: &str, name: &str| has(&crate::backup::registry_id(path, name));
     let mut out = Vec::new();
-    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "mouse"] {
+    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse"] {
         if registry_targets(id, false, None).iter().any(|t| reg(t.path, t.name)) {
             out.push(id.to_string());
         }

@@ -15,6 +15,15 @@ pub const BACKGROUND_APPS: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVers
 /// The Settings app's own "Let apps run in the background" switch keeps a
 /// second copy here, so both are set together.
 pub const SEARCH: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Search";
+/// Windows' tips, suggested apps and "suggested content" switches.
+pub const CONTENT_DELIVERY: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager";
+/// The advertising ID apps can read.
+pub const ADVERTISING: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo";
+/// "Tailored experiences": tips and offers based on diagnostic data.
+pub const PRIVACY: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy";
+/// Your own Explorer policies. Only administrators can write under
+/// HKCU\Software\Policies, so FrameForge only sets this when it runs as one.
+pub const EXPLORER_POLICY: &str = r"HKCU:\Software\Policies\Microsoft\Windows\Explorer";
 /// DirectX's own settings, where Settings > Graphics keeps "Optimizations
 /// for windowed games" and each game's graphics card choice.
 pub const DIRECTX_USER: &str = r"HKCU:\Software\Microsoft\DirectX\UserGpuPreferences";

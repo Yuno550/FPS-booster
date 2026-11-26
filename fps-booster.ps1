@@ -9,10 +9,15 @@
     change, the original value is saved to a backup file, so -Undo can put
     everything back.
 
+    Calm Windows fixes (Widgets and web results in Start search, Windows tips
+    and ads) change only your own settings, the same ones FrameForge's app
+    changes. Overlays and RGB apps are listed, never closed.
+
     What this script will NEVER do:
       - overclock anything or touch the BIOS
       - run "debloat" registry scripts
       - turn off Defender, Windows Update, services or any security feature
+      - uninstall apps, or close an app you have open
       - download anything from the internet
 
     NOTE: written on Linux and syntax-checked only. It has not been run on a
@@ -268,6 +273,25 @@ $script:UndoMachineKeys = @(
     'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32',
     'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
 )
+
+# Calm Windows: your own switches only, the same ones FrameForge's app sets
+# (core/src/preview.rs). Never a service, Defender, Windows Update or DiagTrack.
+$script:ExplorerAdvancedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+$script:SearchKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'
+$script:SearchPolicyKey = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
+$script:TipsValues = @(
+    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SystemPaneSuggestionsEnabled' },
+    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-338388Enabled' },
+    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-338389Enabled' },
+    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SoftLandingEnabled' },
+    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-353694Enabled' },
+    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SubscribedContent-353696Enabled' },
+    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo'; Name = 'Enabled' },
+    @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy'; Name = 'TailoredExperiencesWithDiagnosticDataEnabled' }
+)
+# Listed only, never closed: overlays draw inside the game, RGB apps run lights.
+$script:OverlayApps = @('discord', 'overwolf', 'gameoverlayui', 'nvidia overlay', 'rtss', 'msiafterburner', 'gamebar', 'medal')
+$script:RgbApps = @('icue', 'armourycrate', 'armourycrate.service', 'asus_framework', 'lightingservice', 'lghub', 'lghub_agent', 'razer synapse', 'razer synapse 3', 'razer central', 'steelseriesgg', 'steelseriesengine', 'nzxt cam', 'signalrgb')
 
 # 'HKCU:\Software\X' -> the hive and 'Software\X'. Only the two parts of the
 # registry this script uses; anything else gives $null.
@@ -668,6 +692,18 @@ $ProtectedStartup = '\b(SecurityHealth|Defender|MsMpEng|Realtek|RtkAud|RTHDVCPL|
 $UsuallySafeStartup = 'Discord|Steam|Epic|Spotify|OneDrive|Teams|Skype|Adobe|CCleaner|EADesktop|Origin|' +
                       'Battle\.net|Ubisoft|Opera|Chrome|Edge|Zoom|Slack|Dropbox|iCloud|GoogleDrive|Riot|' +
                       'Overwolf|Wallpaper|uTorrent|qBittorrent|Cortana|Medal|Outplayed'
+
+# Startup apps that keep running in the background (sync, launchers, chat,
+# RGB). Only a tag in the prompt: it never picks an app for you. Same list
+# as the app's core/src/noise.rs.
+$script:NoisyStartup = @('OneDrive', 'Teams', 'Dropbox', 'GoogleDrive', 'iCloud', 'Steam', 'Epic', 'EADesktop', 'Battle.net', 'Ubisoft', 'Riot', 'Overwolf', 'Discord', 'Spotify', 'Skype', 'Adobe', 'Creative Cloud', 'MicrosoftEdgeAutoLaunch', 'iCUE', 'Armoury', 'LGHUB', 'Razer', 'SteelSeries', 'NZXT', 'SignalRGB', 'Wallpaper')
+function Test-NoisyStartup($Item) {
+    $text = "$($Item.Name) $($Item.Command)"
+    foreach ($w in $script:NoisyStartup) {
+        if ($text.IndexOf($w, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
+    }
+    return $false
+}
 
 function Get-StartupItems {
     $items = New-Object System.Collections.ArrayList
@@ -1071,6 +1107,7 @@ function Invoke-Scan {
                 RamMB = [math]::Round(($_.Group | Measure-Object RamMB -Sum).Sum)
             }
         }
+        $scan.ProcessNames = @($grouped | ForEach-Object { ([string]$_.Name).ToLowerInvariant() })
         $topCpu = @($grouped | Where-Object { $_.Name -notmatch '^(Idle|System|Registry|Memory Compression)$' } | Sort-Object Cpu -Descending | Select-Object -First 3)
         $topRam = @($grouped | Where-Object { $_.Name -notmatch '^(Idle|System|Registry|Memory Compression)$' } | Sort-Object RamMB -Descending | Select-Object -First 3)
         $cpuText = ($topCpu | ForEach-Object { "$($_.Name) $($_.Cpu)%" }) -join ', '
@@ -1142,6 +1179,27 @@ function Invoke-Scan {
     if ($LowEnd) {
         if ($scan.TransparencyOn) { $checks.Add((New-Check 'Transparency' 'Warn' 'See-through taskbar and menus are on' 2 'Turn off (fix available)')) | Out-Null }
         if ($scan.BgAppsOn -and -not $scan.IsWin11) { $checks.Add((New-Check 'Background apps' 'Warn' 'Store apps can run in the background' 2 'Turn off (fix available)')) | Out-Null }
+    }
+
+    # --- Calm Windows: Widgets, tips and ads, overlays (read only) ----------
+    # The same switches FrameForge's app reads. A missing value means Windows'
+    # default, which is on.
+    $calmOn = { param($path, $name) $v = Get-RegValue $path $name; return ($null -eq $v -or $v -ne 0) }
+    $scan.WidgetsOn = $false
+    if ($scan.IsWin11) {
+        $scan.WidgetsOn = (& $calmOn $script:ExplorerAdvancedKey 'TaskbarDa') -or (& $calmOn $script:SearchKey 'BingSearchEnabled')
+        if ($scan.WidgetsOn) { $checks.Add((New-Check 'Widgets' 'Warn' 'Widgets or web results in Start search are on' 2 'Turn off (fix available)')) | Out-Null }
+        else { $checks.Add((New-Check 'Widgets' 'Good' 'Off' 0 '')) | Out-Null }
+    }
+    $scan.TipsOn = $false
+    foreach ($t in $script:TipsValues) { if (& $calmOn $t.Path $t.Name) { $scan.TipsOn = $true } }
+    if ($scan.TipsOn) { $checks.Add((New-Check 'Tips and ads' 'Warn' 'Windows tips, suggestions or the advertising ID are on' 1 'Turn off (fix available)')) | Out-Null }
+    else { $checks.Add((New-Check 'Tips and ads' 'Good' 'Off' 0 '')) | Out-Null }
+    if ($scan.ProcessNames) {
+        $seen = @($script:OverlayApps + $script:RgbApps | Where-Object { $scan.ProcessNames -contains $_ })
+        if ($seen.Count -gt 0) {
+            $checks.Add((New-Check 'Overlays and RGB apps' 'Info' ("Running: " + ($seen -join ', ')) 0 'This script never closes these. Turn off any overlay you don''t use in its own settings.')) | Out-Null
+        }
     }
 
     # --- Does this look like a low-end PC? --------------------------------
@@ -1255,6 +1313,12 @@ function Get-FixList($Scan) {
     if ($LowEnd -and $Scan.BgAppsOn -and -not $Scan.IsWin11) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'bgapps'; Title = 'Stop Store apps running in the background'; Why = 'Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.'; Admin = $false; Undoable = $true })
     }
+    if ($Scan.WidgetsOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'widgets'; Title = 'Turn off Widgets and web results in Start search'; Why = 'Widgets and its web views can wake up while you play. Start search stays, only web results go. Sign out and back in to see it.'; Admin = $false; Undoable = $true })
+    }
+    if ($Scan.TipsOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'tips'; Title = 'Turn off Windows tips, suggestions and ads'; Why = 'Stops suggested apps in Start, tips pop-ups and the advertising ID. Your own settings only.'; Admin = $false; Undoable = $true })
+    }
     if ($Scan.TempBytes -gt 50MB) {
         $mb = [math]::Round($Scan.TempBytes / 1MB)
         [void]$fixes.Add([pscustomobject]@{ Id = 'temp'; Title = "Clean $mb MB of old files in your temp folder"; Why = 'Only files older than 1 day in your own temp folder. This one CAN''T be undone, but apps don''t need these files.'; Admin = $false; Undoable = $false })
@@ -1281,6 +1345,7 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             Write-Host '    Pick each app. Enter = keep it. Anything you disable can be turned back on in Task Manager > Startup, or with -Undo.' -ForegroundColor DarkGray
             foreach ($item in $Scan.StartupOffer) {
                 $hint = if ($item.UsuallySafe) { ' (usually safe to disable)' } else { '' }
+                if (Test-NoisyStartup $item) { $hint += ' (runs in the background)' }
                 Write-Host ''
                 Write-Host "    $($item.Name)$hint" -ForegroundColor White
                 Write-Host "      $($item.Command)" -ForegroundColor DarkGray
@@ -1311,6 +1376,30 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
         }
         'bgapps' {
             Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1 'DWord'
+        }
+        'widgets' {
+            # Some Windows 11 builds won't let any app change the Widgets
+            # button. Then its backup entry goes, the rest still applies.
+            $id = "reg|$($script:ExplorerAdvancedKey)|TaskbarDa"
+            $isNew = -not $script:BackupIds.ContainsKey($id)
+            try { Set-RegValue $script:ExplorerAdvancedKey 'TaskbarDa' 0 'DWord' }
+            catch {
+                if ($isNew -and $script:BackupIds.ContainsKey($id)) {
+                    $was = @($script:BackupEntries | Where-Object { $_.Id -eq $id })[0]
+                    $unchanged = if ($was.Existed) { Test-RegValueIs -Path $was.Path -Name $was.Name -Expected $was.Value -Kind $was.Kind } else { -not (Test-RegValuePresent -Path $was.Path -Name $was.Name) }
+                    if ($unchanged) {
+                        $script:BackupEntries.Remove($was)
+                        $script:BackupIds.Remove($id)
+                        Save-Backup
+                    }
+                }
+                Write-Host '    Windows wouldn''t let this script change the Widgets button on this PC. Turn it off in Settings > Personalization > Taskbar.' -ForegroundColor Yellow
+            }
+            Set-RegValue $script:SearchKey 'BingSearchEnabled' 0 'DWord'
+            if ($IsAdmin) { Set-RegValue $script:SearchPolicyKey 'DisableSearchBoxSuggestions' 1 'DWord' }
+        }
+        'tips' {
+            foreach ($t in $script:TipsValues) { Set-RegValue $t.Path $t.Name 0 'DWord' }
         }
         'temp' {
             $root = Get-SafeTempRoot       # check the folder again right before deleting

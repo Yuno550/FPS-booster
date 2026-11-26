@@ -6,7 +6,7 @@ import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { withPreview } from './samplePreview.js';
 import { sampleFpsRuns } from './sampleRuns.js';
-import type { AppState, Check, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
+import type { AppState, BackgroundNoise, Check, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
 
 /**
  * A "seeded" random number generator (mulberry32). Same seed = same numbers
@@ -38,6 +38,9 @@ export const sampleChecks: Check[] = [
   { area: 'RAM channels', status: 'good', detail: 'Two sticks, dual channel', penalty: 0 },
   { area: 'Startup apps', status: 'warn', detail: '6 apps start with Windows: Discord, Steam, Spotify, Epic...', penalty: 4, tip: 'Disable the ones you can open yourself (fix available)' },
   { area: 'Background CPU', status: 'good', detail: 'Quiet. Top: chrome 3%', penalty: 0 },
+  { area: 'Widgets', status: 'warn', detail: 'Widgets and web results in Start search are on', penalty: 2, tip: 'Turn off (fix available)' },
+  { area: 'Tips and ads', status: 'warn', detail: 'Windows tips, suggested apps or the advertising ID are on', penalty: 1, tip: 'Turn off (fix available)' },
+  { area: 'Overlays and RGB apps', status: 'info', detail: 'Running: Discord, iCUE', penalty: 0, tip: "FrameForge never closes these. Turn off any overlay you don't use in its own settings." },
   { area: 'Visual effects', status: 'warn', detail: 'Animations and shadows are on', penalty: 3, tip: 'Set to best performance (fix available)' },
   { area: 'Windowed games', status: 'warn', detail: 'Optimizations for windowed games are off', penalty: 2, tip: 'Lowers input lag in borderless and windowed games (fix available)' },
   { area: 'Disk space', status: 'good', detail: '212 GB free of 931 GB (23%)', penalty: 0 },
@@ -68,14 +71,16 @@ export const sampleFixes: Fix[] = withPreview([
   { id: 'transparency', title: 'Turn off transparency effects', why: 'Makes the taskbar and menus solid. Saves a little GPU work.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: true },
   { id: 'startup', title: 'Choose startup apps to disable (6 found)', why: 'Fewer apps in the background means more CPU and RAM for games. You pick each one.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: false,
     apps: [
-      { id: 'HKCU|Discord', name: 'Discord', command: 'Discord\\Update.exe --processStart Discord.exe', needsAdmin: false, usuallySafe: true, selected: true },
-      { id: 'HKCU|Steam', name: 'Steam', command: 'Steam\\steam.exe -silent', needsAdmin: false, usuallySafe: true, selected: true },
-      { id: 'HKCU|Spotify', name: 'Spotify', command: 'Spotify\\Spotify.exe --autostart', needsAdmin: false, usuallySafe: true, selected: true },
-      { id: 'HKCU|EpicGamesLauncher', name: 'EpicGamesLauncher', command: 'Epic Games\\Launcher\\EpicGamesLauncher.exe -silent', needsAdmin: false, usuallySafe: true, selected: true },
-      { id: 'HKCU|Teams', name: 'Teams', command: 'Microsoft\\Teams\\ms-teams.exe', needsAdmin: false, usuallySafe: true, selected: true },
-      { id: 'HKLM|Logi Options', name: 'Logi Options', command: 'Logitech\\LogiOptions.exe', needsAdmin: true, usuallySafe: false, selected: false },
+      { id: 'HKCU|Discord', name: 'Discord', command: 'Discord\\Update.exe --processStart Discord.exe', needsAdmin: false, usuallySafe: true, noisy: true, selected: true },
+      { id: 'HKCU|Steam', name: 'Steam', command: 'Steam\\steam.exe -silent', needsAdmin: false, usuallySafe: true, noisy: true, selected: true },
+      { id: 'HKCU|Spotify', name: 'Spotify', command: 'Spotify\\Spotify.exe --autostart', needsAdmin: false, usuallySafe: true, noisy: true, selected: true },
+      { id: 'HKCU|EpicGamesLauncher', name: 'EpicGamesLauncher', command: 'Epic Games\\Launcher\\EpicGamesLauncher.exe -silent', needsAdmin: false, usuallySafe: true, noisy: true, selected: true },
+      { id: 'HKCU|Teams', name: 'Teams', command: 'Microsoft\\Teams\\ms-teams.exe', needsAdmin: false, usuallySafe: true, noisy: true, selected: true },
+      { id: 'HKLM|Logi Options', name: 'Logi Options', command: 'Logitech\\LogiOptions.exe', needsAdmin: true, usuallySafe: false, noisy: false, selected: false },
     ] },
   { id: 'bgapps', title: 'Stop Store apps running in the background', why: 'Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
+  { id: 'widgets', title: 'Turn off Widgets and web results in Start search', why: 'Widgets and its web views stop waking up in the background. Start search still finds your apps, files and settings.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
+  { id: 'tips', title: 'Turn off Windows tips, suggestions and ads', why: "Stops tips pop-ups, suggested apps in Start and the advertising ID. Your own switches only. Windows services and updates aren't touched.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: true },
   { id: 'mouse', title: 'Turn off Enhance pointer precision', why: 'The pointer then moves the same distance however fast you move the mouse, so your aim stays even. It changes how the mouse feels on the desktop too.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'usb-suspend', title: 'Turn off USB selective suspend', why: 'Stops Windows putting USB devices to sleep, which can stop a mouse, headset or controller cutting out.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'temp', title: 'Clean 1,840 MB of old temp files', why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
@@ -84,6 +89,30 @@ export const sampleFixes: Fix[] = withPreview([
   { id: 'rebar', title: 'Turn on Resizable BAR in BIOS', why: "It lets the CPU reach all of the card's memory at once. How much it helps depends on the game.", risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 0, howTo: 'Update your BIOS and graphics driver first. Restart, open BIOS (often the Del or F2 key), turn on Above 4G Decoding and Re-Size BAR Support (some AMD boards call it Smart Access Memory), save and exit. Windows has to start in UEFI mode, with CSM off. FrameForge never changes the BIOS.', selected: false },
   { id: 'xmp', title: 'Turn on XMP in BIOS', why: 'Your RAM runs at its slow default speed. XMP (or EXPO on AMD) runs it at the speed on the box.', risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 6, howTo: 'Restart, open BIOS (often the Del or F2 key), find XMP or EXPO, pick Profile 1, save and exit. If the PC won\'t start, clearing CMOS puts it back.', selected: false },
 ]);
+
+/** Background apps the sample's Game mode calms (home.gm.sampleOn says 4). */
+export const SAMPLE_CALMED = 4;
+
+/** The sample Background noise card. The app reads it from Windows. */
+export function sampleNoise(): BackgroundNoise {
+  return {
+    count: 23,
+    top: [
+      { name: 'chrome', ramMb: 1480, cpu: 2.1 },
+      { name: 'Discord', ramMb: 410, cpu: 0.6 },
+      { name: 'steamwebhelper', ramMb: 360, cpu: 0.4 },
+      { name: 'msedgewebview2', ramMb: 290, cpu: 0.3 },
+      { name: 'iCUE', ramMb: 180, cpu: 0.5 },
+    ],
+    sources: [
+      { id: 'widgets', apps: ['Widgets', 'msedgewebview2'], fix: 'widgets' },
+      { id: 'cloud', apps: ['OneDrive'], fix: null },
+      { id: 'tips', apps: [], fix: 'tips' },
+      { id: 'overlays', apps: ['Discord'], fix: null },
+      { id: 'rgb', apps: ['iCUE'], fix: null },
+    ],
+  };
+}
 
 export const sampleGames: GameResult[] = [
   { game: 'Fortnite', before: { avg: 112, low1: 64 }, after: { avg: 131, low1: 88 } },
@@ -159,6 +188,8 @@ export function initialState(): AppState {
     busy: null,
     notice: null,
     gameModeNote: '',
+    gameModeCounts: null,
+    noise: sampleNoise(),
     welcome: true,
     gameMode: false,
     pc: {

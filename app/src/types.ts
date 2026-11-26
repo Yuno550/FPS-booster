@@ -32,6 +32,8 @@ export interface StartupApp {
   needsAdmin: boolean;
   /** On our list of apps you can easily open yourself (Steam, Discord...). */
   usuallySafe: boolean;
+  /** Keeps running in the background after sign-in (cloud sync, launchers, RGB suites). */
+  noisy: boolean;
   selected: boolean;
 }
 
@@ -305,6 +307,35 @@ export interface ScanReport {
   builtInGraphics: boolean;
   /** Built-in graphics and a graphics card, like most gaming laptops. */
   twoGpus: boolean;
+  /** What runs in the background right now (see core/src/noise.rs). Read only. */
+  noise: BackgroundNoise;
+}
+
+/** One program on the Background noise card. */
+export interface NoisyApp {
+  name: string;
+  ramMb: number;
+  /** Percent of the whole CPU. */
+  cpu: number;
+}
+
+/** One kind of background noise. The screen words each id itself. */
+export type NoiseSourceId = 'widgets' | 'cloud' | 'storeApps' | 'tips' | 'overlays' | 'rgb';
+
+export interface NoiseSource {
+  id: NoiseSourceId;
+  /** The programs behind it that are running now. */
+  apps: string[];
+  /** The fix that turns it down. Missing: shown for information only. */
+  fix?: string | null;
+}
+
+/** The Background noise card: what runs besides Windows itself. */
+export interface BackgroundNoise {
+  /** Programs running besides Windows' own and FrameForge. null: couldn't read. */
+  count: number | null;
+  top: NoisyApp[];
+  sources: NoiseSource[];
 }
 
 export interface ApplyReport {
@@ -333,6 +364,16 @@ export interface GameModeOptions {
 export interface GameModeReport {
   on: boolean;
   note: string;
+  /** Background apps put in efficiency mode as Game mode turned on. */
+  calmed: number;
+  /** Background apps put back to normal as Game mode turned off. */
+  restored: number;
+}
+
+/** The last Game mode switch's counts, for the screen reader. A new object each switch. */
+export interface GameModeCounts {
+  calmed: number;
+  restored: number;
 }
 
 export interface LiveReading {
@@ -490,6 +531,10 @@ export interface AppState {
   notice: Notice | null;
   /** One sentence under the Game mode switch, from the Rust side. */
   gameModeNote: string;
+  /** Counts from the last Game mode switch. null before any switch. */
+  gameModeCounts: GameModeCounts | null;
+  /** The Background noise card. null before a check. */
+  noise: BackgroundNoise | null;
   /** True until the person closes the first-run welcome. */
   welcome: boolean;
   gameMode: boolean;

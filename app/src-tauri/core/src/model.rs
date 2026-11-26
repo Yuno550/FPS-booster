@@ -79,6 +79,9 @@ pub struct StartupChoice {
     pub needs_admin: bool,
     /// On our list of apps you can easily open yourself (Steam, Discord...).
     pub usually_safe: bool,
+    /// Keeps running in the background after sign-in (cloud sync, launchers,
+    /// chat, RGB suites). See `noise::is_noisy_startup`.
+    pub noisy: bool,
     /// Picked for you only when it's usually safe.
     pub selected: bool,
 }
@@ -159,6 +162,45 @@ pub struct ScanReport {
     /// Built-in graphics and a graphics card, so game profiles can offer
     /// "use the graphics card".
     pub two_gpus: bool,
+    /// What runs in the background right now (see noise.rs). Read only.
+    pub noise: BackgroundNoise,
+}
+
+/// The "Background noise" card: what runs besides Windows itself, before
+/// anything changes. Only reads.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct BackgroundNoise {
+    /// Programs running besides Windows' own and FrameForge, each counted
+    /// once however many processes it has. None when the list couldn't be read.
+    pub count: Option<u32>,
+    /// The biggest ones, by RAM, then CPU. At most `noise::TOP`.
+    pub top: Vec<NoisyApp>,
+    /// Known sources of background noise found on this PC.
+    pub sources: Vec<NoiseSource>,
+}
+
+/// One program on the Background noise card.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct NoisyApp {
+    pub name: String,
+    pub ram_mb: u32,
+    /// Percent of the whole CPU, one decimal.
+    pub cpu: f64,
+}
+
+/// One kind of background noise: "widgets", "cloud", "storeApps", "tips",
+/// "overlays" or "rgb". The screen words each id itself.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct NoiseSource {
+    pub id: String,
+    /// The programs behind it that are running now, like "OneDrive".
+    pub apps: Vec<String>,
+    /// The fix that turns it down, when there is one. None = shown for
+    /// information only: FrameForge never closes these.
+    pub fix: Option<String>,
 }
 
 /// What "use the graphics card" did for one game.
@@ -228,6 +270,14 @@ pub struct StartupItem {
     pub approved_key: String,
     /// The raw on/off bytes, if any. None means "never touched" = on.
     pub approved_bytes: Option<Vec<u8>>,
+}
+
+/// One registry number as the scan read it. None = not set.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegReading {
+    pub path: String,
+    pub name: String,
+    pub value: Option<u32>,
 }
 
 /// One program, CPU measured over 2 seconds like the script.
@@ -333,6 +383,9 @@ pub struct Readings {
     pub taskbar_animations: Option<u32>,
     pub transparency: Option<u32>,
     pub background_apps_disabled: Option<u32>,
+    /// The values the "widgets" and "tips" fixes set, as they are now (see
+    /// `noise::calm_reads`). A value missing from this list wasn't read.
+    pub calm_regs: Vec<RegReading>,
     /// DirectX's saved settings text ("SwapEffectUpgradeEnable=1;..."),
     /// for "Optimizations for windowed games".
     pub directx_settings: Option<String>,
@@ -400,6 +453,7 @@ impl Readings {
             taskbar_animations: None,
             transparency: None,
             background_apps_disabled: None,
+            calm_regs: Vec::new(),
             directx_settings: None,
             mouse_speed: None,
             usb_suspend_ac: None,
@@ -457,6 +511,10 @@ pub struct GameModeReport {
     pub on: bool,
     /// One sentence for the Home screen, like "Using High performance".
     pub note: String,
+    /// Background apps put in efficiency mode as Game mode turned on.
+    pub calmed: u32,
+    /// Background apps put back to normal as Game mode turned off.
+    pub restored: u32,
 }
 
 /// Real numbers for the "Right now" boxes on Home.

@@ -6,7 +6,7 @@ import { backend, errorText } from './backend.js';
 import { isBusy } from './busy.js';
 import { t } from './i18n/index.js';
 import { getState, update } from './store.js';
-import type { ApplyReport, GameModeOptions, GameProfile } from './types.js';
+import type { ApplyReport, GameModeCounts, GameModeOptions, GameModeReport, GameProfile } from './types.js';
 
 const ACTIVE_KEY = 'frameforge.activeProfile';
 const EVERY_MS = 5000;
@@ -29,6 +29,12 @@ export interface ActiveProfile {
 export type Step = { kind: 'start'; profile: GameProfile } | { kind: 'stop' } | null;
 
 import { normalizeExe } from './exe.js';
+
+/** The counts from one Game mode switch, as a new object so the screen
+ *  reader says them even when they match the last switch. */
+export function gameModeCounts(r: GameModeReport): GameModeCounts {
+  return { calmed: r.calmed ?? 0, restored: r.restored ?? 0 };
+}
 
 export { normalizeExe };
 
@@ -172,7 +178,7 @@ async function start(profile: GameProfile): Promise<void> {
       const r = await backend.gameMode(true, gameModeOptions(profile.exe));
       active.turnedOnGameMode = r.on;
       saveActive(active);
-      update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
+      update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; s.gameModeCounts = gameModeCounts(r); });
       if (r.on) lines.push(t('profile.gameModeOn'));
     }
   } catch (e) {
@@ -234,7 +240,7 @@ async function putBack(active: ActiveProfile, lines: string[]): Promise<void> {
   }
   if (active.turnedOnGameMode && getState().gameMode) {
     const r = await backend.gameMode(false, gameModeOptions());
-    update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
+    update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; s.gameModeCounts = gameModeCounts(r); });
     lines.push(t('profile.gameModeOff'));
   }
 }

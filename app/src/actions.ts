@@ -7,10 +7,10 @@
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { backend, connect, errorText } from './backend.js';
-import { initialState, sampleChecks, scoreFrom } from './mock.js';
+import { initialState, SAMPLE_CALMED, sampleChecks, scoreFrom } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
-import { gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
+import { gameModeCounts, gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
 import { languages, t } from './i18n/index.js';
 import { nameForRun, newRunId } from './compare.js';
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
@@ -83,6 +83,7 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
       s.isAdmin = report.isAdmin;
       s.presets = report.presets;
       s.twoGpus = report.twoGpus;
+      s.noise = report.noise ?? null;
       s.lowEnd = report.looksLowEnd;
       if (!report.presets.presets.some((p) => p.id === s.openPreset)) s.openPreset = '';
       s.lastScan = { date, score: report.score };
@@ -477,7 +478,12 @@ export const actions: Record<string, (arg: string) => void> = {
   toggleGameMode() {
     const s0 = getState();
     if (!s0.real) {
-      update((s) => { s.gameMode = !s.gameMode; });
+      // The sample's counts, so the preview says what the app would.
+      update((s) => {
+        s.gameMode = !s.gameMode;
+        s.gameModeNote = s.gameMode ? '' : t('home.gm.sampleBack');
+        s.gameModeCounts = s.gameMode ? { calmed: SAMPLE_CALMED, restored: 0 } : { calmed: 0, restored: SAMPLE_CALMED };
+      });
       return;
     }
     if (isBusy(s0)) return;
@@ -495,7 +501,7 @@ export const actions: Record<string, (arg: string) => void> = {
         // Your own choice now: a running game's profile won't turn it off
         // later. Only once it really switched: a failed switch changes nothing.
         if (r.on !== s0.gameMode) gameModeSwitchedByHand();
-        update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
+        update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; s.gameModeCounts = gameModeCounts(r); });
       })
       .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.gameModeDidntSwitch'), lines: [errorText(e)] }; }))
       .finally(() => update((s) => { s.busy = null; }));
@@ -664,6 +670,7 @@ export const actions: Record<string, (arg: string) => void> = {
         update((s) => {
           s.gameMode = r.on;
           s.gameModeNote = r.note;
+          s.gameModeCounts = gameModeCounts(r);
           s.needsRecovery = r.on;
           s.notice = r.on
             ? { tone: 'bad', title: t('notice.gameModeDidntTurn'), lines: [r.note].filter(Boolean) }

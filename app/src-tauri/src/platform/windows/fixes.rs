@@ -33,6 +33,8 @@ const ORDER: &[&str] = &[
     "vfx",
     "transparency",
     "bgapps",
+    "widgets",
+    "tips",
     "mouse",
     "usb-suspend",
     "hags",
@@ -72,6 +74,8 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
             "vfx" => fix_visual_effects(&mut backup),
             "transparency" => fix_transparency(&mut backup),
             "bgapps" => fix_background_apps(&mut backup),
+            "widgets" => fix_widgets(&mut backup, admin),
+            "tips" => fix_tips(&mut backup),
             "mouse" => fix_mouse(&mut backup),
             "usb-suspend" => fix_usb_suspend(&mut backup),
             "hags" => fix_hags(&mut backup, admin),
@@ -106,6 +110,8 @@ fn title(id: &str) -> &'static str {
         "vfx" => "Visual effects",
         "transparency" => "Transparency",
         "bgapps" => "Background apps",
+        "widgets" => "Widgets and Start web search",
+        "tips" => "Windows tips, suggestions and ads",
         "mouse" => "Enhance pointer precision",
         "usb-suspend" => "USB selective suspend",
         "hags" => "GPU scheduling",
@@ -159,7 +165,7 @@ fn fix_power(backup: &mut Backup) -> FixResult {
 /// the same list "What will this change?" shows, so the two can't drift
 /// apart. Each one is backed up first and read back.
 fn set_targets(backup: &mut Backup, id: &str) -> Result<(), String> {
-    for t in preview::registry_targets(id, is_x3d(), reg::read_u32(GRAPHICS, "HwSchMode")) {
+    for t in preview::targets_for(id, is_x3d(), reg::read_u32(GRAPHICS, "HwSchMode"), is_admin()) {
         reg::set_with_backup(backup, t.path, t.name, t.new)?;
     }
     Ok(())
@@ -222,6 +228,45 @@ fn fix_transparency(backup: &mut Backup) -> FixResult {
 fn fix_background_apps(backup: &mut Backup) -> FixResult {
     set_targets(backup, "bgapps")?;
     Ok(Some("Store apps stop running in the background after you sign out. Normal desktop apps aren't affected.".into()))
+}
+
+/// Calm Windows: Widgets and web results in Start search off. Newer Windows
+/// 11 builds can refuse the Widgets switch. Then it's left as it was, its
+/// backup line is dropped (nothing changed to undo), and the rest still runs.
+fn fix_widgets(backup: &mut Backup, admin: bool) -> FixResult {
+    let mut blocked = false;
+    for t in preview::targets_for("widgets", false, None, admin) {
+        let id = frameforge_core::backup::registry_id(t.path, t.name);
+        let saved_before = backup.entries.iter().any(|e| e.id.eq_ignore_ascii_case(&id));
+        let before = reg::read(t.path, t.name);
+        match reg::set_with_backup(backup, t.path, t.name, t.new.clone()) {
+            Ok(()) => {}
+            Err(_) if t.name == "TaskbarDa" => {
+                blocked = true;
+                // Only forget a line this run added, and only while the
+                // value really is still the one it saved.
+                if !saved_before && reg::read(t.path, t.name) == before {
+                    backup.remove(&id);
+                    files::save_backup(backup)?;
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let mut note = String::from("Web results in Start search are off. Start search still finds your apps, files and settings.");
+    if blocked {
+        note.push_str(" Windows wouldn't let FrameForge change the Widgets button on this PC, so it was left as it was. You can turn it off in Settings > Personalization > Taskbar.");
+    } else {
+        note.push_str(" Widgets are off the taskbar.");
+    }
+    Ok(Some(note))
+}
+
+/// Calm Windows: tips, suggested apps, the advertising ID and tailored
+/// experiences off. Your own switches only, no service is touched.
+fn fix_tips(backup: &mut Backup) -> FixResult {
+    set_targets(backup, "tips")?;
+    Ok(Some("Windows tips, suggested apps and the advertising ID are off. Turn any back on in Settings > Privacy & security.".into()))
 }
 
 /// Enhance pointer precision off: Windows' own "off" values, then the same
@@ -678,7 +723,10 @@ fn describe(step: &UndoStep) -> String {
 pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>) -> Result<GameModeReport, String> {
     if !on {
         // Background apps first: they never depend on the plan.
-        let calm_err = calm::stop().err();
+        let (restored, calm_err) = match calm::stop() {
+            Ok(n) => (n, None),
+            Err(e) => (0, Some(e)),
+        };
         // Switch first, then forget the plan, so a failed switch can be retried.
         let plan = files::read_game_mode_plan().and_then(|saved| match saved {
             Some(plan) => {
@@ -713,7 +761,12 @@ pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>
         });
         // Both problems are shown, so neither hides the other.
         return match (plan, calm_err) {
-            (Ok(note), None) => Ok(GameModeReport { on: false, note }),
+            (Ok(note), None) => Ok(GameModeReport {
+                on: false,
+                note: frameforge_core::calm::join_notes(&note, &frameforge_core::calm::note_off(restored)),
+                calmed: 0,
+                restored: restored as u32,
+            }),
             (Ok(_), Some(e)) => Err(format!("Game mode is off, but it {e}")),
             (Err(p), None) => Err(p),
             (Err(p), Some(e)) => Err(format!("{p} Also, it {e}")),
@@ -721,12 +774,16 @@ pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>
     }
 
     let mut notes: Vec<String> = Vec::new();
+    let mut calmed = 0;
     if power_plan {
         notes.push(plan_on()?);
     }
     if calm_apps {
         match calm::start(game) {
-            Ok(c) => notes.push(frameforge_core::calm::note(c.count, c.freed)),
+            Ok(c) => {
+                calmed = c.count as u32;
+                notes.push(frameforge_core::calm::note(c.count, c.freed));
+            }
             // The plan already switched: say so instead of failing it all.
             Err(e) => notes.push(format!("Background apps weren't changed: {e}")),
         }
@@ -735,6 +792,8 @@ pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>
     Ok(GameModeReport {
         on: true,
         note: if note.is_empty() { "On. Nothing needed changing.".into() } else { note },
+        calmed,
+        restored: 0,
     })
 }
 
