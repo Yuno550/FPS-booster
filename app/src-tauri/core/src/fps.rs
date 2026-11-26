@@ -81,6 +81,24 @@ fn split_row(line: &str) -> Vec<String> {
 /// in an older code page, say) becomes a stand-in character instead of
 /// failing the whole test, and the invisible "BOM" mark some tools put at
 /// the start is dropped so the first column's name still matches.
+/// The most FrameForge reads of PresentMon's CSV. Five minutes at 1,000 fps
+/// is about 45 MB, so a bigger file is something else, and reading it all
+/// could run the PC out of memory.
+pub const MAX_CSV_BYTES: u64 = 128 * 1024 * 1024;
+/// The most it reads of PresentMon's .exe (Intel's is a few MB).
+pub const MAX_EXE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Reads at most `max` bytes, or says the file is too big.
+pub fn read_capped(from: impl std::io::Read, max: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    from.take(max + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > max {
+        return Err(format!("the file is bigger than {} MB, so FrameForge didn't read it", max / (1024 * 1024)));
+    }
+    Ok(bytes)
+}
+
 pub fn csv_text(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
     text.strip_prefix('\u{feff}').unwrap_or(&text).to_string()
@@ -304,6 +322,13 @@ fn dn_parts(dn: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_huge_file_isnt_read() {
+        assert_eq!(read_capped(&b"abc"[..], 3).unwrap(), b"abc");
+        assert!(read_capped(&b"abcd"[..], 3).is_err());
+        assert!(read_capped(std::io::repeat(b'x'), 1024).is_err(), "an endless file stops at the cap");
+    }
 
     #[test]
     fn only_intel_signed_presentmon_runs() {
