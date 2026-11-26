@@ -13,6 +13,12 @@
     and ads) change only your own settings, the same ones FrameForge's app
     changes. Overlays and RGB apps are listed, never closed.
 
+    Each setting reads as On, Off or Couldn't verify, by the same rules as
+    FrameForge's app. A setting that isn't set means Windows' own default,
+    never Off. One Windows wouldn't let the script read shows as [ ?? ],
+    costs no points and gets no fix. Under each row, "how:" says how it was
+    checked.
+
     What this script will NEVER do:
       - overclock anything or touch the BIOS
       - run "debloat" registry scripts
@@ -33,6 +39,11 @@
 .PARAMETER Undo
     Restores every setting saved in the backup file.
 
+.PARAMETER Ignore
+    Checks to leave out of the score, by name, like "Game Mode" or
+    "Visual effects". They're listed apart, and no fix is offered for them.
+    The same idea as Ignore in FrameForge's app, for this run only.
+
 .PARAMETER BackupPath
     Where the backup JSON lives. Default: %LOCALAPPDATA%\FpsBooster\backup.json
 
@@ -42,6 +53,7 @@
     .\fps-booster.ps1
     .\fps-booster.ps1 -LowEnd
     .\fps-booster.ps1 -Undo
+    .\fps-booster.ps1 -ScanOnly -Ignore 'Visual effects','Startup apps'
 #>
 
 [CmdletBinding()]
@@ -49,6 +61,7 @@ param(
     [switch]$ScanOnly,
     [switch]$LowEnd,
     [switch]$Undo,
+    [string[]]$Ignore = @(),
     [string]$BackupPath = ''
 )
 
@@ -113,15 +126,26 @@ function Read-YesNo([string]$Question) {
     }
 }
 
-# One line of the report. Status is Good, Warn, Bad or Info.
-function New-Check([string]$Area, [string]$Status, [string]$Detail, [int]$Penalty, [string]$Tip) {
+# One line of the report. Status is Good, Warn, Bad, Info or Unknown
+# ("Couldn't verify": no points off, no tip, no fix). $Setting, when given,
+# is the setting's state from one of the Get-*State functions below: On,
+# Off or Unknown, and how it was checked.
+function New-Check([string]$Area, [string]$Status, [string]$Detail, [int]$Penalty, [string]$Tip, $Setting = $null) {
     return [pscustomobject]@{
         Area    = $Area
         Status  = $Status
         Detail  = $Detail
         Penalty = $Penalty   # points taken off the score of 100
         Tip     = $Tip
+        State   = if ($Setting) { $Setting.State } else { $null }
+        Source  = if ($Setting) { $Setting.Source } else { $null }
+        Ignored = $false
     }
+}
+
+# A setting that couldn't be verified: a neutral row, no points off, no fix.
+function New-UnknownCheck([string]$Area, $Setting) {
+    return New-Check $Area 'Unknown' $Setting.Reason 0 '' $Setting
 }
 
 # ===========================================================================
@@ -298,6 +322,125 @@ $script:RgbApps = @('icue', 'armourycrate', 'armourycrate.service', 'asus_framew
 function Split-RegPath([string]$Path) {
     if ($Path -match '^HKCU:\\(.*)$') { return @([Microsoft.Win32.Registry]::CurrentUser, $Matches[1].TrimEnd('\')) }
     if ($Path -match '^HKLM:\\(.*)$') { return @([Microsoft.Win32.Registry]::LocalMachine, $Matches[1].TrimEnd('\')) }
+    return $null
+}
+
+# --- On, Off or Couldn't verify ----------------------------------------------
+# The same rules as FrameForge's app (core/src/state.rs). A missing value
+# isn't Off: it means Windows' own default for this build. A value Windows
+# wouldn't let us read is "Couldn't verify", never a guess.
+
+$script:FromSettings = "Read from Windows' settings"
+$script:Win10_1903 = 18362
+
+# Why reading failed, in plain words. .NET errors reach PowerShell wrapped.
+function Get-ReadError($ErrorRecord) {
+    $e = $ErrorRecord.Exception
+    while ($e -is [System.Management.Automation.MethodInvocationException] -and $e.InnerException) { $e = $e.InnerException }
+    if ($e -is [System.Security.SecurityException] -or $e -is [System.UnauthorizedAccessException]) { return 'Windows said access denied' }
+    return $e.Message
+}
+
+# Read one value for the scan. Value is $null when the key or value isn't
+# there (Windows' default); Error says why Windows wouldn't give it.
+# $Kind 'Number' wants a DWORD or QWORD, 'Text' a string.
+function Read-RegSetting([string]$Path, [string]$Name, [string]$Kind = 'Number') {
+    $none = [pscustomobject]@{ Value = $null; Error = $null }
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { return [pscustomobject]@{ Value = $null; Error = 'not a registry place this script reads' } }
+    try { $key = $parts[0].OpenSubKey($parts[1]) }
+    catch { return [pscustomobject]@{ Value = $null; Error = (Get-ReadError $_) } }
+    if ($null -eq $key) { return $none }
+    try {
+        $v = $key.GetValue($Name, $null)
+        if ($null -eq $v) { return $none }
+        $isNumber = ($v -is [int] -or $v -is [long])
+        if ($Kind -eq 'Number' -and $isNumber) { return [pscustomobject]@{ Value = [long]$v; Error = $null } }
+        if ($Kind -eq 'Text' -and $v -is [string]) { return [pscustomobject]@{ Value = $v; Error = $null } }
+        return [pscustomobject]@{ Value = $null; Error = "$Name holds an unexpected kind of value" }
+    }
+    catch { return [pscustomobject]@{ Value = $null; Error = (Get-ReadError $_) } }
+    finally { $key.Close() }
+}
+
+function New-State([string]$State, [string]$Source, [string]$Reason = '') {
+    return [pscustomobject]@{ State = $State; Source = $Source; Reason = $Reason }
+}
+function Get-BlockedState([string]$Why) {
+    return New-State 'Unknown' "Windows wouldn't let this script read this" "Couldn't verify: $Why"
+}
+# The first read that failed, if any.
+function Get-FirstError($Reads) {
+    foreach ($x in $Reads) { if ($x.Error) { return $x.Error } }
+    return $null
+}
+
+# Game Mode. Missing = on from Windows 10 1903; before that the default
+# changed between builds, so no guess.
+function Get-GameModeState($Read, [int]$Build) {
+    if ($Read.Error) { return Get-BlockedState $Read.Error }
+    if ($null -ne $Read.Value) { return New-State $(if ($Read.Value -ne 0) { 'On' } else { 'Off' }) $script:FromSettings }
+    if ($Build -ge $script:Win10_1903) { return New-State 'On' 'Windows default, on (not set)' }
+    return New-State 'Unknown' 'Not set' "Couldn't verify: not set, and this Windows 10 version's default isn't certain"
+}
+
+# Game Bar capture. A policy that turns it off wins. Missing = allowed.
+function Get-CaptureState($App, $Store, $Policy) {
+    if ($Policy.Value -eq 0 -and $null -ne $Policy.Value) { return New-State 'Off' 'Turned off by a Windows policy' }
+    $why = Get-FirstError @($App, $Store)
+    if ($why) { return Get-BlockedState $why }
+    if (($null -ne $App.Value -and $App.Value -eq 0) -or ($null -ne $Store.Value -and $Store.Value -eq 0)) { return New-State 'Off' $script:FromSettings }
+    if ($null -eq $App.Value -and $null -eq $Store.Value) { return New-State 'On' 'Windows default, on (not set)' }
+    return New-State 'On' $script:FromSettings
+}
+
+# Background recording: off unless set, and off whenever capture is off.
+function Get-RecordingState($Hist, $Capture) {
+    if ($Capture.State -ne 'On') { return $Capture }
+    if ($Hist.Error) { return Get-BlockedState $Hist.Error }
+    if ($null -ne $Hist.Value) { return New-State $(if ($Hist.Value -eq 1) { 'On' } else { 'Off' }) $script:FromSettings }
+    return New-State 'Off' 'Windows default, off (not set)'
+}
+
+# Hardware-accelerated GPU scheduling: 2 on, 1 off. Missing means Windows
+# decides by graphics card and driver, which we can't see from here.
+function Get-GpuSchedulingState($Read) {
+    if ($Read.Error) { return Get-BlockedState $Read.Error }
+    if ($null -eq $Read.Value) { return New-State 'Unknown' 'Not set' "Couldn't verify: not set, so Windows decides by graphics card and driver" }
+    if ($Read.Value -eq 2) { return New-State 'On' $script:FromSettings }
+    if ($Read.Value -eq 1) { return New-State 'Off' $script:FromSettings }
+    return New-State 'Unknown' $script:FromSettings "Couldn't verify: Windows reports an unexpected value ($($Read.Value))"
+}
+
+# Animations and shadows. "Let Windows choose" (not set) means on.
+function Get-AnimationsState($Vfx, $MinAnimate, $Taskbar) {
+    $why = Get-FirstError @($Vfx, $MinAnimate, $Taskbar)
+    if ($why) { return Get-BlockedState $why }
+    if ($Vfx.Value -eq 2 -or ($MinAnimate.Value -eq '0' -and $null -ne $Taskbar.Value -and $Taskbar.Value -eq 0)) { return New-State 'Off' $script:FromSettings }
+    if ($null -eq $Vfx.Value -and $null -eq $MinAnimate.Value -and $null -eq $Taskbar.Value) { return New-State 'On' 'Windows default, on (not set)' }
+    return New-State 'On' $script:FromSettings
+}
+
+# A plain switch whose default (not set) is on: transparency, Store apps in
+# the background. $Off is the value that means off.
+function Get-SwitchState($Read, [long]$Off) {
+    if ($Read.Error) { return Get-BlockedState $Read.Error }
+    if ($null -eq $Read.Value) { return New-State 'On' 'Windows default, on (not set)' }
+    return New-State $(if ($Read.Value -ne $Off) { 'On' } else { 'Off' }) $script:FromSettings
+}
+
+# How we checked, for rows that aren't about one switch. The same notes as
+# the app's state::source_for.
+function Get-CheckSource([string]$Area) {
+    switch -Regex ($Area) {
+        '^(Power plan|Laptop power mode|Battery saver)$' { return "Read from Windows' power settings" }
+        '^(PC type|Charger)$' { return "Read from Windows' system info" }
+        '^(GPU driver|Other GPU|RAM size|RAM speed|RAM|RAM channels|CPU)$' { return "Read from Windows' hardware list" }
+        '^Startup apps$' { return 'Read from your startup list' }
+        '^(Background CPU|Top RAM users|Background|Overlays and RGB apps)$' { return 'Measured over 2 seconds' }
+        '^(Disk space|Drive type|Temp files|Shader caches)$' { return 'Read from your drives' }
+        '^(Widgets|Tips and ads)$' { return $script:FromSettings }
+    }
     return $null
 }
 
@@ -938,44 +1081,51 @@ function Invoke-Scan {
     catch { $checks.Add((New-Check 'Power plan' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
 
     # --- Game Mode --------------------------------------------------------
-    # Missing value means Windows default, which is ON.
-    $gm = Get-RegValue 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled'
-    $scan.GameModeOff = ($null -ne $gm -and $gm -eq 0)
-    if ($scan.GameModeOff) {
+    # Missing value means Windows' default: on from Windows 10 1903.
+    $gm = Get-GameModeState (Read-RegSetting 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled') $build
+    $scan.GameModeOff = ($gm.State -eq 'Off')
+    if ($gm.State -eq 'Unknown') {
+        $checks.Add((New-UnknownCheck 'Game Mode' $gm)) | Out-Null
+    }
+    elseif ($scan.GameModeOff) {
         $gmTip = if ($scan.DualX3D) { "Turn it on so Windows puts your game first. AMD's X3D driver also needs it to spot games (fix available)" } else { 'Turn it on so Windows puts your game first (fix available)' }
-        $checks.Add((New-Check 'Game Mode' 'Bad' 'Off' 10 $gmTip)) | Out-Null
+        $checks.Add((New-Check 'Game Mode' 'Bad' 'Off' 10 $gmTip $gm)) | Out-Null
     }
     else {
-        $checks.Add((New-Check 'Game Mode' 'Good' 'On' 0 '')) | Out-Null
+        $checks.Add((New-Check 'Game Mode' 'Good' 'On' 0 '' $gm)) | Out-Null
     }
 
     # --- Xbox Game Bar capture (Game DVR) ----------------------------------
+    # A policy that turns capture off wins; the machine's before your own.
     $dvrPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\GameDVR'
-    $appCapture = Get-RegValue $dvrPath 'AppCaptureEnabled'
-    $background = Get-RegValue $dvrPath 'HistoricalCaptureEnabled'
-    $dvrStore = Get-RegValue 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled'
-    $captureOn = -not (($appCapture -eq 0) -or ($dvrStore -eq 0))
-    $scan.DvrOn = $captureOn
-    if ($captureOn -and $background -eq 1) {
-        $checks.Add((New-Check 'Game Bar capture' 'Bad' 'Background recording is ON (records your games all the time)' 10 'Turn off Game Bar capture (fix available)')) | Out-Null
+    $policy = Read-RegSetting 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR'
+    if ($null -eq $policy.Value) { $policy = Read-RegSetting 'HKCU:\Software\Policies\Microsoft\Windows\GameDVR' 'AllowGameDVR' }
+    $cap = Get-CaptureState (Read-RegSetting $dvrPath 'AppCaptureEnabled') (Read-RegSetting 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled') $policy
+    $recording = Get-RecordingState (Read-RegSetting $dvrPath 'HistoricalCaptureEnabled') $cap
+    $scan.DvrOn = ($cap.State -eq 'On')
+    if ($cap.State -eq 'Unknown') {
+        $checks.Add((New-UnknownCheck 'Game Bar capture' $cap)) | Out-Null
     }
-    elseif ($captureOn) {
-        $checks.Add((New-Check 'Game Bar capture' 'Warn' 'Capture is enabled' 4 'Turn off Game Bar capture if you record with something else (fix available)')) | Out-Null
+    elseif ($scan.DvrOn -and $recording.State -eq 'On') {
+        $checks.Add((New-Check 'Game Bar capture' 'Bad' 'Background recording is ON (records your games all the time)' 10 'Turn off Game Bar capture (fix available)' $recording)) | Out-Null
+    }
+    elseif ($scan.DvrOn) {
+        $checks.Add((New-Check 'Game Bar capture' 'Warn' 'Capture is enabled' 4 'Turn off Game Bar capture if you record with something else (fix available)' $cap)) | Out-Null
     }
     else {
-        $checks.Add((New-Check 'Game Bar capture' 'Good' 'Off' 0 '')) | Out-Null
+        $checks.Add((New-Check 'Game Bar capture' 'Good' 'Off' 0 '' $cap)) | Out-Null
     }
 
     # --- Hardware-accelerated GPU scheduling (read only, we never change it)
-    $hags = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode'
-    if ($hags -eq 2) {
-        $checks.Add((New-Check 'GPU scheduling' 'Good' 'Hardware-accelerated GPU scheduling is on' 0 '')) | Out-Null
+    $hags = Get-GpuSchedulingState (Read-RegSetting 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' 'HwSchMode')
+    if ($hags.State -eq 'On') {
+        $checks.Add((New-Check 'GPU scheduling' 'Good' 'Hardware-accelerated GPU scheduling is on' 0 '' $hags)) | Out-Null
     }
-    elseif ($hags -eq 1) {
-        $checks.Add((New-Check 'GPU scheduling' 'Warn' 'Supported but off' 3 'Settings > System > Display > Graphics > Change default graphics settings. Test fps both ways.')) | Out-Null
+    elseif ($hags.State -eq 'Off') {
+        $checks.Add((New-Check 'GPU scheduling' 'Warn' 'Supported but off' 3 'Settings > System > Display > Graphics > Change default graphics settings. Test fps both ways.' $hags)) | Out-Null
     }
     else {
-        $checks.Add((New-Check 'GPU scheduling' 'Info' 'Not set (older GPU or driver may not support it)' 0 '')) | Out-Null
+        $checks.Add((New-UnknownCheck 'GPU scheduling' $hags)) | Out-Null
     }
 
     # --- GPU and driver age -----------------------------------------------
@@ -1161,24 +1311,34 @@ function Invoke-Scan {
     catch { $checks.Add((New-Check 'Temp files' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
 
     # --- Visual effects, transparency, background apps --------------------
-    $vfx = Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' 'VisualFXSetting'
-    $minAnim = Get-RegValue 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate'
-    $tbAnim = Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations'
-    $scan.AnimOn = -not (($vfx -eq 2) -or (($minAnim -eq '0') -and ($tbAnim -eq 0)))
+    $anim = Get-AnimationsState (Read-RegSetting 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' 'VisualFXSetting') (Read-RegSetting 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate' 'Text') (Read-RegSetting 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations')
+    $scan.AnimOn = ($anim.State -eq 'On')
     $vfxPenalty = if ($LowEnd) { 6 } else { 2 }
-    if ($scan.AnimOn) {
-        $tip = if ($LowEnd) { 'Switch to best performance (fix available)' } else { 'Matters on weaker PCs. Run with -LowEnd to change it.' }
-        $checks.Add((New-Check 'Visual effects' 'Warn' 'Animations and shadows are on' $vfxPenalty $tip)) | Out-Null
+    if ($anim.State -eq 'Unknown') {
+        $checks.Add((New-UnknownCheck 'Visual effects' $anim)) | Out-Null
     }
-    else { $checks.Add((New-Check 'Visual effects' 'Good' 'Set for performance' 0 '')) | Out-Null }
+    elseif ($scan.AnimOn) {
+        $tip = if ($LowEnd) { 'Switch to best performance (fix available)' } else { 'Matters on weaker PCs. Run with -LowEnd to change it.' }
+        $checks.Add((New-Check 'Visual effects' 'Warn' 'Animations and shadows are on' $vfxPenalty $tip $anim)) | Out-Null
+    }
+    else { $checks.Add((New-Check 'Visual effects' 'Good' 'Set for performance' 0 '' $anim)) | Out-Null }
 
-    $transparency = Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency'
-    $scan.TransparencyOn = ($transparency -ne 0)
-    $bg = Get-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled'
-    $scan.BgAppsOn = ($bg -ne 1)
+    # Not set means on, Windows' default. Judged only with -LowEnd, where a
+    # value we couldn't read still gets its row, as Couldn't verify.
+    $transparency = Get-SwitchState (Read-RegSetting 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency') 0
+    $scan.TransparencyOn = ($transparency.State -eq 'On')
+    $bgRead = Read-RegSetting 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled'
+    # GlobalUserDisabled is 1 when background apps are off.
+    if ($null -ne $bgRead.Value) { $bgRead = [pscustomobject]@{ Value = [long]$(if ($bgRead.Value -eq 1) { 0 } else { 1 }); Error = $null } }
+    $bgApps = Get-SwitchState $bgRead 0
+    $scan.BgAppsOn = ($bgApps.State -eq 'On')
     if ($LowEnd) {
-        if ($scan.TransparencyOn) { $checks.Add((New-Check 'Transparency' 'Warn' 'See-through taskbar and menus are on' 2 'Turn off (fix available)')) | Out-Null }
-        if ($scan.BgAppsOn -and -not $scan.IsWin11) { $checks.Add((New-Check 'Background apps' 'Warn' 'Store apps can run in the background' 2 'Turn off (fix available)')) | Out-Null }
+        if ($transparency.State -eq 'Unknown') { $checks.Add((New-UnknownCheck 'Transparency' $transparency)) | Out-Null }
+        elseif ($scan.TransparencyOn) { $checks.Add((New-Check 'Transparency' 'Warn' 'See-through taskbar and menus are on' 2 'Turn off (fix available)' $transparency)) | Out-Null }
+        if (-not $scan.IsWin11) {
+            if ($bgApps.State -eq 'Unknown') { $checks.Add((New-UnknownCheck 'Background apps' $bgApps)) | Out-Null }
+            elseif ($scan.BgAppsOn) { $checks.Add((New-Check 'Background apps' 'Warn' 'Store apps can run in the background' 2 'Turn off (fix available)' $bgApps)) | Out-Null }
+        }
     }
 
     # --- Calm Windows: Widgets, tips and ads, overlays (read only) ----------
@@ -1205,9 +1365,15 @@ function Invoke-Scan {
     # --- Does this look like a low-end PC? --------------------------------
     $scan.LooksLowEnd = ($scan.RamGB -gt 0 -and $scan.RamGB -lt 12) -or ($scan.Cores -le 4) -or (-not $scan.HasDedicatedGpu)
 
+    # Every row says how it was checked, and -Ignore leaves rows out of the
+    # score (100 minus the penalties of the rows that still count).
     $scan.Checks = $checks.ToArray()
     $total = 0
-    foreach ($c in $scan.Checks) { $total += $c.Penalty }
+    foreach ($c in $scan.Checks) {
+        if (-not $c.Source) { $c.Source = Get-CheckSource $c.Area }
+        $c.Ignored = [bool]($Ignore | Where-Object { $_ -ieq $c.Area })
+        if (-not $c.Ignored) { $total += $c.Penalty }
+    }
     $scan.Score = [math]::Max(0, 100 - $total)
     return [pscustomobject]$scan
 }
@@ -1234,12 +1400,14 @@ function Write-Check($c) {
         'Good' { $tag = '[ OK ]'; $color = 'Green' }
         'Warn' { $tag = '[WARN]'; $color = 'Yellow' }
         'Bad'  { $tag = '[FIX!]'; $color = 'Red' }
+        'Unknown' { $tag = '[ ?? ]'; $color = 'Gray' }
         default { $tag = '[INFO]'; $color = 'Cyan' }
     }
     Write-Host ('  {0} ' -f $tag) -ForegroundColor $color -NoNewline
     Write-Host ('{0,-17}' -f $c.Area) -ForegroundColor White -NoNewline
     Write-Host $c.Detail
-    if ($c.Tip -and $c.Status -ne 'Good') { Write-Host ('                         -> ' + $c.Tip) -ForegroundColor DarkGray }
+    if ($c.Tip -and $c.Status -ne 'Good' -and $c.Status -ne 'Unknown') { Write-Host ('                         -> ' + $c.Tip) -ForegroundColor DarkGray }
+    if ($c.Source) { Write-Host ('                         how: ' + $c.Source) -ForegroundColor DarkGray }
 }
 
 function Write-Score([int]$Score, [string]$Label) {
@@ -1262,7 +1430,18 @@ function Show-Report($Scan) {
     if ($Scan.IsLaptop) { Write-Host '  Type: Laptop (plug in the charger when gaming!)' -ForegroundColor Yellow }
     Write-Host '  =========================================' -ForegroundColor Cyan
     Write-Host ''
-    foreach ($c in $Scan.Checks) { Write-Check $c }
+    foreach ($c in $Scan.Checks) { if (-not $c.Ignored) { Write-Check $c } }
+    $ignored = @($Scan.Checks | Where-Object { $_.Ignored })
+    if ($ignored.Count -gt 0) {
+        Write-Host ''
+        Write-Host "  Ignored ($($ignored.Count), not in the score):" -ForegroundColor DarkGray
+        foreach ($c in $ignored) { Write-Check $c }
+    }
+    $unknown = @($Scan.Checks | Where-Object { $_.Status -eq 'Unknown' -and -not $_.Ignored }).Count
+    if ($unknown -gt 0) {
+        Write-Host ''
+        Write-Host "  [ ?? ] means Couldn't verify ($unknown here). Those cost no points and get no fix." -ForegroundColor DarkGray
+    }
     Write-Score $Scan.Score 'FPS SCORE'
 }
 
@@ -1323,8 +1502,26 @@ function Get-FixList($Scan) {
         $mb = [math]::Round($Scan.TempBytes / 1MB)
         [void]$fixes.Add([pscustomobject]@{ Id = 'temp'; Title = "Clean $mb MB of old files in your temp folder"; Why = 'Only files older than 1 day in your own temp folder. This one CAN''T be undone, but apps don''t need these files.'; Admin = $false; Undoable = $false })
     }
-    return , $fixes.ToArray()
+    # No fix for a check you chose to ignore.
+    $kept = @($fixes | Where-Object { $area = $script:FixArea[$_.Id]; -not ($area -and ($Ignore | Where-Object { $_ -ieq $area })) })
+    return , $kept
 }
+
+# Which report row each fix belongs to, so -Ignore can skip its fix.
+$script:FixArea = @{
+    power = 'Power plan'; gamemode = 'Game Mode'; dvr = 'Game Bar capture'; startup = 'Startup apps'
+    vfx = 'Visual effects'; transparency = 'Transparency'; bgapps = 'Background apps'
+    widgets = 'Widgets'; tips = 'Tips and ads'; temp = 'Temp files'
+}
+
+# Every name -Ignore understands (the report's row names).
+$script:CheckAreas = @(
+    'Power plan', 'Laptop power mode', 'Battery saver', 'PC type', 'Charger', 'GPU driver', 'Other GPU',
+    'RAM size', 'RAM speed', 'RAM', 'RAM channels', 'CPU', 'Startup apps', 'Background CPU', 'Top RAM users',
+    'Background', 'Overlays and RGB apps', 'Disk space', 'Drive type', 'Temp files', 'Shader caches',
+    'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
+    'Widgets', 'Tips and ads'
+)
 
 function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
     switch ($Fix.Id) {
@@ -1438,6 +1635,11 @@ if ($Undo) {
 }
 
 $isAdmin = Test-IsAdmin
+foreach ($name in $Ignore) {
+    if (-not ($script:CheckAreas | Where-Object { $_ -ieq $name })) {
+        Write-Host "  -Ignore: no check is called '$name', so nothing was ignored for it. Names look like 'Game Mode' or 'Visual effects'." -ForegroundColor Yellow
+    }
+}
 Write-Host '  Scanning your PC (read-only, nothing changes yet)...' -ForegroundColor Cyan
 $before = Invoke-Scan
 Show-Report $before

@@ -1073,6 +1073,97 @@ fn live_scan_states_match_windows() {
     assert!(!files::backup_path().unwrap().exists(), "the scan never writes a backup");
 }
 
+/// Runs `fps-booster.ps1 -ScanOnly` with Windows PowerShell and returns what it printed.
+fn run_script_scan(extra: &[&str]) -> String {
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(r"..\..\fps-booster.ps1");
+    let ps = sys::system32().join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let out = Command::new(ps)
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .arg("-ScanOnly")
+        .args(extra)
+        .output()
+        .expect("run fps-booster.ps1 -ScanOnly");
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    println!("{text}");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    text
+}
+
+/// The report line for one check, and the "how:" line under it.
+fn script_row<'a>(text: &'a str, area: &str) -> (&'a str, Option<&'a str>) {
+    let lines: Vec<&str> = text.lines().collect();
+    let i = lines
+        .iter()
+        .position(|l| l.contains("] ") && l.split("] ").nth(1).is_some_and(|r| r.starts_with(area) && r[area.len()..].starts_with(' ')))
+        .unwrap_or_else(|| panic!("no {area} row"));
+    let how = lines[i + 1..].iter().take(2).find(|l| l.trim_start().starts_with("how: ")).map(|l| l.trim());
+    (lines[i], how)
+}
+
+fn script_score(text: &str) -> u32 {
+    let line = text.lines().find(|l| l.contains("FPS SCORE")).expect("score line");
+    let n = line.split("]  ").nth(1).and_then(|r| r.split('/').next()).expect("score number");
+    n.trim().parse().expect("a number")
+}
+
+/// The script's scan says On, Off or Couldn't verify the same way the app
+/// does, notes how it checked, and -Ignore leaves a row out of the score.
+#[test]
+#[ignore = "changes Game Mode, then puts it back; run on CI with --ignored --test-threads=1"]
+fn live_script_scan_states_and_ignore() {
+    let game_mode_before = reg::read(GAMEBAR, "AutoGameModeEnabled");
+    let backup_before = files::backup_path().unwrap().exists();
+
+    // Not set: Windows' default, on. Never Off, and no fix.
+    reg::delete(GAMEBAR, "AutoGameModeEnabled").expect("clear Game Mode's value");
+    let text = run_script_scan(&[]);
+    let (row, how) = script_row(&text, "Game Mode");
+    assert!(row.contains("[ OK ]") && row.trim_end().ends_with("On"), "{row}");
+    assert_eq!(how, Some("how: Windows default, on (not set)"));
+
+    // Set off: Off, read from the setting.
+    reg::restore(GAMEBAR, "AutoGameModeEnabled", &RegData::Dword(0)).expect("seed Game Mode off");
+    let text = run_script_scan(&[]);
+    let (row, how) = script_row(&text, "Game Mode");
+    assert!(row.contains("[FIX!]") && row.trim_end().ends_with("Off"), "{row}");
+    assert_eq!(how, Some("how: Read from Windows' settings"));
+
+    // GPU scheduling: On, Off or Couldn't verify, matching the value.
+    let (row, how) = script_row(&text, "GPU scheduling");
+    match reg::read_u32(GRAPHICS, "HwSchMode") {
+        Some(2) => assert!(row.contains("[ OK ]"), "{row}"),
+        Some(1) => assert!(row.contains("[WARN]"), "{row}"),
+        None => {
+            assert!(row.contains("[ ?? ]") && row.contains("Couldn't verify"), "{row}");
+            assert_eq!(how, Some("how: Not set"));
+        }
+        Some(n) => assert!(row.contains(&format!("unexpected value ({n})")), "{row}"),
+    }
+
+    // Ignore: the row moves under Ignored, out of the score. (Scores aren't
+    // compared between runs: Background CPU is measured fresh each time.)
+    let text = run_script_scan(&["-Ignore", "game mode"]);
+    assert!(text.contains("Ignored (1, not in the score)"), "the ignored list is shown");
+    assert!(script_score(&text) > 0);
+    let ignored_at = text.find("Ignored (1").unwrap();
+    let row_at = text.find(script_row(&text, "Game Mode").0).unwrap();
+    assert!(row_at > ignored_at, "Game Mode is listed under Ignored");
+
+    // A name the script doesn't know gets a warning, not silence.
+    let text = run_script_scan(&["-Ignore", "Game Mood"]);
+    assert!(text.contains("no check is called 'Game Mood'"), "unknown names are reported");
+    assert!(!text.contains("Ignored ("), "nothing was ignored");
+    assert!(script_row(&text, "Game Mode").0.contains("[FIX!]"), "Game Mode still counts");
+
+    // Put Game Mode back as it was. A scan never writes a backup.
+    match game_mode_before {
+        Some(v) => reg::restore(GAMEBAR, "AutoGameModeEnabled", &v).expect("put Game Mode back"),
+        None => reg::delete(GAMEBAR, "AutoGameModeEnabled").expect("put Game Mode back"),
+    }
+    assert_eq!(files::backup_path().unwrap().exists(), backup_before, "-ScanOnly never writes a backup");
+}
+
 #[test]
 #[ignore = "changes Game Mode and transparency, then puts them back; run on CI with --ignored --test-threads=1"]
 fn live_revert_only_the_changes_between_tests() {
