@@ -12,6 +12,10 @@ const cpuLimit = (busy: number) => ({
   detail: `The graphics card was busy only ${busy}% of each frame and waited the rest. Graphics settings won't help much; CPU-heavy settings (view distance, crowds) and background apps matter more.`,
   rough: false,
 });
+const cpuAdvice = [
+  'You have one RAM stick. CPU-limited games often gain from a second matching stick (dual channel).',
+  'Lower CPU-heavy game settings first: view distance, crowd and physics detail.',
+];
 const quiet = [{ level: 'note' as const, text: 'The NVIDIA driver reported no heat or power slowdown during the test. The hottest reading was 67 °C.' }];
 
 export function sampleFpsRuns(): FpsRun[] {
@@ -22,6 +26,14 @@ export function sampleFpsRuns(): FpsRun[] {
       medianMs: 6.9, stutterSpikes: 38, spread: 0.31, gpuBusyShare: 0.66, vsyncShare: 0,
       diagnosis: cpuLimit(66), throttle: { ...cool }, throttleNotes: quiet,
       tags: { preset: null, driver: '32.0.15.6094', fixes: [] },
+      advice: cpuAdvice,
+      autopsy: {
+        hitches: 38, linedUp: 21, samples: 60,
+        findings: [
+          { kind: 'cpu', title: 'OneDrive was busy', detail: "It used up to 31% of the CPU near 14 of 38 hitches. FrameForge never closes apps: close it yourself if you don't need it while you play.", hitches: 14 },
+          { kind: 'disk', title: 'steamwebhelper was reading or writing', detail: 'It read or wrote up to 64 MB/s near 9 of 38 hitches. Updates, downloads and cloud sync are common causes.', hitches: 9 },
+        ],
+      },
     },
     {
       id: 'sample-2', name: 'After Max FPS', date: '2026-11-20T19:20:00Z', game: 'cs2.exe',
@@ -29,6 +41,8 @@ export function sampleFpsRuns(): FpsRun[] {
       medianMs: 6.5, stutterSpikes: 21, spread: 0.27, gpuBusyShare: 0.69, vsyncShare: 0,
       diagnosis: cpuLimit(69), throttle: { ...cool }, throttleNotes: quiet,
       tags: { preset: 'maxfps', driver: '32.0.15.6094', fixes: ['gamemode', 'dvr', 'power'] },
+      advice: cpuAdvice,
+      autopsy: { hitches: 21, linedUp: 0, samples: 60, findings: [] },
     },
     {
       id: 'sample-3', name: 'Baseline', date: '2026-11-21T20:45:00Z', game: 'witcher3.exe',
@@ -41,6 +55,13 @@ export function sampleFpsRuns(): FpsRun[] {
       throttle: { ...cool, nvPowerCap: 52, gpuTempMax: 74, gpuUseAvg: 99 },
       throttleNotes: [{ level: 'note', text: "The card was at its power limit for 52 of 60 seconds. That's normal at full load: it caps the boost clock, it isn't a fault." }],
       tags: { preset: 'maxfps', driver: '32.0.15.6094', fixes: ['gamemode', 'dvr', 'power'] },
+      advice: ['Lower the resolution or graphics settings, or turn on DLSS, FSR or XeSS in the game.'],
+      autopsy: {
+        hitches: 4, linedUp: 3, samples: 60,
+        findings: [
+          { kind: 'vramJump', title: 'Video memory use jumped', detail: 'It rose by up to 900 MB in a second near 3 of 4 hitches, which usually means the game was loading new textures or a new area.', hitches: 3 },
+        ],
+      },
     },
   ];
 }

@@ -23,6 +23,8 @@ export const FIX_NAMES: Record<string, string> = {
   bgapps: 'Background Store apps off',
   mouse: 'Pointer precision off',
   'usb-suspend': 'USB selective suspend off',
+  widgets: 'Widgets and web search off',
+  tips: 'Tips and ads off',
 };
 
 /** Changes smaller than this (percent) are within normal run-to-run noise. */
@@ -51,8 +53,8 @@ export interface Comparison {
   warnings: string[];
 }
 
-const fixName = (id: string) => FIX_NAMES[id] ?? id;
-const presetName = (id: string | null | undefined) => (id ? PRESET_NAMES[id] ?? id : 'none');
+export const fixName = (id: string) => FIX_NAMES[id] ?? id;
+export const presetName = (id: string | null | undefined) => (id ? PRESET_NAMES[id] ?? id : 'none');
 
 /** Stutter spikes per minute, so tests of different lengths compare. */
 export function spikesPerMinute(r: FpsRun): number | undefined {
@@ -192,4 +194,37 @@ export function newRunId(runs: FpsRun[], date: string): string {
   let id = `run-${date}`;
   for (let n = 2; ids.has(id); n++) id = `run-${date}-${n}`;
   return id;
+}
+
+/** Keep or Revert after a change. The same rule as runs::proof in
+ *  core/src/runs.rs (keep both in step): a gain of CLOSE_PCT or more on the
+ *  average or the 1% lows, with neither that much worse, on the same game
+ *  and driver and with FEW_FRAMES or more frames each. */
+export interface Proof {
+  verdict: 'keep' | 'revert' | 'unfair';
+  /** Fixes on in B and not in A: what Revert puts back. */
+  fixes: string[];
+  /** B has a GPU preset and A had none: Revert undoes the preset too. */
+  preset: boolean;
+  /** A had another preset: Revert can't pick it again, the person can. */
+  presetBackTo: string | null;
+}
+
+export function proofFor(a: FpsRun, b: FpsRun): Proof | null {
+  if (a.id === b.id || !a.tags || !b.tags) return null;
+  const fixes = b.tags.fixes.filter((f) => !a.tags!.fixes.includes(f));
+  const pa = a.tags.preset ?? null;
+  const pb = b.tags.preset ?? null;
+  const preset = pb !== null && pa === null;
+  const presetBackTo = pa !== null && pa !== pb ? pa : null;
+  const base = { fixes, preset, presetBackTo };
+  const sameDriver = !!a.tags.driver && a.tags.driver === b.tags.driver;
+  const fair = a.game.toLowerCase() === b.game.toLowerCase() && sameDriver && Math.min(a.frames, b.frames) >= FEW_FRAMES &&
+    [a.avgFps, a.low1Fps, b.avgFps, b.low1Fps].every((n) => n > 0);
+  if (!fair) return { verdict: 'unfair', ...base };
+  const avg = pct(a.avgFps, b.avgFps);
+  const low = pct(a.low1Fps, b.low1Fps);
+  const gained = avg >= CLOSE_PCT || low >= CLOSE_PCT;
+  const lost = avg <= -CLOSE_PCT || low <= -CLOSE_PCT;
+  return { verdict: gained && !lost ? 'keep' : 'revert', ...base };
 }

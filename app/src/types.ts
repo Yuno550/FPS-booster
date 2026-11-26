@@ -172,6 +172,26 @@ export interface RunTags {
   fixes: string[];
 }
 
+/** One thing that lined up with hitches in a test (see core/src/autopsy.rs). */
+export interface AutopsyFinding {
+  kind: 'heat' | 'power' | 'vramFull' | 'vramJump' | 'cpu' | 'disk';
+  title: string;
+  detail: string;
+  /** Hitches it lined up with. */
+  hitches: number;
+}
+
+/** Stutter Autopsy: what else went on near each hitch. Lined up, not proven. */
+export interface Autopsy {
+  /** Frames over twice the median frame time. */
+  hitches: number;
+  /** Hitches with at least one finding near them. */
+  linedUp: number;
+  findings: AutopsyFinding[];
+  /** Snapshots taken, one a second. */
+  samples: number;
+}
+
 /** One real fps test, from Intel's PresentMon. */
 export interface FpsRun {
   /** Made by the app when it saves the test. */
@@ -196,6 +216,9 @@ export interface FpsRun {
   throttle?: Throttle;
   throttleNotes?: ThrottleNote[];
   tags?: RunTags;
+  autopsy?: Autopsy;
+  /** What to try next for this PC and this limit. */
+  advice?: string[];
 }
 
 /** What the Windows side sends back after a test. */
@@ -503,7 +526,7 @@ export interface AppState {
   /** Running as administrator. Some startup apps need it. */
   isAdmin: boolean;
   /** Applying fixes or undoing, so buttons can say "Applying...". */
-  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'profile' | 'driver' | 'startup' | null;
+  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'revert' | 'profile' | 'driver' | 'startup' | null;
   /** GPU presets from the last check. Null before the first one. */
   presets: PresetsInfo | null;
   /** The last check found built-in graphics and a graphics card. */

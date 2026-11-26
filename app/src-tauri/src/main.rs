@@ -104,6 +104,15 @@ async fn apply_preset(id: String) -> Result<ApplyReport, String> {
     in_background(move || platform::apply_preset(&id)).await
 }
 
+/// Keep or Revert: puts back only the fixes (and the GPU preset) that were
+/// changed between two fps tests. Only fix ids FrameForge knows are taken.
+#[tauri::command]
+async fn revert_changes(fixes: Vec<String>, preset: bool) -> Result<UndoReport, String> {
+    let fixes: Vec<String> = fixes.into_iter().filter(|f| frameforge_core::runs::REVERTABLE_FIXES.contains(&f.as_str())).take(20).collect();
+    let _changing = CHANGING.enter();
+    in_background(move || platform::revert_changes(&fixes, preset)).await
+}
+
 /// Puts back the GPU settings and refresh rate from before any preset.
 #[tauri::command]
 async fn undo_preset() -> Result<UndoReport, String> {
@@ -321,6 +330,7 @@ fn main() {
             usb_ports,
             apply_preset,
             undo_preset,
+            revert_changes,
             driver_panel,
             driver_set,
             driver_put_back,

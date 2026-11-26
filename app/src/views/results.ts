@@ -9,7 +9,7 @@ import { isBusy } from '../busy.js';
 import { frameTimeChart, trendChart } from '../components/charts.js';
 import { dateTime, percentChange, shortDate } from '../format.js';
 import { frameTimes } from '../mock.js';
-import { CLOSE_PCT, compareRuns, pickedPair, PRESET_NAMES } from '../compare.js';
+import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, pickedPair, PRESET_NAMES, presetName, proofFor } from '../compare.js';
 import type { Verdict } from '../compare.js';
 import type { TextKey } from '../i18n/en.js';
 import { html, SafeHtml } from '../ui.js';
@@ -91,6 +91,33 @@ function runOption(r: FpsRun, picked: FpsRun): SafeHtml {
   return html`<option value="${r.id}" ${r.id === picked.id ? html`selected` : ''}>${r.name} · ${r.game} · ${shortDate(r.date)}</option>`;
 }
 
+/** Keep or Revert: did the changes between A and B help? Only measured
+ *  numbers decide, and Revert puts back only what changed between them. */
+function proofBlock(s: AppState, a: FpsRun, b: FpsRun): SafeHtml {
+  const p = proofFor(a, b);
+  if (!p) return html``;
+  const changes = [...p.fixes.map(fixName), ...(p.preset ? [t('proof.thePreset', { name: presetName(b.tags?.preset) })] : [])];
+  const latest = s.fpsRuns[s.fpsRuns.length - 1]?.id === b.id;
+  const backTo = p.presetBackTo ? html`<p class="row-sub">${t('proof.presetBack', { name: presetName(p.presetBackTo) })}</p>` : '';
+  if (p.verdict === 'unfair') {
+    return html`<div class="proof proof-unfair" role="note"><p><strong>${t('proof.unfairTitle')}</strong> ${t('proof.unfairBody', { n: FEW_FRAMES.toLocaleString('en-US') })}</p></div>`;
+  }
+  if (p.verdict === 'keep') {
+    return html`<div class="proof proof-keep" role="note"><p><strong>${t('proof.keepTitle')}</strong> ${t('proof.keepBody', { pct: CLOSE_PCT })}</p></div>`;
+  }
+  if (changes.length === 0) {
+    return html`<div class="proof proof-revert" role="note"><p><strong>${t('proof.revertTitle')}</strong> ${t('proof.nothingChanged')}</p>${backTo}</div>`;
+  }
+  return html`
+    <div class="proof proof-revert" role="note">
+      <p><strong>${t('proof.revertTitle')}</strong> ${t('proof.revertBody', { list: changes.join(', ') })}</p>
+      ${backTo}
+      ${latest
+        ? html`<button class="btn" data-action="revertChanges" data-arg="${b.id}" data-key="proof-revert" ${isBusy(s) ? 'disabled' : ''}>${t('proof.revertButton')}</button>`
+        : html`<p class="row-sub">${t('proof.notLatest')}</p>`}
+    </div>`;
+}
+
 /** "Compare two tests": pick A and B, see the four numbers side by side. */
 function comparePanel(s: AppState): SafeHtml {
   const pair = pickedPair(s.fpsRuns, s.compare);
@@ -109,6 +136,7 @@ function comparePanel(s: AppState): SafeHtml {
             <select class="field" data-change="pickRunB" data-key="ab-b" aria-label="${t('results.testB')}">${newestFirst.map((r) => runOption(r, b))}</select></label>
         </div>
         <p class="ab-summary">${c.summary}</p>
+        ${proofBlock(s, a, b)}
         ${c.lines.length ? html`
           <table class="ab-table">
             <caption class="sr-only">${t('results.caption', { a: a.name, b: b.name })}</caption>
@@ -130,6 +158,24 @@ function comparePanel(s: AppState): SafeHtml {
     </section>`;
 }
 
+/** Stutter Autopsy: what lined up with the hitches. It never says what caused one. */
+function autopsyBlock(r: FpsRun): SafeHtml {
+  const a = r.autopsy;
+  if (!a) return html``;
+  const head = a.hitches === 0
+    ? t('autopsy.none')
+    : a.findings.length === 0
+      ? (a.hitches === 1 ? t('autopsy.nothingOne') : t('autopsy.nothingMany', { n: a.hitches }))
+      : t('autopsy.linedUp', { n: a.linedUp, total: a.hitches });
+  return html`
+    <div class="autopsy">
+      <p class="run-sub-title">${t('autopsy.title')}</p>
+      <p class="row-sub">${head}</p>
+      ${a.findings.length ? html`<ul class="run-notes">${a.findings.map((f) => html`<li class="autopsy-${f.kind}"><strong>${f.title}.</strong> ${f.detail}</li>`)}</ul>` : ''}
+      ${a.findings.length ? html`<p class="group-note">${t('autopsy.note')}</p>` : ''}
+    </div>`;
+}
+
 /** What a test found: the likely limit, heat and power notes, and its settings. */
 function runDetails(r: FpsRun): SafeHtml {
   const bits: string[] = [];
@@ -138,11 +184,13 @@ function runDetails(r: FpsRun): SafeHtml {
     bits.push(r.tags.fixes.length === 1 ? t('results.tag.oneFix') : t('results.tag.manyFixes', { n: r.tags.fixes.length }));
     if (r.tags.driver) bits.push(t('results.tag.driver', { version: r.tags.driver }));
   }
-  if (!r.diagnosis && !r.throttleNotes?.length && bits.length === 0) return html``;
+  if (!r.diagnosis && !r.throttleNotes?.length && !r.advice?.length && !r.autopsy && bits.length === 0) return html``;
   return html`
     <div class="run-details">
       ${r.diagnosis ? html`<p class="run-diag run-${r.diagnosis.kind}"><strong>${r.diagnosis.title}${r.diagnosis.rough ? t('results.rough') : ''}.</strong> ${r.diagnosis.detail}</p>` : ''}
       ${r.throttleNotes?.length ? html`<ul class="run-notes">${r.throttleNotes.map((n) => html`<li class="run-note-${n.level}">${n.level === 'bad' ? html`<span class="sr-only">${t('results.warning')}</span>` : ''}${n.text}</li>`)}</ul>` : ''}
+      ${r.advice?.length ? html`<p class="run-sub-title">${t('results.tryNext')}</p><ul class="run-notes">${r.advice.map((a) => html`<li>${a}</li>`)}</ul>` : ''}
+      ${autopsyBlock(r)}
       ${bits.length ? html`<p class="row-sub">${bits.join(' · ')}</p>` : ''}
     </div>`;
 }

@@ -4,7 +4,7 @@
 // easier to find than having little copies spread around the page.
 import { normalizeExe } from './exe.js';
 import { initialState } from './mock.js';
-import type { AppState, Diagnosis, FpsRun, GameProfile, HistoryEntry, Settings } from './types.js';
+import type { AppState, AutopsyFinding, Diagnosis, FpsRun, GameProfile, HistoryEntry, Settings } from './types.js';
 
 const SETTINGS_KEY = 'frameforge.settings';
 const WELCOME_KEY = 'frameforge.welcomed';
@@ -143,6 +143,7 @@ export function loadFpsRuns(): FpsRun[] {
 }
 
 const KINDS = ['gpu', 'cpu', 'vsync', 'cap', 'mixed', 'unknown'] as const;
+const FINDINGS = ['heat', 'power', 'vramFull', 'vramJump', 'cpu', 'disk'] as const;
 const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const str = (s: unknown): s is string => typeof s === 'string';
 
@@ -186,6 +187,17 @@ function cleanRun(raw: unknown, index: number): FpsRun | null {
       .filter((x): x is { level: string; text: string } => typeof x === 'object' && x !== null && str(x.text) && (x.level === 'bad' || x.level === 'note'))
       .map((x) => ({ level: x.level as 'bad' | 'note', text: x.text }));
   }
+  const a = r.autopsy as Record<string, unknown> | undefined;
+  if (a && typeof a === 'object' && num(a.hitches) && num(a.linedUp) && num(a.samples) && Array.isArray(a.findings)) {
+    run.autopsy = {
+      hitches: a.hitches, linedUp: a.linedUp, samples: a.samples,
+      findings: a.findings
+        .filter((f): f is AutopsyFinding => typeof f === 'object' && f !== null && (FINDINGS as readonly string[]).includes(f.kind) && str(f.title) && str(f.detail) && num(f.hitches))
+        .map((f) => ({ kind: f.kind, title: f.title, detail: f.detail, hitches: f.hitches }))
+        .slice(0, 5),
+    };
+  }
+  if (Array.isArray(r.advice)) run.advice = r.advice.filter(str).slice(0, 8);
   const g = r.tags as Record<string, unknown> | undefined;
   if (g && typeof g === 'object') {
     run.tags = {

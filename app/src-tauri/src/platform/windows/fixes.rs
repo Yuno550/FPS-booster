@@ -546,6 +546,44 @@ pub fn remove_gpu_choice(exe_path: &str) -> Result<(), String> {
 
 /// Puts back everything in backup.json.
 fn undo_backup_file() -> Result<UndoReport, String> {
+    undo_backup_entries(None)
+}
+
+/// Keep or Revert: undoes only these fixes (by id, like "hags"), the way
+/// Undo all would, and leaves every other fix in place. Then the GPU preset
+/// too, when `preset` is set. Each part's errors go into `left`.
+pub fn revert_fixes(fixes: &[String], preset: bool) -> Result<UndoReport, String> {
+    let mut report = UndoReport {
+        nothing_to_undo: true,
+        ..UndoReport::default()
+    };
+    let mut parts: Vec<(&str, Result<UndoReport, String>)> = Vec::new();
+    if !fixes.is_empty() {
+        parts.push(("Fixes", undo_backup_entries(Some(fixes))));
+    }
+    if preset {
+        parts.push(("GPU preset", presets::undo_preset()));
+    }
+    for (part, result) in parts {
+        match result {
+            Ok(r) => {
+                report.restored += r.restored;
+                report.left.extend(r.left);
+                report.notes.extend(r.notes);
+                report.nothing_to_undo = report.nothing_to_undo && r.nothing_to_undo;
+            }
+            Err(e) => {
+                report.left.push(format!("{part}: {e}"));
+                report.nothing_to_undo = false;
+            }
+        }
+    }
+    Ok(report)
+}
+
+/// Puts back what backup.json holds: everything, or only the entries of
+/// the fixes in `only`. Entries left out stay in the file for a later Undo.
+fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
     // Held until the file is saved or retired, so a fix can't run in between.
     let _lock = files::lock_backup()?;
     if !files::backup_path()?.exists() {
@@ -558,8 +596,22 @@ fn undo_backup_file() -> Result<UndoReport, String> {
     let admin = is_admin();
     let mut report = UndoReport::default();
     let mut keep: Vec<String> = Vec::new();
+    let chosen = only.map(|fixes| frameforge_core::runs::entries_to_revert(&backup, fixes));
+    if let Some(ids) = &chosen {
+        if ids.is_empty() {
+            return Ok(UndoReport {
+                nothing_to_undo: true,
+                ..UndoReport::default()
+            });
+        }
+        // What isn't reverted stays in the backup, as it is.
+        keep.extend(backup.entries.iter().filter(|e| !ids.contains(&e.id)).map(|e| e.id.clone()));
+    }
 
     for step in backup.undo_steps() {
+        if chosen.as_ref().is_some_and(|ids| !ids.iter().any(|i| i == step.id())) {
+            continue;
+        }
         let result = match &step {
             UndoStep::PowerPlan { guid, label, .. } => {
                 let plan = PowerPlan { guid: guid.clone(), name: label.clone() };

@@ -750,6 +750,15 @@ select.field option { background: var(--surface); color: var(--text); }
 .run-diag { margin: 0; color: var(--text-2); font-size: var(--t-sm); }
 .run-diag strong { color: var(--text); font-weight: 600; }
 .run-notes { margin: 0; padding-left: var(--s-5); font-size: var(--t-sm); color: var(--text-2); }
+.run-sub-title { margin: var(--s-2) 0 0; font-size: var(--t-sm); font-weight: 600; color: var(--text); }
+.run-notes strong { color: var(--text); font-weight: 600; }
+.autopsy { display: grid; gap: var(--s-1); }
+/* Keep or Revert: a tinted panel with words, so color is never the only clue. */
+.proof { display: grid; gap: var(--s-2); justify-items: start; margin: var(--s-2) 0; padding: var(--s-3); border-radius: 10px; border: 1px solid var(--line-strong); font-size: var(--t-sm); color: var(--text-2); }
+.proof p { margin: 0; }
+.proof strong { color: var(--text); font-weight: 600; }
+.proof-keep { border-color: rgba(76, 195, 138, 0.5); background: rgba(76, 195, 138, 0.08); }
+.proof-revert { border-color: rgba(252, 115, 77, 0.5); background: rgba(252, 115, 77, 0.08); }
 .run-note-bad { color: var(--orange); }
 @media (max-width: 600px) {
   .ab-table th, .ab-table td { padding: var(--s-1); }

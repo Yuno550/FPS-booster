@@ -91,6 +91,13 @@ pub fn csv_text(bytes: &[u8]) -> String {
 /// swap chain (a launcher window, a splash screen): only the one with the
 /// most frames counts, or the frame times would mix.
 pub fn parse_presentmon(csv: &str, game: &str) -> Result<FpsResult, String> {
+    let frames = parse_presentmon_frames(csv, game)?;
+    summarize_frames(&frames, &game.to_lowercase())
+}
+
+/// The frames `parse_presentmon` reads, in the order the game showed them,
+/// for the stutter autopsy (see `autopsy.rs`).
+pub fn parse_presentmon_frames(csv: &str, game: &str) -> Result<Vec<Frame>, String> {
     let mut lines = csv.lines().filter(|l| !l.trim().is_empty());
     let header = lines.next().ok_or("PresentMon wrote an empty file. Was the game open and showing frames?")?;
     let cols = split_row(header.trim_start_matches('\u{feff}'));
@@ -133,8 +140,7 @@ pub fn parse_presentmon(csv: &str, game: &str) -> Result<FpsResult, String> {
             }
         }
     }
-    let frames = chains.into_iter().map(|(_, t)| t).max_by_key(|t| t.len()).unwrap_or_default();
-    summarize_frames(&frames, &game)
+    Ok(chains.into_iter().map(|(_, t)| t).max_by_key(|t| t.len()).unwrap_or_default())
 }
 
 /// The value at `share` (0 to 1) of a sorted list.

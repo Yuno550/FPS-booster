@@ -94,6 +94,13 @@ pub fn apply_preset(id: &str) -> Result<ApplyReport, String> {
     presets::apply(id)
 }
 
+/// Keep or Revert: undoes only the fixes (and the preset) changed between
+/// two fps tests.
+pub fn revert_changes(fixes: &[String], preset: bool) -> Result<UndoReport, String> {
+    let _lock = files::lock_backup()?;
+    fixes::revert_fixes(fixes, preset)
+}
+
 /// Puts back the GPU settings and refresh rate from before any preset.
 pub fn undo_preset() -> Result<UndoReport, String> {
     let _lock = files::lock_backup()?;
