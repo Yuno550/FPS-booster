@@ -333,13 +333,17 @@ pub fn drive_media(drive: &str) -> MediaType {
 pub fn processes(conn: &WMIConnection, cores: u32) -> Result<Vec<ProcessSample>, String> {
     let wql = "SELECT ProcessId, Name, KernelModeTime, UserModeTime, WorkingSetSize FROM Win32_Process";
     let first: Vec<Process> = query(conn, wql)?;
+    let started = std::time::Instant::now();
     std::thread::sleep(std::time::Duration::from_secs(2));
     let second: Vec<Process> = query(conn, wql)?;
+    // The second query can take a while on a busy PC, so divide by the time
+    // that really passed between the two readings, not a flat 2 seconds.
+    let secs = started.elapsed().as_secs_f64().max(2.0);
 
     let me = std::process::id() as u64;
     let busy = |p: &Process| p.kernel_mode_time.unwrap_or(0) + p.user_mode_time.unwrap_or(0);
-    // 2 seconds = 20,000,000 steps of 100 ns, on every core.
-    let window = 2.0 * 10_000_000.0 * cores.max(1) as f64;
+    // Each second is 10,000,000 steps of 100 ns, on every core.
+    let window = secs * 10_000_000.0 * cores.max(1) as f64;
     Ok(second
         .iter()
         .filter(|p| p.process_id.is_some_and(|id| id != 0 && id != me))

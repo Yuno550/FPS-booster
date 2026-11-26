@@ -57,11 +57,29 @@ export function isIgnored(s: AppState, c: Check): boolean {
   return s.settings.ignoredChecks.includes(c.area);
 }
 
+/** Which check each fix belongs to, so ignoring a check hides its fix too.
+ *  The same areas the rules take each fix's points from. */
+const FIX_AREAS: Record<string, string> = {
+  power: 'Power plan', gamemode: 'Game Mode', dvr: 'Game Bar capture', startup: 'Startup apps',
+  vfx: 'Visual effects', transparency: 'Transparency', bgapps: 'Background apps', widgets: 'Widgets',
+  tips: 'Tips and ads', hags: 'GPU scheduling', refresh: 'Refresh rate', windowed: 'Windowed games',
+  temp: 'Temp files', 'shader-cache': 'Shader caches', mouse: 'Mouse', 'usb-suspend': 'USB power saving',
+};
+
+/** The fixes to show and apply: none for a check the person ignored. */
+export function shownFixes(s: AppState): Fix[] {
+  const ignored = s.settings.ignoredChecks;
+  if (ignored.length === 0) return s.fixes;
+  return s.fixes.filter((f) => !ignored.includes(FIX_AREAS[f.id] ?? ''));
+}
+
 /** The score without the points of ignored checks, so ignoring a check the
  *  person doesn't care about stops it pulling the score down. Worked out
  *  again from the checks that still count, like the scan does (100 minus
  *  every penalty), because the scan's own score is already clamped at 0. */
 export function shownScore(s: AppState): number {
+  // During a check the rows aren't all in yet: keep the last finished score.
+  if (s.scan.phase === 'running') return s.lastShown ?? s.lastScan.score;
   if (!s.scan.found.some((c) => isIgnored(s, c))) return s.lastScan.score;
   const lost = s.scan.found.filter((c) => !isIgnored(s, c)).reduce((sum, c) => sum + c.penalty, 0);
   return Math.max(0, Math.min(100, 100 - lost));

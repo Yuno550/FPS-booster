@@ -301,6 +301,22 @@ win.applyResult = null;
 win.failScan = null;
 calls();
 
+// 9c. A fix Windows already had changed nothing and didn't fail: no
+// "didn't work" count, and the notice says it was already set.
+win.applyResult = { applied: [], unchanged: ['Game Bar capture'], problems: [], notes: ['Game Bar capture was already off.'] };
+update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'dvr'; }); });
+actions.applyFixes('');
+await settle();
+assert.equal(getState().notice.tone, 'good');
+assert.equal(getState().notice.title, 'Windows already had these settings');
+win.applyResult = { applied: ['Power plan'], unchanged: ['Game Bar capture'], problems: [], notes: [] };
+update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'dvr' || f.id === 'power'; }); });
+actions.applyFixes('');
+await settle();
+assert.ok(!/didn.t work|couldn.t/i.test(getState().notice.title), 'the unchanged fix is not counted as failed');
+win.applyResult = null;
+calls();
+
 // 10. Undo waits while a check is running.
 update((s) => { s.busy = null; s.scan = { phase: 'running', found: [] }; });
 calls();

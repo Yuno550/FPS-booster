@@ -325,12 +325,14 @@ pub struct StartupItem {
     pub approved_bytes: Option<Vec<u8>>,
 }
 
-/// One registry number as the scan read it. None = not set.
+/// One registry number as the scan read it. None = not set, unless
+/// `error` says why Windows wouldn't give it (then: Couldn't verify).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegReading {
     pub path: String,
     pub name: String,
     pub value: Option<u32>,
+    pub error: Option<String>,
 }
 
 /// One program, CPU measured over 2 seconds like the script.
@@ -546,6 +548,10 @@ impl Readings {
 pub struct ApplyReport {
     /// Titles of the fixes that worked.
     pub applied: Vec<String>,
+    /// Titles of the fixes that had nothing to do, because Windows was
+    /// already set that way. Not in `applied`: nothing changed.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub unchanged: Vec<String>,
     /// One plain sentence per fix that didn't work, or was skipped.
     pub problems: Vec<String>,
     /// Extra things worth knowing, like "Sign out to see the change".

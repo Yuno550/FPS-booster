@@ -6,6 +6,7 @@
 // Risky changes are never applied by the app.
 import { t } from '../i18n/index.js';
 import { isBusy } from '../busy.js';
+import { shownFixes, shownScore } from '../format.js';
 import { toggle } from '../components/controls.js';
 import { previewButton, previewList } from '../components/preview.js';
 import { html, SafeHtml } from '../ui.js';
@@ -13,7 +14,9 @@ import type { AppState, Fix } from '../types.js';
 
 function meta(f: Fix): SafeHtml {
   const bits: string[] = [];
-  bits.push(f.gain > 0 ? t('fixes.gain', { n: f.gain }) : t('fixes.freesSpace'));
+  // Points only where a check took them off; disk cleanups free space; the
+  // rest don't move the score, and we don't promise they will.
+  bits.push(f.gain > 0 ? t('fixes.gain', { n: f.gain }) : f.id === 'temp' || f.id === 'shader-cache' ? t('fixes.freesSpace') : t('fixes.noPoints'));
   bits.push(f.undoable ? t('fixes.canUndo') : t('fixes.cantUndo'));
   if (f.needsAdmin) bits.push(t('fixes.needsAdmin'));
   return html`<p class="row-meta">${bits.join(' · ')}${f.risk === 'risky' ? html` · <span class="text-orange">${t('fixes.risky')}</span>` : ''}${f.restart
@@ -99,12 +102,14 @@ export function fixesThatDoSomething(fixes: Fix[]): Fix[] {
 }
 
 export function renderFixes(s: AppState): SafeHtml {
-  const picked = fixesThatDoSomething(s.fixes).filter((f) => f.selected);
-  const gain = Math.min(100 - s.lastScan.score, picked.reduce((sum, f) => sum + f.gain, 0));
+  const fixes = shownFixes(s);
+  const picked = fixesThatDoSomething(fixes).filter((f) => f.selected);
+  // Capped the same way as Home, from the score the ring shows.
+  const gain = Math.min(100 - shownScore(s), picked.reduce((sum, f) => sum + f.gain, 0));
   const applying = s.busy === 'apply';
   const blocked = isBusy(s);
 
-  if (s.real && s.fixes.length === 0) {
+  if (s.real && fixes.length === 0) {
     return html`
       <header class="page-head">
         <div class="head-text">
@@ -125,10 +130,10 @@ export function renderFixes(s: AppState): SafeHtml {
 
     <div class="split">
       <div class="split-main">
-        ${group(s, 'g-rec', t('fixes.group.rec'), t('fixes.group.recNote'), s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly && !f.trial))}
-        ${group(s, 'g-opt', t('fixes.group.opt'), t('fixes.group.optNote'), s.fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly && !f.trial))}
-        ${group(s, 'g-try', t('fixes.group.try'), t('fixes.group.tryNote'), s.fixes.filter((f) => f.trial && !f.infoOnly))}
-        ${group(s, 'g-diy', t('fixes.group.diy'), t('fixes.group.diyNote'), s.fixes.filter((f) => f.infoOnly))}
+        ${group(s, 'g-rec', t('fixes.group.rec'), t('fixes.group.recNote'), fixes.filter((f) => f.risk === 'safe' && !f.infoOnly && !f.trial))}
+        ${group(s, 'g-opt', t('fixes.group.opt'), t('fixes.group.optNote'), fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly && !f.trial))}
+        ${group(s, 'g-try', t('fixes.group.try'), t('fixes.group.tryNote'), fixes.filter((f) => f.trial && !f.infoOnly))}
+        ${group(s, 'g-diy', t('fixes.group.diy'), t('fixes.group.diyNote'), fixes.filter((f) => f.infoOnly))}
       </div>
 
       <aside class="split-side" aria-labelledby="plan-title">

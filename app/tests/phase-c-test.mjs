@@ -94,7 +94,7 @@ const SAVED = Date.UTC(2026, 10, 20, 12) / 1000;
   assert.ok(!o.includes('data-key="drift-open"'), 'the open button gives way to the preview');
 
   update((s) => { s.busy = 'apply'; });
-  assert.ok(/data-key="drift-restore-now" disabled/.test(renderHome(getState()).value));
+  assert.ok(/data-key="drift-restore-now" aria-disabled="true"/.test(renderHome(getState()).value));
   actions.restoreSetup('');
   assert.equal(getState().notice, null, 'not while something else runs');
   update((s) => { s.busy = null; });

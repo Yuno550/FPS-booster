@@ -43,7 +43,8 @@ pub fn scan() -> Result<ScanReport, String> {
     let mut report = frameforge_core::build_report(&r);
     // "What will this change?": each registry value as it is now, read
     // fresh, from the same list the fixes apply.
-    let x3d = frameforge_core::hw::is_dual_ccd_x3d(&r.cpu_name);
+    // Same X3D answer as the fixes, which read the CPU name from the registry.
+    let x3d = scan::is_x3d();
     frameforge_core::preview::fill_registry(&mut report.fixes, x3d, r.gpu_scheduling, r.is_admin, registry::read);
     // Drift Guard: compare with "My Known-Good Setup". Only reads.
     if let Some(known) = files::load_known_good() {

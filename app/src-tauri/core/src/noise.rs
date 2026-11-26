@@ -219,7 +219,16 @@ pub fn still_on(id: &str, regs: &[RegReading]) -> bool {
         };
         regs.iter()
             .find(|r| r.path.eq_ignore_ascii_case(tg.path) && r.name.eq_ignore_ascii_case(tg.name))
-            .is_some_and(|r| r.value != Some(want))
+            .is_some_and(|r| r.error.is_none() && r.value != Some(want))
+    })
+}
+
+/// Why Windows wouldn't give one of the values a fix sets, if it didn't.
+pub fn read_error(id: &str, regs: &[RegReading]) -> Option<String> {
+    registry_targets(id, false, None).iter().find_map(|tg| {
+        regs.iter()
+            .find(|r| r.path.eq_ignore_ascii_case(tg.path) && r.name.eq_ignore_ascii_case(tg.name))
+            .and_then(|r| r.error.clone())
     })
 }
 
@@ -291,7 +300,7 @@ mod tests {
     }
 
     fn reg(path: &str, name: &str, value: Option<u32>) -> RegReading {
-        RegReading { path: path.into(), name: name.into(), value }
+        RegReading { path: path.into(), name: name.into(), value, error: None }
     }
 
     /// Every Calm Windows value read, all set to `value`.

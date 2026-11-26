@@ -389,7 +389,7 @@ fn monitor_name(device: &str) -> Option<String> {
 pub fn fix_refresh() -> Result<Option<String>, String> {
     let displays = display::read()?;
     let Some(d) = gpu::main_display(&displays).filter(|d| gpu::refresh_is_low(d)) else {
-        return Ok(Some("Your screen was already at its top refresh rate.".into()));
+        return super::fixes::unchanged("Your screen was already at its top refresh rate.");
     };
     let mut backup = files::load_gpu_backup()?;
     let result = set_refresh(&mut backup, &d.device, d.max_hz, true);

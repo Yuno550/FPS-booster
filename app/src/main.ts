@@ -8,8 +8,9 @@ import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
 import { refreshGpuChoices, watchGames } from './profiles.js';
 import { isBusy } from './busy.js';
-import { gameModeNews, shownScore } from './format.js';
+import { gameModeNews, shownFixes, shownScore } from './format.js';
 import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
+import { SHARE_MAX_CHARS } from './share.js';
 import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
@@ -63,7 +64,7 @@ function notice(n: Notice | null): SafeHtml {
  * screen gets the full width of the window.
  */
 function topbar(s: AppState): SafeHtml {
-  const picked = s.fixes.filter((f) => f.selected && !f.infoOnly).length;
+  const picked = shownFixes(s).filter((f) => f.selected && !f.infoOnly).length;
   const checking = isBusy(s);
   return html`
     <header class="topbar">
@@ -238,6 +239,8 @@ let lastUsbCheckedAt = '';
 let lastRecovery = false;
 let lastCounts: AppState['gameModeCounts'] = null;
 let lastIgnore: AppState['ignoreNews'] = null;
+/** The live message one-off news was said over, so it isn't read again. */
+let saidOver: News | null = null;
 
 /** What screen readers should hear while it lasts: a notice or something running. */
 function liveMessage(s: AppState): News | null {
@@ -256,7 +259,11 @@ function liveMessage(s: AppState): News | null {
 
 /** Updates the live region, only when the news changes, so a redraw doesn't repeat it. */
 function announce(s: AppState, scanFinished: boolean): void {
-  if (scanFinished && !s.notice) {
+  // News that happened in this redraw is said even while an older notice is
+  // still on screen: that notice was already read out.
+  const before = oneOff;
+  const noticeIsNew = !!s.notice && lastNews.key !== s.notice;
+  if (scanFinished && !noticeIsNew) {
     const d = s.drift;
     oneOff = { text: d ? `${t('live.scanDone', { score: shownScore(s) })} ${t('live.drift', { n: Math.max(d.items.length, d.fixes.length) })}` : t('live.scanDone', { score: shownScore(s) }), key: {} };
   }
@@ -282,14 +289,28 @@ function announce(s: AppState, scanFinished: boolean): void {
   // Said once when the start-up check finds Game mode left on by a crash.
   if (s.needsRecovery && !lastRecovery) oneOff = { text: t('live.recovery'), key: {} };
   lastRecovery = s.needsRecovery;
+  const fresh = oneOff !== before && oneOff !== null;
   const live = liveMessage(s);
-  if (live) oneOff = null;
-  const news = live ?? oneOff ?? { text: '', key: null };
+  let news: News;
+  if (fresh && live && !noticeIsNew) {
+    // Said over the notice that was already read; the notice isn't repeated.
+    news = oneOff as News;
+    saidOver = live;
+  } else if (live && saidOver && live.key === saidOver.key && live.text === saidOver.text) {
+    return;
+  } else {
+    saidOver = null;
+    news = live ?? oneOff ?? { text: '', key: null };
+    if (live) oneOff = null;
+  }
   if (news.text === lastNews.text && news.key === lastNews.key) return;
   if (news.text && news.text === lastNews.text) pad = !pad;
   announcer.textContent = news.text && pad ? `${news.text}\u00a0` : news.text;
   lastNews = news;
 }
+
+/** Where focus goes when the pressed button is gone after the redraw. */
+const FOCUS_AFTER: Record<string, string> = { 'drift-open': 'drift-restore-now' };
 
 let lastRoute: Route | null = null;
 let lastPhase = '';
@@ -313,7 +334,12 @@ function render(): void {
   announce(s, scanFinished);
 
   if (focusedKey) {
-    app.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)?.focus();
+    // A button that removed itself (Restore my setup, Dismiss) hands focus to
+    // what replaced it, or to the page, never to nothing.
+    const next = app.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)
+      ?? app.querySelector<HTMLElement>(`[data-key="${CSS.escape(FOCUS_AFTER[focusedKey] ?? '')}"]`)
+      ?? app.querySelector<HTMLElement>('#content');
+    next?.focus();
   }
   const newScreen = lastRoute !== s.route;
   if (lastRoute !== null && newScreen) {
@@ -348,7 +374,9 @@ app.addEventListener('input', (event) => {
   const key = box.dataset?.model;
   if (key === 'fpsGame' || key === 'profileExe') getState().drafts[key] = box.value.slice(0, 120);
   if (key === 'fpsName') getState().drafts.fpsName = box.value.slice(0, 40);
-  if (key === 'sharePaste') getState().drafts.sharePaste = box.value.slice(0, 20000);
+  // One past the limit, so a paste that's too long says so instead of being
+  // cut into something that isn't shared profiles.
+  if (key === 'sharePaste') getState().drafts.sharePaste = box.value.slice(0, SHARE_MAX_CHARS + 1);
 });
 
 // Drop-down lists with data-change="name" run actions.name(the picked value).

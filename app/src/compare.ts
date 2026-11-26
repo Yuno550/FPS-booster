@@ -54,7 +54,7 @@ export interface Comparison {
 }
 
 export const fixName = (id: string) => FIX_NAMES[id] ?? id;
-export const presetName = (id: string | null | undefined) => (id ? PRESET_NAMES[id] ?? id : 'none');
+export const presetName = (id: string | null | undefined) => (id ? PRESET_NAMES[id] ?? id : t('compare.noPreset'));
 
 /** Stutter spikes per minute, so tests of different lengths compare. */
 export function spikesPerMinute(r: FpsRun): number | undefined {
