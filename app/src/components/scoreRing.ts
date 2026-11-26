@@ -1,6 +1,7 @@
 // The round PC score. Two circles: a faint track and a solid arc on top.
 // The arc length comes from stroke-dasharray: "how much line, then how much gap".
 // One flat color, picked by how good the score is (see scoreTone).
+import { t } from '../i18n/index.js';
 import { scoreTone } from '../format.js';
 import { html, SafeHtml } from '../ui.js';
 
@@ -13,7 +14,7 @@ export function scoreRing(score: number | null, size = 168): SafeHtml {
   const c = size / 2;
   return html`
     <div class="score-ring tone-${score === null ? 'none' : scoreTone(score)}" role="img"
-      aria-label="${score === null ? 'Not checked yet' : `PC score ${score} out of 100`}">
+      aria-label="${score === null ? t('score.notChecked') : t('score.label', { score })}">
       <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
         <circle class="ring-track" cx="${c}" cy="${c}" r="${r}" stroke-width="${stroke}" fill="none"/>
         <circle class="ring-arc" cx="${c}" cy="${c}" r="${r}" stroke-width="${stroke}" fill="none"
@@ -21,7 +22,7 @@ export function scoreRing(score: number | null, size = 168): SafeHtml {
       </svg>
       <div class="score-center">
         <span class="score-number">${score ?? '–'}</span>
-        <span class="score-caption">${score === null ? 'not checked' : 'of 100'}</span>
+        <span class="score-caption">${score === null ? t('score.captionNone') : t('score.caption')}</span>
       </div>
     </div>`;
 }

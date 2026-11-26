@@ -22,7 +22,7 @@ export function toggle(opts: { on: boolean; label: string; action: string; arg?:
 }
 
 export function riskBadge(risk: Risk): SafeHtml {
-  return html`<span class="badge badge-${risk}">${riskText[risk]}</span>`;
+  return html`<span class="badge badge-${risk}">${riskText(risk)}</span>`;
 }
 
 /**
@@ -30,5 +30,5 @@ export function riskBadge(risk: Risk): SafeHtml {
  * can't tell the colors apart still get it.
  */
 export function statusMark(status: CheckStatus): SafeHtml {
-  return html`<span class="status status-${status}"><span class="dot" aria-hidden="true"></span>${statusText[status]}</span>`;
+  return html`<span class="status status-${status}"><span class="dot" aria-hidden="true"></span>${statusText(status)}</span>`;
 }

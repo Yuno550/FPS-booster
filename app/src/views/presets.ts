@@ -4,6 +4,7 @@
 //   Best Quality = sharper and no tearing
 // The check picks one for your PC. FrameForge saves your old settings before
 // it changes anything, and Undo puts them back.
+import { t } from '../i18n/index.js';
 import { isBusy } from '../busy.js';
 import { toggle } from '../components/controls.js';
 import { previewButton, previewList } from '../components/preview.js';
@@ -21,9 +22,9 @@ export function shownPreset(p: PresetsInfo, open: string): PresetCard | undefine
 }
 
 function screenText(p: PresetsInfo): string {
-  if (p.refreshHz === 0) return "Couldn't read your screen";
-  if (p.maxRefreshHz > p.refreshHz + 4) return `${p.refreshHz} Hz now, can do ${p.maxRefreshHz} Hz`;
-  return `${Math.max(p.refreshHz, p.maxRefreshHz)} Hz`;
+  if (p.refreshHz === 0) return t('presets.screen.unread');
+  if (p.maxRefreshHz > p.refreshHz + 4) return t('presets.screen.canDo', { now: p.refreshHz, max: p.maxRefreshHz });
+  return t('presets.hz', { n: Math.max(p.refreshHz, p.maxRefreshHz) });
 }
 
 function summaryRow(p: PresetsInfo): SafeHtml {
@@ -34,14 +35,14 @@ function summaryRow(p: PresetsInfo): SafeHtml {
         <div class="row-text">
           <p class="row-title">${p.gpu}</p>
           <p class="row-sub">${p.builtIn
-            ? (p.features.length > 0 ? `Built-in graphics with ${p.features.join(', ')}` : 'Built-in graphics, no separate card')
-            : p.features.length > 0 ? `Has ${p.features.join(', ')}` : 'No latency features found for this card'}</p>
+            ? (p.features.length > 0 ? t('presets.builtInWith', { features: p.features.join(', ') }) : t('presets.builtIn'))
+            : p.features.length > 0 ? t('presets.has', { features: p.features.join(', ') }) : t('presets.noFeatures')}</p>
         </div>
       </li>
       <li class="row">
         ${icon('monitor', 'row-icon')}
         <div class="row-text">
-          <p class="row-title">Main screen</p>
+          <p class="row-title">${t('presets.mainScreen')}</p>
           <p class="row-sub">${screenText(p)}</p>
         </div>
       </li>
@@ -58,7 +59,7 @@ function choice(p: PresetsInfo, c: PresetCard, shown: PresetCard): SafeHtml {
         <span class="preset-name">${c.name}</span>
         <span class="radio" aria-hidden="true"></span>
       </span>
-      ${isOn ? html`<span class="tag tag-on">On</span>` : isPick ? html`<span class="tag tag-pick">Best for you</span>` : ''}
+      ${isOn ? html`<span class="tag tag-on">${t('presets.on')}</span>` : isPick ? html`<span class="tag tag-pick">${t('presets.bestForYou')}</span>` : ''}
       <span class="preset-summary">${c.summary}</span>
     </button>`;
 }
@@ -68,13 +69,13 @@ function choice(p: PresetsInfo, c: PresetCard, shown: PresetCard): SafeHtml {
 export function presetChanges(c: PresetCard, p: PresetsInfo, panel: DriverPanel | null): FixChange[] {
   return c.auto.map((i) => {
     const row = i.key ? panel?.rows.find((r) => r.key === i.key) : undefined;
-    let now = 'Not read yet';
-    if (row) now = row.supported ? row.nowText : 'Not on this card or driver';
-    else if (!i.key && p.refreshHz > 0) now = `${p.refreshHz} Hz`;
+    let now = t('presets.notRead');
+    if (row) now = row.supported ? row.nowText : t('presets.notOnCard');
+    else if (!i.key && p.refreshHz > 0) now = t('presets.hz', { n: p.refreshHz });
     // The preset line is "144 Hz (now 60 Hz)": only the new value goes on the right.
     const next = i.value.replace(/\s*\(now [^)]*\)$/, '');
     const same = now === next || (row?.supported && row.now !== undefined && row.choices.find((x) => x.id === row.now)?.label === next);
-    return { setting: i.label, place: i.place ?? 'Your graphics driver', now, new: same ? `${next} (already)` : next };
+    return { setting: i.label, place: i.place ?? t('presets.yourDriver'), now, new: same ? t('presets.already', { value: next }) : next };
   });
 }
 
@@ -84,7 +85,7 @@ function itemRow(i: PlanItem): SafeHtml {
       <div class="row-text">
         <p class="row-title">${i.label}</p>
         <p class="row-sub">${i.why}</p>
-        <p class="row-meta">Source: ${i.source}</p>
+        <p class="row-meta">${t('presets.source', { source: i.source })}</p>
       </div>
       <span class="plan-value">${i.value}</span>
     </li>`;
@@ -105,22 +106,22 @@ function actionBar(s: AppState, p: PresetsInfo, c: PresetCard): { note: SafeHtml
   // that only partly took and settings changed in the driver panel.
   const undo = p.applied || p.hasBackup
     ? html`<button class="btn" data-action="undoPreset" data-key="preset-undo" ${busy ? html`aria-disabled="true"` : ''}>
-        ${icon('undo')}<span>${s.busy === 'undoPreset' ? 'Undoing…' : 'Undo preset'}</span></button>`
+        ${icon('undo')}<span>${s.busy === 'undoPreset' ? t('presets.undoing') : t('presets.undo')}</span></button>`
     : '';
   let note: string;
-  if (!canApply) note = 'FrameForge can\'t change these driver settings on this PC.';
-  else if (isOn) note = `${c.name} is on. Undo puts back your settings from before any preset.`;
-  else if (!s.real) note = 'Preview only. Nothing changes on this computer.';
-  else note = 'Your current settings are saved first, so Undo can put them back.';
+  if (!canApply) note = t('presets.cantChange');
+  else if (isOn) note = t('presets.isOn', { name: c.name });
+  else if (!s.real) note = t('presets.previewOnly');
+  else note = t('presets.savedFirst');
 
   return {
-    note: html`<p class="hint" id="preset-note">${isOn ? '' : `${c.name} changes ${c.auto.length} ${c.auto.length === 1 ? 'setting' : 'settings'} for you. `}${note}</p>`,
+    note: html`<p class="hint" id="preset-note">${isOn ? '' : c.auto.length === 1 ? t('presets.changesOne', { name: c.name }) : t('presets.changesMany', { name: c.name, n: c.auto.length })}${note}</p>`,
     buttons: html`
       ${undo}
       ${isOn || !canApply
         ? ''
         : html`<button class="btn btn-primary" data-action="applyPreset" data-arg="${c.id}" data-key="preset-apply" aria-describedby="preset-note"
-            ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'preset' ? 'Applying…' : p.applied ? `Switch to ${c.name}` : `Apply ${c.name}`}</button>`}`,
+            ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'preset' ? t('presets.applying') : t(p.applied ? 'presets.switchTo' : 'presets.apply', { name: c.name })}</button>`}`,
   };
 }
 
@@ -130,12 +131,12 @@ export function renderPresets(s: AppState): SafeHtml {
     return html`
       <header class="page-head">
         <div class="head-text">
-          <h1>GPU presets</h1>
+          <h1>${t('presets.title')}</h1>
           <p class="lead">${s.scan.phase === 'running'
-            ? 'Checking your PC. Presets for your graphics card show up when it finishes.'
-            : 'Check your PC first, so FrameForge knows your graphics card and screen.'}</p>
+            ? t('presets.leadChecking')
+            : t('presets.leadScanFirst')}</p>
         </div>
-        ${s.scan.phase === 'running' ? '' : html`<div class="head-actions"><button class="btn btn-primary" data-action="startScan" data-key="presets-scan">Check my PC</button></div>`}
+        ${s.scan.phase === 'running' ? '' : html`<div class="head-actions"><button class="btn btn-primary" data-action="startScan" data-key="presets-scan">${t('presets.scan')}</button></div>`}
       </header>`;
   }
 
@@ -148,8 +149,8 @@ export function renderPresets(s: AppState): SafeHtml {
   return html`
     <header class="page-head">
       <div class="head-text">
-        <h1>GPU presets ${on ? html`<span class="chip chip-good"><span class="dot" aria-hidden="true"></span>${on.name} is on</span>` : ''}</h1>
-        <p class="lead">${pick ? `We suggest ${pick.name}. ${p.reason}` : p.reason}</p>
+        <h1>${t('presets.title')} ${on ? html`<span class="chip chip-good"><span class="dot" aria-hidden="true"></span>${t('presets.chipOn', { name: on.name })}</span>` : ''}</h1>
+        <p class="lead">${pick ? t('presets.suggest', { name: pick.name, reason: p.reason }) : p.reason}</p>
         ${bar.note}
       </div>
       <div class="head-actions">${bar.buttons}</div>
@@ -158,26 +159,26 @@ export function renderPresets(s: AppState): SafeHtml {
     ${p.canApply ? '' : html`
       <div class="callout" role="note">
         ${icon('info')}
-        <p>${p.cannotApply}${p.vendor === 'nvidia' || p.vendor === 'amd' ? ' You can still set the in-game options below.' : ''}</p>
-        ${p.builtIn ? html`<button class="btn" data-action="go" data-arg="fixes" data-key="presets-fixes">See fixes</button>` : ''}
+        <p>${p.cannotApply}${p.vendor === 'nvidia' || p.vendor === 'amd' ? t('presets.stillInGame') : ''}</p>
+        ${p.builtIn ? html`<button class="btn" data-action="go" data-arg="fixes" data-key="presets-fixes">${t('presets.seeFixes')}</button>` : ''}
       </div>`}
 
     <section class="group" aria-labelledby="pc-title">
-      <h2 class="group-title" id="pc-title">For this PC</h2>
+      <h2 class="group-title" id="pc-title">${t('presets.forThisPc')}</h2>
       ${summaryRow(p)}
     </section>
 
     <section class="group" aria-labelledby="pick-title">
-      <h2 class="group-title" id="pick-title">Pick a preset</h2>
+      <h2 class="group-title" id="pick-title">${t('presets.pick')}</h2>
       <div class="presets">${p.presets.map((c) => choice(p, c, shown))}</div>
     </section>
 
     ${shown.auto.length > 0 ? html`
       <section class="group" aria-labelledby="auto-title">
-        <h2 class="group-title" id="auto-title">${p.canApply || !s.real ? 'FrameForge sets these for you' : 'Driver settings'}</h2>
+        <h2 class="group-title" id="auto-title">${p.canApply || !s.real ? t('presets.auto') : t('presets.driverSettings')}</h2>
         <p class="group-note">${p.canApply || !s.real
-          ? 'Changed in your graphics driver and Windows. Undo puts every one back.'
-          : 'Set these yourself in your graphics app if you want them.'}</p>
+          ? t('presets.autoNote')
+          : t('presets.autoSelf')}</p>
         <ul class="list">${shown.auto.map(itemRow)}</ul>
         ${p.canApply || !s.real ? presetPreview(s, p, shown) : ''}
       </section>` : ''}
@@ -186,10 +187,10 @@ export function renderPresets(s: AppState): SafeHtml {
 
     ${shown.inGame.length > 0 ? html`
       <section class="group" aria-labelledby="game-title">
-        <h2 class="group-title" id="game-title">Set these in each game</h2>
+        <h2 class="group-title" id="game-title">${t('presets.inGame')}</h2>
         <p class="group-note">${p.builtIn
-          ? "Only the game can change these. On built-in graphics they make the biggest difference to fps."
-          : "Only the game can change these, so they're up to you. They make the biggest difference to latency."}</p>
+          ? t('presets.inGameBuiltIn')
+          : t('presets.inGameCard')}</p>
         <ul class="list">${shown.inGame.map(itemRow)}</ul>
       </section>` : ''}
 
@@ -203,8 +204,8 @@ function guidesGroup(s: AppState): SafeHtml {
   if (communityGuides.length === 0) return html``;
   return html`
     <section class="group" aria-labelledby="guides-title">
-      <h2 class="group-title" id="guides-title">Game guides</h2>
-      <p class="group-note">In-game settings written by FrameForge users, each with its sources. Set them in the game yourself.</p>
+      <h2 class="group-title" id="guides-title">${t('presets.guides')}</h2>
+      <p class="group-note">${t('presets.guidesNote')}</p>
       <ul class="list">${communityGuides.map((g) => {
         const open = s.openGuide === g.exe;
         return html`
@@ -212,7 +213,7 @@ function guidesGroup(s: AppState): SafeHtml {
             <button class="row row-link" data-action="openGuide" data-arg="${g.exe}" data-key="guide-${g.exe}" aria-expanded="${String(open)}">
               <span class="row-text">
                 <span class="row-title">${g.game}</span>
-                <span class="row-sub">${g.settings.length} settings · checked ${g.updated} by ${g.author}</span>
+                <span class="row-sub">${t('presets.guideSub', { n: g.settings.length, date: g.updated, author: g.author })}</span>
               </span>
               ${icon('chevron', open ? 'chev chev-open' : 'chev')}
             </button>
@@ -222,7 +223,7 @@ function guidesGroup(s: AppState): SafeHtml {
               <li class="row row-inset">
                 <div class="row-text"><p class="row-title">${x.setting}: ${x.value}</p><p class="row-sub">${x.why}</p></div>
               </li>`)}
-            <li class="row row-inset"><div class="row-text"><p class="row-sub">Sources: <span class="mono">${g.sources.join('  ')}</span></p></div></li>` : ''}`;
+            <li class="row row-inset"><div class="row-text"><p class="row-sub">${t('presets.guideSources')} <span class="mono">${g.sources.join('  ')}</span></p></div></li>` : ''}`;
       })}</ul>
     </section>`;
 }
@@ -239,7 +240,7 @@ function gpuChoiceList(s: AppState): SafeHtml {
   if (s.gpuChoices.length === 0) return html``;
   const busy = isBusy(s);
   return html`
-    <p class="group-note" id="gpu-choices-title">Set to use the graphics card (High performance in Windows' graphics settings):</p>
+    <p class="group-note" id="gpu-choices-title">${t('presets.gpuChoices')}</p>
     <ul class="list" aria-labelledby="gpu-choices-title">${s.gpuChoices.map((path) => html`
       <li class="row">
         ${icon('gpu', 'row-icon')}
@@ -247,8 +248,8 @@ function gpuChoiceList(s: AppState): SafeHtml {
           <p class="row-title">${fileName(path)}</p>
           <p class="row-meta mono">${path}</p>
         </div>
-        <button class="link" data-action="removeGpuChoice" data-arg="${path}" data-key="gpu-rm-${path}" aria-label="Put back Windows' own choice for ${fileName(path)}"
-          ${busy ? html`aria-disabled="true"` : ''}>Put back</button>
+        <button class="link" data-action="removeGpuChoice" data-arg="${path}" data-key="gpu-rm-${path}" aria-label="${t('presets.putBackChoice', { name: fileName(path) })}"
+          ${busy ? html`aria-disabled="true"` : ''}>${t('presets.putBack')}</button>
       </li>`)}
     </ul>`;
 }
@@ -259,41 +260,41 @@ function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
   // but the graphics card switch is a Windows setting, so profiles still help.
   const presetsOn = p.canApply || !s.real;
   const what = (g: GameProfile): string => {
-    const parts = [presetsOn ? name(g.preset) : '', g.gameMode ? 'Game mode' : '', s.twoGpus && g.graphicsCard ? 'the graphics card' : ''].filter(Boolean);
-    return parts.length === 0 ? 'Nothing switched on yet' : parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+    const parts = [presetsOn ? name(g.preset) : '', g.gameMode ? t('presets.profile.gameMode') : '', s.twoGpus && g.graphicsCard ? t('presets.profile.card') : ''].filter(Boolean);
+    return parts.length === 0 ? t('presets.profile.nothing') : parts.length === 1 ? parts[0] : t('presets.profile.and', { list: parts.slice(0, -1).join(', '), last: parts[parts.length - 1] });
   };
   return html`
     <section class="group" aria-labelledby="profiles-title">
-      <h2 class="group-title" id="profiles-title">Game profiles</h2>
+      <h2 class="group-title" id="profiles-title">${t('presets.profiles')}</h2>
       <p class="group-note">${presetsOn
-        ? 'Turns a preset on when the game starts and puts your settings back when it closes. FrameForge has to be open, and it checks every 5 seconds.'
-        : 'FrameForge can\'t change this card\'s driver settings, but a profile can still turn on Game mode and make Windows run the game on the graphics card. FrameForge has to be open, and it checks every 5 seconds.'}</p>
-      ${s.twoGpus ? html`<p class="group-note">This PC has built-in graphics and a graphics card. Windows sometimes runs a game on the slower built-in one. Turn on the second switch and FrameForge tells Windows to use the card for that game, from its next start. Undo all changes puts it back.</p>` : ''}
+        ? t('presets.profilesNote')
+        : t('presets.profilesNoteNoDriver')}</p>
+      ${s.twoGpus ? html`<p class="group-note">${t('presets.twoGpus')}</p>` : ''}
       ${s.settings.profiles.length > 0 ? html`
         <ul class="list">${s.settings.profiles.map((g) => html`
           <li class="row">
             ${icon('play', 'row-icon')}
             <div class="row-text">
-              <p class="row-title">${g.exe}${s.activeProfile === g.exe ? html` <span class="tag tag-on">Running</span>` : ''}</p>
+              <p class="row-title">${g.exe}${s.activeProfile === g.exe ? html` <span class="tag tag-on">${t('presets.running')}</span>` : ''}</p>
               <p class="row-sub">${what(g)}</p>
             </div>
-            ${toggle({ on: g.gameMode, label: `Also turn on Game mode for ${g.exe}`, action: 'toggleProfileGameMode', arg: g.exe, key: `profile-gm-${g.exe}` })}
-            ${s.twoGpus ? toggle({ on: g.graphicsCard === true, label: `Make ${g.exe} use the graphics card`, action: 'toggleProfileGpu', arg: g.exe, key: `profile-gpu-${g.exe}` }) : ''}
-            <button class="link" data-action="removeProfile" data-arg="${g.exe}" data-key="profile-rm-${g.exe}" aria-label="Remove ${g.exe}">Remove</button>
+            ${toggle({ on: g.gameMode, label: t('presets.profileGm', { exe: g.exe }), action: 'toggleProfileGameMode', arg: g.exe, key: `profile-gm-${g.exe}` })}
+            ${s.twoGpus ? toggle({ on: g.graphicsCard === true, label: t('presets.profileGpu', { exe: g.exe }), action: 'toggleProfileGpu', arg: g.exe, key: `profile-gpu-${g.exe}` }) : ''}
+            <button class="link" data-action="removeProfile" data-arg="${g.exe}" data-key="profile-rm-${g.exe}" aria-label="${t('presets.removeLabel', { exe: g.exe })}">${t('presets.remove')}</button>
           </li>`)}
         </ul>` : ''}
       ${gpuChoiceList(s)}
-      ${presetsOn ? html`<div class="pills pills-gap" role="group" aria-label="Preset for the new profile">
+      ${presetsOn ? html`<div class="pills pills-gap" role="group" aria-label="${t('presets.newPreset')}">
         ${p.presets.map((c) => html`
           <button class="pill ${s.drafts.profilePreset === c.id ? 'is-active' : ''}" aria-pressed="${String(s.drafts.profilePreset === c.id)}"
             data-action="setProfilePreset" data-arg="${c.id}" data-key="profile-preset-${c.id}">${c.name}</button>`)}
       </div>` : ''}
       <div class="field-row">
-        <input class="field" type="text" placeholder="Game file name, like cs2.exe" aria-label="Game file name"
+        <input class="field" type="text" placeholder="${t('presets.gamePlaceholder')}" aria-label="${t('presets.gameLabel')}"
           value="${s.drafts.profileExe}" data-model="profileExe" data-enter="addProfile" data-key="profile-exe" spellcheck="false" autocomplete="off">
-        <button class="btn" data-action="addProfile" data-key="profile-add">Add profile</button>
+        <button class="btn" data-action="addProfile" data-key="profile-add">${t('presets.addProfile')}</button>
       </div>
-      ${s.real ? '' : html`<p class="group-note">In this preview no games are watched.</p>`}
+      ${s.real ? '' : html`<p class="group-note">${t('presets.noWatch')}</p>`}
       ${shareBlock(s, presetsOn ? name : null)}
     </section>`;
 }
@@ -305,38 +306,38 @@ function shareBlock(s: AppState, presetName: ((id: string) => string) | null): S
   const preview = sh.preview;
   const mine = new Set(s.settings.profiles.map((g) => g.exe));
   const line = (g: GameProfile): string => {
-    const parts = [presetName ? presetName(g.preset) : '', g.gameMode ? 'Game mode' : '', g.graphicsCard ? 'the graphics card' : ''].filter(Boolean);
-    const what = parts.length === 0 ? 'nothing switched on' : parts.join(', ');
-    return mine.has(g.exe) ? `${what}. Replaces your profile for this game.` : `${what}.`;
+    const parts = [presetName ? presetName(g.preset) : '', g.gameMode ? t('presets.profile.gameMode') : '', g.graphicsCard ? t('presets.profile.card') : ''].filter(Boolean);
+    const what = parts.length === 0 ? t('share.nothing') : parts.join(', ');
+    return mine.has(g.exe) ? t('share.replaces', { what }) : t('share.line', { what });
   };
   return html`
     <div class="share-row">
       <button class="btn btn-small" data-action="copyShare" data-key="share-copy"
-        ${s.settings.profiles.length === 0 ? html`aria-disabled="true"` : ''}>${icon('copy')}<span>Copy to share</span></button>
-      <button class="btn btn-small" data-action="toggleSharePaste" data-key="share-open" aria-expanded="${String(sh.open)}">Add shared profiles</button>
+        ${s.settings.profiles.length === 0 ? html`aria-disabled="true"` : ''}>${icon('copy')}<span>${t('share.copy')}</span></button>
+      <button class="btn btn-small" data-action="toggleSharePaste" data-key="share-open" aria-expanded="${String(sh.open)}">${t('share.open')}</button>
     </div>
-    <p class="hint">Shared text holds only game file names, presets and switches. No folders, PC names or anything about you.</p>
-    ${sh.text ? html`<label class="share-box"><span class="hint">The clipboard didn't take it. Select this text and copy it yourself:</span>
+    <p class="hint">${t('share.privacy')}</p>
+    ${sh.text ? html`<label class="share-box"><span class="hint">${t('share.clipboardFailed')}</span>
       <textarea readonly rows="8" data-key="share-text">${sh.text}</textarea></label>` : ''}
     ${sh.open ? html`
       <label class="share-box">
-        <span class="hint">Paste profiles someone copied with Copy to share. You see them before anything is added.</span>
+        <span class="hint">${t('share.pasteHint')}</span>
         <textarea rows="6" data-model="sharePaste" data-key="share-paste" spellcheck="false" autocomplete="off">${s.drafts.sharePaste}</textarea>
       </label>
       <div class="share-row">
-        <button class="btn btn-small" data-action="previewShare" data-key="share-read">Read profiles</button>
-        <button class="link" data-action="toggleSharePaste" data-key="share-close">Cancel</button>
+        <button class="btn btn-small" data-action="previewShare" data-key="share-read">${t('share.read')}</button>
+        <button class="link" data-action="toggleSharePaste" data-key="share-close">${t('share.cancel')}</button>
       </div>` : ''}
     ${preview ? html`
       <div class="share-preview" role="group" aria-labelledby="share-preview-title">
-        <p class="row-title" id="share-preview-title">${preview.profiles.length} shared ${preview.profiles.length === 1 ? 'profile' : 'profiles'} to add</p>
+        <p class="row-title" id="share-preview-title">${preview.profiles.length === 1 ? t('share.toAddOne') : t('share.toAddMany', { n: preview.profiles.length })}</p>
         <ul class="list">${preview.profiles.map((g) => html`
           <li class="row"><div class="row-text"><p class="row-title">${g.exe}</p><p class="row-sub">${line(g)}</p></div></li>`)}
         </ul>
-        ${preview.skipped.length ? html`<p class="group-note">Left out: ${preview.skipped.join(' ')}</p>` : ''}
+        ${preview.skipped.length ? html`<p class="group-note">${t('share.leftOut', { list: preview.skipped.join(' ') })}</p>` : ''}
         <div class="share-row">
-          <button class="btn btn-small btn-primary" data-action="addShared" data-key="share-add">Add ${preview.profiles.length === 1 ? 'this profile' : `these ${preview.profiles.length}`}</button>
-          <button class="btn btn-small" data-action="toggleSharePaste" data-key="share-cancel">Cancel</button>
+          <button class="btn btn-small btn-primary" data-action="addShared" data-key="share-add">${preview.profiles.length === 1 ? t('share.addOne') : t('share.addMany', { n: preview.profiles.length })}</button>
+          <button class="btn btn-small" data-action="toggleSharePaste" data-key="share-cancel">${t('share.cancel')}</button>
         </div>
       </div>` : ''}`;
 }
@@ -348,7 +349,7 @@ function driverRow(s: AppState, r: PanelRow): SafeHtml {
   return html`
     <li class="row row-top drv-row" data-key="drv-row-${r.key}">
       <div class="row-text">
-        <p class="row-title">${r.label}${r.changed ? html` <span class="tag tag-on">Changed</span>` : ''}</p>
+        <p class="row-title">${r.label}${r.changed ? html` <span class="tag tag-on">${t('drv.changed')}</span>` : ''}</p>
         <p class="row-sub">${r.why}</p>
         ${r.supported ? html`
           <div class="pills drv-choices" role="group" aria-label="${r.label}">
@@ -357,14 +358,14 @@ function driverRow(s: AppState, r: PanelRow): SafeHtml {
               return html`
                 <button class="pill ${on ? 'is-active' : ''}" aria-pressed="${String(on)}" data-action="setDriver" data-arg="${r.key}:${c.id}"
                   data-key="drv-${r.key}-${c.id}" ${busy && !on ? html`aria-disabled="true"` : ''}>
-                  ${c.label}${c.id === r.suggested ? html`<span class="pill-mark">Suggested</span>` : ''}
+                  ${c.label}${c.id === r.suggested ? html`<span class="pill-mark">${t('drv.suggested')}</span>` : ''}
                 </button>`;
             })}
           </div>` : ''}
-        <p class="row-meta">${working ? 'Changing it…' : `Now: ${r.nowText}`} · Source: ${r.source}</p>
+        <p class="row-meta">${working ? t('drv.changing') : t('drv.now', { value: r.nowText })} · ${t('presets.source', { source: r.source })}</p>
       </div>
       ${r.changed ? html`<button class="link" data-action="putBackDriver" data-arg="${r.key}" data-key="drv-back-${r.key}"
-        aria-label="Put ${r.label} back how it was" ${busy ? html`aria-disabled="true"` : ''}>Put back</button>` : ''}
+        aria-label="${t('drv.putBackLabel', { name: r.label })}" ${busy ? html`aria-disabled="true"` : ''}>${t('presets.putBack')}</button>` : ''}
     </li>`;
 }
 
@@ -373,10 +374,10 @@ function driverGroup(s: AppState, p: PresetsInfo): SafeHtml {
   if (s.real && !p.canApply) return html``;
   const d = s.driver;
   const panel = d.panel;
-  const title = html`<h2 class="group-title" id="drv-title">${panel?.app ? `${panel.app}, one by one` : 'Driver settings, one by one'}</h2>`;
+  const title = html`<h2 class="group-title" id="drv-title">${panel?.app ? t('drv.oneByOne', { app: panel.app }) : t('drv.title')}</h2>`;
   if (!panel || panel.rows.length === 0) {
-    const text = d.phase === 'running' ? 'Reading your driver settings…'
-      : d.error ? `FrameForge couldn't read them: ${d.error}`
+    const text = d.phase === 'running' ? t('drv.reading')
+      : d.error ? t('drv.cantRead', { error: d.error })
       : panel?.problem ?? '';
     if (!text) return html``;
     return html`<section class="group" aria-labelledby="drv-title">${title}<p class="group-note">${text}</p></section>`;
@@ -386,11 +387,11 @@ function driverGroup(s: AppState, p: PresetsInfo): SafeHtml {
   return html`
     <section class="group" aria-labelledby="drv-title">
       ${title}
-      <p class="group-note">The settings that matter most for fps, as your driver has them now. Pick a choice to change one. The old value is saved first, and Put back or Undo restores it.
-        ${panel.problem || shown === 0 ? '' : matched === shown ? 'Every one already matches what FrameForge suggests.' : `${matched} of ${shown} match what FrameForge suggests.`}</p>
+      <p class="group-note">${t('drv.note')}
+        ${panel.problem || shown === 0 ? '' : matched === shown ? t('drv.allMatch') : t('drv.someMatch', { matched, shown })}</p>
       ${panel.problem ? html`<div class="callout" role="note">${icon('info')}<p>${panel.problem}</p></div>` : ''}
-      ${d.error ? html`<div class="callout" role="note">${icon('info')}<p>FrameForge couldn't read them again: ${d.error}</p></div>` : ''}
-      ${s.real ? '' : html`<p class="group-note">Preview only. Picking a choice changes nothing on this computer.</p>`}
+      ${d.error ? html`<div class="callout" role="note">${icon('info')}<p>${t('drv.cantReadAgain', { error: d.error })}</p></div>` : ''}
+      ${s.real ? '' : html`<p class="group-note">${t('drv.previewOnly')}</p>`}
       <ul class="list">${panel.rows.map((r) => driverRow(s, r))}</ul>
     </section>`;
 }

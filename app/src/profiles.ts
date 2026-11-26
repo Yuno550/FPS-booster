@@ -4,6 +4,7 @@
 import { reloadDriverIfShown } from './actions.js';
 import { backend, errorText } from './backend.js';
 import { isBusy } from './busy.js';
+import { t } from './i18n/index.js';
 import { getState, update } from './store.js';
 import type { ApplyReport, GameModeOptions, GameProfile } from './types.js';
 
@@ -150,8 +151,8 @@ async function start(profile: GameProfile): Promise<void> {
       // The driver panel shows the values from before otherwise.
       if (touched) reloadDriverIfShown();
       ok = r.problems.length === 0;
-      lines.push(ok ? `${card.name} is on.` : `${card.name} is ${r.applied.length > 0 ? 'partly on' : 'not on'}: ${r.problems.join(' ')}`);
-      if (r.applied.length > 0 && !marked) lines.push('Use Undo on the Presets screen to put those graphics settings back.');
+      lines.push(ok ? t('profile.presetOn', { name: card.name }) : t(r.applied.length > 0 ? 'profile.presetPartly' : 'profile.presetNotOn', { name: card.name, problems: r.problems.join(' ') }));
+      if (r.applied.length > 0 && !marked) lines.push(t('profile.useUndoPreset'));
     }
     if (profile.graphicsCard && getState().twoGpus) {
       // Its own try, so a game Windows won't say the path of still gets
@@ -159,12 +160,12 @@ async function start(profile: GameProfile): Promise<void> {
       try {
         const r = await backend.useGraphicsCard(profile.exe);
         if (r.changed) {
-          lines.push(`From its next start, ${profile.exe} runs on your graphics card. Restart it now to switch.`);
+          lines.push(t('profile.cardNextStart', { exe: profile.exe }));
           refreshGpuChoices();
         }
       } catch (e) {
         ok = false;
-        lines.push(`Graphics card: ${errorText(e)}`);
+        lines.push(t('profile.cardError', { error: errorText(e) }));
       }
     }
     if (profile.gameMode && !getState().gameMode && (s0.settings.gameModePowerPlan || s0.settings.gameModeCalmApps)) {
@@ -172,7 +173,7 @@ async function start(profile: GameProfile): Promise<void> {
       active.turnedOnGameMode = r.on;
       saveActive(active);
       update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
-      if (r.on) lines.push('Game mode is on.');
+      if (r.on) lines.push(t('profile.gameModeOn'));
     }
   } catch (e) {
     ok = false;
@@ -180,7 +181,7 @@ async function start(profile: GameProfile): Promise<void> {
   }
   if (lines.length > 0) {
     update((s) => {
-      s.notice = { tone: ok ? 'good' : 'bad', title: `${profile.exe} started`, lines: [...lines, 'FrameForge puts things back when the game closes.'] };
+      s.notice = { tone: ok ? 'good' : 'bad', title: t('profile.started', { exe: profile.exe }), lines: [...lines, t('profile.putsBack')] };
     });
   }
 }
@@ -195,11 +196,11 @@ async function stop(active: ActiveProfile): Promise<void> {
     await putBack(active, lines);
   } catch (e) {
     ok = false;
-    lines.push(errorText(e), 'Use Undo all changes in Settings to put the rest back.');
+    lines.push(errorText(e), t('profile.useUndoAll'));
   }
   update((s) => {
     s.activeProfile = '';
-    if (lines.length > 0) s.notice = { tone: ok ? 'good' : 'bad', title: `${active.exe} closed`, lines };
+    if (lines.length > 0) s.notice = { tone: ok ? 'good' : 'bad', title: t('profile.closed', { exe: active.exe }), lines };
   });
 }
 
@@ -220,12 +221,12 @@ async function putBack(active: ActiveProfile, lines: string[]): Promise<void> {
       const r = await backend.applyPreset(active.presetBefore);
       const marked = presetMarkedOn(r);
       update((s) => { if (s.presets) s.presets.applied = marked ? active.presetBefore ?? undefined : undefined; });
-      lines.push(marked ? 'Your earlier preset is back on.' : `Your earlier preset didn't fully go back on. ${r.problems.join(' ')}`.trim());
+      lines.push(marked ? t('profile.earlierBack') : t('profile.earlierNotBack', { problems: r.problems.join(' ') }).trim());
     } else {
       const r = await backend.undoPreset();
       update((s) => { if (s.presets) delete s.presets.applied; });
       if (!r.nothingToUndo) {
-        lines.push(r.left.length === 0 ? 'Graphics settings are back how they were.' : `Some settings still need Undo: ${r.left.join(', ')}`);
+        lines.push(r.left.length === 0 ? t('profile.graphicsBack') : t('profile.stillUndo', { list: r.left.join(', ') }));
       }
       lines.push(...(r.notes ?? []));
     }
@@ -234,7 +235,7 @@ async function putBack(active: ActiveProfile, lines: string[]): Promise<void> {
   if (active.turnedOnGameMode && getState().gameMode) {
     const r = await backend.gameMode(false, gameModeOptions());
     update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
-    lines.push('Game mode is off.');
+    lines.push(t('profile.gameModeOff'));
   }
 }
 

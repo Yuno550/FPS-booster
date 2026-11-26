@@ -11,7 +11,7 @@ import { initialState, sampleChecks, scoreFrom } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
 import { gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
-import { languages } from './i18n/index.js';
+import { languages, t } from './i18n/index.js';
 import { nameForRun, newRunId } from './compare.js';
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { isBusy } from './busy.js';
@@ -49,10 +49,9 @@ let benchTimer: number | undefined;
  */
 /** The notice title after applying: what worked, and what didn't. */
 export function fixTitle(applied: number, failed: number): string {
-  const word = (n: number) => `${n} ${n === 1 ? 'fix' : 'fixes'}`;
-  if (applied === 0) return 'No fixes were applied';
-  if (failed === 0) return `${word(applied)} applied`;
-  return `${word(applied)} applied, ${failed} didn't take`;
+  if (applied === 0) return t('notice.noFixesWereApplied');
+  if (failed === 0) return applied === 1 ? t('notice.fixesApplied1') : t('notice.fixesAppliedN', { n: applied });
+  return t(applied === 1 ? 'notice.fixesPartly1' : 'notice.fixesPartlyN', { n: applied, failed });
 }
 
 /** Fixes that should be gone after a fresh check but aren't. Startup apps
@@ -97,8 +96,8 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     // Put the last results back, so a failed check doesn't look like "all clear".
     update((s) => {
       s.scan = previous.phase === 'running' ? { phase: 'idle', found: [] } : previous;
-      if (changeNotice && s.notice === changeNotice) s.notice.lines.push(`The check afterwards didn't finish: ${errorText(e)}`);
-      else s.notice = { tone: 'bad', title: "The check didn't finish", lines: [errorText(e)] };
+      if (changeNotice && s.notice === changeNotice) s.notice.lines.push(t('notice.checkAfterFailed', { error: errorText(e) }));
+      else s.notice = { tone: 'bad', title: t('notice.theCheckDidntFinish'), lines: [errorText(e)] };
     });
     return null;
   } finally {
@@ -135,7 +134,7 @@ function sampleScan(): void {
         const score = scoreFrom(s.scan.found);
         const date = new Date().toISOString();
         s.lastScan = { date, score };
-        s.history.push({ date, score, fixesApplied: 0, note: 'Scan from this session' });
+        s.history.push({ date, score, fixesApplied: 0, note: t('notice.scanFromThisSession') });
         s.reportText = '';
       }
     });
@@ -197,7 +196,7 @@ export const actions: Record<string, (arg: string) => void> = {
         r.nowText = pick.label;
         r.changed = true;
         if (r.presetManaged && s.presets) delete s.presets.applied;
-        s.notice = { tone: 'good', title: `${row.label}: ${pick.label} (preview)`, lines: ['In the app this changes the setting in your driver. Nothing changed on this computer.'] };
+        s.notice = { tone: 'good', title: t('notice.driverSetPreview', { name: row.label, value: pick.label }), lines: [t('notice.inTheAppThis')] };
       });
       return;
     }
@@ -224,7 +223,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.driver.busyKey = '';
           // The error can come after the driver took the value (saving the
           // backup), so don't claim nothing changed: the panel read below shows it.
-          s.notice = { tone: 'bad', title: `${row.label} may not have changed`, lines: [errorText(e), 'The values below are read again from your driver.'] };
+          s.notice = { tone: 'bad', title: t('notice.driverMayNotHaveChanged', { name: row.label }), lines: [errorText(e), t('notice.theValuesBelowAre')] };
         });
         actions.loadDriver('');
       });
@@ -245,7 +244,7 @@ export const actions: Record<string, (arg: string) => void> = {
         r.changed = false;
         sampleOriginals.delete(key);
         if (r.presetManaged && s.presets) delete s.presets.applied;
-        s.notice = { tone: 'good', title: `${row.label} is back how it was (preview)`, lines: [] };
+        s.notice = { tone: 'good', title: t('notice.driverBackPreview', { name: row.label }), lines: [] };
       });
       return;
     }
@@ -258,7 +257,7 @@ export const actions: Record<string, (arg: string) => void> = {
         update((s) => {
           s.busy = null;
           s.driver.busyKey = '';
-          s.notice = { tone: ok ? 'good' : 'bad', title: ok ? `${row.label} is back how it was` : `${row.label} wasn't put back`, lines: [...r.problems, ...r.notes] };
+          s.notice = { tone: ok ? 'good' : 'bad', title: t(ok ? 'notice.driverBack' : 'notice.driverNotBack', { name: row.label }), lines: [...r.problems, ...r.notes] };
           // Part of a preset went back by hand, so the Rust side unmarked it too.
           if (r.applied.length > 0 && row.presetManaged && s.presets) delete s.presets.applied;
         });
@@ -269,7 +268,7 @@ export const actions: Record<string, (arg: string) => void> = {
         update((s) => {
           s.busy = null;
           s.driver.busyKey = '';
-          s.notice = { tone: 'bad', title: `${row.label} may not have been put back`, lines: [errorText(e), 'The values below are read again from your driver.'] };
+          s.notice = { tone: 'bad', title: t('notice.driverMayNotBeBack', { name: row.label }), lines: [errorText(e), t('notice.theValuesBelowAre')] };
         });
         actions.loadDriver('');
       });
@@ -303,7 +302,7 @@ export const actions: Record<string, (arg: string) => void> = {
     const text = buildReport(s0);
     const done = (): void => update((s) => {
       s.reportText = '';
-      s.notice = { tone: 'good', title: 'Report copied', lines: ['Paste it into the bug form on GitHub.'] };
+      s.notice = { tone: 'good', title: t('notice.reportCopied'), lines: [t('notice.pasteItIntoThe')] };
     });
     const failed = (): void => update((s) => { s.reportText = text; });
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, failed);
@@ -315,12 +314,12 @@ export const actions: Record<string, (arg: string) => void> = {
     const s0 = getState();
     const exe = normalizeExe(s0.drafts.profileExe);
     if (!exe) {
-      update((s) => { s.notice = { tone: 'bad', title: 'That needs to be a program name', lines: ['Type the game\'s .exe file name, like cs2.exe. Task Manager shows it: right-click the game > Open file location.'] }; });
+      update((s) => { s.notice = { tone: 'bad', title: t('notice.thatNeedsToBe'), lines: [t('notice.typeTheGamesExe')] }; });
       return;
     }
     // Settings keep 30 profiles at most, so a 31st would vanish on restart.
     if (s0.settings.profiles.length >= 30 && !s0.settings.profiles.some((p) => p.exe === exe)) {
-      update((s) => { s.notice = { tone: 'bad', title: 'That makes too many game profiles', lines: ['FrameForge keeps up to 30. Remove one you no longer play, then add this one.'] }; });
+      update((s) => { s.notice = { tone: 'bad', title: t('notice.thatMakesTooMany'), lines: [t('notice.frameforgeKeepsUpTo')] }; });
       return;
     }
     update((s) => {
@@ -365,12 +364,12 @@ export const actions: Record<string, (arg: string) => void> = {
     backend
       .presentMonStatus()
       .then((p) => update((s) => { s.presentMon = p; }))
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Couldn't look for PresentMon", lines: [errorText(e)] }; }));
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.couldntLookForPresentmon'), lines: [errorText(e)] }; }));
   },
 
   openToolsFolder() {
     if (!getState().real) return;
-    backend.openToolsFolder().catch((e) => update((s) => { s.notice = { tone: 'bad', title: "The folder didn't open", lines: [errorText(e)] }; }));
+    backend.openToolsFolder().catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.theFolderDidntOpen'), lines: [errorText(e)] }; }));
   },
 
   setFpsSeconds(arg) {
@@ -383,7 +382,7 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!s0.real || isBusy(s0)) return;
     const game = normalizeExe(s0.drafts.fpsGame);
     if (!game) {
-      update((s) => { s.notice = { tone: 'bad', title: 'Which game?', lines: ["Type the game's .exe file name, like cs2.exe."] }; });
+      update((s) => { s.notice = { tone: 'bad', title: t('notice.whichGame'), lines: [t('notice.typeTheGamesExe2')] }; });
       return;
     }
     update((s) => { s.fpsTest = 'running'; s.notice = null; });
@@ -397,13 +396,13 @@ export const actions: Record<string, (arg: string) => void> = {
           s.drafts.fpsName = '';
           // Show the new test next to the game's first one.
           s.compare = { a: '', b: '' };
-          const lines = [`Worst 1%: ${Math.round(r.low1Fps)} fps, from ${r.frames} frames.`];
+          const lines = [t('notice.fpsWorst', { fps: Math.round(r.low1Fps), frames: r.frames })];
           if (r.diagnosis) lines.push(r.diagnosis.title + '.');
-          s.notice = { tone: 'good', title: `${run.name}, ${r.game}: ${Math.round(r.avgFps)} fps average`, lines };
+          s.notice = { tone: 'good', title: t('notice.fpsResult', { name: run.name, game: r.game, fps: Math.round(r.avgFps) }), lines };
         });
         saveFpsRuns();
       })
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "The fps test didn't finish", lines: [errorText(e)] }; }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.theFpsTestDidnt'), lines: [errorText(e)] }; }))
       .finally(() => update((s) => { s.fpsTest = 'idle'; }));
   },
 
@@ -486,7 +485,7 @@ export const actions: Record<string, (arg: string) => void> = {
     if (turnOn && !s0.settings.gameModePowerPlan && !s0.settings.gameModeCalmApps) {
       // Nothing to switch: both things Game mode does are turned off in Settings.
       // It stays off, because nothing on the PC would show it as on.
-      update((s) => { s.gameModeNote = 'The power plan and background apps are both off in Settings, so Game mode has nothing to switch. Turn one on in Settings first.'; });
+      update((s) => { s.gameModeNote = t('notice.thePowerPlanAnd'); });
       return;
     }
     update((s) => { s.busy = 'gameMode'; });
@@ -498,7 +497,7 @@ export const actions: Record<string, (arg: string) => void> = {
         if (r.on !== s0.gameMode) gameModeSwitchedByHand();
         update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; });
       })
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Game mode didn't switch", lines: [errorText(e)] }; }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.gameModeDidntSwitch'), lines: [errorText(e)] }; }))
       .finally(() => update((s) => { s.busy = null; }));
   },
 
@@ -509,7 +508,7 @@ export const actions: Record<string, (arg: string) => void> = {
     // Wait until we know whether this is the real app, so a click during
     // start-up never runs the pretend scan inside the real app.
     void connect().then((real) => {
-      if (real) void realScan('Check from this session');
+      if (real) void realScan(t('notice.checkFromThisSession'));
       else sampleScan();
     });
   },
@@ -544,7 +543,7 @@ export const actions: Record<string, (arg: string) => void> = {
     // The restore point comes first. If it fails, nothing changes, so the
     // person decides whether to go on without one.
     const restore: Promise<string[]> = s0.settings.restorePoint
-      ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(`No fixes were applied. ${errorText(e)}`)))
+      ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(t('notice.noFixesBecause', { error: errorText(e) }))))
       : Promise.resolve([]);
     restore
       .then(async (restoreNotes) => {
@@ -564,24 +563,24 @@ export const actions: Record<string, (arg: string) => void> = {
           s.notice = applyNotice;
         });
         // Check again so the score shows what changed.
-        const after = await realScan(n > 0 ? r.applied.join(', ') : 'Check after fixes', n, true);
+        const after = await realScan(n > 0 ? r.applied.join(', ') : t('notice.checkAfterFixes'), n, true);
         // Only into Apply's own notice: another one (an fps test that ended
         // during the check) may be showing now, and these lines aren't about it.
         if (after !== null && n > 0 && getState().notice === applyNotice) {
           update((s) => {
-            applyNotice.lines.unshift(`Your score went from ${before} to ${after}.`);
+            applyNotice.lines.unshift(t('notice.scoreWent', { before, after }));
             // A second, separate check: the fresh scan shouldn't still offer a
             // fix that was just applied. If it does, say so instead of hiding it.
             const still = stillNeeded(picked, s.fixes);
             if (still.length > 0) {
-              applyNotice.lines.push(`The new check still shows ${still.join(', ')} as needing a fix. Restart, then check again.`);
+              applyNotice.lines.push(t('notice.stillNeeded', { list: still.join(', ') }));
             }
           });
         }
       })
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: "Fixes weren't applied", lines: [errorText(e)] };
+        s.notice = { tone: 'bad', title: t('notice.fixesWerentApplied'), lines: [errorText(e)] };
       }));
   },
 
@@ -600,14 +599,14 @@ export const actions: Record<string, (arg: string) => void> = {
           // What a part left as it is on purpose, so the person knows why.
           const notes = r.notes ?? [];
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: 'Nothing to undo', lines: notes.length ? notes : ["FrameForge hasn't changed any settings yet."] };
+            s.notice = { tone: 'good', title: t('notice.nothingToUndo'), lines: notes.length ? notes : [t('notice.frameforgeHasntChangedAny')] };
           } else if (r.left.length === 0) {
-            s.notice = { tone: 'good', title: 'Everything is back how it was', lines: [`${r.restored} settings put back. Sign out and back in so visual changes show.`, ...notes] };
+            s.notice = { tone: 'good', title: t('notice.everythingIsBackHow'), lines: [t('notice.undoRestored', { n: r.restored }), ...notes] };
           } else {
             s.notice = {
               tone: 'bad',
-              title: `${r.left.length} settings still need putting back`,
-              lines: [`${r.restored} settings put back. These are kept in the backup, so Undo can try again:`, ...r.left, ...notes],
+              title: t('notice.undoLeftTitle', { n: r.left.length }),
+              lines: [t('notice.undoLeft', { n: r.restored }), ...r.left, ...notes],
             };
           }
         });
@@ -628,7 +627,7 @@ export const actions: Record<string, (arg: string) => void> = {
           // Started straight away, with nothing awaited in between, so the
           // check is running before anything else can start.
           // The check afterwards reads the driver panel again (Undo all puts it back too).
-          await realScan('Undo', 0, true);
+          await realScan(t('notice.undo'), 0, true);
           // Undo all takes FrameForge off the startup list too, if it put
           // it there. Read after the check, so the check starts first.
           refreshStartup();
@@ -636,7 +635,7 @@ export const actions: Record<string, (arg: string) => void> = {
       })
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: "Undo didn't run", lines: [errorText(e)] };
+        s.notice = { tone: 'bad', title: t('notice.undoDidntRun'), lines: [errorText(e)] };
       }));
   },
 
@@ -654,7 +653,7 @@ export const actions: Record<string, (arg: string) => void> = {
     const s0 = getState();
     if (!s0.needsRecovery || isBusy(s0)) return;
     if (!s0.real) {
-      update((s) => { s.needsRecovery = false; s.gameMode = false; s.notice = { tone: 'good', title: 'Game mode is off (preview)', lines: ['In the app this puts your power plan and background apps back.'] }; });
+      update((s) => { s.needsRecovery = false; s.gameMode = false; s.notice = { tone: 'good', title: t('notice.gameModeIsOff'), lines: [t('notice.inTheAppThis2')] }; });
       return;
     }
     update((s) => { s.busy = 'gameMode'; });
@@ -667,11 +666,11 @@ export const actions: Record<string, (arg: string) => void> = {
           s.gameModeNote = r.note;
           s.needsRecovery = r.on;
           s.notice = r.on
-            ? { tone: 'bad', title: "Game mode didn't turn off", lines: [r.note].filter(Boolean) }
-            : { tone: 'good', title: 'Everything Game mode changed is back', lines: [r.note].filter(Boolean) };
+            ? { tone: 'bad', title: t('notice.gameModeDidntTurn'), lines: [r.note].filter(Boolean) }
+            : { tone: 'good', title: t('notice.everythingGameModeChanged'), lines: [r.note].filter(Boolean) };
         });
       })
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: "Game mode didn't turn off", lines: [errorText(e)] }; }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.gameModeDidntTurn'), lines: [errorText(e)] }; }))
       .finally(() => update((s) => { s.busy = null; }));
   },
 
@@ -686,7 +685,7 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!s0.gpuChoices.includes(path) || isBusy(s0)) return;
     const name = path.split(/[\\/]/).pop() || path;
     if (!s0.real) {
-      update((s) => { s.gpuChoices = s.gpuChoices.filter((p) => p !== path); s.notice = { tone: 'good', title: `${name} is back to Windows' choice (preview)`, lines: [] }; });
+      update((s) => { s.gpuChoices = s.gpuChoices.filter((p) => p !== path); s.notice = { tone: 'good', title: t('notice.gpuChoiceBackPreview', { name }), lines: [] }; });
       return;
     }
     update((s) => { s.busy = 'profile'; });
@@ -694,9 +693,9 @@ export const actions: Record<string, (arg: string) => void> = {
       .removeGpuChoice(path)
       .then(() => update((s) => {
         s.gpuChoices = s.gpuChoices.filter((p) => p !== path);
-        s.notice = { tone: 'good', title: `${name} is back to Windows' choice`, lines: ['It uses it from its next start.'] };
+        s.notice = { tone: 'good', title: t('notice.gpuChoiceBack', { name }), lines: [t('notice.gpuChoiceNextStart')] };
       }))
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: `${name} wasn't put back`, lines: [errorText(e)] }; }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.gpuChoiceNotBack', { name }), lines: [errorText(e)] }; }))
       .finally(() => {
         update((s) => { s.busy = null; });
         refreshGpuChoices();
@@ -719,7 +718,7 @@ export const actions: Record<string, (arg: string) => void> = {
       // Preview: pretend, so you can see how Apply and Undo feel.
       update((s) => {
         if (s.presets) s.presets.applied = id;
-        s.notice = { tone: 'good', title: `${card.name} is on (preview)`, lines: [`In the app this changes ${card.auto.length} settings for you. Nothing changed on this computer.`] };
+        s.notice = { tone: 'good', title: t('notice.presetOnPreview', { name: card.name }), lines: [t('notice.presetOnPreviewLine', { n: card.auto.length })] };
       });
       return;
     }
@@ -733,7 +732,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           s.notice = {
             tone: ok ? 'good' : 'bad',
-            title: ok ? `${card.name} is on` : r.applied.length > 0 ? `${card.name} is partly on` : `${card.name} wasn't applied`,
+            title: t(ok ? 'notice.presetOn' : r.applied.length > 0 ? 'notice.presetPartly' : 'notice.presetNotApplied', { name: card.name }),
             lines: [...r.problems, ...r.notes],
           };
           // The old settings are saved now, so Undo preset shows even if the
@@ -749,7 +748,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           // The error can come after some settings changed (saving the
           // backup), so the check below shows what the PC has now.
-          s.notice = { tone: 'bad', title: `${card.name} may be partly applied, check below`, lines: [errorText(e)] };
+          s.notice = { tone: 'bad', title: t('notice.presetMaybePartly', { name: card.name }), lines: [errorText(e)] };
         });
         await realScan(`${card.name} preset`, 0, true);
       });
@@ -762,7 +761,7 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!s0.real) {
       update((s) => {
         if (s.presets) delete s.presets.applied;
-        s.notice = { tone: 'good', title: 'Preset undone (preview)', lines: ['In the app this puts back your old driver settings and refresh rate.'] };
+        s.notice = { tone: 'good', title: t('notice.presetUndonePreview'), lines: [t('notice.inTheAppThis3')] };
       });
       actions.loadDriver('');
       return;
@@ -775,16 +774,16 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           const notes = r.notes ?? [];
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: 'Nothing to undo', lines: notes.length ? notes : ["FrameForge hasn't changed any graphics settings."] };
+            s.notice = { tone: 'good', title: t('notice.nothingToUndo'), lines: notes.length ? notes : [t('notice.frameforgeHasntChangedAny2')] };
           } else if (r.left.length === 0) {
-            s.notice = { tone: 'good', title: 'Graphics settings are back how they were', lines: ['Restart any open game so it picks them up.', ...notes] };
+            s.notice = { tone: 'good', title: t('notice.graphicsSettingsAreBack'), lines: [t('notice.restartAnyOpenGame'), ...notes] };
           } else {
-            s.notice = { tone: 'bad', title: 'Some graphics settings still need putting back', lines: ['They stay in the backup, so Undo can try again:', ...r.left, ...notes] };
+            s.notice = { tone: 'bad', title: t('notice.someGraphicsSettingsStill'), lines: [t('notice.theyStayInThe'), ...r.left, ...notes] };
           }
         });
         if (!r.nothingToUndo) {
           gpuChangedByHand();
-          await realScan('Undo preset', 0, true);
+          await realScan(t('notice.undoPreset'), 0, true);
         }
       })
       .catch(async (e) => {
@@ -792,9 +791,9 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           // The error can come after some settings went back, so the check
           // below shows what the PC has now.
-          s.notice = { tone: 'bad', title: 'Undo may have put back only some settings, check below', lines: [errorText(e)] };
+          s.notice = { tone: 'bad', title: t('notice.undoMayHavePut'), lines: [errorText(e)] };
         });
-        await realScan('Undo preset', 0, true);
+        await realScan(t('notice.undoPreset'), 0, true);
       });
   },
 
@@ -862,7 +861,7 @@ export const actions: Record<string, (arg: string) => void> = {
       update((s) => {
         s.startupAsk = false;
         s.settings.startWithWindows = on;
-        s.notice = { tone: 'good', title: on ? 'FrameForge starts with Windows' : "FrameForge won't start with Windows", lines: ['In this preview nothing on this PC was changed.'] };
+        s.notice = { tone: 'good', title: on ? t('notice.frameforgeStartsWithWindows') : t('notice.frameforgeWontStartWith'), lines: [t('notice.inThisPreviewNothing')] };
       });
       saveSettings();
       return;
@@ -875,15 +874,15 @@ export const actions: Record<string, (arg: string) => void> = {
         s.busy = null;
         s.startup = st;
         const lines = on
-          ? ['It starts in the tray, next to the clock, after you sign in to Windows. Undo all changes takes it off the list again.']
-          : ['It was taken off your Windows startup list.'];
-        if (on && st.offInTaskManager) lines.push("Task Manager's Startup tab has FrameForge switched off, so Windows skips it. Switch it on there if you want it to start.");
-        s.notice = { tone: 'good', title: on ? 'FrameForge starts with Windows' : "FrameForge won't start with Windows", lines };
+          ? [t('notice.itStartsInThe')]
+          : [t('notice.itWasTakenOff')];
+        if (on && st.offInTaskManager) lines.push(t('notice.taskManagersStartupTab'));
+        s.notice = { tone: 'good', title: on ? t('notice.frameforgeStartsWithWindows') : t('notice.frameforgeWontStartWith'), lines };
       }))
       .catch((e) => {
         update((s) => {
           s.busy = null;
-          s.notice = { tone: 'bad', title: on ? "FrameForge wasn't added to startup" : "FrameForge wasn't taken off startup", lines: [errorText(e)] };
+          s.notice = { tone: 'bad', title: on ? t('notice.frameforgeWasntAddedTo') : t('notice.frameforgeWasntTakenOff'), lines: [errorText(e)] };
         });
         refreshStartup();
       });
@@ -897,7 +896,7 @@ export const actions: Record<string, (arg: string) => void> = {
     const n = s0.settings.profiles.length;
     const done = (): void => update((s) => {
       s.share.text = '';
-      s.notice = { tone: 'good', title: `${n} game ${n === 1 ? 'profile' : 'profiles'} copied`, lines: ['Paste the text to a friend. It holds only the game file names, presets and switches.'] };
+      s.notice = { tone: 'good', title: n === 1 ? t('notice.profilesCopied1') : t('notice.profilesCopiedN', { n }), lines: [t('notice.pasteTheTextTo')] };
     });
     const failed = (): void => update((s) => { s.share.text = text; });
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, failed);
@@ -919,10 +918,10 @@ export const actions: Record<string, (arg: string) => void> = {
     update((s) => {
       if ('error' in r) {
         s.share.preview = null;
-        s.notice = { tone: 'bad', title: "Those profiles couldn't be read", lines: [r.error] };
+        s.notice = { tone: 'bad', title: t('notice.thoseProfilesCouldntBe'), lines: [r.error] };
       } else if (r.profiles.length === 0) {
         s.share.preview = null;
-        s.notice = { tone: 'bad', title: 'No profiles to add', lines: r.skipped.length ? r.skipped : ['The paste has no game profiles in it.'] };
+        s.notice = { tone: 'bad', title: t('notice.noProfilesToAdd'), lines: r.skipped.length ? r.skipped : [t('notice.thePasteHasNo')] };
       } else {
         s.share.preview = r;
         s.notice = null;
@@ -937,7 +936,7 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!preview) return;
     const merged = mergeProfiles(s0.settings.profiles, preview.profiles);
     if (!merged) {
-      update((s) => { s.notice = { tone: 'bad', title: 'That makes too many game profiles', lines: ['FrameForge keeps up to 30. Remove some you no longer play, then add these.'] }; });
+      update((s) => { s.notice = { tone: 'bad', title: t('notice.thatMakesTooMany'), lines: [t('notice.frameforgeKeepsUpTo2')] }; });
       return;
     }
     const n = preview.profiles.length;
@@ -945,7 +944,7 @@ export const actions: Record<string, (arg: string) => void> = {
       s.settings.profiles = merged;
       s.share = { text: '', open: false, preview: null };
       s.drafts.sharePaste = '';
-      s.notice = { tone: 'good', title: `${n} game ${n === 1 ? 'profile' : 'profiles'} added`, lines: [s.real ? 'They turn on when the game starts, while FrameForge is open.' : 'In this preview no games are watched.'] };
+      s.notice = { tone: 'good', title: n === 1 ? t('notice.profilesAdded1') : t('notice.profilesAddedN', { n }), lines: [s.real ? t('notice.theyTurnOnWhen') : t('notice.inThisPreviewNo')] };
     });
     saveSettings();
   },

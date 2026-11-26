@@ -337,7 +337,7 @@ mod tests {
         for i in 0..60 {
             // Two one-second heat blips, then the power limit for 20 seconds.
             let mut bits = if i == 5 || i == 40 { NV_THERMAL } else { 0 };
-            if i >= 30 && i < 50 {
+            if (30..50).contains(&i) {
                 bits |= NV_POWER_CAP;
             }
             t.add_nvidia(bits);

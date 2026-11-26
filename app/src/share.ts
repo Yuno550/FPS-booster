@@ -6,6 +6,7 @@
 // two switches. Never a folder path, a PC name or anything that points to a
 // person or a PC. Reading it back checks every line and drops anything else.
 import { normalizeExe } from './exe.js';
+import { t } from './i18n/index.js';
 import type { GameProfile, SharePreview } from './types.js';
 
 export const SHARE_KIND = 'profiles';
@@ -31,10 +32,10 @@ export function exportProfiles(profiles: GameProfile[]): string {
 /** Reads pasted text. Returns what it would add and what it left out, or a
  *  plain error when the text isn't shared profiles at all. Adds nothing. */
 export function readSharedProfiles(text: string): SharePreview | { error: string } {
-  const notShared = { error: "That isn't shared FrameForge profiles. Paste the whole text someone copied with Copy to share." };
+  const notShared = { error: t('share.notShared') };
   const trimmed = text.trim();
-  if (!trimmed) return { error: 'Paste the shared profiles in the box first.' };
-  if (trimmed.length > SHARE_MAX_CHARS) return { error: 'That text is too long to be shared profiles.' };
+  if (!trimmed) return { error: t('share.empty') };
+  if (trimmed.length > SHARE_MAX_CHARS) return { error: t('share.tooLong') };
   let data: unknown;
   try {
     data = JSON.parse(trimmed);
@@ -44,16 +45,16 @@ export function readSharedProfiles(text: string): SharePreview | { error: string
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return notShared;
   const d = data as Record<string, unknown>;
   if (d.frameforge !== SHARE_KIND || !Array.isArray(d.profiles)) return notShared;
-  if (d.version !== SHARE_VERSION) return { error: 'These profiles are from a newer FrameForge. Update FrameForge, then paste them again.' };
+  if (d.version !== SHARE_VERSION) return { error: t('share.newer') };
 
   const profiles: GameProfile[] = [];
   const skipped: string[] = [];
   const list = d.profiles as unknown[];
-  if (list.length > SHARE_MAX) skipped.push(`Only the first ${SHARE_MAX} were read.`);
+  if (list.length > SHARE_MAX) skipped.push(t('share.firstOnly', { n: SHARE_MAX }));
   for (const [i, raw] of list.slice(0, SHARE_MAX).entries()) {
     const n = i + 1;
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-      skipped.push(`Profile ${n} isn't a profile.`);
+      skipped.push(t('share.notProfile', { n }));
       continue;
     }
     const p = raw as Record<string, unknown>;
@@ -61,20 +62,20 @@ export function readSharedProfiles(text: string): SharePreview | { error: string
     // A folder path or drive letter is refused, not cut down to its file name,
     // so a shared profile never carries where someone keeps their games.
     if (/[\\/:]/.test(exe)) {
-      skipped.push(`Profile ${n} has a folder path, not just a file name.`);
+      skipped.push(t('share.hasFolder', { n }));
       continue;
     }
     const clean = normalizeExe(exe);
     if (!clean) {
-      skipped.push(`Profile ${n} doesn't name a game's .exe file.`);
+      skipped.push(t('share.noExe', { n }));
       continue;
     }
     if (typeof p.preset !== 'string' || !PRESETS.includes(p.preset)) {
-      skipped.push(`${clean} has a preset FrameForge doesn't know.`);
+      skipped.push(t('share.badPreset', { exe: clean }));
       continue;
     }
     if (profiles.some((x) => x.exe === clean)) {
-      skipped.push(`${clean} is in the paste twice, so the first one was kept.`);
+      skipped.push(t('share.twice', { exe: clean }));
       continue;
     }
     profiles.push({

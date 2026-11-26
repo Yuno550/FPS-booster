@@ -4,7 +4,11 @@
 // Only measured numbers go in. A change under 3% is "too close to call",
 // because two runs of the same game on the same settings differ by about
 // that much anyway.
+import { t } from './i18n/index.js';
 import type { FpsRun, FpsTestResult } from './types.js';
+
+// The preset and fix names match the names the Rust side shows, so they stay
+// as they are here.
 
 export const PRESET_NAMES: Record<string, string> = { maxfps: 'Max FPS', balanced: 'Balanced', quality: 'Best Quality' };
 
@@ -74,11 +78,11 @@ function fpsLine(label: string, a: number, b: number): CompareLine {
 
 /** The stutter line: fewer spikes is better. Under one spike a minute apart is noise. */
 function spikeLine(a: FpsRun, b: FpsRun): CompareLine {
-  const label = 'Stutter spikes per minute';
+  const label = t('compare.spikes');
   const ra = spikesPerMinute(a);
   const rb = spikesPerMinute(b);
   if (ra === undefined || rb === undefined) {
-    return { label, a: ra === undefined ? 'not counted' : ra.toFixed(1), b: rb === undefined ? 'not counted' : rb.toFixed(1), change: '', verdict: 'none' };
+    return { label, a: ra === undefined ? t('compare.notCounted') : ra.toFixed(1), b: rb === undefined ? t('compare.notCounted') : rb.toFixed(1), change: '', verdict: 'none' };
   }
   const diff = rb - ra;
   const close = Math.abs(diff) < 1 || (ra > 0 && Math.abs(pct(ra, rb)) < CLOSE_PCT);
@@ -91,56 +95,56 @@ function settingsDiff(a: FpsRun, b: FpsRun): string[] {
   if (!a.tags || !b.tags) return [];
   const out: string[] = [];
   if ((a.tags.preset ?? null) !== (b.tags.preset ?? null)) {
-    out.push(`GPU preset: ${presetName(a.tags.preset)} → ${presetName(b.tags.preset)}`);
+    out.push(t('compare.presetChanged', { a: presetName(a.tags.preset), b: presetName(b.tags.preset) }));
   }
   const added = b.tags.fixes.filter((f) => !a.tags!.fixes.includes(f));
   const removed = a.tags.fixes.filter((f) => !b.tags!.fixes.includes(f));
-  if (added.length) out.push(`Fixes on in B only: ${added.map(fixName).join(', ')}`);
-  if (removed.length) out.push(`Fixes on in A only: ${removed.map(fixName).join(', ')}`);
-  if (out.length === 0) out.push('Same preset and fixes in both tests.');
+  if (added.length) out.push(t('compare.onlyB', { list: added.map(fixName).join(', ') }));
+  if (removed.length) out.push(t('compare.onlyA', { list: removed.map(fixName).join(', ') }));
+  if (out.length === 0) out.push(t('compare.sameSettings'));
   return out;
 }
 
 function warningsFor(a: FpsRun, b: FpsRun): string[] {
   const out: string[] = [];
-  if (a.game !== b.game) out.push(`These are tests of different games (${a.game} and ${b.game}), so the numbers don't compare.`);
+  if (a.game !== b.game) out.push(t('compare.differentGames', { a: a.game, b: b.game }));
   const longer = Math.max(a.seconds, b.seconds);
   if (longer > 0 && Math.abs(a.seconds - b.seconds) / longer > 0.2) {
-    out.push(`The tests ran for different lengths (${Math.round(a.seconds)} s and ${Math.round(b.seconds)} s). The same length compares best.`);
+    out.push(t('compare.differentLengths', { a: Math.round(a.seconds), b: Math.round(b.seconds) }));
   }
   const da = a.tags?.driver;
   const db = b.tags?.driver;
-  if (da && db && da !== db) out.push(`The graphics driver changed between the tests (${da} to ${db}), which can change fps by itself.`);
+  if (da && db && da !== db) out.push(t('compare.driverChanged', { a: da, b: db }));
   if (Math.min(a.frames, b.frames) < FEW_FRAMES) {
-    out.push(`A test has fewer than ${FEW_FRAMES.toLocaleString('en-US')} frames, so its 0.1% low rests on one or two frames and jumps around.`);
+    out.push(t('compare.fewFrames', { n: FEW_FRAMES.toLocaleString('en-US') }));
   }
   if (!a.tags || !b.tags || a.stutterSpikes === undefined || b.stutterSpikes === undefined) {
-    out.push('A test is from an older FrameForge, so it has no stutter count or settings saved.');
+    out.push(t('compare.olderTest'));
   }
   return out;
 }
 
 function summaryFor(a: FpsRun, b: FpsRun, avg: CompareLine, low1: CompareLine): string {
-  if (avg.verdict === 'none') return 'One of these tests has no fps to compare.';
+  if (avg.verdict === 'none') return t('compare.noFps');
   if (avg.verdict === 'close' && low1.verdict === 'close') {
-    return `Too close to call: ${b.name} and ${a.name} are within ${CLOSE_PCT}% of each other.`;
+    return t('compare.tooClose', { a: a.name, b: b.name, pct: CLOSE_PCT });
   }
-  const word = (l: CompareLine, up: string, down: string) => `${l.change.replace(/^[+-]/, '')} ${l.verdict === 'better' ? up : down}`;
+  const size = (l: CompareLine) => l.change.replace(/^[+-]/, '');
   const first = avg.verdict === 'close'
-    ? `${b.name} averaged about the same fps as ${a.name}`
-    : `${b.name} averaged ${word(avg, 'more', 'less')} fps than ${a.name}`;
-  if (low1.verdict === 'close' || low1.verdict === 'none') return `${first}.`;
-  return `${first}, and its 1% low was ${word(low1, 'higher', 'lower')}.`;
+    ? t('compare.aboutSame', { a: a.name, b: b.name })
+    : t(avg.verdict === 'better' ? 'compare.more' : 'compare.less', { a: a.name, b: b.name, pct: size(avg) });
+  if (low1.verdict === 'close' || low1.verdict === 'none') return t('compare.end', { first });
+  return t(low1.verdict === 'better' ? 'compare.lowHigher' : 'compare.lowLower', { first, pct: size(low1) });
 }
 
 /** Everything the "Compare two tests" panel shows. */
 export function compareRuns(a: FpsRun, b: FpsRun): Comparison {
-  if (a.id === b.id) return { summary: 'Pick two different tests.', lines: [], settings: [], warnings: [] };
-  const avg = fpsLine('Average fps', a.avgFps, b.avgFps);
-  const low1 = fpsLine('1% low fps', a.low1Fps, b.low1Fps);
+  if (a.id === b.id) return { summary: t('compare.pickTwo'), lines: [], settings: [], warnings: [] };
+  const avg = fpsLine(t('compare.avg'), a.avgFps, b.avgFps);
+  const low1 = fpsLine(t('compare.low1'), a.low1Fps, b.low1Fps);
   return {
     summary: summaryFor(a, b, avg, low1),
-    lines: [avg, low1, fpsLine('0.1% low fps', a.low01Fps, b.low01Fps), spikeLine(a, b)],
+    lines: [avg, low1, fpsLine(t('compare.low01'), a.low01Fps, b.low01Fps), spikeLine(a, b)],
     settings: settingsDiff(a, b),
     warnings: warningsFor(a, b),
   };
@@ -172,10 +176,10 @@ export function nameForRun(runs: FpsRun[], r: FpsTestResult, typed: string): str
   const clean = typed.replace(/\s+/g, ' ').trim().slice(0, 40);
   let base = clean;
   if (!base) {
-    if (same.length === 0) base = 'Baseline';
-    else if (r.tags?.preset) base = `After ${presetName(r.tags.preset)}`;
-    else if (r.tags?.fixes.length) base = 'After fixes';
-    else base = `Test ${same.length + 1}`;
+    if (same.length === 0) base = t('compare.name.baseline');
+    else if (r.tags?.preset) base = t('compare.name.afterPreset', { preset: presetName(r.tags.preset) });
+    else if (r.tags?.fixes.length) base = t('compare.name.afterFixes');
+    else base = t('compare.name.test', { n: same.length + 1 });
   }
   const taken = new Set(same.map((x) => x.name));
   if (!taken.has(base)) return base;
