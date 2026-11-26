@@ -989,7 +989,11 @@ pub fn build_report(r: &Readings) -> ScanReport {
     let bg_apps = state::switch_default_on(r.background_apps_disabled.map(|v| u32::from(v != 1)), 0, state::failed(&r.unreadable, "bgApps"));
     let transparency_on = transparency.is_on();
     let bg_apps_on = bg_apps.is_on();
-    if low_end && transparency_on {
+    // A setting we couldn't read still gets its row, as Couldn't verify, on
+    // the same PCs where it would be judged.
+    if low_end && transparency.is_unknown() {
+        checks.push(Check::unknown("Transparency", &transparency));
+    } else if low_end && transparency_on {
         checks.push(Check::new(
             "Transparency",
             Status::Warn,
@@ -998,7 +1002,9 @@ pub fn build_report(r: &Readings) -> ScanReport {
             "Turn off (fix available)",
         ).with(&transparency));
     }
-    if low_end && bg_apps_on && !is_win11 {
+    if low_end && !is_win11 && bg_apps.is_unknown() {
+        checks.push(Check::unknown("Background apps", &bg_apps));
+    } else if low_end && bg_apps_on && !is_win11 {
         checks.push(Check::new(
             "Background apps",
             Status::Warn,
@@ -2221,6 +2227,60 @@ mod tests {
         let c = check(&rep, "GPU scheduling");
         assert_eq!(c.status, Status::Unknown);
         assert_eq!(c.penalty, 0);
+    }
+
+    #[test]
+    fn unreadable_transparency_and_background_apps_still_get_a_row() {
+        let mut r = gaming_pc();
+        r.cores = 4;
+        r.windows_build = 19045;
+        r.transparency = None;
+        r.background_apps_disabled = None;
+        r.unreadable = vec![("transparency".into(), "access denied".into()), ("bgApps".into(), "access denied".into())];
+        let rep = build_report(&r);
+        assert!(rep.looks_low_end);
+        for area in ["Transparency", "Background apps"] {
+            let c = check(&rep, area);
+            assert_eq!(c.status, Status::Unknown, "{area}");
+            assert_eq!(c.penalty, 0, "{area}");
+            assert!(c.source.as_deref().is_some_and(|s| !s.is_empty()), "{area} has no source");
+        }
+        assert!(!rep.fixes.iter().any(|f| f.id == "transparency" || f.id == "bgapps"));
+
+        // A gaming PC isn't judged on these, read or not.
+        let mut g = gaming_pc();
+        g.unreadable = r.unreadable.clone();
+        let rep = build_report(&g);
+        assert!(!rep.checks.iter().any(|c| c.area == "Transparency" || c.area == "Background apps"));
+    }
+
+    #[test]
+    fn every_area_the_rules_can_emit_has_a_source() {
+        // Rows built from a setting's verdict carry their own source with
+        // `.with`; every other row needs an entry in `state::source_for`.
+        const FROM_A_VERDICT: [&str; 9] = [
+            "Background apps", "GPU scheduling", "Game Bar capture", "Game Mode", "Mouse",
+            "Transparency", "USB power saving", "Visual effects", "Windowed games",
+        ];
+        let src = include_str!("rules.rs");
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
+        let mut found = 0;
+        for kind in ["Check::new(", "Check::unknown("] {
+            for (at, _) in body.match_indices(kind) {
+                let rest = body[at + kind.len()..].trim_start();
+                let Some(rest) = rest.strip_prefix('"') else { continue };
+                let area = &rest[..rest.find('"').unwrap()];
+                found += 1;
+                assert!(
+                    FROM_A_VERDICT.contains(&area) || state::source_for(area).is_some(),
+                    "{area} has no source"
+                );
+            }
+        }
+        assert!(found > 30, "the scan of rules.rs found only {found} rows");
+        for area in ["Shader caches", "Screen max", "Screen cable", "Other screens"] {
+            assert!(state::source_for(area).is_some(), "{area}");
+        }
     }
 
     #[test]

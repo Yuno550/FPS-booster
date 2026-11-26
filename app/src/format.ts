@@ -58,10 +58,13 @@ export function isIgnored(s: AppState, c: Check): boolean {
 }
 
 /** The score without the points of ignored checks, so ignoring a check the
- *  person doesn't care about stops it pulling the score down. */
+ *  person doesn't care about stops it pulling the score down. Worked out
+ *  again from the checks that still count, like the scan does (100 minus
+ *  every penalty), because the scan's own score is already clamped at 0. */
 export function shownScore(s: AppState): number {
-  const back = s.scan.found.filter((c) => isIgnored(s, c)).reduce((sum, c) => sum + c.penalty, 0);
-  return Math.max(0, Math.min(100, s.lastScan.score + back));
+  if (!s.scan.found.some((c) => isIgnored(s, c))) return s.lastScan.score;
+  const lost = s.scan.found.filter((c) => !isIgnored(s, c)).reduce((sum, c) => sum + c.penalty, 0);
+  return Math.max(0, Math.min(100, 100 - lost));
 }
 
 /** A fix's risk in words, like "Safe". */
