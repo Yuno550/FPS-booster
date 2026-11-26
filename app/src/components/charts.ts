@@ -55,6 +55,16 @@ export function frameTimeChart(before: number[], after: number[]): SafeHtml {
     </svg>`;
 }
 
+/**
+ * Every how many points a date and score are written, so they don't run into
+ * each other on a long history: about 48 px apart at the chart's own width.
+ * The newest point always gets one.
+ */
+export function labelEvery(points: number, width = 584): number {
+  if (points <= 1) return 1;
+  return Math.max(1, Math.ceil(48 / (width / (points - 1))));
+}
+
 /** Score history line with a dot and number on each scan. */
 export function trendChart(scores: number[], labels: string[]): SafeHtml {
   const w = 640;
@@ -74,9 +84,13 @@ export function trendChart(scores: number[], labels: string[]): SafeHtml {
         return html`<line x1="${pad}" x2="${w - pad}" y1="${y}" y2="${y}" class="chart-grid"/>`;
       })}
       <polyline points="${line}" fill="none" stroke="#3FB8F2" stroke-width="2" stroke-linejoin="round"/>
-      ${pts.map((p, i) => html`
+      ${pts.map((p, i) => {
+        const every = labelEvery(pts.length, innerW);
+        const written = i === pts.length - 1 || ((pts.length - 1 - i) % every === 0 && pts.length - 1 - i >= every);
+        return html`
         <circle cx="${p.x}" cy="${p.y}" r="4" class="trend-dot"/>
-        <text x="${p.x}" y="${p.y - 12}" text-anchor="middle" class="chart-value">${scores[i]}</text>
-        <text x="${p.x}" y="${h - 6}" text-anchor="middle" class="chart-label">${labels[i]}</text>`)}
+        ${written ? html`<text x="${p.x}" y="${p.y - 12}" text-anchor="middle" class="chart-value">${scores[i]}</text>
+        <text x="${p.x}" y="${h - 6}" text-anchor="middle" class="chart-label">${labels[i]}</text>` : ''}`;
+      })}
     </svg>`;
 }

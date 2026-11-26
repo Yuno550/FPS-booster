@@ -1,5 +1,5 @@
 // Turning numbers and dates into friendly text.
-import { t } from './i18n/index.js';
+import { LOCALE, t } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
 import type { AppState, Check, CheckStatus, Fix, GameModeCounts, Risk, Settings } from './types.js';
 
@@ -40,11 +40,11 @@ export function timeAgo(iso: string, now = new Date()): string {
 }
 
 export function shortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return new Date(iso).toLocaleDateString(LOCALE, { month: 'short', day: 'numeric' });
 }
 
 export function dateTime(iso: string): string {
-  return new Date(iso).toLocaleString('en-US', {
+  return new Date(iso).toLocaleString(LOCALE, {
     month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   });
 }
@@ -59,6 +59,8 @@ export function isIgnored(s: AppState, c: Check): boolean {
 
 /** Which check each fix belongs to, so ignoring a check hides its fix too.
  *  The same areas the rules take each fix's points from. */
+//  These are the check names the Rust side sends, in English, so they are
+//  match keys and not shown text. They stay out of en.ts.
 const FIX_AREAS: Record<string, string> = {
   power: 'Power plan', gamemode: 'Game Mode', dvr: 'Game Bar capture', startup: 'Startup apps',
   vfx: 'Visual effects', transparency: 'Transparency', bgapps: 'Background apps', widgets: 'Widgets',

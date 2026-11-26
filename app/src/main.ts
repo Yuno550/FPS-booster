@@ -45,11 +45,12 @@ const screens: Record<Route, Screen> = {
 function notice(n: Notice | null): SafeHtml {
   if (!n) return html``;
   return html`
-    <div class="notice notice-${n.tone}">
+    <div class="notice notice-${n.tone}" tabindex="-1">
       <div class="notice-text">
         <p class="notice-title">${n.title}</p>
         ${n.lines.length > 0 ? html`<ul>${n.lines.map((l) => html`<li>${l}</li>`)}</ul>` : ''}
       </div>
+      ${n.undo ? html`<button class="btn btn-small" data-action="${n.undo.action}" data-key="notice-undo">${n.undo.label}</button>` : ''}
       <button class="link" data-action="dismissNotice" data-key="notice-close">${t('notice.dismiss')}</button>
     </div>`;
 }
@@ -237,6 +238,8 @@ let pad = false;
 let oneOff: News | null = null;
 let lastUsbCheckedAt = '';
 let lastRecovery = false;
+let lastUsbError = '';
+let lastDriverError = '';
 let lastCounts: AppState['gameModeCounts'] = null;
 let lastIgnore: AppState['ignoreNews'] = null;
 /** The live message one-off news was said over, so it isn't read again. */
@@ -286,6 +289,15 @@ function announce(s: AppState, scanFinished: boolean): void {
       oneOff = { text: ignored ? t('live.ignored', { area }) : t('live.unignored', { area }), key: s.ignoreNews };
     }
   }
+  // A failed USB or driver read shows only as a line on its card, so it is said too.
+  if (s.usb.error !== lastUsbError) {
+    lastUsbError = s.usb.error;
+    if (s.usb.error) oneOff = { text: t('live.usbError', { why: s.usb.error }), key: {} };
+  }
+  if (s.driver.error !== lastDriverError) {
+    lastDriverError = s.driver.error;
+    if (s.driver.error) oneOff = { text: t('live.driverError', { why: s.driver.error }), key: {} };
+  }
   // Said once when the start-up check finds Game mode left on by a crash.
   if (s.needsRecovery && !lastRecovery) oneOff = { text: t('live.recovery'), key: {} };
   lastRecovery = s.needsRecovery;
@@ -309,8 +321,19 @@ function announce(s: AppState, scanFinished: boolean): void {
   lastNews = news;
 }
 
-/** Where focus goes when the pressed button is gone after the redraw. */
-const FOCUS_AFTER: Record<string, string> = { 'drift-open': 'drift-restore-now' };
+/**
+ * Where focus goes when the pressed button is gone after the redraw. Any
+ * other button that goes away hands focus to a new notice (it says what
+ * happened), then to the screen's heading, never to nothing.
+ */
+const FOCUS_AFTER: Record<string, string> = {
+  'drift-open': 'drift-restore-now',
+  'share-cancel': 'share-open',
+  'share-close': 'share-open',
+};
+
+/** The last notice the page was scrolled to, so it happens once per notice. */
+let shownNotice: AppState['notice'] = null;
 
 let lastRoute: Route | null = null;
 let lastPhase = '';
@@ -320,8 +343,13 @@ function render(): void {
   const s = getState();
   setLanguage(s.settings.language);
   document.documentElement.lang = s.settings.language;
-  // Remember which control had keyboard focus, so it keeps focus after redraw.
-  const focusedKey = (document.activeElement as HTMLElement | null)?.dataset?.key;
+  // Remember which control had keyboard focus, so it keeps focus after redraw,
+  // and where the caret was in a text box, so typing isn't thrown to the end.
+  const focused = document.activeElement as HTMLElement | null;
+  const focusedKey = focused?.dataset?.key;
+  const caret = focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement
+    ? { start: focused.selectionStart, end: focused.selectionEnd }
+    : null;
   // Redrawing replaces the scroll area too, so remember how far down you were.
   const scrollTop = app.querySelector<HTMLElement>('.main')?.scrollTop ?? 0;
   app.innerHTML = frame(s).value;
@@ -333,13 +361,28 @@ function render(): void {
   const scanFinished = lastPhase === 'running' && s.scan.phase === 'done';
   announce(s, scanFinished);
 
+  // A new notice comes into view: it's at the top of the page, and the
+  // button that made it may be far below.
+  const noticeIsNew = !!s.notice && s.notice !== shownNotice;
+  shownNotice = s.notice;
+  const noticeBox = app.querySelector<HTMLElement>('.notice');
+  if (noticeIsNew && noticeBox && lastRoute === s.route) noticeBox.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+
   if (focusedKey) {
     // A button that removed itself (Restore my setup, Dismiss) hands focus to
-    // what replaced it, or to the page, never to nothing.
-    const next = app.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`)
+    // what replaced it, the new notice, or the heading, never to nothing.
+    const same = app.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusedKey)}"]`);
+    const heading = app.querySelector<HTMLElement>('.page h1');
+    if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    const next = same
       ?? app.querySelector<HTMLElement>(`[data-key="${CSS.escape(FOCUS_AFTER[focusedKey] ?? '')}"]`)
+      ?? (noticeIsNew ? noticeBox : null)
+      ?? heading
       ?? app.querySelector<HTMLElement>('#content');
-    next?.focus();
+    next?.focus({ preventScroll: noticeIsNew });
+    if (same && caret && (same instanceof HTMLInputElement || same instanceof HTMLTextAreaElement) && caret.start !== null) {
+      try { same.setSelectionRange(caret.start, caret.end ?? caret.start); } catch { /* a box type with no caret */ }
+    }
   }
   const newScreen = lastRoute !== s.route;
   if (lastRoute !== null && newScreen) {
