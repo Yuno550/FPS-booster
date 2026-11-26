@@ -42,7 +42,7 @@ function appList(s: AppState, f: Fix): SafeHtml {
           <li>
             <div class="row-text">
               <p class="row-title">${a.name}</p>
-              <p class="row-sub">${note}</p>
+              <p class="row-sub">${note}${a.noisy ? html` · <span class="tag tag-restart">${t('fixes.apps.noisy')}</span>` : ''}</p>
               ${a.command ? html`<p class="row-meta mono">${a.command}</p>` : ''}
             </div>
             ${toggle({ on: a.selected && !locked, label: t(a.needsAdmin ? 'fixes.apps.toggleAll' : 'fixes.apps.toggle', { name: a.name }), action: 'toggleStartupApp', arg: a.id, key: `app-${a.id}`, disabled: locked })}

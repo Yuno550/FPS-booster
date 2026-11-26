@@ -15,6 +15,9 @@ const DWM = 'HKCU:\\Software\\Microsoft\\Windows\\DWM';
 const PERSONALIZE = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
 const BACKGROUND_APPS = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications';
 const SEARCH = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Search';
+const CONTENT_DELIVERY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager';
+const ADVERTISING = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo';
+const PRIVACY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Privacy';
 const DIRECTX_USER = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
 const MOUSE = 'HKCU:\\Control Panel\\Mouse';
 const USB_SUBGROUP = '2a737441-1930-4402-8d77-b2bebba308a3';
@@ -30,6 +33,7 @@ export function sampleRestart(id: string): string | undefined {
     windowed: 'Restart the game',
     vfx: 'Some parts show after you sign out',
     bgapps: 'Sign out and back in',
+    widgets: 'Sign out and back in',
     startup: 'Next time Windows starts',
     hags: 'Restart your PC',
   } as Record<string, string>)[id];
@@ -71,6 +75,24 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       return [
         reg('Background apps', BACKGROUND_APPS, 'GlobalUserDisabled', NOT_SET, '1'),
         reg("Background apps (Settings' copy)", SEARCH, 'BackgroundAppGlobalToggle', NOT_SET, '0'),
+      ];
+    case 'widgets':
+      // The sample runs without administrator, so the Start search policy
+      // line (admin_targets in preview.rs) isn't shown.
+      return [
+        reg('Widgets on the taskbar', EXPLORER_ADVANCED, 'TaskbarDa', NOT_SET, '0'),
+        reg('Web results in Start search', SEARCH, 'BingSearchEnabled', NOT_SET, '0'),
+      ];
+    case 'tips':
+      return [
+        reg('Suggestions in Start', CONTENT_DELIVERY, 'SystemPaneSuggestionsEnabled', '1', '0'),
+        reg('Suggested apps in Start', CONTENT_DELIVERY, 'SubscribedContent-338388Enabled', '1', '0'),
+        reg('Tips and tricks pop-ups', CONTENT_DELIVERY, 'SubscribedContent-338389Enabled', '1', '0'),
+        reg('Tips about Windows', CONTENT_DELIVERY, 'SoftLandingEnabled', NOT_SET, '0'),
+        reg('Suggested content in Settings', CONTENT_DELIVERY, 'SubscribedContent-353694Enabled', NOT_SET, '0'),
+        reg('Suggested content in Settings (second switch)', CONTENT_DELIVERY, 'SubscribedContent-353696Enabled', NOT_SET, '0'),
+        reg('Advertising ID', ADVERTISING, 'Enabled', '1', '0'),
+        reg('Tailored experiences', PRIVACY, 'TailoredExperiencesWithDiagnosticDataEnabled', '1', '0'),
       ];
     case 'mouse':
       return [

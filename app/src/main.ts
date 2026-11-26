@@ -8,6 +8,7 @@ import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
 import { refreshGpuChoices, watchGames } from './profiles.js';
 import { isBusy } from './busy.js';
+import { gameModeNews } from './format.js';
 import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
@@ -222,6 +223,7 @@ let pad = false;
 let oneOff: News | null = null;
 let lastUsbCheckedAt = '';
 let lastRecovery = false;
+let lastCounts: AppState['gameModeCounts'] = null;
 
 /** What screen readers should hear while it lasts: a notice or something running. */
 function liveMessage(s: AppState): News | null {
@@ -245,6 +247,12 @@ function announce(s: AppState, scanFinished: boolean): void {
     lastUsbCheckedAt = s.usb.checkedAt;
     const moved = usbChanges(s);
     if (moved.length > 0) oneOff = { text: moved.join(' '), key: {} };
+  }
+  // Said once after each Game mode switch that calmed or put back apps.
+  if (s.gameModeCounts !== lastCounts) {
+    lastCounts = s.gameModeCounts;
+    const said = gameModeNews(s.gameModeCounts);
+    if (said) oneOff = { text: said, key: s.gameModeCounts };
   }
   // Said once when the start-up check finds Game mode left on by a crash.
   if (s.needsRecovery && !lastRecovery) oneOff = { text: t('live.recovery'), key: {} };
@@ -344,6 +352,8 @@ function blankState(s: AppState): void {
   s.real = true;
   s.scan = { phase: 'idle', found: [] };
   s.fixes = [];
+  s.noise = null;
+  s.gameModeCounts = null;
   s.presets = null;
   s.openPreset = '';
   s.lastScan = { date: '', score: 0 };
