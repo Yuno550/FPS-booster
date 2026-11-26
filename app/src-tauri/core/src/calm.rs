@@ -185,8 +185,43 @@ pub fn needs_recovery(mark: Option<u32>, own_pid: u32, still_running: bool, game
     mark.is_some_and(|pid| pid != own_pid) && !still_running && game_mode_on
 }
 
+/// The priority to put back on an app. calm.json can be edited by any
+/// program you run, so only the four everyday levels are used (Idle, Below
+/// normal, Normal, Above normal). High and Realtime, or anything unknown,
+/// put back Normal: Realtime can freeze the whole PC.
+pub fn priority_to_put_back(saved: u32) -> u32 {
+    const NORMAL: u32 = 0x20;
+    match saved {
+        0x40 | 0x4000 | NORMAL | 0x8000 => saved,
+        _ => NORMAL,
+    }
+}
+
+/// The memory priority to put back: 1 (very low) to 5 (normal), else 5.
+pub fn memory_priority_to_put_back(saved: u32) -> u32 {
+    if (1..=5).contains(&saved) {
+        saved
+    } else {
+        5
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn put_back_never_raises_an_app_above_normal_plus() {
+        use super::{memory_priority_to_put_back as mem, priority_to_put_back as pri};
+        assert_eq!(pri(0x20), 0x20);
+        assert_eq!(pri(0x8000), 0x8000, "Above normal is allowed");
+        assert_eq!(pri(0x40), 0x40);
+        assert_eq!(pri(0x100), 0x20, "Realtime becomes Normal");
+        assert_eq!(pri(0x80), 0x20, "High becomes Normal");
+        assert_eq!(pri(7), 0x20);
+        assert_eq!(mem(3), 3);
+        assert_eq!(mem(0), 5);
+        assert_eq!(mem(99), 5);
+    }
+
 
     #[test]
     fn recovery_only_after_an_unclean_exit_in_game_mode() {

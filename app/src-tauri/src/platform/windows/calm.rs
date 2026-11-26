@@ -363,10 +363,10 @@ impl Handle {
     /// reads them back. True when nothing FrameForge set is left.
     fn put_back(&self, p: &CalmedProcess) -> bool {
         if self.priority() == Some(sys::BELOW_NORMAL_PRIORITY_CLASS) {
-            self.set_priority(p.priority);
+            self.set_priority(frameforge_core::calm::priority_to_put_back(p.priority));
         }
         if self.memory_priority() == Some(sys::MEMORY_PRIORITY_VERY_LOW) {
-            self.set_memory_priority(p.memory_priority);
+            self.set_memory_priority(frameforge_core::calm::memory_priority_to_put_back(p.memory_priority));
         }
         let speed = sys::PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
         if let (Some((c, s)), Some((now_c, now_s))) = (p.throttle, self.throttle()) {
