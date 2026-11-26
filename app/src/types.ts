@@ -8,8 +8,13 @@ export type Route = 'home' | 'fixes' | 'presets' | 'ports' | 'results' | 'settin
 /** How risky a fix is. Risky fixes are shown as info only and never applied by the app. */
 export type Risk = 'safe' | 'moderate' | 'risky';
 
-/** Same four results the PowerShell script uses: Good, Warn, Bad, Info. */
-export type CheckStatus = 'good' | 'warn' | 'bad' | 'info';
+/** The four results the PowerShell script uses (Good, Warn, Bad, Info), plus
+ *  Unknown: Windows wouldn't say, so the row shows "Couldn't verify". */
+export type CheckStatus = 'good' | 'warn' | 'bad' | 'info' | 'unknown';
+
+/** What a switch-like setting is, as Windows reported it. Unknown is never
+ *  read as Off: it costs no points and offers no fix. */
+export type SettingState = { kind: 'on' } | { kind: 'off' } | { kind: 'unknown'; reason: string };
 
 export interface Check {
   area: string;
@@ -18,6 +23,10 @@ export interface Check {
   /** Points taken off the score of 100. */
   penalty: number;
   tip?: string;
+  /** Set on checks of a setting that is on or off. */
+  state?: SettingState;
+  /** How the check was read, for the "How we checked" line. */
+  source?: string;
 }
 
 /** One startup app the person can switch off (only on the startup fix). */
@@ -222,6 +231,9 @@ export interface Settings {
   profiles: GameProfile[];
   /** "en", "es"... */
   language: string;
+  /** Check areas the person chose to ignore. They don't count toward the
+   *  score and sit in their own list until "Stop ignoring". */
+  ignoredChecks: string[];
 }
 
 export type Phase = 'idle' | 'running' | 'done';
@@ -533,6 +545,8 @@ export interface AppState {
   gameModeNote: string;
   /** Counts from the last Game mode switch. null before any switch. */
   gameModeCounts: GameModeCounts | null;
+  /** The last Ignore or Stop ignoring, said once by the screen reader. */
+  ignoreNews: { area: string; ignored: boolean } | null;
   /** The Background noise card. null before a check. */
   noise: BackgroundNoise | null;
   /** True until the person closes the first-run welcome. */

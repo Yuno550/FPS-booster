@@ -7,7 +7,7 @@
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { backend, connect, errorText } from './backend.js';
-import { initialState, SAMPLE_CALMED, sampleChecks, scoreFrom } from './mock.js';
+import { initialState, SAMPLE_CALMED, sampleChecks, scoreFrom, withSources } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
 import { gameModeCounts, gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
@@ -118,7 +118,8 @@ export function reloadDriverIfShown(): void {
 
 /** The checks of the sample PC on show in the preview. */
 function sampleChecksNow(): typeof sampleChecks {
-  return samplePcs[getState().samplePc]?.checks ?? sampleChecks;
+  const pc = samplePcs[getState().samplePc];
+  return pc ? withSources(pc.checks) : sampleChecks;
 }
 
 function sampleScan(): void {
@@ -442,7 +443,7 @@ export const actions: Record<string, (arg: string) => void> = {
       s.openPreset = '';
       s.notice = null;
       if (pc) {
-        s.scan = { phase: 'done', found: pc.checks.map((c) => ({ ...c })) };
+        s.scan = { phase: 'done', found: withSources(pc.checks).map((c) => ({ ...c })) };
         s.fixes = pc.fixes.map((f) => ({ ...f }));
         s.presets = structuredClone(pc.presets);
         s.driver = { phase: 'done', panel: sampleDriverPanel(pc.presets.vendor, pc.presets.maxRefreshHz), error: '', busyKey: '' };
@@ -808,6 +809,19 @@ export const actions: Record<string, (arg: string) => void> = {
     const areas = ['general', 'safety', 'gameMode', 'display', 'sample', 'pc'] as const;
     const area = areas.find((a) => a === arg);
     if (area) update((s) => { s.settingsArea = area; });
+  },
+
+  /** Ignore or stop ignoring one check. Saved on this PC only, and undone
+   *  with the same button, so nothing on Windows changes. */
+  toggleIgnoreCheck(arg) {
+    if (!arg || !getState().scan.found.some((c) => c.area === arg)) return;
+    update((s) => {
+      const list = s.settings.ignoredChecks;
+      const ignored = !list.includes(arg);
+      s.settings.ignoredChecks = ignored ? [...list, arg].slice(-60) : list.filter((a) => a !== arg);
+      s.ignoreNews = { area: arg, ignored };
+    });
+    saveSettings();
   },
 
   toggleAllChecks() {

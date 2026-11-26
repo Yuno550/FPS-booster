@@ -1009,3 +1009,53 @@ fn live_start_with_windows_on_off_and_undo() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(reg::read(RUN_KEY, RUN_NAME).is_none(), "fps-booster.ps1 -Undo took it off");
 }
+
+/// Phase A: the scan's On, Off and Couldn't verify answers match what
+/// Windows itself reports, and a missing value is never read as Off.
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_scan_states_match_windows() {
+    use frameforge_core::model::SettingState;
+    let find = |r: &frameforge_core::model::ScanReport, area: &str| r.checks.iter().find(|c| c.area == area).cloned();
+    let game_mode_before = reg::read(GAMEBAR, "AutoGameModeEnabled");
+
+    // Mouse: the scan follows Windows' live answer.
+    let live = apply_now::mouse_accel().expect("Windows answers SPI_GETMOUSE");
+    let scan = super::scan().expect("scan");
+    let mouse = find(&scan, "Mouse").expect("mouse row");
+    println!("mouse live {live:?}: {:?} ({:?})", mouse.state, mouse.source);
+    let want = if live[2] != 0 { SettingState::On } else { SettingState::Off };
+    assert_eq!(mouse.state, Some(want));
+    assert!(mouse.source.as_deref().unwrap_or("").contains("live"));
+
+    // Game Mode with no value: Windows' default (on), never Off.
+    reg::delete(GAMEBAR, "AutoGameModeEnabled").expect("clear Game Mode's value");
+    let scan = super::scan().expect("scan");
+    let gm = find(&scan, "Game Mode").expect("game mode row");
+    println!("game mode not set: {:?} {:?} ({:?})", gm.status, gm.state, gm.source);
+    assert_ne!(gm.state, Some(SettingState::Off), "a missing value is not Off");
+    assert!(!scan.fixes.iter().any(|f| f.id == "gamemode"), "no fix for a setting that's on");
+
+    // Game Mode set off: Off, with the fix offered.
+    reg::restore(GAMEBAR, "AutoGameModeEnabled", &RegData::Dword(0)).expect("seed Game Mode off");
+    let scan = super::scan().expect("scan");
+    assert_eq!(find(&scan, "Game Mode").and_then(|c| c.state), Some(SettingState::Off));
+    assert!(scan.fixes.iter().any(|f| f.id == "gamemode"));
+
+    // Every row says how it was checked, and a row that couldn't be
+    // verified costs nothing.
+    for c in &scan.checks {
+        assert!(c.source.as_deref().is_some_and(|s| !s.is_empty()), "{} has no source", c.area);
+        if c.status == Status::Unknown {
+            assert_eq!(c.penalty, 0, "{}", c.area);
+        }
+    }
+    save_json("scan-states.json", &scan);
+
+    // Put Game Mode back as it was.
+    match game_mode_before {
+        Some(v) => reg::restore(GAMEBAR, "AutoGameModeEnabled", &v).expect("put Game Mode back"),
+        None => reg::delete(GAMEBAR, "AutoGameModeEnabled").expect("put Game Mode back"),
+    }
+    assert!(!files::backup_path().unwrap().exists(), "the scan never writes a backup");
+}

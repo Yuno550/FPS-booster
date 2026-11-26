@@ -51,6 +51,29 @@ fn reg_type(code: u32) -> RegType {
     }
 }
 
+/// Why Windows wouldn't let us read a value, if it didn't. A missing key or
+/// value is normal (Windows uses its default), so that gives None.
+pub fn read_error(path: &str, name: &str) -> Option<String> {
+    let (hive, sub) = split_reg_path(path)?;
+    let describe = |e: std::io::Error| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            "Windows said access denied".to_string()
+        } else {
+            e.to_string()
+        }
+    };
+    let key = match hive_key(hive).open_subkey(sub) {
+        Ok(k) => k,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(describe(e)),
+    };
+    match key.get_raw_value(name) {
+        Ok(_) => None,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => Some(describe(e)),
+    }
+}
+
 /// Reads one value with its type. None if the key or value is missing.
 pub fn read(path: &str, name: &str) -> Option<RegData> {
     let raw = open(path)?.get_raw_value(name).ok()?;

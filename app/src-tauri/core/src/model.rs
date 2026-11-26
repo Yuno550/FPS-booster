@@ -18,7 +18,9 @@ use serde::{Deserialize, Serialize};
 // Results (sent to the UI)
 // ---------------------------------------------------------------------------
 
-/// Same four results as the script: Good, Warn, Bad, Info.
+/// The script's four results (Good, Warn, Bad, Info), plus Unknown: the
+/// setting couldn't be verified. Unknown never costs points and never comes
+/// with a fix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
 pub enum Status {
@@ -26,6 +28,18 @@ pub enum Status {
     Warn,
     Bad,
     Info,
+    Unknown,
+}
+
+/// What a check found a setting to be. A missing value, a permission error
+/// or a call Windows doesn't support is never turned into Off: it is
+/// Unknown, or Windows' own default for that version (see `state.rs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(tag = "kind", rename_all = "camelCase"))]
+pub enum SettingState {
+    On,
+    Off,
+    Unknown { reason: String },
 }
 
 /// One line of the report.
@@ -40,6 +54,13 @@ pub struct Check {
     /// `None` becomes "no tip" in the UI.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub tip: Option<String>,
+    /// On, Off or Unknown, for a check about one Windows setting.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub state: Option<SettingState>,
+    /// How we checked, in a few words ("Read live from Windows' mouse
+    /// settings", "Windows 11 24H2 default (not set)").
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub source: Option<String>,
 }
 
 impl Check {
@@ -52,7 +73,32 @@ impl Check {
             detail: detail.into(),
             penalty,
             tip: if tip.is_empty() { None } else { Some(tip) },
+            state: None,
+            source: None,
         }
+    }
+
+    /// Adds what a setting was found to be and how we checked.
+    pub fn with(mut self, v: &crate::state::Verdict) -> Check {
+        self.state = Some(v.state.clone());
+        self.source = Some(v.source.clone());
+        self
+    }
+
+    /// Adds only how we checked.
+    pub fn from_source(mut self, source: impl Into<String>) -> Check {
+        self.source = Some(source.into());
+        self
+    }
+
+    /// A setting that couldn't be verified: a neutral row, no points off,
+    /// no tip and no fix.
+    pub fn unknown(area: &str, v: &crate::state::Verdict) -> Check {
+        let reason = match &v.state {
+            SettingState::Unknown { reason } => reason.clone(),
+            _ => String::new(),
+        };
+        Check::new(area, Status::Unknown, reason, 0, "").with(v)
     }
 }
 
@@ -386,6 +432,14 @@ pub struct Readings {
     /// The values the "widgets" and "tips" fixes set, as they are now (see
     /// `noise::calm_reads`). A value missing from this list wasn't read.
     pub calm_regs: Vec<RegReading>,
+    /// Settings Windows wouldn't let us read, as (setting id, reason). A
+    /// value missing from the registry isn't here: that's Windows' default.
+    pub unreadable: Vec<(String, String)>,
+    /// "Enhance pointer precision", read live with SystemParametersInfo.
+    pub mouse_accel_live: Option<bool>,
+    /// AllowGameDVR from the HKLM or HKCU policy key: 0 = a policy turned
+    /// Game Bar capture off. None = no policy.
+    pub game_dvr_policy: Option<u32>,
     /// DirectX's saved settings text ("SwapEffectUpgradeEnable=1;..."),
     /// for "Optimizations for windowed games".
     pub directx_settings: Option<String>,
@@ -454,6 +508,9 @@ impl Readings {
             transparency: None,
             background_apps_disabled: None,
             calm_regs: Vec::new(),
+            unreadable: Vec::new(),
+            mouse_accel_live: None,
+            game_dvr_policy: None,
             directx_settings: None,
             mouse_speed: None,
             usb_suspend_ac: None,

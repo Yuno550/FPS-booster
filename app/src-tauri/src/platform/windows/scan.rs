@@ -9,13 +9,42 @@ use frameforge_core::temp;
 
 use wmi::WMIConnection;
 
-use super::{display, files, pcie, power, presets, registry as reg, wmi_reads};
+use super::{apply_now, display, files, pcie, power, presets, registry as reg, wmi_reads};
 
 // Registry places, written the script's way (shared with the core).
 pub use frameforge_core::paths::*;
 
 /// The apps installed for this user, one subkey per app package.
 const APP_PACKAGES: &str = r"HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+
+/// Reads a number and notes, under `id`, why Windows wouldn't give it.
+/// Missing stays None with no note: that's Windows' default.
+fn noted_u32(id: &str, path: &str, name: &str, unreadable: &mut Vec<(String, String)>) -> Option<u32> {
+    if let Some(why) = reg::read_error(path, name) {
+        unreadable.push((id.into(), why));
+        return None;
+    }
+    let data = reg::read(path, name)?;
+    let v = data.as_u32();
+    if v.is_none() {
+        unreadable.push((id.into(), format!("{name} holds an unexpected kind of value")));
+    }
+    v
+}
+
+/// The same for text.
+fn noted_text(id: &str, path: &str, name: &str, unreadable: &mut Vec<(String, String)>) -> Option<String> {
+    if let Some(why) = reg::read_error(path, name) {
+        unreadable.push((id.into(), why));
+        return None;
+    }
+    let data = reg::read(path, name)?;
+    let v = data.as_text().map(str::to_string);
+    if v.is_none() {
+        unreadable.push((id.into(), format!("{name} holds an unexpected kind of value")));
+    }
+    v
+}
 
 /// Whether the Xbox Game Bar app is installed. Read only.
 pub fn game_bar_installed() -> Option<bool> {
@@ -232,6 +261,27 @@ pub fn read_all() -> Readings {
         .ok()
         .and_then(|p| power::read_ac(&p.active_guid, USB_SUBGROUP, USB_SELECTIVE_SUSPEND));
 
+    // Phase A: tell a missing value (Windows' default) apart from one
+    // Windows wouldn't let us read.
+    let mut unreadable: Vec<(String, String)> = Vec::new();
+    let game_mode = noted_u32("gameMode", GAMEBAR, "AutoGameModeEnabled", &mut unreadable);
+    let app_capture = noted_u32("capture", GAMEDVR, "AppCaptureEnabled", &mut unreadable);
+    let historical_capture = noted_u32("capture", GAMEDVR, "HistoricalCaptureEnabled", &mut unreadable);
+    let dvr_store = noted_u32("capture", GAMECONFIG, "GameDVR_Enabled", &mut unreadable);
+    let gpu_scheduling = noted_u32("hags", GRAPHICS, "HwSchMode", &mut unreadable);
+    let visual_fx = noted_u32("visualFx", VISUAL_FX, "VisualFXSetting", &mut unreadable);
+    let min_animate = noted_text("visualFx", WINDOW_METRICS, "MinAnimate", &mut unreadable);
+    let taskbar_animations = noted_u32("visualFx", EXPLORER_ADVANCED, "TaskbarAnimations", &mut unreadable);
+    let transparency = noted_u32("transparency", PERSONALIZE, "EnableTransparency", &mut unreadable);
+    let background_apps_disabled = noted_u32("bgApps", BACKGROUND_APPS, "GlobalUserDisabled", &mut unreadable);
+    let directx_settings = noted_text("directx", DIRECTX_USER, DIRECTX_GLOBAL, &mut unreadable);
+    let mouse_speed = noted_text("mouse", MOUSE, "MouseSpeed", &mut unreadable);
+    // A machine policy wins over the user's own.
+    let game_dvr_policy =
+        reg::read_u32(GAMEDVR_POLICY_MACHINE, "AllowGameDVR").or_else(|| reg::read_u32(GAMEDVR_POLICY_USER, "AllowGameDVR"));
+    // What Windows is running now, not only what's saved.
+    let mouse_accel_live = apply_now::mouse_accel().map(|v| v[2] != 0);
+
     Readings {
         computer_name: std::env::var("COMPUTERNAME").unwrap_or_default(),
         windows_build: windows_build(),
@@ -243,11 +293,11 @@ pub fn read_all() -> Readings {
         is_admin: admin,
         today_days,
         power: power_now,
-        game_mode: reg::read_u32(GAMEBAR, "AutoGameModeEnabled"),
-        app_capture: reg::read_u32(GAMEDVR, "AppCaptureEnabled"),
-        historical_capture: reg::read_u32(GAMEDVR, "HistoricalCaptureEnabled"),
-        dvr_store: reg::read_u32(GAMECONFIG, "GameDVR_Enabled"),
-        gpu_scheduling: reg::read_u32(GRAPHICS, "HwSchMode"),
+        game_mode,
+        app_capture,
+        historical_capture,
+        dvr_store,
+        gpu_scheduling,
         gpus,
         ram: with_wmi(&wmi, wmi_reads::ram),
         cores,
@@ -258,18 +308,21 @@ pub fn read_all() -> Readings {
         drive_media: media,
         trim_on: if media == MediaType::Ssd && admin { trim_on() } else { None },
         temp_bytes: temp_bytes(),
-        visual_fx: reg::read_u32(VISUAL_FX, "VisualFXSetting"),
-        min_animate: reg::read_text(WINDOW_METRICS, "MinAnimate"),
-        taskbar_animations: reg::read_u32(EXPLORER_ADVANCED, "TaskbarAnimations"),
-        transparency: reg::read_u32(PERSONALIZE, "EnableTransparency"),
-        background_apps_disabled: reg::read_u32(BACKGROUND_APPS, "GlobalUserDisabled"),
+        visual_fx,
+        min_animate,
+        taskbar_animations,
+        transparency,
+        background_apps_disabled,
         // Calm Windows: every value the widgets and tips fixes set, read only.
         calm_regs: frameforge_core::noise::calm_reads()
             .into_iter()
             .map(|t| RegReading { path: t.path.into(), name: t.name.into(), value: reg::read_u32(t.path, t.name) })
             .collect(),
-        directx_settings: reg::read_text(DIRECTX_USER, DIRECTX_GLOBAL),
-        mouse_speed: reg::read_text(MOUSE, "MouseSpeed"),
+        directx_settings,
+        mouse_speed,
+        mouse_accel_live,
+        game_dvr_policy,
+        unreadable,
         usb_suspend_ac,
         shader_cache_bytes: shader_cache_bytes(),
         displays: display::read(),
