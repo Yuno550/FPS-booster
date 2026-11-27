@@ -38,9 +38,9 @@ const { actions } = await import(`${dist}/js/actions.js`);
 {
   const s = initialState();
   s.pc.name = 'Rig';
-  s.pc.storage = 'Samsung 980 at C:\\Users\\Iffy\\Games, rig and RIG';
+  s.pc.storage = 'Samsung 980 at C:\\Users\\Alex\\Games, rig and RIG';
   const r = buildReport(s);
-  assert.ok(!/\bIffy\b/.test(r), 'user name gone');
+  assert.ok(!/\bAlex\b/.test(r), 'user name gone');
   assert.ok(r.includes('C:\\Users\\[user]\\Games'), 'path kept, name swapped');
   assert.ok(!/\brig\b/i.test(r), 'PC name gone in any case');
   s.pc.name = 'Zx';
