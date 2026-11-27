@@ -1,7 +1,7 @@
 // GPU presets: three ready-made sets of graphics driver settings.
-//   Max FPS      = lowest latency, most frames
+//   Most fps      = lowest latency, most frames
 //   Balanced     = low latency with a frame cap just under the refresh rate
-//   Best Quality = sharper and no tearing
+//   Best looks = sharper and no tearing
 // The check picks one for your PC. FrameForge saves your old settings before
 // it changes anything, and Undo puts them back.
 import { t } from '../i18n/index.js';

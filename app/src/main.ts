@@ -31,7 +31,8 @@ interface Screen {
   render: (s: AppState) => SafeHtml;
 }
 
-// Six places only. Each screen puts its own big title at the top.
+// Each screen puts its own big title at the top. USB ports opens from
+// Settings, so the top bar keeps to the five a gamer needs.
 const screens: Record<Route, Screen> = {
   home: { label: 'nav.home', icon: 'home', render: renderHome },
   fixes: { label: 'nav.fixes', icon: 'fixes', render: renderFixes },
@@ -40,6 +41,9 @@ const screens: Record<Route, Screen> = {
   results: { label: 'nav.results', icon: 'benchmark', render: renderResults },
   settings: { label: 'nav.settings', icon: 'settings', render: renderSettings },
 };
+
+/** The screens in the top bar, in order. */
+const NAV: Route[] = ['home', 'fixes', 'presets', 'results', 'settings'];
 
 /** The result of Apply, Undo or Game mode, shown above the screen until dismissed. */
 function notice(n: Notice | null): SafeHtml {
@@ -67,6 +71,8 @@ function notice(n: Notice | null): SafeHtml {
 function topbar(s: AppState): SafeHtml {
   const picked = shownFixes(s).filter((f) => f.selected && !f.infoOnly).length;
   const checking = isBusy(s);
+  // USB ports lives under Settings, so Settings stays lit there.
+  const here: Route = s.route === 'ports' ? 'settings' : s.route;
   return html`
     <header class="topbar">
       <div class="brand">
@@ -75,10 +81,10 @@ function topbar(s: AppState): SafeHtml {
       </div>
       <nav class="topnav" aria-label="${t('nav.label')}">
         <ul>
-          ${(Object.keys(screens) as Route[]).map((r) => html`
+          ${NAV.map((r) => html`
             <li>
-              <button class="tab ${r === s.route ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
-                ${r === s.route ? html`aria-current="page"` : ''} title="${t(screens[r].label)}">
+              <button class="tab ${r === here ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
+                ${r === here ? html`aria-current="page"` : ''} title="${t(screens[r].label)}">
                 ${icon(screens[r].icon)}<span class="tab-label">${t(screens[r].label)}</span>
                 ${r === 'fixes' && picked > 0 ? html`<span class="nav-count">${picked}<span class="sr-only">${t('nav.selected')}</span></span>` : ''}
               </button>
@@ -86,6 +92,8 @@ function topbar(s: AppState): SafeHtml {
         </ul>
       </nav>
       <div class="top-tools">
+        <button class="btn btn-small top-undo" data-action="askUndoAll" data-key="top-undo" title="${t('shell.undoAllTitle')}"
+          ${checking ? html`aria-disabled="true"` : ''}>${t('shell.undoAll')}</button>
         <button class="icon-btn" data-action="startScan" data-key="top-scan" aria-label="${t('shell.checkAgain')}" title="${t('shell.checkAgain')}"
           ${checking ? html`aria-disabled="true"` : ''}>${icon('scan')}</button>
       </div>
@@ -179,7 +187,7 @@ const reducedMotion = () =>
 /** Fills the score ring and counts the number up from 0, about 0.8 seconds. */
 function animateScore(root: HTMLElement): void {
   if (reducedMotion()) return;
-  const ring = root.querySelector<HTMLElement>('.score-card .score-ring');
+  const ring = root.querySelector<HTMLElement>('.hero-ring .score-ring');
   const arc = ring?.querySelector<SVGCircleElement>('.ring-arc');
   const num = ring?.querySelector<HTMLElement>('.score-number');
   if (!ring || !arc || !num) return;

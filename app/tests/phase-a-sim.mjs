@@ -59,6 +59,7 @@ assert.deepEqual(getState().settings.ignoredChecks, ['Power plan']);
 assert.deepEqual(getState().ignoreNews, { area: 'Power plan', ignored: true });
 assert.deepEqual(JSON.parse(kept.get('frameforge.settings')).ignoredChecks, ['Power plan']);
 assert.equal(shownScore(getState()), 100);
+update((s) => { s.showHomeMore = true; });
 o = renderHome(getState()).value;
 assert.ok(o.includes('Ignored (1)'));
 actions.toggleIgnoreCheck('Power plan');

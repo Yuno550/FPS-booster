@@ -936,7 +936,7 @@ export const actions: Record<string, (arg: string) => void> = {
     });
   },
 
-  /** Applies Max FPS, Balanced or Best Quality. Saves the old settings first (Rust side). */
+  /** Applies Most fps, Balanced or Best looks. Saves the old settings first (Rust side). */
   applyPreset(id) {
     const s0 = getState();
     const card = s0.presets?.presets.find((p) => p.id === id);
@@ -1054,6 +1054,23 @@ export const actions: Record<string, (arg: string) => void> = {
 
   toggleAllChecks() {
     update((s) => { s.showAllChecks = !s.showAllChecks; });
+  },
+
+  /** Home's More details: shows or hides the extras under the main list. */
+  toggleHomeMore() {
+    update((s) => { s.showHomeMore = !s.showHomeMore; });
+  },
+
+  /** The top bar's Undo everything asks first in a notice, since one stray
+   *  click there would put back every change. Its button runs Undo all. */
+  askUndoAll() {
+    const s0 = getState();
+    if (isBusy(s0)) return;
+    update((s) => {
+      s.notice = s.real
+        ? { tone: 'bad', title: t('notice.undoAllAsk'), lines: [t('notice.undoAllAskLine')], undo: { label: t('notice.undoAllGo'), action: 'undoAll' } }
+        : { tone: 'good', title: t('notice.undoAllAsk'), lines: [t('settings.undo.preview')] };
+    });
   },
 
   pickGame(arg) {

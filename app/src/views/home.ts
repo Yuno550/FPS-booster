@@ -7,10 +7,12 @@ import { isBusy } from '../busy.js';
 import type { Tone } from '../components/charts.js';
 import { statusMark, toggle } from '../components/controls.js';
 import { scoreRing } from '../components/scoreRing.js';
-import { isIgnored, percentChange, scoreLabel, shownFixes, shownScore, temp, timeAgo } from '../format.js';
+import { isIgnored, percentChange, plainTitle, scoreLabel, shownFixes, shownScore, temp, timeAgo } from '../format.js';
 import { sampleChecks } from '../mock.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
+import { CLOSE_PCT, presetName } from '../compare.js';
+import { smoothLine } from '../components/charts.js';
 import type { TextKey } from '../i18n/en.js';
 import type { AppState, Check, NoiseSource, NoiseSourceId } from '../types.js';
 import { fixesThatDoSomething } from './fixes.js';
@@ -74,14 +76,17 @@ function meter(c: Stat): SafeHtml {
  *  a reversible Ignore. */
 function checkRow(c: Check, ignored = false): SafeHtml {
   const canIgnore = ignored || c.status === 'bad' || c.status === 'warn' || c.status === 'unknown';
+  const problem = !ignored && (c.status === 'bad' || c.status === 'warn');
+  const plainKey = problem ? plainTitle(c.area) : undefined;
+  const plain = plainKey ? t(plainKey) : '';
   return html`
     <li class="row ${ignored ? 'row-ignored' : ''}">
       <div class="row-text">
-        <p class="row-title">${c.area}</p>
+        <p class="row-title">${plain || c.area}</p>
         <p class="row-sub">${(c.tip ?? c.detail).replace(FIX_AVAILABLE, '')}</p>
         ${c.source ? html`<p class="row-note">${t('home.howChecked', { source: c.source })}</p>` : ''}
       </div>
-      ${statusMark(c.status)}
+      ${problem ? impactTag(c.penalty) : statusMark(c.status)}
       ${canIgnore
         ? html`<button class="link row-ignore" data-action="toggleIgnoreCheck" data-arg="${c.area}" data-key="ignore-${c.area}"
             aria-label="${ignored ? t('home.stopIgnoringLabel', { area: c.area }) : t('home.ignoreLabel', { area: c.area })}">${ignored ? t('home.stopIgnoring') : t('home.ignore')}</button>`
@@ -89,24 +94,44 @@ function checkRow(c: Check, ignored = false): SafeHtml {
     </li>`;
 }
 
+/** Big, some or small difference, from the points the check takes off the
+ *  score, so nobody has to read a number. */
+export function impactLevel(penalty: number): 'big' | 'some' | 'small' {
+  return penalty >= 8 ? 'big' : penalty >= 4 ? 'some' : 'small';
+}
+
+function impactTag(penalty: number): SafeHtml {
+  const level = impactLevel(penalty);
+  const key: TextKey = level === 'big' ? 'home.impact.big' : level === 'some' ? 'home.impact.some' : 'home.impact.small';
+  return html`<span class="tag impact impact-${level}">${t(key)}</span>`;
+}
+
 // The check text comes from the Rust side in English, and ends like this when
 // the Fixes screen has a fix for it. A match pattern, not shown text.
 const FIX_AVAILABLE = ' (fix available)';
 
-/** Title, one line under it, and the buttons on the right. Changes with the check. */
-function head(s: AppState): SafeHtml {
+/** The safe fixes the Fixes screen picks for you, by its own rule (so
+ *  "Startup apps" with no app ticked isn't counted), so the two screens agree. */
+function safeFixes(s: AppState) {
+  return fixesThatDoSomething(shownFixes(s)).filter((f) => f.risk === 'safe' && !f.trial);
+}
+
+/** The top of Home: the score, one line, and one big button. Changes with the check. */
+function hero(s: AppState): SafeHtml {
   const { phase, found } = s.scan;
-  const score = shownScore(s);
+  const score = phase === 'idle' ? null : shownScore(s);
+  const ring = html`<div class="hero-ring ${phase === 'running' ? 'is-dim' : ''}">${scoreRing(score, 148)}</div>`;
 
   if (phase === 'idle') {
     return html`
-      <header class="page-head">
+      <header class="page-head hero">
+        ${ring}
         <div class="head-text">
           <h1>${t('home.idle.title')}</h1>
           <p class="lead">${t('home.idle.lead')}</p>
-        </div>
-        <div class="head-actions">
-          <button class="btn btn-primary" data-action="startScan" data-key="home-scan" ${isBusy(s) ? html`aria-disabled="true"` : ''}>${t('home.scan')}</button>
+          <div class="hero-actions">
+            <button class="btn btn-primary btn-big" data-action="startScan" data-key="home-scan" ${isBusy(s) ? html`aria-disabled="true"` : ''}>${t('home.scan')}</button>
+          </div>
         </div>
       </header>`;
   }
@@ -117,7 +142,8 @@ function head(s: AppState): SafeHtml {
     const current = sampleChecks[Math.min(found.length, total - 1)];
     const pct = Math.round((found.length / total) * 100);
     return html`
-      <header class="page-head">
+      <header class="page-head hero">
+        ${ring}
         <div class="head-text">
           <h1>${t('home.running.title')}</h1>
           <p class="lead">${s.real
@@ -130,50 +156,54 @@ function head(s: AppState): SafeHtml {
       </header>`;
   }
 
-  // The safe fixes the Fixes screen picks for you, by its own rule (so
-  // "Startup apps" with no app ticked isn't counted), so the two screens agree.
-  const recommended = fixesThatDoSomething(shownFixes(s)).filter((f) => f.risk === 'safe' && !f.trial);
-  const gain = Math.min(100 - score, recommended.reduce((sum, f) => sum + f.gain, 0));
+  const n = safeFixes(s).length;
   return html`
-    <header class="page-head">
+    <header class="page-head hero">
+      ${ring}
       <div class="head-text">
-        <h1>${scoreLabel(score)}</h1>
-        <p class="lead">${recommended.length > 0
-          ? recommended.length === 1 ? t('home.done.oneFix', { gain }) : t('home.done.manyFixes', { n: recommended.length, gain })
-          : t('home.done.nothing')}</p>
-      </div>
-      <div class="head-actions">
-        <button class="btn" data-action="startScan" data-key="home-scan" ${isBusy(s) ? html`aria-disabled="true"` : ''}>${t('home.scanAgain')}</button>
-        ${recommended.length > 0 ? html`<button class="btn btn-primary" data-action="go" data-arg="fixes" data-key="home-fixes">${t('home.seeFixes')}</button>` : ''}
+        <h1>${n > 0 ? t('home.hero.title') : t('home.hero.good')}</h1>
+        <p class="lead">${n === 0 ? t('home.hero.leadNone') : n === 1 ? t('home.hero.leadOne') : t('home.hero.leadMany', { n })}</p>
+        <div class="hero-actions">
+          ${n > 0
+            ? html`<button class="btn btn-primary btn-big" data-action="go" data-arg="fixes" data-key="home-fixes">${n === 1 ? t('home.hero.fixOne') : t('home.hero.fixMany', { n })}</button>`
+            : html`<button class="btn btn-primary btn-big" data-action="go" data-arg="results" data-key="home-test">${t('home.step.testGo')}</button>`}
+          <button class="btn" data-action="startScan" data-key="home-scan" ${isBusy(s) ? html`aria-disabled="true"` : ''}>${t('home.scanAgain')}</button>
+        </div>
+        <p class="hint">${scoreLabel(score ?? 0)} · ${s.lastScan.date ? t('home.score.last', { when: timeAgo(s.lastScan.date) }) : t('home.score.never')}</p>
       </div>
     </header>`;
 }
 
-/** One line of chips and live numbers under the title. */
-function strip(s: AppState, problems: Check[]): SafeHtml {
-  const chip = s.scan.phase !== 'done'
-    ? ''
-    : problems.length === 0
-      ? html`<span class="chip chip-good"><span class="dot" aria-hidden="true"></span>${t('home.chip.good')}</span>`
-      : html`<span class="chip chip-warn"><span class="dot" aria-hidden="true"></span>${problems.length === 1 ? t('home.chip.one') : t('home.chip.many', { n: problems.length })}</span>`;
+/** Check, Fix, Test a game: what's done and what comes next. */
+function steps(s: AppState): SafeHtml {
+  const checked = s.scan.phase === 'done';
+  const fixed = checked && safeFixes(s).length === 0;
+  const runs = s.fpsRuns.length;
+  const tested = runs > 0;
+  const step = (n: number, title: string, sub: string, done: boolean, next: boolean, action: SafeHtml = html``) => html`
+    <li class="step ${done ? 'is-done' : next ? 'is-next' : ''}">
+      <span class="step-n" aria-hidden="true">${done ? '✓' : String(n)}</span>
+      <div class="step-text">
+        <p class="step-title">${title}${done || next ? html`<span class="sr-only">, ${done ? t('home.step.done') : t('home.step.next')}</span>` : ''}</p>
+        <p class="step-sub">${sub}</p>
+      </div>
+      ${action}
+    </li>`;
   return html`
-    <section class="strip" aria-label="${t('home.strip')}">
-      ${chip}
-      ${stats(s).map(meter)}
-    </section>`;
+    <ol class="steps" aria-label="${t('home.steps')}">
+      ${step(1, t('home.step.check'), checked && s.lastScan.date ? t('home.step.checkDone', { when: timeAgo(s.lastScan.date) }) : t('home.step.checkTodo'), checked, !checked)}
+      ${step(2, t('home.step.fix'), fixed ? t('home.step.fixDone') : t('home.step.fixTodo'), fixed, checked && !fixed)}
+      ${step(3, t('home.step.test'), tested ? (runs === 1 ? t('home.step.testDoneOne') : t('home.step.testDone', { n: runs })) : t('home.step.testTodo'), tested, fixed && !tested,
+        html`<button class="btn btn-small" data-action="go" data-arg="results" data-key="home-step-test">${t('home.step.testGo')}</button>`)}
+    </ol>`;
 }
 
-function scoreCard(s: AppState): SafeHtml {
-  const { phase } = s.scan;
-  const score = phase === 'idle' ? null : shownScore(s);
+/** One line of live numbers, under More details. */
+function strip(s: AppState): SafeHtml {
   return html`
-    <article class="card score-card">
-      <p class="card-title">${t('home.score.title')}</p>
-      <div class="card-ring ${phase === 'running' ? 'is-dim' : ''}">${scoreRing(score, 120)}</div>
-      <p class="card-foot hint">${phase === 'running'
-        ? t('home.score.reading')
-        : s.lastScan.date ? t('home.score.last', { when: timeAgo(s.lastScan.date) }) : t('home.score.never')}</p>
-    </article>`;
+    <section class="strip" aria-label="${t('home.strip')}">
+      ${stats(s).map(meter)}
+    </section>`;
 }
 
 function gameModeCard(s: AppState): SafeHtml {
@@ -191,7 +221,7 @@ function gameModeCard(s: AppState): SafeHtml {
 /** GPU presets, saying which one is on or which we suggest. */
 function presetCard(s: AppState): SafeHtml {
   const p = s.presets;
-  const name = (id: string | undefined) => p?.presets.find((c) => c.id === id)?.name;
+  const name = (id: string | undefined) => (id && p?.presets.some((c) => c.id === id) ? presetName(id) : undefined);
   const on = name(p?.applied);
   const pick = name(p?.recommended);
   return html`
@@ -207,39 +237,59 @@ function presetCard(s: AppState): SafeHtml {
     </article>`;
 }
 
-/** Before and after fps. The real app only shows its own fps tests, never
- *  the sample numbers, so the card is left out until there is one. */
+/** The runs that feed the Before & After card, oldest first: every test of
+ *  the most recent game tested twice or more, so one test of a new game
+ *  doesn't hide a real comparison. With no game tested twice, the latest
+ *  test alone. Real tests in the app, sample ones in the browser preview,
+ *  which says so. */
+export function beforeAfterRuns(s: AppState) {
+  const runs = s.fpsRuns;
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const same = runs.filter((r) => r.game === runs[i].game);
+    if (same.length > 1) return same;
+  }
+  return runs.length ? [runs[runs.length - 1]] : [];
+}
+
+/** Before & After FPS: the first test of a game next to the latest one, with
+ *  a line through every test in between. Only measured numbers, never a guess. */
 function resultsCard(s: AppState): SafeHtml {
-  if (s.real) {
-    const latest = s.fpsRuns[s.fpsRuns.length - 1];
-    if (!latest) return html``;
-    const first = s.fpsRuns.find((r) => r.game === latest.game) ?? latest;
-    const before = Math.round(first.avgFps);
-    const after = Math.round(latest.avgFps);
-    const compare = first !== latest && before > 0;
+  const runs = beforeAfterRuns(s);
+  const see = html`<button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">${t('home.results.see')}</button>`;
+  if (runs.length === 0) {
     return html`
-      <article class="card">
+      <article class="card card-fps card-fps-empty">
         <p class="card-title">${t('home.results.title')}</p>
-        <p class="card-value">${compare
-          ? html`${before} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> ${after} <span class="card-unit">${t('unit.fps')}</span>
-            <span class="delta">${percentChange(before, after)}</span>`
-          : html`${after} <span class="card-unit">${t('unit.fps')}</span>`}</p>
-        <p class="card-sub">${t(compare ? 'home.results.compare' : 'home.results.latest', { game: latest.game })}</p>
+        <p class="card-value fps-empty">${t('home.results.empty')}</p>
+        <p class="card-sub">${t('home.results.emptySub')}</p>
         <div class="card-actions">
-          <button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">${t('home.results.see')}</button>
+          <button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">${t('home.results.test')}</button>
         </div>
       </article>`;
   }
-  const avg = (k: 'before' | 'after') => Math.round(s.games.reduce((sum, g) => sum + g[k].avg, 0) / s.games.length);
+  const first = runs[0];
+  const latest = runs[runs.length - 1];
+  const before = Math.round(first.avgFps);
+  const after = Math.round(latest.avgFps);
+  const compare = runs.length > 1 && before > 0;
+  const pct = compare ? ((after - before) / before) * 100 : 0;
+  const tone = Math.abs(pct) < CLOSE_PCT ? 'same' : pct > 0 ? 'up' : 'down';
+  const toneText = tone === 'up' ? t('home.results.up') : tone === 'down' ? t('home.results.down') : t('home.results.same');
+  const caption = !compare
+    ? t('home.results.latest', { game: latest.game })
+    : s.real ? t('home.results.compare', { game: latest.game }) : t('home.results.sample', { game: latest.game });
   return html`
-    <article class="card">
-      <p class="card-title">${t('home.results.title')}</p>
-      <p class="card-value">${avg('before')} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> ${avg('after')} <span class="card-unit">${t('unit.fps')}</span>
-        <span class="delta">${percentChange(avg('before'), avg('after'))}</span></p>
-      <p class="card-sub">${t('home.results.sample', { n: s.games.length })}</p>
-      <div class="card-actions">
-        <button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">${t('home.results.see')}</button>
+    <article class="card card-fps">
+      <div class="card-top">
+        <p class="card-title">${t('home.results.title')}</p>
+        ${compare ? html`<span class="fps-badge fps-${tone}"><span class="sr-only">${toneText}: </span>${percentChange(before, after)}</span>` : ''}
       </div>
+      <p class="card-value fps-value">${compare
+        ? html`<span class="fps-before">${before}</span> <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> <span class="fps-after">${after}</span> <span class="card-unit">${t('unit.fps')}</span>`
+        : html`<span class="fps-after">${after}</span> <span class="card-unit">${t('unit.fps')}</span>`}</p>
+      <p class="card-sub">${caption}</p>
+      ${compare ? html`<div class="fps-line">${smoothLine(runs.slice(-12).map((r) => r.avgFps), 'fps-line')}</div>` : ''}
+      <div class="card-actions">${see}</div>
     </article>`;
 }
 
@@ -353,34 +403,22 @@ export function renderHome(s: AppState): SafeHtml {
   const unsure = found.filter((c) => c.status === 'unknown');
   const passed = found.filter((c) => !problems.includes(c) && !unsure.includes(c));
   const results = resultsCard(s);
+  const done = s.scan.phase === 'done';
+  const more = s.showHomeMore;
 
   return html`
-    ${head(s)}
+    ${hero(s)}
     ${recoveryBanner(s)}
     ${driftBanner(s)}
-    ${strip(s, problems)}
-
-    <section class="cards ${results.value ? '' : 'cards-3'}" aria-label="${t('home.glance')}">
-      ${scoreCard(s)}
-      ${gameModeCard(s)}
-      ${presetCard(s)}
-      ${results}
-    </section>
-
-    ${noiseCard(s)}
+    ${steps(s)}
 
     <section class="group" aria-labelledby="found-title">
       <div class="group-head">
-        <h2 class="group-title" id="found-title">${t('home.found')}</h2>
-        ${s.scan.phase === 'done' && passed.length > 0
-          ? html`<button class="link" data-action="toggleAllChecks" data-key="home-more" aria-expanded="${String(s.showAllChecks)}">
-              ${s.showAllChecks ? t('home.hidePassed') : (passed.length === 1 ? t('home.showPassed1') : t('home.showPassed', { n: passed.length }))}
-            </button>`
-          : ''}
+        <h2 class="group-title" id="found-title">${t('home.slow')}</h2>
       </div>
       <ul class="list">
         ${problems.map((c) => checkRow(c))}
-        ${s.scan.phase === 'done' && problems.length === 0
+        ${done && problems.length === 0
           ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.allGood.title')}</p><p class="row-sub">${t('home.allGood.sub')}</p></div></li>`
           : ''}
         ${s.scan.phase === 'idle'
@@ -389,17 +427,45 @@ export function renderHome(s: AppState): SafeHtml {
         ${s.scan.phase === 'running'
           ? html`<li class="row row-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li>`
           : ''}
-        ${s.scan.phase === 'done' ? unsure.map((c) => checkRow(c)) : ''}
-        ${s.showAllChecks ? passed.map((c) => checkRow(c)) : ''}
+        ${done ? unsure.map((c) => checkRow(c)) : ''}
       </ul>
-      ${s.scan.phase === 'done' && ignored.length > 0
-        ? html`<h3 class="group-sub" id="ignored-title">${t('home.ignoredTitle', { n: ignored.length })}</h3>
-            <p class="group-note">${t('home.ignoredNote')}</p>
-            <ul class="list" aria-labelledby="ignored-title">${ignored.map((c) => checkRow(c, true))}</ul>`
-        : ''}
     </section>
 
-    ${knownGoodPanel(s)}`;
+    <section class="cards cards-3" aria-label="${t('home.quick')}">
+      ${gameModeCard(s)}
+      ${presetCard(s)}
+      ${results}
+    </section>
+
+    <section class="group home-more" aria-labelledby="more-title">
+      <h2 class="group-title" id="more-title">
+        <button class="more-toggle" data-action="toggleHomeMore" data-key="home-details" aria-expanded="${String(more)}" aria-controls="more-body">
+          ${icon('chevron', more ? 'more-icon is-open' : 'more-icon')}${more ? t('home.moreHide') : t('home.more')}
+        </button>
+      </h2>
+      ${more ? html`
+        <div id="more-body">
+          ${strip(s)}
+          ${noiseCard(s)}
+          ${done && passed.length > 0
+            ? html`<section class="group" aria-labelledby="passed-title">
+                <div class="group-head">
+                  <h3 class="group-sub" id="passed-title">${t('home.found')}</h3>
+                  <button class="link" data-action="toggleAllChecks" data-key="home-more" aria-expanded="${String(s.showAllChecks)}">
+                    ${s.showAllChecks ? t('home.hidePassed') : (passed.length === 1 ? t('home.showPassed1') : t('home.showPassed', { n: passed.length }))}
+                  </button>
+                </div>
+                ${s.showAllChecks ? html`<ul class="list">${passed.map((c) => checkRow(c))}</ul>` : ''}
+              </section>`
+            : ''}
+          ${done && ignored.length > 0
+            ? html`<h3 class="group-sub" id="ignored-title">${t('home.ignoredTitle', { n: ignored.length })}</h3>
+                <p class="group-note">${t('home.ignoredNote')}</p>
+                <ul class="list" aria-labelledby="ignored-title">${ignored.map((c) => checkRow(c, true))}</ul>`
+            : ''}
+          ${knownGoodPanel(s)}
+        </div>` : ''}
+    </section>`;
 }
 
 /**

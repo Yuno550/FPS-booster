@@ -196,7 +196,7 @@ export interface Autopsy {
 export interface FpsRun {
   /** Made by the app when it saves the test. */
   id: string;
-  /** "Baseline", "After Max FPS", or what the person typed. */
+  /** "Baseline", "After Most fps", or what the person typed. */
   name: string;
   date: string;
   game: string;
@@ -299,7 +299,7 @@ export interface PlanItem {
   place?: string;
 }
 
-/** Max FPS, Balanced or Best Quality (see core/src/gpu.rs). */
+/** Most fps, Balanced or Best looks (see core/src/gpu.rs). */
 export interface PresetCard {
   id: string;
   name: string;
@@ -634,6 +634,8 @@ export interface AppState {
   scan: { phase: Phase; found: Check[] };
   /** Home shows the problems first. This opens the checks that passed too. */
   showAllChecks: boolean;
+  /** Home's "More details": background apps, passed checks and the saved good setup. */
+  showHomeMore: boolean;
   fixes: Fix[];
   bench: { phase: Phase; progress: number; game: number };
   games: GameResult[];

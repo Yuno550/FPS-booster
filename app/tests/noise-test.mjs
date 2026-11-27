@@ -12,7 +12,9 @@ globalThis.localStorage = {
 globalThis.window = { setInterval() { return 1; }, clearInterval() {} };
 
 const dist = process.argv[2];
-const { initialState, sampleNoise, sampleFixes, SAMPLE_CALMED } = await import(`${dist}/js/mock.js`);
+const { initialState: mockState, sampleNoise, sampleFixes, SAMPLE_CALMED } = await import(`${dist}/js/mock.js`);
+// Home keeps these under More details, so open it.
+const initialState = () => ({ ...mockState(), showHomeMore: true });
 const { renderHome } = await import(`${dist}/js/views/home.js`);
 const { renderFixes } = await import(`${dist}/js/views/fixes.js`);
 const { gameModeNews } = await import(`${dist}/js/format.js`);

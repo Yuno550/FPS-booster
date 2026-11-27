@@ -1,4 +1,4 @@
-//! GPU presets: Max FPS, Balanced and Best Quality.
+//! GPU presets: Most fps, Balanced and Best looks.
 //!
 //! What this file does, in order:
 //! 1. `detect` reads the GPU's name ("NVIDIA GeForce RTX 4070") and works
@@ -210,9 +210,9 @@ impl Preset {
 
     pub fn name(self) -> &'static str {
         match self {
-            Preset::MaxFps => "Max FPS",
+            Preset::MaxFps => "Most fps",
             Preset::Balanced => "Balanced",
-            Preset::Quality => "Best Quality",
+            Preset::Quality => "Best looks",
         }
     }
 

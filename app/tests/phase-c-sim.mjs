@@ -82,7 +82,7 @@ let s = getState();
 assert.equal(s.knownGood.score, 96);
 assert.deepEqual(s.drift.fixes, ['gamemode']);
 let o = renderHome(s).value;
-assert.ok(o.includes('1 thing changed since your known-good setup'));
+assert.ok(o.includes('1 thing changed since your good setup'));
 assert.ok(o.includes('Restore my setup'));
 
 // 2. Restore: preview first, then the normal fix and preset, then a check.
@@ -90,7 +90,7 @@ actions.restoreSetup('');
 assert.deepEqual(win.calls, [], 'nothing runs until the preview is open');
 actions.toggleDriftRestore('');
 o = renderHome(getState()).value;
-assert.ok(o.includes('Turn on Game Mode') && o.includes('the Max FPS GPU preset'));
+assert.ok(o.includes('Turn on Game Mode') && o.includes('the Most fps graphics mode'));
 actions.restoreSetup('');
 assert.equal(getState().busy, 'restore');
 actions.restoreSetup('');
@@ -99,10 +99,10 @@ assert.deepEqual(win.calls.splice(0), ['apply gamemode startup=0', 'preset maxfp
 s = getState();
 assert.equal(s.busy, null);
 assert.equal(s.notice.title, 'Your setup is restored');
-assert.ok(s.notice.lines[0].startsWith('Put back: Turn on Game Mode, the Max FPS GPU preset.'));
+assert.ok(s.notice.lines[0].startsWith('Put back: Turn on Game Mode, the Most fps graphics mode.'));
 assert.equal(s.drift, null, 'the fresh check shows nothing changed');
 assert.equal(s.driftOpen, false);
-assert.equal(s.history[s.history.length - 1].note, 'Restored my known-good setup');
+assert.equal(s.history[s.history.length - 1].note, 'Restored my good setup');
 assert.ok(!renderHome(s).value.includes('drift-title'));
 
 // 3. With "Make a restore point" on, that comes first, like Apply fixes.

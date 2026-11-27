@@ -146,7 +146,7 @@ update((st) => { if (st.presets) st.presets.applied = 'balanced'; });
 actions.revertChanges(b.id);
 await settle();
 assert.deepEqual(win.calls.splice(0), ['revert gamemode,power preset=false', 'scan'], 'the preset picked after B stays');
-assert.ok(getState().notice.lines.some((l) => l.startsWith('The graphics preset changed after test B')));
+assert.ok(getState().notice.lines.some((l) => l.startsWith('The graphics mode changed after test B')));
 
 // 7. A test that helped is never reverted.
 win.fail = false;

@@ -199,7 +199,7 @@ pub struct ScanReport {
     pub pc: PcInfo,
     pub looks_low_end: bool,
     pub is_admin: bool,
-    /// Max FPS / Balanced / Best Quality for this GPU (see gpu.rs).
+    /// Most fps / Balanced / Best looks for this GPU (see gpu.rs).
     pub presets: crate::gpu::PresetsInfo,
     /// Desktop, laptop or gaming laptop.
     pub device: crate::device::DeviceKind,

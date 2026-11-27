@@ -14,7 +14,7 @@ Six screens, so there's never much to hunt for. The first time the app opens, a 
 | --- | --- |
 | Home | Your score with one plain sentence about it, a **See fixes** button, Game mode switch, live CPU and memory, the problems found (passed checks hidden until you ask) |
 | Fixes | Three groups: **Recommended** (safe, picked for you), **Optional** (read first), **Do it yourself** (BIOS, drivers and laptop settings, explained but never applied by the app) |
-| GPU presets | Max FPS, Balanced and Best Quality for NVIDIA and AMD, the **driver panel** (each NVIDIA Control Panel or AMD Software setting, one by one), in-game settings (with extra advice for built-in graphics), **Game profiles**, and community **Game guides** |
+| Graphics mode (GPU presets) | Most fps, Balanced and Best looks for NVIDIA and AMD, the **driver panel** (each NVIDIA Control Panel or AMD Software setting, one by one), in-game settings (with extra advice for built-in graphics), **Game profiles**, and community **Game guides** |
 | USB ports | Every mouse and keyboard, where it's plugged in, and a badge: **Right port**, **Good** or **Move it**, with a **Refresh** button |
 | Results | The real fps test (Intel PresentMon), your past tests, and your score over time |
 | Settings | Switches, **Undo all changes**, restore point, this PC's specs and **Copy my report** |
@@ -170,7 +170,7 @@ While FrameForge runs, `%LOCALAPPDATA%\FpsBooster\running.txt` holds its process
 
 ### Game profiles
 
-On GPU presets, add a game's program name (like `cs2.exe`) and pick a preset. While FrameForge is open it checks every 5 seconds. When the game starts it turns the preset on (and Game mode, if you switched that on for the game). When the game closes it puts back the preset you had before, or undoes it if you had none.
+On the Graphics mode screen, add a game's program name (like `cs2.exe`) and pick a preset. While FrameForge is open it checks every 5 seconds. When the game starts it turns the preset on (and Game mode, if you switched that on for the game). When the game closes it puts back the preset you had before, or undoes it if you had none.
 
 ### Real fps test
 
@@ -243,7 +243,7 @@ cargo test
 ## Next steps
 
 1. Run the installer from a pull request's build on a real PC and compare the scan with `fps-booster.ps1 -ScanOnly`.
-2. Try game profiles and the fps test with a real game: run a Baseline, apply Max FPS, run again, and check Compare two tests and the likely limit make sense.
+2. Try game profiles and the fps test with a real game: run a Baseline, apply Most fps, run again, and check Compare two tests and the likely limit make sense.
 3. Open USB ports with a real mouse and keyboard, move one through a hub and back, and press Refresh.
 4. Open the driver panel on NVIDIA and AMD cards, change a few settings, check the vendor's own app shows the same values, then Put back. Shader Cache Size especially: check 100 GB shows as 100 GB in the NVIDIA Control Panel.
 5. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.

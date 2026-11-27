@@ -130,7 +130,7 @@ const run = (over) => ({
   const n = getState().notice;
   assert.equal(n.title, 'Preview: nothing was changed');
   assert.ok(n.lines[0].startsWith('In the app, this puts back: '));
-  assert.ok(n.lines[0].includes('GPU preset'));
+  assert.ok(n.lines[0].includes('graphics mode'));
   assert.equal(getState().busy, null);
 
   update((s) => { s.notice = null; s.fpsRuns[1].avgFps = 110; });

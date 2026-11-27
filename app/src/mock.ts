@@ -252,6 +252,7 @@ export function initialState(): AppState {
     lastScan: { date: hoursAgo(2), score: scoreFrom(sampleChecks) },
     scan: { phase: 'done', found: sampleChecks.map((c) => ({ ...c })) },
     showAllChecks: false,
+    showHomeMore: false,
     fixes: sampleFixes.map((f) => ({ ...f })),
     presets: structuredClone(samplePresets),
     openPreset: '',

@@ -29,7 +29,7 @@ const { buildReport } = await import(`${dist}/js/report.js`);
   assert.ok(o.includes('status status-unknown'), 'the neutral badge');
   assert.ok(o.includes('Couldn&#39;t verify'), 'shown without "Show checks that passed"');
   const problems = s.scan.found.filter((c) => c.status === 'bad' || c.status === 'warn').length;
-  assert.ok(o.includes(`${problems} things to look at`) || o.includes(`chip-warn`), 'chip counts problems only');
+  assert.equal((o.match(/class="tag impact /g) ?? []).length, problems, 'a Big, Some or Small tag on problems only');
   assert.ok(!o.slice(o.indexOf('Variable refresh'), o.indexOf('Variable refresh') + 600).includes('See fix'), 'no fix offered');
 }
 
@@ -38,6 +38,7 @@ const { buildReport } = await import(`${dist}/js/report.js`);
   const s = initialState();
   assert.ok(s.scan.found.every((c) => c.source), 'every sample check has a source note');
   s.showAllChecks = true;
+  s.showHomeMore = true;
   s.scan.found[1] = { ...s.scan.found[1], source: '<img src=x onerror=alert(1)>' };
   const o = renderHome(s).value;
   assert.ok(o.includes('How we checked: Read live from Windows&#39; mouse settings'));
@@ -57,6 +58,7 @@ const { buildReport } = await import(`${dist}/js/report.js`);
   assert.ok(!o.includes('Ignored ('), 'no ignored list yet');
 
   s.settings.ignoredChecks = ['Game Mode'];
+  s.showHomeMore = true; // the ignored list sits under More details
   assert.ok(isIgnored(s, s.scan.found.find((c) => c.area === 'Game Mode')));
   assert.equal(shownScore(s), before + 10, 'Game Mode stops costing its 10 points');
   o = renderHome(s).value;
@@ -84,6 +86,7 @@ const { buildReport } = await import(`${dist}/js/report.js`);
   s.pc.name = 'IFTI-RIG';
   s.scan.found.push({ area: 'GPU driver', status: 'info', detail: 'Driver from IFTI-RIG', penalty: 0, source: 'Read on IFTI-RIG' });
   s.settings.ignoredChecks = ['Game Mode'];
+  s.showHomeMore = true; // the ignored list sits under More details
   const r = buildReport(s);
   assert.ok(r.includes("- Variable refresh: Couldn't verify. Couldn't verify: not set, so Windows uses its own default [state: not verified; checked: Not set]"));
   assert.ok(r.includes('- Game Mode: Problem. Off (-10) [state: off; checked: Read from Windows\' settings; ignored]'));

@@ -36,7 +36,7 @@ export function sampleFpsRuns(): FpsRun[] {
       },
     },
     {
-      id: 'sample-2', name: 'After Max FPS', date: '2026-11-20T19:20:00Z', game: 'cs2.exe',
+      id: 'sample-2', name: 'After Most fps', date: '2026-11-20T19:20:00Z', game: 'cs2.exe',
       frames: 9060, seconds: 60, avgFps: 151, low1Fps: 97, low01Fps: 64,
       medianMs: 6.5, stutterSpikes: 21, spread: 0.27, gpuBusyShare: 0.69, vsyncShare: 0,
       diagnosis: cpuLimit(69), throttle: { ...cool }, throttleNotes: quiet,

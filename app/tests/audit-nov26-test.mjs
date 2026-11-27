@@ -91,7 +91,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
   const s = getState();
   const o = renderResults(s).value;
   assert.ok(!o.includes('<ul class="list"></ul>'), 'U15: no empty list');
-  assert.equal(presetName('maxfps'), 'Max FPS');
+  assert.equal(presetName('maxfps'), 'Most fps');
   assert.equal(presetName('nope'), 'nope', 'unknown ids shown as they are');
   assert.equal(fixName('usb-suspend'), 'USB selective suspend off');
   assert.equal(fixName('constructor'), 'constructor', 'no object built-ins');

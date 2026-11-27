@@ -61,6 +61,29 @@ export function isIgnored(s: AppState, c: Check): boolean {
  *  The same areas the rules take each fix's points from. */
 //  These are the check names the Rust side sends, in English, so they are
 //  match keys and not shown text. They stay out of en.ts.
+// What a problem means in game, by the check's name. The names come from
+// the Rust side in English, so they are match keys. A check with no entry
+// keeps its own name.
+const PLAIN_TITLE: Record<string, TextKey> = {
+  'Power plan': 'home.plain.power',
+  'Refresh rate': 'home.plain.refresh',
+  'Game Bar capture': 'home.plain.gameBar',
+  'Game Mode': 'home.plain.gameMode',
+  'Visual effects': 'home.plain.vfx',
+  'Windowed games': 'home.plain.windowed',
+  Transparency: 'home.plain.transparency',
+  'Background apps': 'home.plain.bgApps',
+  Mouse: 'home.plain.mouse',
+  'USB power saving': 'home.plain.usb',
+  'Battery saver': 'home.plain.battery',
+  'GPU scheduling': 'home.plain.hags',
+};
+
+/** The plain title for a problem, or nothing when the check keeps its own name. */
+export function plainTitle(area: string): TextKey | undefined {
+  return Object.prototype.hasOwnProperty.call(PLAIN_TITLE, area) ? PLAIN_TITLE[area] : undefined;
+}
+
 const FIX_AREAS: Record<string, string> = {
   power: 'Power plan', gamemode: 'Game Mode', dvr: 'Game Bar capture', startup: 'Startup apps',
   vfx: 'Visual effects', transparency: 'Transparency', bgapps: 'Background apps', widgets: 'Widgets',

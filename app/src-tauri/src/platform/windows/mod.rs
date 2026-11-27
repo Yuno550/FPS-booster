@@ -116,7 +116,7 @@ pub fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
     Ok(report)
 }
 
-/// Applies Max FPS, Balanced or Best Quality ("maxfps", "balanced", "quality").
+/// Applies Most fps, Balanced or Best looks ("maxfps", "balanced", "quality").
 pub fn apply_preset(id: &str) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
     presets::apply(id)

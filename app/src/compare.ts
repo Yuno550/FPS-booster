@@ -46,7 +46,7 @@ export interface Comparison {
   /** One plain sentence: what B did next to A. */
   summary: string;
   lines: CompareLine[];
-  /** What was set differently, like "GPU preset: none → Max FPS". */
+  /** What was set differently, like "GPU preset: none → Most fps". */
   settings: string[];
   /** Reasons the numbers may not compare fairly. */
   warnings: string[];

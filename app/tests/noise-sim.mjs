@@ -51,6 +51,7 @@ assert.ok(!renderHome(getState()).value.includes('Background noise'), 'no sample
 actions.startScan('');
 await settle();
 assert.deepEqual(getState().noise, noise);
+update((s) => { s.showHomeMore = true; }); // the card sits under More details
 const o = renderHome(getState()).value;
 assert.ok(o.includes('9 programs are running besides Windows.') && o.includes('Running: OneDrive'));
 

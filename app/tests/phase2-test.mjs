@@ -100,7 +100,7 @@ assert.equal(restartBadge('Next time Windows starts'), 'Next start');
 s.fixes.find((f) => f.id === 'hags').risk = 'safe';
 out = renderHome(s).value;
 const safe = s.fixes.filter((f) => f.risk === 'safe' && !f.infoOnly && !f.trial).length;
-assert.ok(out.includes(`${safe} safe fixes`), 'a trial never counts as a safe fix');
+assert.ok(out.includes(`Fix ${safe} safe things`), 'a trial never counts as a safe fix');
 
 // --- Preset preview -------------------------------------------------------
 const card = samplePresets.presets.find((c) => c.id === 'maxfps');

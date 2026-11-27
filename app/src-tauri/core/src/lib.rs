@@ -7,7 +7,7 @@
 //! - `backup` : remembers originals and plans the Undo.
 //! - `busy`   : counts changes running now, so Quit can wait for them.
 //! - `device` : desktop, laptop or gaming laptop, and built-in graphics.
-//! - `gpu`    : NVIDIA / AMD presets (Max FPS, Balanced, Best Quality).
+//! - `gpu`    : NVIDIA / AMD presets (Most fps, Balanced, Best looks).
 //! - `gpu_backup` : old driver values, so a preset can be undone.
 //! - `driver_panel` : NVIDIA Control Panel and AMD Software settings, one at a time.
 //! - `temp`   : the careful temp folder cleanup.

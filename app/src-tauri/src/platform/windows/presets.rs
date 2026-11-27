@@ -1,4 +1,4 @@
-//! Applying and undoing GPU presets (Max FPS, Balanced, Best Quality) and
+//! Applying and undoing GPU presets (Most fps, Balanced, Best looks) and
 //! the refresh rate fix.
 //!
 //! The order is always the same, so Undo can never lose an original:

@@ -824,7 +824,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         _ => kind.label().to_string(),
     };
     let type_tip = match kind {
-        DeviceKind::Desktop if built_in => "No graphics card, so the fixes focus on freeing up CPU and RAM. GPU presets has game settings for built-in graphics",
+        DeviceKind::Desktop if built_in => "No graphics card, so the fixes focus on freeing up CPU and RAM. the Graphics mode screen has game settings for built-in graphics",
         DeviceKind::Laptop => "Laptop advice is on: plug in to play, and the fixes focus on freeing up CPU and RAM",
         DeviceKind::GamingLaptop => "Gaming laptop advice is on: plug in to play, and make games use the graphics card",
         DeviceKind::Desktop => "",
@@ -1601,7 +1601,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Game settings for built-in graphics".into(),
             "With no graphics card, the biggest fps gains come from the game's own settings.".into(),
             0,
-            "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the GPU presets screen.",
+            "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the Graphics mode screen.",
         ));
     }
     if f.x3d_plan_wrong {

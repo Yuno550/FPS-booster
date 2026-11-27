@@ -1,4 +1,4 @@
-// Game profiles: "when cs2.exe starts, turn on Max FPS. When it closes, put
+// Game profiles: "when cs2.exe starts, turn on Most fps. When it closes, put
 // things back." Every few seconds, while FrameForge is open, we ask Windows
 // which of the listed games are running.
 import { reloadDriverIfShown } from './actions.js';

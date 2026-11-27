@@ -1,7 +1,7 @@
 # Community game guides
 
 Each file here is the in-game settings for one game, written by the community.
-FrameForge shows them on the GPU presets screen, under "Game guides". They are
+FrameForge shows them on the Graphics mode screen, under "Game guides". They are
 advice only: the app never changes a game's own settings files.
 
 ## Add a guide

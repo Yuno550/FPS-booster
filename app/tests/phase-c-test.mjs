@@ -11,7 +11,9 @@ globalThis.localStorage = {
 globalThis.window = { setInterval() { return 1; }, clearInterval() {} };
 
 const dist = process.argv[2];
-const { initialState, sampleDrift } = await import(`${dist}/js/mock.js`);
+const { initialState: mockState, sampleDrift } = await import(`${dist}/js/mock.js`);
+// Home keeps these under More details, so open it.
+const initialState = () => ({ ...mockState(), showHomeMore: true });
 const { renderHome } = await import(`${dist}/js/views/home.js`);
 const { restorableFixes, savedDate } = await import(`${dist}/js/format.js`);
 const { isQuiet, ownText, OWN_EVERY } = await import(`${dist}/js/quiet.js`);
@@ -24,12 +26,12 @@ const SAVED = Date.UTC(2026, 10, 20, 12) / 1000;
 {
   const s = initialState();
   let o = renderHome(s).value;
-  assert.ok(o.includes('My known-good setup'));
-  assert.ok(o.includes('data-action="saveKnownGood"') && o.includes('Save as my known-good setup'));
+  assert.ok(o.includes('My saved good setup'));
+  assert.ok(o.includes('data-action="saveKnownGood"') && o.includes('Save as my good setup'));
   assert.ok(o.includes('Saving and comparing only read Windows.'));
   assert.ok(!o.includes('data-action="forgetKnownGood"'));
   s.scan = { phase: 'running', found: [] };
-  assert.ok(!renderHome(s).value.includes('My known-good setup'), 'not halfway through a check');
+  assert.ok(!renderHome(s).value.includes('My saved good setup'), 'not halfway through a check');
 
   const d = initialState();
   d.knownGood = { savedAt: SAVED, score: 91, checks: 24 };
@@ -45,7 +47,7 @@ const SAVED = Date.UTC(2026, 10, 20, 12) / 1000;
   s.knownGood = { savedAt: SAVED, score: 91, checks: 24 };
   s.drift = sampleDrift(SAVED);
   let o = renderHome(s).value;
-  assert.ok(o.includes('3 things changed since your known-good setup from Nov 20'));
+  assert.ok(o.includes('3 things changed since your good setup from Nov 20'));
   assert.ok(o.includes('<strong>Game Mode:</strong> was On, now Off (after a Windows update)'));
   assert.ok(o.includes('FrameForge doesn&#39;t change 1 of these itself.'), 'the driver row is explain-only');
   assert.ok(o.includes('role="region" aria-labelledby="drift-title"'));
@@ -113,13 +115,13 @@ const SAVED = Date.UTC(2026, 10, 20, 12) / 1000;
   actions.saveKnownGood('');
   let s = getState();
   assert.ok(s.knownGood && s.knownGood.checks === s.scan.found.length && s.knownGood.score === s.lastScan.score);
-  assert.equal(s.notice.title, 'Saved as your known-good setup');
+  assert.equal(s.notice.title, 'Saved as your good setup');
   assert.ok(s.notice.lines[0].startsWith('Preview: nothing was saved on a PC.'));
   assert.equal(kept.size, 0, 'the preview writes nothing');
   actions.forgetKnownGood('');
   s = getState();
   assert.equal(s.knownGood, null);
-  assert.equal(s.notice.title, 'Your known-good setup was removed');
+  assert.equal(s.notice.title, 'Your good setup was removed');
   update((st) => { st.scan = { phase: 'running', found: [] }; st.notice = null; });
   actions.saveKnownGood('');
   assert.equal(getState().knownGood, null, 'only from a finished check');
