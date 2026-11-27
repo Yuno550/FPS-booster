@@ -278,33 +278,53 @@ const UNDO_MACHINE_KEYS: [&str; 3] = [
 
 /// Whether Undo may write this key. backup.json sits in a folder any program
 /// you run can edit, and Undo may run as administrator, so a planted
-/// machine-wide entry must never be written. Your own (HKCU) keys are fine:
-/// any program you run can already change those.
+/// machine-wide entry must never be written. Your own (HKCU) keys are fine,
+/// since any program you run can already change those, except your policy
+/// keys: only administrators may write there (see `undo_may_write_value`).
 pub fn undo_may_write(path: &str) -> bool {
     match split_reg_path(path) {
-        Some((Hive::CurrentUser, _)) => true,
-        Some((Hive::LocalMachine, rest)) => {
-            let rest = rest.trim_end_matches('\\');
-            UNDO_MACHINE_KEYS.iter().any(|k| k.eq_ignore_ascii_case(rest))
-        }
+        Some((Hive::CurrentUser, rest)) => plain_key(rest) && !user_policy_key(rest),
+        Some((Hive::LocalMachine, rest)) => plain_key(rest) && startup_switch_key(rest),
         None => false,
     }
+}
+
+/// No empty part (a doubled or leading backslash), so a path can't be
+/// spelled two ways to slip past the lists here.
+fn plain_key(rest: &str) -> bool {
+    let rest = rest.trim_end_matches('\\');
+    !rest.is_empty() && rest.split('\\').all(|part| !part.trim().is_empty())
+}
+
+fn startup_switch_key(rest: &str) -> bool {
+    let rest = rest.trim_end_matches('\\');
+    UNDO_MACHINE_KEYS.iter().any(|k| k.eq_ignore_ascii_case(rest))
+}
+
+/// Your own policy keys. Windows lets only administrators write these, so
+/// a planted backup entry there could change what an administrator decided.
+const USER_POLICY_ROOTS: [&str; 2] = [r"Software\Policies", r"Software\Microsoft\Windows\CurrentVersion\Policies"];
+
+fn user_policy_key(rest: &str) -> bool {
+    let rest = rest.trim_end_matches('\\').to_ascii_lowercase();
+    USER_POLICY_ROOTS.iter().any(|root| {
+        let root = root.to_ascii_lowercase();
+        rest == root || rest.starts_with(&format!("{root}\\"))
+    })
 }
 
 /// Machine-wide values Undo may write, one by one, with the values each may
 /// take. Hardware-accelerated GPU scheduling: 1 = off, 2 = on.
 const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 1] = [(r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2])];
 
-/// Whether Undo may put this value back (`data`) or delete it (None). Like
-/// `undo_may_write`, plus single machine-wide values FrameForge changes,
-/// only with a value they normally hold.
-pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
-    if undo_may_write(path) {
-        return true;
-    }
-    let Some((Hive::LocalMachine, rest)) = split_reg_path(path) else { return false };
+/// The policy values in your own account that FrameForge sets (as
+/// administrator only), with the values each may take: web suggestions in
+/// Start search, 0 = shown, 1 = hidden.
+const UNDO_USER_POLICY_VALUES: [(&str, &str, &[u32]); 1] = [(r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", &[0, 1])];
+
+fn listed_value(list: &[(&str, &str, &[u32])], rest: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
     let rest = rest.trim_end_matches('\\');
-    UNDO_MACHINE_VALUES.iter().any(|(k, n, allowed)| {
+    list.iter().any(|(k, n, allowed)| {
         k.eq_ignore_ascii_case(rest)
             && n.eq_ignore_ascii_case(name)
             && match data {
@@ -313,6 +333,30 @@ pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup:
                 Some(_) => false,
             }
     })
+}
+
+/// Whether Undo may put this value back (`data`) or delete it (None).
+/// Your own keys: yes, but in your policy keys only the values FrameForge
+/// sets. Machine-wide: a startup switch only back to "on" (FrameForge only
+/// ever turns apps off, so Undo never needs to turn one off), and single
+/// values FrameForge changes, only with a value they normally hold.
+pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
+    match split_reg_path(path) {
+        Some((Hive::CurrentUser, rest)) if plain_key(rest) => {
+            !user_policy_key(rest) || listed_value(&UNDO_USER_POLICY_VALUES, rest, name, data)
+        }
+        Some((Hive::LocalMachine, rest)) if plain_key(rest) => {
+            if startup_switch_key(rest) {
+                return match data {
+                    None => true,
+                    Some(crate::backup::RegData::Binary(b)) => !b.is_empty() && startup_enabled(Some(b)),
+                    Some(_) => false,
+                };
+            }
+            listed_value(&UNDO_MACHINE_VALUES, rest, name, data)
+        }
+        _ => false,
+    }
 }
 
 /// A GUID's parts the way Windows lays it out (data1, data2, data3, data4),
@@ -529,6 +573,45 @@ mod tests {
         assert!(super::is_reparse_point(0x400 | 0x20));
         assert!(!super::is_reparse_point(0x10), "plain folder");
         assert!(!super::is_reparse_point(0x20 | 0x80), "plain file");
+    }
+
+    #[test]
+    fn undo_leaves_your_policy_keys_alone() {
+        use super::{undo_may_write, undo_may_write_value};
+        use crate::backup::RegData;
+        let explorer = r"HKCU:\Software\Policies\Microsoft\Windows\Explorer";
+        assert!(!undo_may_write(explorer), "the key as a whole is off limits");
+        assert!(undo_may_write_value(explorer, "DisableSearchBoxSuggestions", Some(&RegData::Dword(0))));
+        assert!(undo_may_write_value(explorer, "DisableSearchBoxSuggestions", None));
+        assert!(!undo_may_write_value(explorer, "DisableSearchBoxSuggestions", Some(&RegData::Dword(7))));
+        assert!(!undo_may_write_value(explorer, "NoRun", Some(&RegData::Dword(0))), "another policy");
+        for planted in [
+            r"HKCU:\Software\Policies\Microsoft\Windows\System",
+            r"hkcu:\software\policies",
+            r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System",
+            r"HKCU:\Software\\Policies\Microsoft\Windows\Explorer",
+            r"HKCU:\\Software\Policies\Microsoft\Windows\Explorer",
+        ] {
+            assert!(!undo_may_write_value(planted, "DisableTaskMgr", Some(&RegData::Dword(0))), "{planted}");
+            assert!(!undo_may_write_value(planted, "DisableTaskMgr", None), "{planted}");
+        }
+        assert!(undo_may_write_value(r"HKCU:\Software\PoliciesNot\X", "A", Some(&RegData::Dword(1))), "a look-alike name is a plain key");
+        assert!(undo_may_write_value(r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", Some(&RegData::Dword(1))));
+    }
+
+    #[test]
+    fn undo_only_turns_startup_apps_back_on() {
+        use super::{startup_disabled_bytes, undo_may_write_value};
+        use crate::backup::RegData;
+        let run = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        let on = vec![2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert!(undo_may_write_value(run, "SomeApp", Some(&RegData::Binary(on))));
+        assert!(undo_may_write_value(run, "SomeApp", None), "deleting means on");
+        assert!(!undo_may_write_value(run, "SecurityHealth", Some(&RegData::Binary(startup_disabled_bytes(1)))), "never off");
+        assert!(!undo_may_write_value(run, "SomeApp", Some(&RegData::Binary(vec![]))));
+        assert!(!undo_may_write_value(run, "SomeApp", Some(&RegData::Dword(2))));
+        let user_run = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        assert!(undo_may_write_value(user_run, "SomeApp", Some(&RegData::Binary(startup_disabled_bytes(1)))), "your own: any value");
     }
 
     #[test]
