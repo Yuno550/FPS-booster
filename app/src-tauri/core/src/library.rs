@@ -121,7 +121,9 @@ fn vdf_tokens(text: &str) -> Option<Vec<Token>> {
 }
 
 /// Steam's library folders from libraryfolders.vdf, with how many games each
-/// one lists. Broken or oversized text gives an empty list.
+/// one lists. A library with no games is left out: Steam keeps its own
+/// folder in the list even when every game is somewhere else. Broken or
+/// oversized text gives an empty list.
 pub fn steam_libraries(vdf: &str) -> Vec<Library> {
     if vdf.len() > MAX_LIST_BYTES {
         return Vec::new();
@@ -182,6 +184,7 @@ pub fn steam_libraries(vdf: &str) -> Vec<Library> {
     if depth != 0 {
         return Vec::new();
     }
+    out.retain(|l| l.games > 0);
     out
 }
 
@@ -398,6 +401,22 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_steam_folder_is_not_a_game_drive() {
+        let vdf = r#""libraryfolders"
+{
+	"0" { "path" "D:\\Steam" "apps" { } }
+	"1" { "path" "E:\\Games" "apps" { "730" "1" } }
+}"#;
+        let l = steam_libraries(vdf);
+        assert_eq!(l.len(), 1, "{l:?}");
+        assert_eq!(l[0].path, r"E:\Games");
+        let mut d = by_drive(&l);
+        assert_eq!(d.iter().map(|x| x.drive.as_str()).collect::<Vec<_>>(), vec!["E:"], "D: never gets measured");
+        d[0].media = MediaType::Ssd;
+        assert!(!checks(&d, "C:").iter().any(|c| c.status == Status::Warn), "no hard drive warning");
+    }
+
+    #[test]
     fn broken_or_huge_steam_lists_give_nothing() {
         assert!(steam_libraries("").is_empty());
         assert!(
@@ -422,7 +441,7 @@ mod tests {
     fn caps_how_many_libraries_are_kept() {
         let mut v = String::from("\"libraryfolders\" {\n");
         for i in 0..100 {
-            v.push_str(&format!("\"{i}\" {{ \"path\" \"E:\\\\L{i}\" }}\n"));
+            v.push_str(&format!("\"{i}\" {{ \"path\" \"E:\\\\L{i}\" \"apps\" {{ \"1\" \"1\" }} }}\n"));
         }
         v.push('}');
         assert_eq!(steam_libraries(&v).len(), MAX_LIBRARIES);

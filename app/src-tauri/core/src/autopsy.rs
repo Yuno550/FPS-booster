@@ -160,11 +160,15 @@ pub fn engine_pid_3d(instance: &str) -> Option<u32> {
 /// The program using the graphics card's 3D engine most, other than the game
 /// and Windows' own programs. `engines` is the GPU Engine counter's list,
 /// `pids` the Process counter's "ID Process" list (program, pid). A program
-/// that runs as many processes is added up, as on Task Manager.
+/// that runs as many processes is added up on each engine, and its busiest
+/// engine counts, as on Task Manager. Two engines or two graphics cards are
+/// never added together, since each has its own 100%.
 pub fn gpu_user(engines: &[(String, f64)], pids: &[(String, f64)], game: &str) -> Option<Load> {
-    let mut per_name: Vec<Load> = Vec::new();
+    // (program, engine, use) with each program's processes added up per engine.
+    let mut per_engine: Vec<(String, &str, f64)> = Vec::new();
     for (instance, value) in engines {
         let Some(pid) = engine_pid_3d(instance) else { continue };
+        let Some(engine) = crate::live::engine(instance) else { continue };
         if !value.is_finite() || *value <= 0.0 || pid == 0 {
             continue;
         }
@@ -173,9 +177,16 @@ pub fn gpu_user(engines: &[(String, f64)], pids: &[(String, f64)], game: &str) -
         if crate::noise::is_windows_own(&name) {
             continue;
         }
+        match per_engine.iter_mut().find(|(n, e, _)| n.eq_ignore_ascii_case(&name) && *e == engine) {
+            Some((_, _, v)) => *v += value,
+            None => per_engine.push((name, engine, *value)),
+        }
+    }
+    let mut per_name: Vec<Load> = Vec::new();
+    for (name, _, value) in per_engine {
         match per_name.iter_mut().find(|l| l.name.eq_ignore_ascii_case(&name)) {
-            Some(l) => l.value += value,
-            None => per_name.push(Load { name, value: *value }),
+            Some(l) => l.value = l.value.max(value),
+            None => per_name.push(Load { name, value }),
         }
     }
     per_name
@@ -499,6 +510,17 @@ mod tests {
         assert_eq!(top.name, "chrome", "the game and dwm are left out, an unknown pid too");
         assert_eq!(top.value, 15.0, "two chrome processes, 3D only");
         assert_eq!(gpu_user(&engines[2..3], &pids, "cs2.exe"), None, "video decode alone doesn't count");
+        // Two engines, or two graphics cards, each have their own 100%.
+        let split = vec![
+            ("pid_100_luid_0x0_0x1_phys_0_eng_0_engtype_3D".to_string(), 6.0),
+            ("pid_100_luid_0x0_0x2_phys_0_eng_0_engtype_3D".to_string(), 6.0),
+            ("pid_101_luid_0x0_0x1_phys_0_eng_1_engtype_3D".to_string(), 7.0),
+        ];
+        let top = gpu_user(&split, &pids, "cs2.exe").unwrap();
+        assert_eq!(top.value, 7.0, "busiest engine, not 6 + 6 + 7");
+        assert!(top.value < GPU_BUSY_PCT, "so it isn't called busy");
+        let no_engine = vec![("pid_100_eng_0_engtype_3D".to_string(), 50.0)];
+        assert_eq!(gpu_user(&no_engine, &pids, "g.exe"), None, "no engine id, no reading");
         assert_eq!(engine_pid_3d("pid_12_eng_0_engtype_3D"), Some(12));
         assert_eq!(engine_pid_3d("pid_x_engtype_3D"), None);
         assert_eq!(engine_pid_3d("pid_12345678901_engtype_3D"), None, "too long");
