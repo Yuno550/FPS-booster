@@ -87,8 +87,12 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
     Write-Host 'Open the normal Windows PowerShell (in the Start menu, "Windows PowerShell", not the one marked x86) and run it again.' -ForegroundColor Red
     return
 }
+# Your app data folder, asked of Windows itself like the app does, not read
+# from the LOCALAPPDATA setting, which any program you run can change.
+$script:LocalAppData = [Environment]::GetFolderPath('LocalApplicationData')
+if ([string]::IsNullOrEmpty($script:LocalAppData)) { $script:LocalAppData = $env:LOCALAPPDATA }
 if ([string]::IsNullOrEmpty($BackupPath)) {
-    $BackupPath = Join-Path $env:LOCALAPPDATA 'FpsBooster\backup.json'
+    $BackupPath = Join-Path $script:LocalAppData 'FpsBooster\backup.json'
 }
 # A full path, so the .NET file calls below (which don't know PowerShell's
 # current folder) use the same file as everything else.
@@ -165,7 +169,7 @@ $script:GuidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0
 $script:PowerCfg = Join-Path ([Environment]::GetFolderPath('System')) 'powercfg.exe'
 
 # The FrameForge app keeps its Game mode file next to the backup.
-$script:GameModePath = Join-Path $env:LOCALAPPDATA 'FpsBooster\gamemode.json'
+$script:GameModePath = Join-Path $script:LocalAppData 'FpsBooster\gamemode.json'
 
 # The app reads and writes these files as UTF-8 without the invisible "BOM"
 # mark. Windows PowerShell 5.1 reads a file without that mark as the old
@@ -185,6 +189,7 @@ function Read-JsonFile([string]$Path) {
 # that another program put in your own app data folder, or it could write
 # over or move a file somewhere only administrators may change.
 function Assert-NoLink([string]$Path) {
+    if ([string]::IsNullOrEmpty($Path)) { return }
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
     if ($item -and ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
         throw "$(Split-Path -Leaf $Path) is a link to somewhere else, so nothing was written. Delete the link and try again."
@@ -193,6 +198,8 @@ function Assert-NoLink([string]$Path) {
 
 function Write-FileSafely([string]$Path, [string]$Text) {
     $folder = Split-Path -Parent $Path
+    # The folder and the one it's in, the same two the app checks.
+    Assert-NoLink (Split-Path -Parent $folder)
     Assert-NoLink $folder
     [void][System.IO.Directory]::CreateDirectory($folder)
     $tmp = "$Path.script.tmp"
@@ -465,13 +472,43 @@ function Get-CheckSource([string]$Area) {
 
 # Whether Undo may write this key. The backup file sits in a folder any
 # program you run can edit, and -Undo may run as administrator, so a planted
-# machine-wide entry must never be written. Your own (HKCU) keys are fine:
-# any program you run can already change those.
+# machine-wide entry must never be written. Your own (HKCU) keys are fine,
+# since any program you run can already change those, except your policy
+# keys: only administrators may write there (see Test-UndoMayWriteEntry).
+# The app's Undo uses the same rules (core/src/parse.rs).
+$script:UserPolicyRoots = @('Software\Policies', 'Software\Microsoft\Windows\CurrentVersion\Policies')
+
+# No empty part (a doubled or leading backslash), so a path can't be spelled
+# two ways to slip past the lists here.
+function Test-PlainKey([string]$Rest) {
+    $rest = $Rest.TrimEnd('\')
+    if ($rest -eq '') { return $false }
+    foreach ($part in $rest.Split('\')) { if ($part.Trim() -eq '') { return $false } }
+    return $true
+}
+
+function Test-UserPolicyKey([string]$Rest) {
+    $rest = $Rest.TrimEnd('\')
+    foreach ($root in $script:UserPolicyRoots) {
+        if ($rest -ieq $root -or $rest.StartsWith("$root\", [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
+function Test-StartupSwitchKey([string]$Rest) {
+    $rest = $Rest.TrimEnd('\')
+    foreach ($k in $script:UndoMachineKeys) { if ($rest -ieq $k) { return $true } }
+    return $false
+}
+
 function Test-UndoMayWrite([string]$Path) {
-    if ($Path -match '^HKCU:\\') { return $true }
+    if ($Path -match '^HKCU:\\(.*)$') {
+        $rest = $Matches[1]
+        return ((Test-PlainKey $rest) -and -not (Test-UserPolicyKey $rest))
+    }
     if ($Path -match '^HKLM:\\(.*)$') {
-        $rest = $Matches[1].TrimEnd('\')
-        foreach ($k in $script:UndoMachineKeys) { if ($rest -ieq $k) { return $true } }
+        $rest = $Matches[1]
+        return ((Test-PlainKey $rest) -and (Test-StartupSwitchKey $rest))
     }
     return $false
 }
@@ -484,15 +521,15 @@ $script:UndoMachineValues = @(
     @{ Key = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Allowed = @(1, 2) }
 )
 
-# Whether Undo may put this one backup entry back: a key from the list above,
-# or one value from UndoMachineValues with a value it normally holds (or
-# deleted, when it wasn't there before).
-function Test-UndoMayWriteEntry($Entry) {
-    $path = [string]$Entry.Path
-    if (Test-UndoMayWrite $path) { return $true }
-    if ($path -notmatch '^HKLM:\\(.*)$') { return $false }
-    $rest = $Matches[1].TrimEnd('\')
-    foreach ($v in $script:UndoMachineValues) {
+# The policy values in your own account that FrameForge sets (as
+# administrator only): web suggestions in Start search, 0 = shown, 1 = hidden.
+$script:UndoUserPolicyValues = @(
+    @{ Key = 'Software\Policies\Microsoft\Windows\Explorer'; Name = 'DisableSearchBoxSuggestions'; Allowed = @(0, 1) }
+)
+
+function Test-ListedValue($List, [string]$Rest, $Entry) {
+    $rest = $Rest.TrimEnd('\')
+    foreach ($v in $List) {
         if ($rest -ine $v.Key -or ([string]$Entry.Name) -ine $v.Name) { continue }
         if ($Entry.Existed -eq $false) { return $true }
         if ([string]$Entry.Kind -cne 'DWord') { return $false }
@@ -500,6 +537,31 @@ function Test-UndoMayWriteEntry($Entry) {
         return ($v.Allowed -contains [int]$n)
     }
     return $false
+}
+
+# Whether Undo may put this one backup entry back. Your own keys: yes, but in
+# your policy keys only the values FrameForge sets. Machine-wide: a startup
+# switch only back to "on" (FrameForge only ever turns apps off, so Undo never
+# needs to turn one off), and single values from UndoMachineValues with a
+# value they normally hold (or deleted, when it wasn't there before).
+function Test-UndoMayWriteEntry($Entry) {
+    $path = [string]$Entry.Path
+    if ($path -match '^HKCU:\\(.*)$') {
+        $rest = $Matches[1]
+        if (-not (Test-PlainKey $rest)) { return $false }
+        if (-not (Test-UserPolicyKey $rest)) { return $true }
+        return (Test-ListedValue $script:UndoUserPolicyValues $rest $Entry)
+    }
+    if ($path -notmatch '^HKLM:\\(.*)$') { return $false }
+    $rest = $Matches[1]
+    if (-not (Test-PlainKey $rest)) { return $false }
+    if (Test-StartupSwitchKey $rest) {
+        if ($Entry.Existed -eq $false) { return $true }
+        if ([string]$Entry.Kind -cne 'Binary') { return $false }
+        try { $bytes = ConvertFrom-BackupValue -Kind 'Binary' -Value $Entry.Value } catch { return $false }
+        return ($bytes.Length -gt 0 -and ($bytes[0] -band 1) -eq 0)
+    }
+    return (Test-ListedValue $script:UndoMachineValues $rest $Entry)
 }
 
 # Power plan settings Undo may put back, with the values each may hold:

@@ -107,6 +107,12 @@ const { actions } = await import(`${dist}/js/actions.js`);
   assert.deepEqual(bare, [], 'S9: no bare powercfg calls');
   assert.ok(/function Merge-DirectXUndo/.test(ps), 'L2: DirectX merge');
   assert.ok(/function Show-AppOnlyUndo/.test(ps), 'L3: says what it cannot undo');
+  // Hunt Nov 27: policy keys, startup switches only back on, folder from Windows.
+  assert.ok(/UserPolicyRoots = @\('Software\\Policies', 'Software\\Microsoft\\Windows\\CurrentVersion\\Policies'\)/.test(ps), 'policy keys listed');
+  assert.ok(/UndoUserPolicyValues[\s\S]*DisableSearchBoxSuggestions/.test(ps), 'only the policy value FrameForge sets');
+  assert.ok(/\$bytes\[0\] -band 1\) -eq 0/.test(ps), 'startup switch only back to on');
+  assert.ok(/GetFolderPath\('LocalApplicationData'\)/.test(ps), 'folder asked of Windows');
+  assert.ok(!/Join-Path \$env:LOCALAPPDATA/.test(ps), 'no file path from the LOCALAPPDATA setting');
 }
 
 // --- Workflows: S4, S5, S18 -------------------------------------------------
