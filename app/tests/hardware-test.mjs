@@ -77,6 +77,7 @@ assert.equal(area(x.scan.found, 'PCIe lanes').status, 'warn');
 assert.ok(x.fixes.some((f) => f.id === 'pcie-slot'));
 x.showAllChecks = true;
 x.showHomeMore = true;
+x.showAllProblems = true;
 out = renderHome(x).value;
 for (const name of ['X3D driver', 'Screen max', 'Variable refresh', 'PCIe lanes']) assert.ok(out.includes(name), `${name} shows`);
 assert.ok(x.lastScan.score < 100 && x.lastScan.score > 0);

@@ -395,6 +395,9 @@ function recoveryBanner(s: AppState): SafeHtml {
     </div>`;
 }
 
+/** Home lists the biggest problems first and folds the rest, so it stays short. */
+const TOP_PROBLEMS = 5;
+
 export function renderHome(s: AppState): SafeHtml {
   const found = s.scan.found.filter((c) => !isIgnored(s, c));
   const ignored = s.scan.found.filter((c) => isIgnored(s, c));
@@ -417,7 +420,7 @@ export function renderHome(s: AppState): SafeHtml {
         <h2 class="group-title" id="found-title">${t('home.slow')}</h2>
       </div>
       <ul class="list">
-        ${problems.map((c) => checkRow(c))}
+        ${(s.showAllProblems ? problems : problems.slice(0, TOP_PROBLEMS)).map((c) => checkRow(c))}
         ${done && problems.length === 0
           ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.allGood.title')}</p><p class="row-sub">${t('home.allGood.sub')}</p></div></li>`
           : ''}
@@ -429,6 +432,11 @@ export function renderHome(s: AppState): SafeHtml {
           : ''}
         ${done ? unsure.map((c) => checkRow(c)) : ''}
       </ul>
+      ${problems.length > TOP_PROBLEMS
+        ? html`<button class="link problems-more" data-action="toggleAllProblems" data-key="home-problems" aria-expanded="${String(s.showAllProblems)}">${s.showAllProblems
+            ? t('home.problemsFewer')
+            : t('home.problemsMore', { n: problems.length - TOP_PROBLEMS })}</button>`
+        : ''}
     </section>
 
     <section class="cards cards-3" aria-label="${t('home.quick')}">

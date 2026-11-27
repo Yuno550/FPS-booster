@@ -149,9 +149,12 @@ const run = (over) => ({
   for (const r of sampleFpsRuns()) assert.ok(r.id && r.name && r.tags && r.diagnosis, `${r.id} is a full sample`);
   let out = renderResults(s).value;
   assert.ok(out.includes('Compare two tests') && out.includes('Sample tests, to show how they look.'));
-  // Default pair: the latest game (witcher3.exe) has one test, so the one before it.
-  assert.ok(out.includes('<option value="sample-2" selected>') && out.includes('<option value="sample-3" selected>'));
-  assert.ok(out.includes('different games (cs2.exe and witcher3.exe)'));
+  // Default pair: the latest game (witcher3.exe) has one test, so the newest
+  // game tested twice (cs2.exe), the same pair as Home's Before & After card.
+  assert.ok(out.includes('<option value="sample-1" selected>') && out.includes('<option value="sample-2" selected>'));
+  assert.ok(!out.includes('different games (cs2.exe and witcher3.exe)'));
+  s.compare = { a: 'sample-2', b: 'sample-3' };
+  assert.ok(renderResults(s).value.includes('different games (cs2.exe and witcher3.exe)'), 'picking two games still warns');
   s.compare = { a: 'sample-1', b: 'sample-2' };
   out = renderResults(s).value;
   assert.ok(out.includes('After Most fps averaged 6% more fps than Baseline, and its 1% low was 10% higher.'));

@@ -891,6 +891,7 @@ select.field option { background: var(--surface); color: var(--text); }
     var(--glass) padding-box,
     var(--rim) border-box;
   border: 1px solid transparent;
+  box-shadow: var(--inner-light), var(--lift);
 }
 .hero h1 { font-size: 32px; letter-spacing: -0.015em; }
 .hero .lead { color: #dbe7ee; max-width: 560px; }
@@ -955,3 +956,4 @@ select.field option { background: var(--surface); color: var(--text); }
 .topnav ul { background: rgba(0, 10, 16, 0.4); }
 
 @media (prefers-reduced-motion: reduce) { .step { transition: none; } }
+.problems-more { justify-self: start; padding: var(--s-1) var(--s-1) 0; }

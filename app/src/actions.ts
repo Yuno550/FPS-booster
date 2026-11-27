@@ -1060,6 +1060,9 @@ export const actions: Record<string, (arg: string) => void> = {
   toggleHomeMore() {
     update((s) => { s.showHomeMore = !s.showHomeMore; });
   },
+  toggleAllProblems() {
+    update((s) => { s.showAllProblems = !s.showAllProblems; });
+  },
 
   /** The top bar's Undo everything asks first in a notice, since one stray
    *  click there would put back every change. Its button runs Undo all. */

@@ -77,6 +77,11 @@ const PLAIN_TITLE: Record<string, TextKey> = {
   'USB power saving': 'home.plain.usb',
   'Battery saver': 'home.plain.battery',
   'GPU scheduling': 'home.plain.hags',
+  'GPU driver': 'home.plain.driver',
+  'RAM speed': 'home.plain.ramSpeed',
+  'Startup apps': 'home.plain.startup',
+  Widgets: 'home.plain.widgets',
+  'Tips and ads': 'home.plain.tips',
 };
 
 /** The plain title for a problem, or nothing when the check keeps its own name. */

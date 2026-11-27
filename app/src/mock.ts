@@ -253,6 +253,7 @@ export function initialState(): AppState {
     scan: { phase: 'done', found: sampleChecks.map((c) => ({ ...c })) },
     showAllChecks: false,
     showHomeMore: false,
+    showAllProblems: false,
     fixes: sampleFixes.map((f) => ({ ...f })),
     presets: structuredClone(samplePresets),
     openPreset: '',

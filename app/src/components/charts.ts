@@ -108,11 +108,13 @@ export function smoothLine(values: number[], id: string): SafeHtml {
   if (values.length < 2) return html``;
   const lo = Math.min(...values);
   const hi = Math.max(...values);
-  const span = hi - lo || 1;
+  // The band covers at least a quarter of the top value, so a 6% gain looks
+  // like a gentle rise, not a wall. The line shows the change honestly.
+  const span = Math.max(hi - lo, hi * 0.25) || 1;
   const pts = values.map((v, i) => ({
     x: (i / (values.length - 1)) * w,
     // Equal values sit in the middle instead of on the floor.
-    y: hi === lo ? h / 2 : pad + (1 - (v - lo) / span) * (h - pad * 2),
+    y: hi === lo ? h / 2 : h - pad - ((v - lo) / span) * (h - pad * 2),
   }));
   let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
   for (let i = 0; i < pts.length - 1; i++) {

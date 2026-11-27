@@ -636,6 +636,8 @@ export interface AppState {
   showAllChecks: boolean;
   /** Home's "More details": background apps, passed checks and the saved good setup. */
   showHomeMore: boolean;
+  /** Home shows the 5 biggest problems until this is on. */
+  showAllProblems: boolean;
   fixes: Fix[];
   bench: { phase: Phase; progress: number; game: number };
   games: GameResult[];

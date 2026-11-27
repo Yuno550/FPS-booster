@@ -16,7 +16,7 @@ function meta(f: Fix): SafeHtml {
   const bits: string[] = [];
   // Points only where a check took them off; disk cleanups free space; the
   // rest don't move the score, and we don't promise they will.
-  bits.push(f.gain > 0 ? t('fixes.gain', { n: f.gain }) : f.id === 'temp' || f.id === 'shader-cache' ? t('fixes.freesSpace') : t('fixes.noPoints'));
+  bits.push(f.gain === 1 ? t('fixes.gainOne') : f.gain > 0 ? t('fixes.gain', { n: f.gain }) : f.id === 'temp' || f.id === 'shader-cache' ? t('fixes.freesSpace') : t('fixes.noPoints'));
   bits.push(f.undoable ? t('fixes.canUndo') : t('fixes.cantUndo'));
   if (f.needsAdmin) bits.push(t('fixes.needsAdmin'));
   return html`<p class="row-meta">${bits.join(' · ')}${f.risk === 'risky' ? html` · <span class="text-orange">${t('fixes.risky')}</span>` : ''}${f.restart
@@ -145,7 +145,7 @@ export function renderFixes(s: AppState): SafeHtml {
             ? html`<p class="card-value">${t('fixes.plan.none')}</p><p class="card-sub">${t('fixes.plan.noneSub')}</p>`
             : html`
               <p class="card-value">${picked.length === 1 ? t('fixes.plan.one') : t('fixes.plan.many', { n: picked.length })}</p>
-              <p class="card-sub">${t('fixes.gain', { n: gain })}</p>
+              <p class="card-sub">${gain === 1 ? t('fixes.gainOne') : t('fixes.gain', { n: gain })}</p>
               <ul class="plan-list">${picked.map((f) => html`<li>${f.title}${f.restart ? html` <span class="tag tag-restart">${restartBadge(f.restart)}</span>` : ''}</li>`)}</ul>
               ${s.real
                 ? html`<button class="btn btn-primary btn-block" data-action="applyFixes" aria-describedby="apply-note" data-key="apply"

@@ -25,6 +25,7 @@ const { buildReport } = await import(`${dist}/js/report.js`);
   assert.equal(vrr.penalty, 0);
   assert.equal(vrr.state.kind, 'unknown');
   assert.equal(statusText('unknown'), "Couldn't verify");
+  s.showAllProblems = true;
   const o = renderHome(s).value;
   assert.ok(o.includes('status status-unknown'), 'the neutral badge');
   assert.ok(o.includes('Couldn&#39;t verify'), 'shown without "Show checks that passed"');

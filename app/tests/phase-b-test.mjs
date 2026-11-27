@@ -76,7 +76,8 @@ const run = (over) => ({
 // --- 3. The Compare panel: keep, unfair, revert and "not your newest test" -
 {
   const s = initialState();
-  // Default pair is sample-2 (cs2) vs sample-3 (witcher3): not the same game.
+  // sample-2 (cs2) vs sample-3 (witcher3): not the same game.
+  s.compare = { a: 'sample-2', b: 'sample-3' };
   let o = renderResults(s).value;
   assert.ok(o.includes('Can&#39;t tell if it helped.'));
   assert.ok(!o.includes('data-action="revertChanges"'));
