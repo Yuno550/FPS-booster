@@ -14,7 +14,7 @@ import { html, SafeHtml } from '../ui.js';
 import { CLOSE_PCT, presetName } from '../compare.js';
 import { smoothLine } from '../components/charts.js';
 import type { TextKey } from '../i18n/en.js';
-import type { AppState, Check, NoiseSource, NoiseSourceId } from '../types.js';
+import type { AppState, Check, FpsRun, NoiseSource, NoiseSourceId } from '../types.js';
 import { fixesThatDoSomething } from './fixes.js';
 import { driftBanner, knownGoodPanel } from '../components/drift.js';
 
@@ -112,6 +112,13 @@ const FIX_AVAILABLE = ' (fix available)';
 
 /** The safe fixes the Fixes screen picks for you, by its own rule (so
  *  "Startup apps" with no app ticked isn't counted), so the two screens agree. */
+/** The problems Home lists: bad or warn, ignored ones left out, worst first. */
+function problemsOf(s: AppState) {
+  return s.scan.found
+    .filter((c) => !isIgnored(s, c) && (c.status === 'bad' || c.status === 'warn'))
+    .sort((a, b) => b.penalty - a.penalty);
+}
+
 function safeFixes(s: AppState) {
   return fixesThatDoSomething(shownFixes(s)).filter((f) => f.risk === 'safe' && !f.trial);
 }
@@ -157,12 +164,20 @@ function hero(s: AppState): SafeHtml {
   }
 
   const n = safeFixes(s).length;
+  // With no safe fix left, "set up well" only when no problem is left either.
+  const left = problemsOf(s).length;
+  const title = n > 0 ? t('home.hero.title') : left > 0 ? t('home.hero.safeDone') : t('home.hero.good');
+  const lead = n === 1 ? t('home.hero.leadOne')
+    : n > 1 ? t('home.hero.leadMany', { n })
+    : left === 1 ? t('home.hero.leftOne')
+    : left > 1 ? t('home.hero.leftMany', { n: left })
+    : t('home.hero.leadNone');
   return html`
     <header class="page-head hero">
       ${ring}
       <div class="head-text">
-        <h1>${n > 0 ? t('home.hero.title') : t('home.hero.good')}</h1>
-        <p class="lead">${n === 0 ? t('home.hero.leadNone') : n === 1 ? t('home.hero.leadOne') : t('home.hero.leadMany', { n })}</p>
+        <h1>${title}</h1>
+        <p class="lead">${lead}</p>
         <div class="hero-actions">
           ${n > 0
             ? html`<button class="btn btn-primary btn-big" data-action="go" data-arg="fixes" data-key="home-fixes">${n === 1 ? t('home.hero.fixOne') : t('home.hero.fixMany', { n })}</button>`
@@ -251,6 +266,13 @@ export function beforeAfterRuns(s: AppState) {
   return runs.length ? [runs[runs.length - 1]] : [];
 }
 
+/** The line's points: at most 12, always starting at the first test, the
+ *  one the card compares against. */
+export function linePoints(runs: FpsRun[]): number[] {
+  const kept = runs.length > 12 ? [runs[0], ...runs.slice(-11)] : runs;
+  return kept.map((r) => r.avgFps);
+}
+
 /** Before & After FPS: the first test of a game next to the latest one, with
  *  a line through every test in between. Only measured numbers, never a guess. */
 function resultsCard(s: AppState): SafeHtml {
@@ -271,8 +293,9 @@ function resultsCard(s: AppState): SafeHtml {
   const latest = runs[runs.length - 1];
   const before = Math.round(first.avgFps);
   const after = Math.round(latest.avgFps);
-  const compare = runs.length > 1 && before > 0;
-  const pct = compare ? ((after - before) / before) * 100 : 0;
+  const compare = runs.length > 1 && first.avgFps > 0;
+  // From the measured numbers, as the Results screen does; rounded only to show.
+  const pct = compare ? ((latest.avgFps - first.avgFps) / first.avgFps) * 100 : 0;
   const tone = Math.abs(pct) < CLOSE_PCT ? 'same' : pct > 0 ? 'up' : 'down';
   const toneText = tone === 'up' ? t('home.results.up') : tone === 'down' ? t('home.results.down') : t('home.results.same');
   const caption = !compare
@@ -282,13 +305,13 @@ function resultsCard(s: AppState): SafeHtml {
     <article class="card card-fps">
       <div class="card-top">
         <p class="card-title">${t('home.results.title')}</p>
-        ${compare ? html`<span class="fps-badge fps-${tone}"><span class="sr-only">${toneText}: </span>${percentChange(before, after)}</span>` : ''}
+        ${compare ? html`<span class="fps-badge fps-${tone}"><span class="sr-only">${toneText}: </span>${percentChange(first.avgFps, latest.avgFps)}</span>` : ''}
       </div>
       <p class="card-value fps-value">${compare
         ? html`<span class="fps-before">${before}</span> <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> <span class="fps-after">${after}</span> <span class="card-unit">${t('unit.fps')}</span>`
         : html`<span class="fps-after">${after}</span> <span class="card-unit">${t('unit.fps')}</span>`}</p>
       <p class="card-sub">${caption}</p>
-      ${compare ? html`<div class="fps-line">${smoothLine(runs.slice(-12).map((r) => r.avgFps), 'fps-line')}</div>` : ''}
+      ${compare ? html`<div class="fps-line">${smoothLine(linePoints(runs), 'fps-line')}</div>` : ''}
       <div class="card-actions">${see}</div>
     </article>`;
 }
@@ -401,7 +424,7 @@ const TOP_PROBLEMS = 5;
 export function renderHome(s: AppState): SafeHtml {
   const found = s.scan.found.filter((c) => !isIgnored(s, c));
   const ignored = s.scan.found.filter((c) => isIgnored(s, c));
-  const problems = found.filter((c) => c.status === 'bad' || c.status === 'warn').sort((a, b) => b.penalty - a.penalty);
+  const problems = problemsOf(s);
   // "Couldn't verify" isn't a problem, but it isn't a pass either, so it stays in view.
   const unsure = found.filter((c) => c.status === 'unknown');
   const passed = found.filter((c) => !problems.includes(c) && !unsure.includes(c));

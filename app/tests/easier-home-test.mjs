@@ -16,7 +16,7 @@ globalThis.window = { setInterval() { return 1; }, clearInterval() {} };
 
 const dist = process.argv[2];
 const { initialState } = await import(`${dist}/js/mock.js`);
-const { renderHome, impactLevel, beforeAfterRuns } = await import(`${dist}/js/views/home.js`);
+const { renderHome, impactLevel, beforeAfterRuns, linePoints } = await import(`${dist}/js/views/home.js`);
 const { renderSettings } = await import(`${dist}/js/views/settings.js`);
 const { renderPorts } = await import(`${dist}/js/views/ports.js`);
 const { smoothLine } = await import(`${dist}/js/components/charts.js`);
@@ -36,8 +36,19 @@ const { actions } = await import(`${dist}/js/actions.js`);
 
   s.fixes = [];
   const none = renderHome(s).value;
-  assert.ok(none.includes('Your PC is set up well for games'));
   assert.ok(none.includes('data-key="home-test"') && !none.includes('data-key="home-fixes"'), 'nothing to fix: the button is Test a game');
+  // Hunt Nov 27 (M3): no safe fix left isn't "set up well" while problems remain.
+  const left = s.scan.found.filter((c) => c.status === 'bad' || c.status === 'warn').length;
+  assert.ok(left > 1, 'the sample has problems the safe fixes do not cover');
+  assert.ok(!none.includes('Your PC is set up well for games'), 'not "set up well" with problems left');
+  assert.ok(none.includes('The safe fixes are done') && none.includes(`${left} problems are left`), 'says the safe part is done and how many are left');
+  const one = { ...s, scan: { ...s.scan, found: s.scan.found.filter((c, i, all) => !(c.status === 'bad' || c.status === 'warn') || i === all.findIndex((x) => x.status === 'bad' || x.status === 'warn')) } };
+  assert.ok(renderHome(one).value.includes('1 problem is left'), 'one left, said as one');
+  const clean = { ...s, scan: { ...s.scan, found: s.scan.found.map((c) => (c.status === 'bad' || c.status === 'warn' ? { ...c, status: 'good' } : c)) } };
+  const good = renderHome(clean).value;
+  assert.ok(good.includes('Your PC is set up well for games') && good.includes('Nothing safe is left to fix'), 'only with no problem left is it "set up well"');
+  const hidden = { ...s, settings: { ...s.settings, ignoredChecks: s.scan.found.filter((c) => c.status === 'bad' || c.status === 'warn').map((c) => c.area) } };
+  assert.ok(renderHome(hidden).value.includes('Your PC is set up well for games'), 'problems you chose to ignore don\'t count');
 
   s.scan = { phase: 'idle', found: [] };
   const idle = renderHome(s).value;
@@ -175,6 +186,20 @@ const { actions } = await import(`${dist}/js/actions.js`);
   assert.ok(big.includes(' 240.0,6.0"'), 'a big jump uses the full height');
   const flat = smoothLine([90, 90, 90], 'z').value;
   assert.ok(flat.includes('M0.0,32.0'), 'equal tests sit in the middle');
+  // Hunt Nov 27 (L2): a long history keeps the first test as the line's start.
+  const many = Array.from({ length: 20 }, (_, i) => ({ avgFps: 100 + i }));
+  const pts = linePoints(many);
+  assert.equal(pts.length, 12, 'at most 12 points');
+  assert.equal(pts[0], 100, 'starts at the first test, the one the card compares to');
+  assert.deepEqual(pts.slice(1), [109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119], 'then the latest 11');
+  assert.deepEqual(linePoints(many.slice(0, 5)), [100, 101, 102, 103, 104], 'a short history is kept whole');
+  // Hunt Nov 27 (L3): the percent and its colour come from the measured fps, as on Results.
+  const t = initialState();
+  const g = (avgFps, date) => ({ id: date, name: date, date, game: 'cs2.exe', frames: 6000, seconds: 60, avgFps, low1Fps: 60, low01Fps: 40 });
+  t.fpsRuns = [g(100.4, '2026-11-20T10:00:00Z'), g(103.4, '2026-11-21T10:00:00Z')];
+  const near = renderHome(t).value;
+  // 100 to 103 rounded is 3% (green); 100.4 to 103.4 measured is 2.99%, about the same.
+  assert.ok(near.includes('fps-badge fps-same') && near.includes('+3%'), 'tone from the measured numbers');
 }
 
 // --- 9. My games compares the same pair as the card -------------------------

@@ -131,7 +131,7 @@ s.real = false;
   assert.ok(home.includes('fps-badge fps-same') && home.includes('+2%'), 'under 3% is about the same, not green');
   h.fpsRuns.push({ date: '2026-11-24T14:00:00Z', game: 'cs2.exe', frames: 7000, seconds: 60, avgFps: 120, low1Fps: 70, low01Fps: 50 });
   home = renderHome(h).value;
-  assert.ok(home.includes('fps-badge fps-down') && home.includes('-14%') && home.includes('Fewer fps than your first test'), 'a drop is said plainly');
+  assert.ok(home.includes('fps-badge fps-down') && home.includes('-15%') && home.includes('Fewer fps than your first test'), 'a drop is said plainly, from 140.4 not 140, as Results says it');
 
   // Game mode switch while busy: aria-disabled, so it keeps focus.
   h.busy = 'gameMode';
