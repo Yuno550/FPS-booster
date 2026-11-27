@@ -477,6 +477,19 @@ pub struct Readings {
     /// Only read on dual-CCD Ryzen X3D chips.
     pub x3d_driver: Option<bool>,
     pub network: NetworkKind,
+    /// The cable connection's speed and duplex, when on a cable.
+    pub ethernet: Option<crate::link::EthernetReading>,
+    /// The Wi-Fi network's signal and band, when on Wi-Fi.
+    pub wifi: Option<crate::link::WifiReading>,
+    /// Drives that hold Steam, Epic or Xbox app games, measured. Ok(empty) =
+    /// no launcher library found.
+    pub game_drives: Result<Vec<crate::library::LibraryDrive>, String>,
+    /// Times in the last 7 days Windows logged that firmware held the CPU
+    /// below its normal speed (Kernel-Processor-Power event 37). None = the
+    /// event log wasn't read.
+    pub cpu_limit_events: Option<u32>,
+    /// Other companies' scheduled tasks (not under \Microsoft\).
+    pub scheduled_tasks: Result<Vec<crate::tasks::ScheduledTask>, String>,
     /// The NVIDIA or AMD driver library loaded, so presets can be applied.
     pub gpu_api_found: bool,
     /// Preset id from the GPU backup file, if one is applied.
@@ -531,6 +544,11 @@ impl Readings {
             game_bar_app: None,
             x3d_driver: None,
             network: NetworkKind::Unknown,
+            ethernet: None,
+            wifi: None,
+            game_drives: Ok(Vec::new()),
+            cpu_limit_events: None,
+            scheduled_tasks: Ok(Vec::new()),
             gpu_api_found: false,
             preset_applied: None,
             gpu_backup_held: false,

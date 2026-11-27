@@ -8,6 +8,7 @@
 use std::fmt;
 
 use frameforge_core::model::{DeviceGuardReading, DiskReading, GpuReading, MediaType, NetworkKind, ProcessSample, RamReading, RamStick};
+use frameforge_core::link::EthernetReading;
 use frameforge_core::parse;
 use serde::de::{self, Deserializer, Visitor};
 use serde::Deserialize;
@@ -215,6 +216,11 @@ struct NetAdapter {
     /// "Virtual" is a reserved word in Rust, hence the rename.
     #[serde(default, rename = "Virtual")]
     virtual_: Option<bool>,
+    /// Link speed in bits per second.
+    #[serde(default, deserialize_with = "flex_u64")]
+    speed: Option<u64>,
+    #[serde(default)]
+    full_duplex: Option<bool>,
 }
 
 fn query<T: serde::de::DeserializeOwned>(conn: &WMIConnection, wql: &str) -> Result<Vec<T>, String> {
@@ -361,23 +367,24 @@ pub fn processes(conn: &WMIConnection, cores: u32) -> Result<Vec<ProcessSample>,
 
 /// Cable or Wi-Fi. A bonus check, so any problem just gives Unknown.
 /// When both are connected, Windows prefers the cable, so we say Wired.
-pub fn network() -> NetworkKind {
+/// For a cable, also its speed and duplex, as the adapter reports them.
+pub fn network() -> (NetworkKind, Option<EthernetReading>) {
     let Ok(conn) = connect(Some("ROOT\\StandardCimv2")) else {
-        return NetworkKind::Unknown;
+        return (NetworkKind::Unknown, None);
     };
     let rows: Vec<NetAdapter> =
-        query(&conn, "SELECT NdisPhysicalMedium, MediaConnectState, Virtual FROM MSFT_NetAdapter").unwrap_or_default();
+        query(&conn, "SELECT NdisPhysicalMedium, MediaConnectState, Virtual, Speed, FullDuplex FROM MSFT_NetAdapter").unwrap_or_default();
     let up = |medium: u64| {
-        rows.iter().any(|a| {
+        rows.iter().find(|a| {
             a.media_connect_state == Some(1) && a.ndis_physical_medium == Some(medium) && a.virtual_ != Some(true)
         })
     };
-    if up(14) {
-        NetworkKind::Wired
-    } else if up(9) {
-        NetworkKind::WiFi
+    if let Some(cable) = up(14) {
+        (NetworkKind::Wired, Some(EthernetReading { speed_bps: cable.speed, full_duplex: cable.full_duplex }))
+    } else if up(9).is_some() {
+        (NetworkKind::WiFi, None)
     } else {
-        NetworkKind::Unknown
+        (NetworkKind::Unknown, None)
     }
 }
 

@@ -38,6 +38,13 @@ pub struct Throttle {
     pub gpu_temp_max: Option<f64>,
     /// Windows' average graphics card use, in percent.
     pub gpu_use_avg: Option<f64>,
+    /// Seconds Windows' "% Performance Limit" for the CPU was read. 0 = not
+    /// read on this PC.
+    pub cpu_limit_samples: u32,
+    /// Seconds it was below `CPU_HELD_BELOW`.
+    pub cpu_limited: u32,
+    /// The lowest it went, in percent of the CPU's normal speed.
+    pub cpu_limit_min: Option<f64>,
 }
 
 impl Throttle {
@@ -50,6 +57,16 @@ impl Throttle {
         self.nv_power_cable += (bits & NV_POWER_CABLE != 0) as u32;
     }
 
+    /// Adds one reading of Windows' "% Performance Limit" for the CPU.
+    pub fn add_cpu_limit(&mut self, pct: f64) {
+        if !pct.is_finite() || !(0.0..=1000.0).contains(&pct) {
+            return;
+        }
+        self.cpu_limit_samples += 1;
+        self.cpu_limited += (pct < CPU_HELD_BELOW) as u32;
+        self.cpu_limit_min = Some(self.cpu_limit_min.map_or(pct, |m| m.min(pct)));
+    }
+
     /// A reason counts only when it showed for at least 3 seconds and at
     /// least a tenth of the test. Some cards report a heat slowdown in short
     /// blips even when they're cool, so one blip isn't enough.
@@ -57,6 +74,11 @@ impl Throttle {
         self.nv_samples > 0 && seconds >= 3 && seconds * 10 >= self.nv_samples
     }
 }
+
+/// The CPU counts as held back below this share of its normal speed, in
+/// percent. Windows reports 100 when nothing holds it back; a little room
+/// is left for rounding.
+pub const CPU_HELD_BELOW: f64 = 98.0;
 
 /// The start of each fps test's own folder name:
 /// FrameForge-PresentMon-<process id>-<nanoseconds since 1970>.
@@ -122,6 +144,19 @@ pub fn throttle_notes(t: &Throttle) -> Vec<ThrottleNote> {
     }
     if t.nv_samples > 0 && out.is_empty() {
         out.push(note(format!("The NVIDIA driver reported no heat or power slowdown during the test.{}", temp_text(t))));
+    }
+    // Windows' own count, for any CPU. Same "often" rule as NVIDIA's: at
+    // least 3 seconds and a tenth of the readings.
+    if t.cpu_limit_samples > 0 {
+        if t.cpu_limited >= 3 && t.cpu_limited * 10 >= t.cpu_limit_samples {
+            let low = t.cpu_limit_min.map(|m| format!(" It went as low as {m:.0}% of its normal speed.")).unwrap_or_default();
+            out.push(bad(format!(
+                "Windows held the CPU below full speed for {} of {} seconds.{low} Heat, a power limit or a battery saving power plan usually causes this. On a laptop, plug in.",
+                t.cpu_limited, t.cpu_limit_samples
+            )));
+        } else {
+            out.push(note("Windows didn't hold the CPU below full speed during the test.".into()));
+        }
     }
     if t.nv_samples == 0 {
         if let Some(h) = t.amd_hotspot_max {
@@ -525,6 +560,35 @@ mod tests {
         let t = Throttle { gpu_temp_max: Some(65.0), ..Default::default() };
         assert!(throttle_notes(&t)[0].text.contains("65 °C"));
         assert!(throttle_notes(&Throttle::default()).is_empty());
+    }
+
+    #[test]
+    fn a_cpu_held_below_full_speed_is_said_only_when_it_lasts() {
+        let mut t = Throttle::default();
+        for i in 0..60 {
+            t.add_cpu_limit(if (10..20).contains(&i) { 62.4 } else { 100.0 });
+        }
+        t.add_cpu_limit(f64::NAN);
+        t.add_cpu_limit(-5.0);
+        assert_eq!((t.cpu_limit_samples, t.cpu_limited), (60, 10), "bad readings skipped");
+        let n = throttle_notes(&t);
+        assert_eq!(n.len(), 1);
+        assert_eq!(n[0].level, "bad");
+        assert!(n[0].text.contains("below full speed for 10 of 60 seconds") && n[0].text.contains("as low as 62%"), "{}", n[0].text);
+
+        let mut blip = Throttle::default();
+        for i in 0..60 {
+            blip.add_cpu_limit(if i < 2 { 50.0 } else { 100.0 });
+        }
+        let n = throttle_notes(&blip);
+        assert_eq!(n[0].level, "note");
+        assert!(n[0].text.contains("didn't hold the CPU"));
+
+        let mut round = Throttle::default();
+        for _ in 0..30 {
+            round.add_cpu_limit(99.0);
+        }
+        assert_eq!(round.cpu_limited, 0, "99% is rounding, not a limit");
     }
 
     fn reg_entry(path: &str, name: &str) -> Entry {

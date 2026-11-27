@@ -694,6 +694,15 @@ pub fn build_report(r: &Readings) -> ScanReport {
         Err(e) => checks.push(could_not_read("Disk space", e)),
     }
 
+    // --- Game drives: where launchers keep games --------------------------
+    match &r.game_drives {
+        Ok(drives) => {
+            let windows_drive = r.disk.as_ref().map(|d| d.drive.clone()).unwrap_or_else(|_| "C:".into());
+            checks.extend(crate::library::checks(drives, &windows_drive));
+        }
+        Err(e) => checks.push(could_not_read("Game drives", e)),
+    }
+
     // --- Temp files --------------------------------------------------------
     let mut temp_bytes = 0;
     match &r.temp_bytes {
@@ -967,6 +976,32 @@ pub fn build_report(r: &Readings) -> ScanReport {
         )),
         NetworkKind::Wired => checks.push(Check::new("Connection", Status::Good, "Online with a cable", 0, "")),
         NetworkKind::Unknown => {}
+    }
+
+    checks.extend(crate::link::checks(r.network, r.ethernet.as_ref(), r.wifi.as_ref()));
+
+    // --- CPU slowdowns Windows logged ------------------------------------------
+    // Info only: Intel says event 37 doesn't by itself mean a hardware fault.
+    match r.cpu_limit_events {
+        Some(0) => checks.push(Check::new("CPU slowdowns", Status::Good, "Windows logged no firmware slowdown of the CPU in the last 7 days", 0, "")),
+        Some(n) => checks.push(Check::new(
+            "CPU slowdowns",
+            Status::Info,
+            if n == 1 {
+                "Windows logged 1 time in the last 7 days that firmware held the CPU below its normal speed".to_string()
+            } else {
+                format!("Windows logged {n} times in the last 7 days that firmware held the CPU below its normal speed")
+            },
+            0,
+            "Usually heat or a power limit, or a laptop on battery. It isn't a fault by itself. An fps test shows whether it happens while you play",
+        )),
+        None => {}
+    }
+
+    // --- Scheduled updaters ------------------------------------------------------
+    match &r.scheduled_tasks {
+        Ok(tasks) => checks.extend(crate::tasks::checks(tasks)),
+        Err(e) => checks.push(could_not_read("Scheduled updaters", e)),
     }
 
     // --- Visual effects, transparency, background apps ----------------------
@@ -2284,9 +2319,9 @@ mod tests {
             "Background apps", "GPU scheduling", "Game Bar capture", "Game Mode", "Mouse",
             "Transparency", "USB power saving", "Visual effects", "Windowed games",
         ];
-        let src = include_str!("rules.rs");
-        let body = &src[..src.find("#[cfg(test)]").unwrap()];
         let mut found = 0;
+        for src in [include_str!("rules.rs"), include_str!("library.rs"), include_str!("link.rs"), include_str!("tasks.rs")] {
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
         for kind in ["Check::new(", "Check::unknown("] {
             for (at, _) in body.match_indices(kind) {
                 let rest = body[at + kind.len()..].trim_start();
@@ -2298,6 +2333,7 @@ mod tests {
                     "{area} has no source"
                 );
             }
+        }
         }
         assert!(found > 30, "the scan of rules.rs found only {found} rows");
         for area in ["Shader caches", "Screen max", "Screen cable", "Other screens"] {
@@ -2887,5 +2923,42 @@ mod tests {
         assert!(by("Corsair iCUE5 Software").noisy);
         assert!(!by("Corsair iCUE5 Software").selected, "noisy alone never picks an app");
         assert!(!by("MyTool").noisy);
+    }
+
+    #[test]
+    fn the_research_rows_show_up_with_their_sources() {
+        let mut r = gaming_pc();
+        r.network = NetworkKind::WiFi;
+        r.wifi = Some(crate::link::WifiReading { rssi_dbm: Some(-75), freq_khz: Some(2_437_000), also_on_5ghz: true, ..Default::default() });
+        r.game_drives = Ok(vec![crate::library::LibraryDrive {
+            drive: "D:".into(),
+            stores: vec!["Steam".into()],
+            games: 4,
+            media: MediaType::Hdd,
+            free_bytes: Some(5 << 30),
+            size_bytes: Some(1000 << 30),
+        }]);
+        r.cpu_limit_events = Some(12);
+        r.scheduled_tasks = Ok(crate::tasks::parse("\\\tx\tReady\tC:\\a\\GoogleUpdate.exe\tLogon"));
+        let before = build_report(&gaming_pc()).score;
+        let rep = build_report(&r);
+        for area in ["Game drives", "Game drive space", "Wi-Fi signal", "Wi-Fi band", "CPU slowdowns", "Scheduled updaters"] {
+            let c = rep.checks.iter().find(|c| c.area == area).unwrap_or_else(|| panic!("{area} missing"));
+            assert!(c.source.is_some(), "{area} says how it was checked");
+        }
+        let lost = crate::library::HDD_PENALTY + crate::library::SPACE_PENALTY + crate::link::WEAK_PENALTY + crate::link::BAND_PENALTY;
+        assert_eq!(before.saturating_sub(rep.score), lost, "CPU slowdowns and updaters cost nothing");
+        let cpu = rep.checks.iter().find(|c| c.area == "CPU slowdowns").unwrap();
+        assert_eq!(cpu.status, Status::Info);
+        assert!(cpu.detail.contains("12 times"));
+
+        let mut r = gaming_pc();
+        r.game_drives = Err("access denied".into());
+        r.scheduled_tasks = Err("timed out".into());
+        r.cpu_limit_events = Some(0);
+        let rep = build_report(&r);
+        assert_eq!(rep.checks.iter().find(|c| c.area == "Game drives").unwrap().status, Status::Unknown);
+        assert_eq!(rep.checks.iter().find(|c| c.area == "Scheduled updaters").unwrap().status, Status::Unknown);
+        assert_eq!(rep.checks.iter().find(|c| c.area == "CPU slowdowns").unwrap().status, Status::Good);
     }
 }

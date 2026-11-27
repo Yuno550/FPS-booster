@@ -7,10 +7,12 @@ mod cpu_heat;
 mod devnode;
 mod display;
 mod dxgi;
+mod events;
 mod files;
 mod fixes;
 mod footprint;
 mod fps_test;
+mod games;
 mod instance;
 mod live;
 #[cfg(test)]
@@ -24,10 +26,12 @@ mod processes;
 mod registry;
 mod restore;
 mod scan;
+mod sched;
 mod startup;
 mod sys;
 mod temp_clean;
 mod usb;
+mod wlan;
 mod wmi_reads;
 
 use frameforge_core::runs::TestRun;

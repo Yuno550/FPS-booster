@@ -416,6 +416,7 @@ impl Drop for NamedMutex {
 
 /// A Windows GUID, laid out the way Windows keeps it. 16 bytes.
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Guid {
     pub data1: u32,
     pub data2: u16,

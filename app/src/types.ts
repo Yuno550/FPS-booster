@@ -156,6 +156,12 @@ export interface Throttle {
   amdHotspotMax: number | null;
   gpuTempMax: number | null;
   gpuUseAvg: number | null;
+  // Tests saved before the CPU speed limit was read have none of these.
+  /** Seconds Windows' CPU speed limit was read, and how many it was below full speed. */
+  cpuLimitSamples?: number;
+  cpuLimited?: number;
+  /** The lowest it went, in percent of the CPU's normal speed. */
+  cpuLimitMin?: number | null;
 }
 
 export interface ThrottleNote {
@@ -174,7 +180,7 @@ export interface RunTags {
 
 /** One thing that lined up with hitches in a test (see core/src/autopsy.rs). */
 export interface AutopsyFinding {
-  kind: 'heat' | 'power' | 'vramFull' | 'vramJump' | 'cpu' | 'disk';
+  kind: 'heat' | 'power' | 'vramFull' | 'vramJump' | 'cpu' | 'disk' | 'gpu' | 'started' | 'cpuLimit';
   title: string;
   detail: string;
   /** Hitches it lined up with. */

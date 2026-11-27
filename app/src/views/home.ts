@@ -110,8 +110,6 @@ function impactTag(penalty: number): SafeHtml {
 // the Fixes screen has a fix for it. A match pattern, not shown text.
 const FIX_AVAILABLE = ' (fix available)';
 
-/** The safe fixes the Fixes screen picks for you, by its own rule (so
- *  "Startup apps" with no app ticked isn't counted), so the two screens agree. */
 /** The problems Home lists: bad or warn, ignored ones left out, worst first. */
 function problemsOf(s: AppState) {
   return s.scan.found
@@ -119,6 +117,8 @@ function problemsOf(s: AppState) {
     .sort((a, b) => b.penalty - a.penalty);
 }
 
+/** The safe fixes the Fixes screen picks for you, by its own rule (so
+ *  "Startup apps" with no app ticked isn't counted), so the two screens agree. */
 function safeFixes(s: AppState) {
   return fixesThatDoSomething(shownFixes(s)).filter((f) => f.risk === 'safe' && !f.trial);
 }

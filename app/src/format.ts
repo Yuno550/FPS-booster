@@ -82,6 +82,11 @@ const PLAIN_TITLE: Record<string, TextKey> = {
   'Startup apps': 'home.plain.startup',
   Widgets: 'home.plain.widgets',
   'Tips and ads': 'home.plain.tips',
+  'Game drives': 'home.plain.gameDrives',
+  'Game drive space': 'home.plain.gameSpace',
+  'Cable speed': 'home.plain.cable',
+  'Wi-Fi signal': 'home.plain.wifiSignal',
+  'Wi-Fi band': 'home.plain.wifiBand',
 };
 
 /** The plain title for a problem, or nothing when the check keeps its own name. */
