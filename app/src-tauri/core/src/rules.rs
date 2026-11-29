@@ -165,6 +165,8 @@ struct Facts {
     usb_suspend_on: bool,
     /// HwSchMode as read: 1 = supported but off, 2 = on.
     hags_now: Option<u32>,
+    /// Fast Startup is on (HiberbootEnabled = 1, hibernation not off).
+    fast_startup_on: bool,
     /// Bytes in shader caches older than a day (0 = none or not checked).
     shader_bytes: u64,
 }
@@ -1175,6 +1177,42 @@ pub fn build_report(r: &Readings) -> ScanReport {
         checks.push(Check::unknown("USB power saving", &usb));
     }
 
+    // --- Fast Startup and uptime (read only; the fix is optional) ----------
+    let fast = state::fast_startup(
+        r.hiberboot,
+        r.hibernate_enabled,
+        r.hibernate_default,
+        r.hiber_file,
+        state::failed(&r.unreadable, "fastStartup"),
+    );
+    let fast_startup_on = fast.is_on();
+    if fast_startup_on {
+        checks.push(Check::new(
+            "Fast Startup",
+            Status::Info,
+            "Fast Startup is on",
+            0,
+            "Shut down saves Windows' core and drivers to disk so your PC starts faster. Restart always does a full, clean start. You can turn it off in Fixes (optional).",
+        ).with(&fast));
+    } else if fast.is_off() {
+        let hibernation_off = fast.source.to_lowercase().contains("hibernation");
+        let detail = if hibernation_off { "Off, because hibernation is off" } else { "Fast Startup is off" };
+        checks.push(Check::new("Fast Startup", Status::Info, detail, 0, "").with(&fast));
+    } else {
+        checks.push(Check::unknown("Fast Startup", &fast));
+    }
+    if let Some(ms) = r.uptime_ms {
+        let long = ms / 86_400_000 >= state::LONG_UPTIME_DAYS;
+        let tip = match (long, fast_startup_on) {
+            (true, true) => {
+                "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start, or turn off Fast Startup in Fixes."
+            }
+            (true, false) => "A Restart now and then gives Windows and your drivers a clean start.",
+            _ => "",
+        };
+        checks.push(Check::new("Uptime", Status::Info, format!("Running for {}, as Windows counts it", state::uptime_text(ms)), 0, tip));
+    }
+
     // Every row says how it was checked.
     for c in checks.iter_mut() {
         if c.source.is_none() {
@@ -1221,6 +1259,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         mouse_accel_on,
         usb_suspend_on,
         hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
+        fast_startup_on,
         shader_bytes,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
@@ -1523,6 +1562,20 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         h.trial = true;
         h.needs_admin = true;
         fixes.push(h);
+    }
+    if f.fast_startup_on {
+        // Optional: it trades a few seconds at start-up for a full start on
+        // every Shut down. No points, and no FPS claim.
+        let mut s = fix(
+            "fast-startup",
+            "Turn off Fast Startup".into(),
+            "Shut down will then fully restart Windows and your drivers, the same as Restart does. Your PC may take a few seconds longer to start. Hibernation itself stays as it is.",
+            Risk::Moderate,
+            0,
+        );
+        s.selected = false;
+        s.needs_admin = true;
+        fixes.push(s);
     }
 
     // "Do it yourself" fixes: the app explains, you make the change.
@@ -2315,8 +2368,8 @@ mod tests {
     fn every_area_the_rules_can_emit_has_a_source() {
         // Rows built from a setting's verdict carry their own source with
         // `.with`; every other row needs an entry in `state::source_for`.
-        const FROM_A_VERDICT: [&str; 9] = [
-            "Background apps", "GPU scheduling", "Game Bar capture", "Game Mode", "Mouse",
+        const FROM_A_VERDICT: [&str; 10] = [
+            "Background apps", "Fast Startup", "GPU scheduling", "Game Bar capture", "Game Mode", "Mouse",
             "Transparency", "USB power saving", "Visual effects", "Windowed games",
         ];
         let mut found = 0;
@@ -2336,9 +2389,68 @@ mod tests {
         }
         }
         assert!(found > 30, "the scan of rules.rs found only {found} rows");
-        for area in ["Shader caches", "Screen max", "Screen cable", "Other screens"] {
+        for area in ["Shader caches", "Screen max", "Screen cable", "Other screens", "Uptime"] {
             assert!(state::source_for(area).is_some(), "{area}");
         }
+    }
+
+    #[test]
+    fn fast_startup_and_uptime_rows_and_the_optional_fix() {
+        let day = 86_400_000;
+        let mut r = gaming_pc();
+        r.hiberboot = Some(1);
+        r.hibernate_enabled = Some(1);
+        r.hiber_file = Some(true);
+        r.uptime_ms = Some(9 * day + 4 * 3_600_000);
+        let rep = build_report(&r);
+        let fs = check(&rep, "Fast Startup");
+        assert_eq!((fs.status, fs.penalty, fs.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        assert!(fs.source.is_some());
+        let up = check(&rep, "Uptime");
+        assert_eq!((up.status, up.penalty), (Status::Info, 0));
+        assert!(up.detail.contains("9 days, 4 hours"), "{}", up.detail);
+        let tip = up.tip.as_deref().unwrap();
+        assert!(tip.contains("Shut down doesn't fully restart") && tip.contains("Restart gives a clean start"), "{tip}");
+        assert_eq!(up.source.as_deref(), state::source_for("Uptime"));
+
+        // The fix: Optional group, not picked, needs admin, no points, no FPS claim.
+        let f = find(&rep, "fast-startup").expect("fix offered when Fast Startup is on");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain, f.trial, f.info_only), (Risk::Moderate, false, true, 0, false, false));
+        assert!(f.undoable);
+        assert_eq!(f.restart.as_deref(), Some("Next time you shut down"));
+        assert!(!f.why.to_lowercase().contains("fps"));
+        assert_eq!(rep.score, build_report(&gaming_pc()).score, "Fast Startup and uptime never cost points");
+
+        // A short uptime has no tip; a long one with Fast Startup off gets the plain one.
+        r.uptime_ms = Some(2 * day);
+        assert!(check(&build_report(&r), "Uptime").tip.is_none());
+        r.uptime_ms = Some(8 * day);
+        r.hiberboot = Some(0);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Fast Startup").detail, "Fast Startup is off");
+        assert!(check(&rep, "Uptime").tip.as_deref().unwrap().starts_with("A Restart now and then"));
+        assert!(find(&rep, "fast-startup").is_none(), "nothing to turn off");
+
+        // Hibernation off: Fast Startup is Off, never reported On, and no fix.
+        r.hiberboot = Some(1);
+        r.hibernate_enabled = Some(0);
+        let rep = build_report(&r);
+        let fs = check(&rep, "Fast Startup");
+        assert_eq!((fs.state.clone(), fs.detail.as_str()), (Some(SettingState::Off), "Off, because hibernation is off"));
+        assert!(find(&rep, "fast-startup").is_none());
+
+        // A blocked read is Unknown: no points, no tip, no fix, never Off.
+        r.hibernate_enabled = Some(1);
+        r.unreadable = vec![("fastStartup".into(), "access denied".into())];
+        let rep = build_report(&r);
+        let fs = check(&rep, "Fast Startup");
+        assert_eq!((fs.status, fs.penalty, fs.tip.clone()), (Status::Unknown, 0, None));
+        assert!(fs.detail.contains("access denied"));
+        assert!(find(&rep, "fast-startup").is_none());
+
+        // No uptime reading: no row, rather than a guess.
+        r.uptime_ms = None;
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Uptime"));
     }
 
     #[test]

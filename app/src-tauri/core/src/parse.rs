@@ -314,8 +314,12 @@ fn user_policy_key(rest: &str) -> bool {
 }
 
 /// Machine-wide values Undo may write, one by one, with the values each may
-/// take. Hardware-accelerated GPU scheduling: 1 = off, 2 = on.
-const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 1] = [(r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2])];
+/// take. Hardware-accelerated GPU scheduling: 1 = off, 2 = on. Fast
+/// Startup: 0 = off, 1 = on.
+const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 2] = [
+    (r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2]),
+    (r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", &[0, 1]),
+];
 
 /// The policy values in your own account that FrameForge sets (as
 /// administrator only), with the values each may take: web suggestions in
@@ -642,6 +646,17 @@ mod tests {
         assert!(undo_may_write_value(g, "HwSchMode", None));
         assert!(!undo_may_write_value(g, "HwSchMode", Some(&RegData::Dword(0))));
         assert!(!undo_may_write_value(g, "TdrLevel", Some(&RegData::Dword(0))));
+        let fs = r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power";
+        assert!(!undo_may_write(fs), "Fast Startup's key as a whole stays off limits");
+        assert!(undo_may_write_value(fs, "HiberbootEnabled", Some(&RegData::Dword(1))));
+        assert!(undo_may_write_value(fs, "HiberbootEnabled", Some(&RegData::Dword(0))));
+        assert!(undo_may_write_value(fs, "HiberbootEnabled", None));
+        assert!(!undo_may_write_value(fs, "HiberbootEnabled", Some(&RegData::Dword(2))));
+        assert!(!undo_may_write_value(fs, "HiberbootEnabled", Some(&RegData::Str("1".into()))));
+        assert!(!undo_may_write_value(fs, "SomethingElse", Some(&RegData::Dword(0))));
+        let hib = r"HKLM:\SYSTEM\CurrentControlSet\Control\Power";
+        assert!(!undo_may_write_value(hib, "HibernateEnabled", Some(&RegData::Dword(0))), "hibernation is never written");
+        assert!(!undo_may_write_value(hib, "HiberbootEnabled", Some(&RegData::Dword(0))), "only under Session Manager");
         assert!(undo_may_write_value(r"HKCU:\Control Panel\Mouse", "MouseSpeed", Some(&RegData::Str("1".into()))));
     }
 

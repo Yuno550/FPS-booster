@@ -379,8 +379,10 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 12] =
-    ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend"];
+pub const REVERTABLE_FIXES: [&str; 13] = [
+    "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend",
+    "fast-startup",
+];
 
 /// Each fix FrameForge has applied and not undone, with the backup entries
 /// that belong to it. A fix counts when the backup holds the original of at
@@ -392,7 +394,7 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         crate::preview::targets_for(id, false, now, true).iter().map(|t| crate::backup::registry_id(t.path, t.name)).collect()
     };
     let mut wanted: Vec<(&str, Vec<String>)> = Vec::new();
-    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse"] {
+    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup"] {
         wanted.push((id, reg_ids(id, None)));
     }
     let mut hags = reg_ids("hags", Some(HAGS_ON));
@@ -707,6 +709,17 @@ mod tests {
         let fixes: Vec<String> = fix_entries(&b).into_iter().map(|(id, _)| id).collect();
         assert_eq!(fixes, applied_fixes(&b));
         assert!(fixes.iter().all(|f| REVERTABLE_FIXES.contains(&f.as_str())), "every fix in effect can be reverted");
+    }
+
+    #[test]
+    fn revert_fast_startup_puts_back_only_its_one_value() {
+        use crate::paths::*;
+        let mut b = Backup::new("PC");
+        b.entries.push(reg_entry(SESSION_POWER, "HiberbootEnabled"));
+        b.entries.push(reg_entry(GAMEBAR, "AutoGameModeEnabled"));
+        assert_eq!(entries_to_revert(&b, &["fast-startup".into()]), [crate::backup::registry_id(SESSION_POWER, "HiberbootEnabled")]);
+        assert!(applied_fixes(&b).contains(&"fast-startup".to_string()));
+        assert!(REVERTABLE_FIXES.contains(&"fast-startup"));
     }
 
     #[test]

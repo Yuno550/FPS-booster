@@ -32,6 +32,7 @@ export function restartBadge(restart: string): string {
   if (/sign out/i.test(restart)) return t('fixes.badge.signOut');
   if (/restart the game/i.test(restart)) return t('fixes.badge.restartGame');
   if (/windows starts/i.test(restart)) return t('fixes.badge.nextStart');
+  if (/shut down/i.test(restart)) return t('fixes.badge.nextShutDown');
   return restart;
 }
 

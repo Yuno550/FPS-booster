@@ -279,6 +279,11 @@ pub fn read_all() -> Readings {
     let historical_capture = noted_u32("capture", GAMEDVR, "HistoricalCaptureEnabled", &mut unreadable);
     let dvr_store = noted_u32("capture", GAMECONFIG, "GameDVR_Enabled", &mut unreadable);
     let gpu_scheduling = noted_u32("hags", GRAPHICS, "HwSchMode", &mut unreadable);
+    // Fast Startup and hibernation, read only. Any of the three blocked
+    // makes Fast Startup Unknown, never Off.
+    let hiberboot = noted_u32("fastStartup", SESSION_POWER, "HiberbootEnabled", &mut unreadable);
+    let hibernate_enabled = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabled", &mut unreadable);
+    let hibernate_default = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabledDefault", &mut unreadable);
     let visual_fx = noted_u32("visualFx", VISUAL_FX, "VisualFXSetting", &mut unreadable);
     let min_animate = noted_text("visualFx", WINDOW_METRICS, "MinAnimate", &mut unreadable);
     let taskbar_animations = noted_u32("visualFx", EXPLORER_ADVANCED, "TaskbarAnimations", &mut unreadable);
@@ -314,6 +319,11 @@ pub fn read_all() -> Readings {
         historical_capture,
         dvr_store,
         gpu_scheduling,
+        uptime_ms: power::uptime_ms(),
+        hiberboot,
+        hibernate_enabled,
+        hibernate_default,
+        hiber_file: power::hiber_file(),
         gpus,
         ram: with_wmi(&wmi, wmi_reads::ram),
         cores,

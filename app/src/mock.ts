@@ -67,6 +67,8 @@ const SAMPLE_SOURCES: Record<string, string> = {
   'Windowed games': "Read from Windows' settings",
   Widgets: "Read from Windows' settings",
   'Tips and ads': "Read from Windows' settings",
+  'Fast Startup': "Read from Windows' settings",
+  Uptime: "Read live from Windows' uptime counter",
 };
 
 /** Adds the "How we checked" note to sample checks that don't have one. */
@@ -108,7 +110,8 @@ export const sampleChecks: Check[] = withSources([
   { area: 'Temp files', status: 'info', detail: '1,840 MB of old temp files', penalty: 0, tip: 'Cleanup frees disk space. It does not raise fps by itself.' },
   { area: 'Shader caches', status: 'info', detail: '612 MB of old shader cache files', penalty: 0, tip: 'Clearing them frees space and can fix stutter after a driver update. Games rebuild them, so the first minutes may stutter.' },
   { area: 'Mouse', status: 'info', detail: 'Enhance pointer precision is on', penalty: 0, state: { kind: 'on' }, tip: 'It changes how far the pointer moves with how fast you move. Many players aim more evenly with it off (fix available).' },
-  { area: 'USB power saving', status: 'info', detail: 'USB selective suspend is on', penalty: 0, state: { kind: 'on' }, tip: 'Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available).' },
+  { area: 'USB power saving', status: 'info', detail: 'USB selective suspend is on', penalty: 0, state: { kind: 'on' }, tip: 'Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available).' },  { area: 'Fast Startup', status: 'info', detail: 'Fast Startup is on', penalty: 0, state: { kind: 'on' }, tip: "Shut down saves Windows' core and drivers to disk so your PC starts faster. Restart always does a full, clean start. You can turn it off in Fixes (optional)." },
+  { area: 'Uptime', status: 'info', detail: 'Running for 9 days, 4 hours, as Windows counts it', penalty: 0, tip: "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start, or turn off Fast Startup in Fixes." },
 ]);
 
 /** Same rule as the script: start at 100 and take off each penalty. */
@@ -139,6 +142,7 @@ export const sampleFixes: Fix[] = withPreview([
   { id: 'tips', title: 'Turn off Windows tips, suggestions and ads', why: "Stops tips pop-ups, suggested apps in Start and the advertising ID. Your own switches only. Windows services and updates aren't touched.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: true },
   { id: 'mouse', title: 'Turn off Enhance pointer precision', why: 'The pointer then moves the same distance however fast you move the mouse, so your aim stays even. It changes how the mouse feels on the desktop too.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'usb-suspend', title: 'Turn off USB selective suspend', why: 'Stops Windows putting USB devices to sleep, which can stop a mouse, headset or controller cutting out.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
+  { id: 'fast-startup', title: 'Turn off Fast Startup', why: 'Shut down will then fully restart Windows and your drivers, the same as Restart does. Your PC may take a few seconds longer to start. Hibernation itself stays as it is.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
   { id: 'temp', title: 'Clean 1,840 MB of old temp files', why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'shader-cache', title: 'Clear 612 MB of old GPU shader caches', why: "Only files older than 1 day in DirectX's, NVIDIA's and AMD's cache folders. Close your games first. Games rebuild the cache, so the first minutes may stutter, and this one can't be undone.", risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'driver', title: 'Update your GPU driver', why: 'Your driver is about 7 months old. New drivers often fix stutter in new games.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: true, gain: 8, howTo: 'Download it from your GPU maker (NVIDIA app, AMD Adrenalin or Intel Arc). FrameForge never downloads drivers for you.', selected: false },

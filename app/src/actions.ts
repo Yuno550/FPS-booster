@@ -62,7 +62,7 @@ export function fixTitle(applied: number, failed: number): string {
  * and temp files can come back on their own, so they're left out. */
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
   // HAGS is left out: it only reads as changed after a restart.
-  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps', 'mouse', 'usb-suspend']);
+  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps', 'mouse', 'usb-suspend', 'fast-startup']);
   return picked
     .filter((f) => settled.has(f.id) && fresh.some((x) => x.id === f.id && !x.infoOnly))
     .map((f) => f.title);

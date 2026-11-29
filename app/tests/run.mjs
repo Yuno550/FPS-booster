@@ -4,6 +4,6 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 // A file:// address, so import() works with Windows paths like D:\a\...
 const dist = pathToFileURL(resolve('dist')).href;
-for (const file of ['store-test.mjs', 'profiles-test.mjs', 'views-test.mjs', 'hardware-test.mjs', 'profiles-sim.mjs', 'actions-sim.mjs', 'phase2-test.mjs', 'phase3-test.mjs', 'phase4-test.mjs', 'prerelease-test.mjs', 'noise-test.mjs', 'noise-sim.mjs', 'phase-a-test.mjs', 'phase-a-sim.mjs', 'phase-b-test.mjs', 'phase-b-sim.mjs', 'phase-c-test.mjs', 'phase-c-sim.mjs', 'bughunt-nov26-test.mjs', 'audit-nov26-test.mjs', 'easier-home-test.mjs', 'research-top5-test.mjs', 'i18n-test.mjs']) {
+for (const file of ['store-test.mjs', 'profiles-test.mjs', 'views-test.mjs', 'hardware-test.mjs', 'profiles-sim.mjs', 'actions-sim.mjs', 'phase2-test.mjs', 'phase3-test.mjs', 'phase4-test.mjs', 'prerelease-test.mjs', 'noise-test.mjs', 'noise-sim.mjs', 'phase-a-test.mjs', 'phase-a-sim.mjs', 'phase-b-test.mjs', 'phase-b-sim.mjs', 'phase-c-test.mjs', 'phase-c-sim.mjs', 'bughunt-nov26-test.mjs', 'audit-nov26-test.mjs', 'easier-home-test.mjs', 'research-top5-test.mjs', 'fast-startup-test.mjs', 'i18n-test.mjs']) {
   execFileSync(process.execPath, [resolve('tests', file), dist], { stdio: 'inherit' });
 }

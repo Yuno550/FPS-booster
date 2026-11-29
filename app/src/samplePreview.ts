@@ -8,6 +8,7 @@ const GAMEBAR = 'HKCU:\\Software\\Microsoft\\GameBar';
 const GAMEDVR = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR';
 const GAMECONFIG = 'HKCU:\\System\\GameConfigStore';
 const GRAPHICS = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers';
+const SESSION_POWER = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power';
 const VISUAL_FX = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects';
 const WINDOW_METRICS = 'HKCU:\\Control Panel\\Desktop\\WindowMetrics';
 const EXPLORER_ADVANCED = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced';
@@ -36,6 +37,7 @@ export function sampleRestart(id: string): string | undefined {
     widgets: 'Sign out and back in',
     startup: 'Next time Windows starts',
     hags: 'Restart your PC',
+    'fast-startup': 'Next time you shut down',
   } as Record<string, string>)[id];
 }
 
@@ -104,6 +106,8 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       return [{ setting: 'USB selective suspend (plugged in)', place: `Power plan in use > USB settings (${USB_SUBGROUP} / ${USB_SELECTIVE_SUSPEND})`, now: 'On (1)', new: 'Off (0)' }];
     case 'hags':
       return [reg('Hardware-accelerated GPU scheduling', GRAPHICS, 'HwSchMode', '1', '2')];
+    case 'fast-startup':
+      return [reg('Fast Startup', SESSION_POWER, 'HiberbootEnabled', '1', '0')];
     case 'startup':
       return [{ setting: 'Each app you tick', place: "Settings > Apps > Startup (Windows' StartupApproved list)", now: 'Starts with Windows', new: "Doesn't start with Windows" }];
     case 'temp':

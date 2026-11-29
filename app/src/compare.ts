@@ -24,6 +24,7 @@ const FIX_KEYS: Record<string, TextKey> = {
   'usb-suspend': 'name.fix.usbSuspend',
   widgets: 'name.fix.widgets',
   tips: 'name.fix.tips',
+  'fast-startup': 'name.fix.fastStartup',
 };
 
 /** Changes smaller than this (percent) are within normal run-to-run noise. */

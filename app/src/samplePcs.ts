@@ -165,6 +165,8 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 6, tip: "Switch to best performance (fix available)" },
       { area: "Windowed games", status: 'warn', detail: "Optimizations for windowed games are off", penalty: 2, tip: "Lowers input lag in borderless and windowed games (fix available)" },
       { area: "Transparency", status: 'warn', detail: "See-through taskbar and menus are on", penalty: 2, tip: "Turn off (fix available)" },
+      { area: "Fast Startup", status: 'info', detail: "Off, because hibernation is off", penalty: 0, state: { kind: 'off' }, source: "Hibernation is off in Windows' settings, so Fast Startup can't run" },
+      { area: "Uptime", status: 'info', detail: "Running for 2 hours, 15 minutes, as Windows counts it", penalty: 0, source: "Read live from Windows' uptime counter" },
     ],
     fixes: withPreview([
       { id: "power", title: "Switch power plan to High performance", why: "Keeps your CPU at full speed instead of saving power. On a laptop this drains the battery faster.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 15, selected: true },

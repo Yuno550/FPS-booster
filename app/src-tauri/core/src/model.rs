@@ -420,6 +420,18 @@ pub struct Readings {
     pub historical_capture: Option<u32>,
     pub dvr_store: Option<u32>,
     pub gpu_scheduling: Option<u32>,
+    /// Milliseconds since Windows last started, from GetTickCount64. With
+    /// Fast Startup on, Shut down doesn't reset it. None = not read.
+    pub uptime_ms: Option<u64>,
+    /// Fast Startup's switch, HiberbootEnabled: 1 = on, 0 = off.
+    pub hiberboot: Option<u32>,
+    /// Hibernation's switch, HibernateEnabled: 0 = hibernation is off.
+    pub hibernate_enabled: Option<u32>,
+    /// Windows' own default for it, HibernateEnabledDefault.
+    pub hibernate_default: Option<u32>,
+    /// Windows' power capabilities say a hibernation file is there
+    /// (GetPwrCapabilities: SystemS4 and HiberFilePresent). None = not read.
+    pub hiber_file: Option<bool>,
     pub gpus: Result<Vec<GpuReading>, String>,
     pub ram: Result<RamReading, String>,
     pub cores: u32,
@@ -514,6 +526,11 @@ impl Readings {
             historical_capture: None,
             dvr_store: None,
             gpu_scheduling: None,
+            uptime_ms: None,
+            hiberboot: None,
+            hibernate_enabled: None,
+            hibernate_default: None,
+            hiber_file: None,
             gpus: Err("not read".into()),
             ram: Err("not read".into()),
             cores: 8,
