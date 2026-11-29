@@ -120,12 +120,25 @@ pub fn gpu_scheduling(raw: Option<u32>, failed: Option<&str>) -> Verdict {
     }
 }
 
+/// Where a Fast Startup row says it came from when a policy requires it.
+pub const FAST_STARTUP_REQUIRED: &str = "Required by a policy on this PC (Require use of fast startup)";
+
+/// True when Fast Startup is on because a policy requires it, so turning
+/// off the local switch would change nothing.
+pub fn fast_startup_required(v: &Verdict) -> bool {
+    v.is_on() && v.source == FAST_STARTUP_REQUIRED
+}
+
 /// Fast Startup. It needs hibernation, so when hibernation is off (its own
 /// switch, Windows' default for it, or no hibernation file) Fast Startup is
-/// Off whatever HiberbootEnabled says. Otherwise HiberbootEnabled decides:
-/// 1 on, 0 off. Not set, an odd value or a blocked read is Unknown.
+/// Off whatever HiberbootEnabled says. Then the "Require use of fast
+/// startup" policy: 1 means it's on whatever the local switch says
+/// (Microsoft: when the policy is disabled or not set, the local setting is
+/// used). Otherwise the local HiberbootEnabled decides: 1 on, 0 off. Not
+/// set, an odd value or a blocked read is Unknown.
 pub fn fast_startup(
     hiberboot: Option<u32>,
+    policy: Option<u32>,
     hibernate: Option<u32>,
     hibernate_default: Option<u32>,
     hiber_file: Option<bool>,
@@ -139,6 +152,13 @@ pub fn fast_startup(
     }
     if hiber_file == Some(false) {
         return Verdict::off("Windows' power settings show no hibernation file, so Fast Startup can't run");
+    }
+    match policy {
+        Some(1) => return Verdict::on(FAST_STARTUP_REQUIRED),
+        Some(0) | None => {}
+        Some(n) => {
+            return Verdict::unknown(format!("Couldn't verify: the Fast Startup policy has an unexpected value ({n})"), REGISTRY)
+        }
     }
     match hiberboot {
         Some(1) => Verdict::on(REGISTRY),
@@ -313,8 +333,8 @@ mod tests {
             usb_suspend(None, why),
             animations(None, None, None, why),
             switch_default_on(None, 0, why),
-            fast_startup(Some(1), Some(1), None, Some(true), why),
-            fast_startup(None, None, None, None, why),
+            fast_startup(Some(1), None, Some(1), None, Some(true), why),
+            fast_startup(None, None, None, None, None, why),
         ] {
             assert!(v.is_unknown(), "{v:?}");
             assert!(matches!(&v.state, SettingState::Unknown { reason } if reason.contains("access denied")));
@@ -339,23 +359,43 @@ mod tests {
 
     #[test]
     fn fast_startup_follows_hibernation_and_never_guesses() {
-        assert!(fast_startup(Some(1), Some(1), Some(1), Some(true), None).is_on());
-        assert!(fast_startup(Some(1), None, None, None, None).is_on(), "the switch alone is enough when hibernation wasn't read");
-        assert!(fast_startup(Some(0), Some(1), None, Some(true), None).is_off());
+        assert!(fast_startup(Some(1), None, Some(1), Some(1), Some(true), None).is_on());
+        assert!(fast_startup(Some(1), None, None, None, None, None).is_on(), "the switch alone is enough when hibernation wasn't read");
+        assert!(fast_startup(Some(0), None, Some(1), None, Some(true), None).is_off());
         // Hibernation off means Fast Startup can't run, whatever its switch says.
-        let hib_off = fast_startup(Some(1), Some(0), Some(1), Some(true), None);
+        let hib_off = fast_startup(Some(1), None, Some(0), Some(1), Some(true), None);
         assert!(hib_off.is_off() && hib_off.source.contains("Hibernation is off"), "{hib_off:?}");
-        assert!(fast_startup(Some(1), None, Some(0), None, None).is_off(), "Windows' default for hibernation is off");
-        assert!(fast_startup(Some(1), Some(1), Some(0), None, None).is_on(), "a saved switch wins over the default");
-        let no_file = fast_startup(Some(1), Some(1), None, Some(false), None);
+        assert!(fast_startup(Some(1), None, None, Some(0), None, None).is_off(), "Windows' default for hibernation is off");
+        assert!(fast_startup(Some(1), None, Some(1), Some(0), None, None).is_on(), "a saved switch wins over the default");
+        let no_file = fast_startup(Some(1), None, Some(1), None, Some(false), None);
         assert!(no_file.is_off() && no_file.source.contains("hibernation file"));
         // Not set, or a value we don't know, is never Off.
-        assert!(fast_startup(None, Some(1), None, Some(true), None).is_unknown());
-        assert!(fast_startup(None, None, None, None, None).is_unknown());
-        assert!(fast_startup(Some(5), None, None, None, None).is_unknown());
+        assert!(fast_startup(None, None, Some(1), None, Some(true), None).is_unknown());
+        assert!(fast_startup(None, None, None, None, None, None).is_unknown());
+        assert!(fast_startup(Some(5), None, None, None, None, None).is_unknown());
         // A blocked read is Unknown even when hibernation reads as off.
-        assert!(fast_startup(None, Some(0), None, None, Some("access denied")).is_unknown());
+        assert!(fast_startup(None, None, Some(0), None, None, Some("access denied")).is_unknown());
         assert_eq!(source_for("Uptime"), Some("Read live from Windows' uptime counter"));
+    }
+
+    #[test]
+    fn a_policy_that_requires_fast_startup_wins_over_the_local_switch() {
+        // Policy 1: on, even with the local switch at 0 or not set.
+        for local in [Some(0), Some(1), None] {
+            let v = fast_startup(local, Some(1), Some(1), None, Some(true), None);
+            assert!(v.is_on() && fast_startup_required(&v), "{local:?}");
+            assert_eq!(v.source, FAST_STARTUP_REQUIRED);
+        }
+        // Policy 0 or not set: the local switch decides, and it's not "required".
+        let local_on = fast_startup(Some(1), Some(0), Some(1), None, Some(true), None);
+        assert!(local_on.is_on() && !fast_startup_required(&local_on));
+        assert!(fast_startup(Some(0), Some(0), Some(1), None, Some(true), None).is_off());
+        // An odd policy value is never guessed either way.
+        assert!(fast_startup(Some(0), Some(7), Some(1), None, Some(true), None).is_unknown());
+        // Hibernation off still means Fast Startup can't run, policy or not.
+        assert!(fast_startup(Some(1), Some(1), Some(0), None, None, None).is_off());
+        // A blocked read (the policy's included) is Unknown, never Off.
+        assert!(fast_startup(Some(0), None, Some(1), None, None, Some("access denied")).is_unknown());
     }
 
     #[test]

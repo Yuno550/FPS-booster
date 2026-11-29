@@ -425,6 +425,9 @@ pub struct Readings {
     pub uptime_ms: Option<u64>,
     /// Fast Startup's switch, HiberbootEnabled: 1 = on, 0 = off.
     pub hiberboot: Option<u32>,
+    /// The "Require use of fast startup" policy (HiberbootEnabled under
+    /// Policies): 1 = required, whatever the local switch says.
+    pub hiberboot_policy: Option<u32>,
     /// Hibernation's switch, HibernateEnabled: 0 = hibernation is off.
     pub hibernate_enabled: Option<u32>,
     /// Windows' own default for it, HibernateEnabledDefault.
@@ -528,6 +531,7 @@ impl Readings {
             gpu_scheduling: None,
             uptime_ms: None,
             hiberboot: None,
+            hiberboot_policy: None,
             hibernate_enabled: None,
             hibernate_default: None,
             hiber_file: None,

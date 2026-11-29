@@ -279,9 +279,11 @@ pub fn read_all() -> Readings {
     let historical_capture = noted_u32("capture", GAMEDVR, "HistoricalCaptureEnabled", &mut unreadable);
     let dvr_store = noted_u32("capture", GAMECONFIG, "GameDVR_Enabled", &mut unreadable);
     let gpu_scheduling = noted_u32("hags", GRAPHICS, "HwSchMode", &mut unreadable);
-    // Fast Startup and hibernation, read only. Any of the three blocked
-    // makes Fast Startup Unknown, never Off.
+    // Fast Startup and hibernation, read only. Any of these blocked makes
+    // Fast Startup Unknown, never Off. The policy, when set to 1, wins over
+    // the local switch.
     let hiberboot = noted_u32("fastStartup", SESSION_POWER, "HiberbootEnabled", &mut unreadable);
+    let hiberboot_policy = noted_u32("fastStartup", SYSTEM_POLICY, "HiberbootEnabled", &mut unreadable);
     let hibernate_enabled = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabled", &mut unreadable);
     let hibernate_default = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabledDefault", &mut unreadable);
     let visual_fx = noted_u32("visualFx", VISUAL_FX, "VisualFXSetting", &mut unreadable);
@@ -321,6 +323,7 @@ pub fn read_all() -> Readings {
         gpu_scheduling,
         uptime_ms: power::uptime_ms(),
         hiberboot,
+        hiberboot_policy,
         hibernate_enabled,
         hibernate_default,
         hiber_file: power::hiber_file(),

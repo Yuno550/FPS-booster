@@ -106,6 +106,20 @@ const { t } = await import(`${dist}/js/i18n/index.js`);
   for (const line of ["Hibernation is off in Windows' settings, so Fast Startup can't run", "Windows' power settings show no hibernation file, so Fast Startup can't run"]) {
     assert.ok(ps.includes(line) && core.includes(line), `script and app say the same: ${line}`);
   }
+  // A policy that requires Fast Startup: both read it, neither writes it,
+  // both show the same row and neither offers or runs the fix.
+  const rules = readFileSync(resolve('src-tauri', 'core', 'src', 'rules.rs'), 'utf8');
+  const required = 'Required by a policy on this PC (Require use of fast startup)';
+  assert.ok(ps.includes(required) && core.includes(required), 'same how: line for the policy');
+  assert.ok(ps.includes('On, required by a policy on this PC') && rules.includes('On, required by a policy on this PC'), 'same row');
+  assert.ok(/\$script:SystemPolicyKey = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\System'/.test(ps), 'script reads the policy key');
+  assert.ok(!/Set-RegValue \$script:SystemPolicyKey/.test(ps), 'the policy is never written');
+  assert.ok(/requires Fast Startup, so this script left it alone/.test(ps), 'the script fix refuses under the policy');
+  const managed = samplePcs.x3d.checks.find((c) => c.area === 'Fast Startup');
+  assert.equal(managed.detail, 'On, required by a policy on this PC');
+  assert.equal(managed.source, required);
+  assert.ok(rules.includes(managed.tip), 'preview tip matches the app');
+  assert.ok(!samplePcs.x3d.fixes.some((x) => x.id === 'fast-startup'), 'preview offers no fix a policy would override');
 }
 
 console.log('fast-startup-test: ok');

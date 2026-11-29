@@ -337,6 +337,10 @@ $script:SearchKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'
 # hibernation's own switches, which are only read, never written.
 $script:SessionPowerKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
 $script:PowerControlKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power'
+# Group Policy's "Require use of fast startup" (HiberbootEnabled: 1 = required).
+# When it's 1 it wins over the local switch. Read only, never written.
+$script:SystemPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
+$script:FastStartupRequired = 'Required by a policy on this PC (Require use of fast startup)'
 $script:SearchPolicyKey = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
 $script:TipsValues = @(
     @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SystemPaneSuggestionsEnabled' },
@@ -449,19 +453,32 @@ function Get-GpuSchedulingState($Read) {
 
 # Fast Startup. It needs hibernation, so with hibernation off (its own
 # switch, Windows' default for it, or no hibernation file) it is Off whatever
-# HiberbootEnabled says. Otherwise HiberbootEnabled decides: 1 on, 0 off.
-# Not set, an odd value or a blocked read is Unknown, never Off.
-function Get-FastStartupState($Hiberboot, $Hibernate, $HibernateDefault, $HiberFile) {
-    $why = Get-FirstError @($Hiberboot, $Hibernate, $HibernateDefault)
+# HiberbootEnabled says. Then the "Require use of fast startup" policy: 1
+# means it's on whatever the local switch says (Microsoft: when the policy is
+# disabled or not set, the local setting is used). Otherwise the local
+# HiberbootEnabled decides: 1 on, 0 off. Not set, an odd value or a blocked
+# read is Unknown, never Off.
+function Get-FastStartupState($Hiberboot, $Policy, $Hibernate, $HibernateDefault, $HiberFile) {
+    $why = Get-FirstError @($Hiberboot, $Policy, $Hibernate, $HibernateDefault)
     if ($why) { return Get-BlockedState $why }
     $hibOff = ($null -ne $Hibernate.Value -and $Hibernate.Value -eq 0)
     $defaultOff = ($null -eq $Hibernate.Value -and $null -ne $HibernateDefault.Value -and $HibernateDefault.Value -eq 0)
     if ($hibOff -or $defaultOff) { return New-State 'Off' "Hibernation is off in Windows' settings, so Fast Startup can't run" }
     if ($HiberFile -eq $false) { return New-State 'Off' "Windows' power settings show no hibernation file, so Fast Startup can't run" }
+    if ($null -ne $Policy.Value) {
+        if ($Policy.Value -eq 1) { return New-State 'On' $script:FastStartupRequired }
+        if ($Policy.Value -ne 0) { return New-State 'Unknown' $script:FromSettings "Couldn't verify: the Fast Startup policy has an unexpected value ($($Policy.Value))" }
+    }
     if ($null -eq $Hiberboot.Value) { return New-State 'Unknown' 'Not set' "Couldn't verify: Fast Startup's switch isn't set" }
     if ($Hiberboot.Value -eq 1) { return New-State 'On' $script:FromSettings }
     if ($Hiberboot.Value -eq 0) { return New-State 'Off' $script:FromSettings }
     return New-State 'Unknown' $script:FromSettings "Couldn't verify: Windows reports an unexpected value ($($Hiberboot.Value))"
+}
+
+# Fast Startup as Windows has it now: the local switch, the policy and
+# hibernation, all read fresh.
+function Get-FastStartupNow {
+    return Get-FastStartupState (Read-RegSetting $script:SessionPowerKey 'HiberbootEnabled') (Read-RegSetting $script:SystemPolicyKey 'HiberbootEnabled') (Read-RegSetting $script:PowerControlKey 'HibernateEnabled') (Read-RegSetting $script:PowerControlKey 'HibernateEnabledDefault') (Test-HiberFile)
 }
 
 # Windows' own uptime counter and power capabilities, read only. Add-Type
@@ -1346,9 +1363,15 @@ function Invoke-Scan {
     }
 
     # --- Fast Startup and uptime (read only; turning it off is optional) ---
-    $fast = Get-FastStartupState (Read-RegSetting $script:SessionPowerKey 'HiberbootEnabled') (Read-RegSetting $script:PowerControlKey 'HibernateEnabled') (Read-RegSetting $script:PowerControlKey 'HibernateEnabledDefault') (Test-HiberFile)
-    $scan.FastStartupOn = ($fast.State -eq 'On')
-    if ($scan.FastStartupOn) {
+    $fast = Get-FastStartupNow
+    # A policy that requires Fast Startup wins over the local switch, so the
+    # fix isn't offered then: turning off the local switch would change nothing.
+    $fastRequired = ($fast.State -eq 'On' -and $fast.Source -eq $script:FastStartupRequired)
+    $scan.FastStartupOn = ($fast.State -eq 'On' -and -not $fastRequired)
+    if ($fastRequired) {
+        $checks.Add((New-Check 'Fast Startup' 'Info' 'On, required by a policy on this PC' 0 'A policy on this PC (Require use of fast startup) keeps Fast Startup on, so this script leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start.' $fast)) | Out-Null
+    }
+    elseif ($scan.FastStartupOn) {
         $checks.Add((New-Check 'Fast Startup' 'Info' 'Fast Startup is on' 0 "Shut down saves Windows' core and drivers to disk so your PC starts faster. Restart always does a full, clean start. This script can turn it off (optional fix, needs admin)." $fast)) | Out-Null
     }
     elseif ($fast.State -eq 'Off') {
@@ -1362,7 +1385,9 @@ function Invoke-Scan {
     if ($null -ne $uptimeMs) {
         $uptimeTip = ''
         if ([long][math]::Floor($uptimeMs / 86400000) -ge 7) {
-            $uptimeTip = if ($scan.FastStartupOn) {
+            $uptimeTip = if ($fastRequired) {
+                "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start."
+            } elseif ($scan.FastStartupOn) {
                 "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start, or turn off Fast Startup below."
             } else { 'A Restart now and then gives Windows and your drivers a clean start.' }
         }
@@ -1855,7 +1880,8 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             # One machine-wide value, so admin only. Read again right before,
             # with the same rule as the scan, so nothing is written blind.
             if (-not $IsAdmin) { throw 'needs this script running as administrator' }
-            $now = Get-FastStartupState (Read-RegSetting $script:SessionPowerKey 'HiberbootEnabled') (Read-RegSetting $script:PowerControlKey 'HibernateEnabled') (Read-RegSetting $script:PowerControlKey 'HibernateEnabledDefault') (Test-HiberFile)
+            $now = Get-FastStartupNow
+            if ($now.State -eq 'On' -and $now.Source -eq $script:FastStartupRequired) { throw 'a policy on this PC requires Fast Startup, so this script left it alone' }
             if ($now.State -eq 'Off') { Write-Host '    Fast Startup was already off.' -ForegroundColor DarkGray; return }
             if ($now.State -ne 'On') { throw "Windows wouldn't say whether Fast Startup is on, so nothing changed" }
             # Backed up first, then written and read back.

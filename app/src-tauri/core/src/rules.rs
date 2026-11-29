@@ -165,7 +165,8 @@ struct Facts {
     usb_suspend_on: bool,
     /// HwSchMode as read: 1 = supported but off, 2 = on.
     hags_now: Option<u32>,
-    /// Fast Startup is on (HiberbootEnabled = 1, hibernation not off).
+    /// Fast Startup is on (HiberbootEnabled = 1, hibernation not off) and no
+    /// policy requires it, so the local switch is what counts.
     fast_startup_on: bool,
     /// Bytes in shader caches older than a day (0 = none or not checked).
     shader_bytes: u64,
@@ -1180,13 +1181,25 @@ pub fn build_report(r: &Readings) -> ScanReport {
     // --- Fast Startup and uptime (read only; the fix is optional) ----------
     let fast = state::fast_startup(
         r.hiberboot,
+        r.hiberboot_policy,
         r.hibernate_enabled,
         r.hibernate_default,
         r.hiber_file,
         state::failed(&r.unreadable, "fastStartup"),
     );
     let fast_startup_on = fast.is_on();
-    if fast_startup_on {
+    // A policy that requires Fast Startup wins over the local switch, so
+    // turning that off would change nothing: no fix is offered then.
+    let fast_required = state::fast_startup_required(&fast);
+    if fast_required {
+        checks.push(Check::new(
+            "Fast Startup",
+            Status::Info,
+            "On, required by a policy on this PC",
+            0,
+            "A policy on this PC (Require use of fast startup) keeps Fast Startup on, so FrameForge leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start.",
+        ).with(&fast));
+    } else if fast_startup_on {
         checks.push(Check::new(
             "Fast Startup",
             Status::Info,
@@ -1204,6 +1217,9 @@ pub fn build_report(r: &Readings) -> ScanReport {
     if let Some(ms) = r.uptime_ms {
         let long = ms / 86_400_000 >= state::LONG_UPTIME_DAYS;
         let tip = match (long, fast_startup_on) {
+            (true, true) if fast_required => {
+                "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start."
+            }
             (true, true) => {
                 "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start, or turn off Fast Startup in Fixes."
             }
@@ -1259,7 +1275,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         mouse_accel_on,
         usb_suspend_on,
         hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
-        fast_startup_on,
+        fast_startup_on: fast_startup_on && !fast_required,
         shader_bytes,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
@@ -2447,6 +2463,26 @@ mod tests {
         assert_eq!((fs.status, fs.penalty, fs.tip.clone()), (Status::Unknown, 0, None));
         assert!(fs.detail.contains("access denied"));
         assert!(find(&rep, "fast-startup").is_none());
+
+        // A policy that requires Fast Startup: On, says why, and no fix,
+        // because turning off the local switch would change nothing.
+        r.unreadable.clear();
+        r.hiberboot = Some(0);
+        r.hiberboot_policy = Some(1);
+        r.uptime_ms = Some(8 * day);
+        let rep = build_report(&r);
+        let fs = check(&rep, "Fast Startup");
+        assert_eq!((fs.status, fs.penalty, fs.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        assert_eq!(fs.detail, "On, required by a policy on this PC");
+        assert_eq!(fs.source.as_deref(), Some(state::FAST_STARTUP_REQUIRED));
+        assert!(find(&rep, "fast-startup").is_none(), "no fix that a policy would override");
+        let tip = check(&rep, "Uptime").tip.clone().unwrap();
+        assert!(!tip.contains("Fixes"), "{tip}");
+        // A policy at 0 leaves the local switch in charge, fix and all.
+        r.hiberboot = Some(1);
+        r.hiberboot_policy = Some(0);
+        assert!(find(&build_report(&r), "fast-startup").is_some());
+        r.hiberboot_policy = None;
 
         // No uptime reading: no row, rather than a guess.
         r.uptime_ms = None;

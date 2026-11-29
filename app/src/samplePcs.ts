@@ -130,6 +130,8 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Connection", status: 'good', detail: "Online with a cable", penalty: 0 },
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 2, tip: "Matters most on weaker PCs (fix available)" },
       { area: "Windowed games", status: 'good', detail: "Optimizations for windowed games are on", penalty: 0 },
+      // A policy requires Fast Startup here, so no turn-off fix is offered.
+      { area: "Fast Startup", status: 'info', detail: "On, required by a policy on this PC", penalty: 0, state: { kind: 'on' }, source: "Required by a policy on this PC (Require use of fast startup)", tip: "A policy on this PC (Require use of fast startup) keeps Fast Startup on, so FrameForge leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start." },
     ],
     fixes: withPreview([
       { id: "refresh", title: "Set your screen to 144 Hz", why: "It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
