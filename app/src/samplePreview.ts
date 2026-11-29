@@ -9,6 +9,7 @@ const GAMEDVR = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR';
 const GAMECONFIG = 'HKCU:\\System\\GameConfigStore';
 const GRAPHICS = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers';
 const SESSION_POWER = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power';
+const DO_CONFIG = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Config';
 const VISUAL_FX = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects';
 const WINDOW_METRICS = 'HKCU:\\Control Panel\\Desktop\\WindowMetrics';
 const EXPLORER_ADVANCED = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced';
@@ -38,6 +39,7 @@ export function sampleRestart(id: string): string | undefined {
     startup: 'Next time Windows starts',
     hags: 'Restart your PC',
     'fast-startup': 'Next time you shut down',
+    'delivery-opt': 'Restart your PC',
   } as Record<string, string>)[id];
 }
 
@@ -108,6 +110,9 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       return [reg('Hardware-accelerated GPU scheduling', GRAPHICS, 'HwSchMode', '1', '2')];
     case 'fast-startup':
       return [reg('Fast Startup', SESSION_POWER, 'HiberbootEnabled', '1', '0')];
+    case 'delivery-opt':
+      // Settings' copy isn't kept on the sample PC, so only this one shows.
+      return [reg('Share updates with other PCs', DO_CONFIG, 'DODownloadMode', NOT_SET, '0')];
     case 'startup':
       return [{ setting: 'Each app you tick', place: "Settings > Apps > Startup (Windows' StartupApproved list)", now: 'Starts with Windows', new: "Doesn't start with Windows" }];
     case 'temp':

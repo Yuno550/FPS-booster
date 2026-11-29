@@ -41,6 +41,15 @@ pub const SESSION_POWER: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Session
 /// Group Policy's "Require use of fast startup" (HiberbootEnabled: 1 =
 /// required). When set to 1 it wins over SESSION_POWER. Read only, never written.
 pub const SYSTEM_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System";
+/// Delivery Optimization's download mode, three places, checked in this
+/// order. The Group Policy one (Microsoft's documented place) wins and is
+/// only ever read. Settings is the copy the Settings app may keep, Config is
+/// the machine-wide one the optional fix sets. Neither of those two is in
+/// Microsoft's docs, so a real PC has to confirm Windows follows them.
+/// https://learn.microsoft.com/en-us/windows/deployment/do/waas-delivery-optimization-reference
+pub const DO_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
+pub const DO_SETTINGS: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings";
+pub const DO_CONFIG: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config";
 /// Hibernation's own switches (HibernateEnabled, HibernateEnabledDefault).
 /// Read only, never written.
 pub const POWER_CONTROL: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Power";

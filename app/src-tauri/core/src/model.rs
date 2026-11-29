@@ -428,6 +428,12 @@ pub struct Readings {
     /// The "Require use of fast startup" policy (HiberbootEnabled under
     /// Policies): 1 = required, whatever the local switch says.
     pub hiberboot_policy: Option<u32>,
+    /// Delivery Optimization's download mode: the policy (DODownloadMode),
+    /// the Settings copy (DownloadMode) and the machine-wide one
+    /// (DODownloadMode). 0, 99, 100 = no sharing; 1, 2, 3 = sharing.
+    pub do_policy: Option<u32>,
+    pub do_settings: Option<u32>,
+    pub do_config: Option<u32>,
     /// Hibernation's switch, HibernateEnabled: 0 = hibernation is off.
     pub hibernate_enabled: Option<u32>,
     /// Windows' own default for it, HibernateEnabledDefault.
@@ -532,6 +538,9 @@ impl Readings {
             uptime_ms: None,
             hiberboot: None,
             hiberboot_policy: None,
+            do_policy: None,
+            do_settings: None,
+            do_config: None,
             hibernate_enabled: None,
             hibernate_default: None,
             hiber_file: None,

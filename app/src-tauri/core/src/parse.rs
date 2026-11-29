@@ -315,10 +315,14 @@ fn user_policy_key(rest: &str) -> bool {
 
 /// Machine-wide values Undo may write, one by one, with the values each may
 /// take. Hardware-accelerated GPU scheduling: 1 = off, 2 = on. Fast
-/// Startup: 0 = off, 1 = on.
-const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 2] = [
+/// Startup: 0 = off, 1 = on. Delivery Optimization: Microsoft's download
+/// modes only (0, 1, 2, 3, 99, 100), never its policy.
+const DO_MODES: &[u32] = &[0, 1, 2, 3, 99, 100];
+const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 4] = [
     (r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2]),
     (r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", &[0, 1]),
+    (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config", "DODownloadMode", DO_MODES),
+    (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings", "DownloadMode", DO_MODES),
 ];
 
 /// The policy values in your own account that FrameForge sets (as
@@ -658,6 +662,26 @@ mod tests {
         assert!(!undo_may_write_value(hib, "HibernateEnabled", Some(&RegData::Dword(0))), "hibernation is never written");
         assert!(!undo_may_write_value(hib, "HiberbootEnabled", Some(&RegData::Dword(0))), "only under Session Manager");
         assert!(undo_may_write_value(r"HKCU:\Control Panel\Mouse", "MouseSpeed", Some(&RegData::Str("1".into()))));
+        // Delivery Optimization: only Microsoft's download modes, only these
+        // two values, and never its policy.
+        for (key, name) in [
+            (r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config", "DODownloadMode"),
+            (r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings", "DownloadMode"),
+        ] {
+            assert!(!undo_may_write(key), "the key as a whole stays off limits");
+            for mode in [0, 1, 2, 3, 99, 100] {
+                assert!(undo_may_write_value(key, name, Some(&RegData::Dword(mode))), "{name} {mode}");
+            }
+            assert!(undo_may_write_value(key, name, None));
+            for bad in [4, 63, 64, 101] {
+                assert!(!undo_may_write_value(key, name, Some(&RegData::Dword(bad))), "{name} {bad}");
+            }
+            assert!(!undo_may_write_value(key, name, Some(&RegData::Str("0".into()))));
+            assert!(!undo_may_write_value(key, "DOMaxUploadBandwidth", Some(&RegData::Dword(0))));
+        }
+        let dop = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
+        assert!(!undo_may_write_value(dop, "DODownloadMode", Some(&RegData::Dword(0))), "the policy is never written");
+        assert!(!undo_may_write_value(dop, "DODownloadMode", None));
     }
 
     use super::*;

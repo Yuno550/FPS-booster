@@ -168,6 +168,9 @@ struct Facts {
     /// Fast Startup is on (HiberbootEnabled = 1, hibernation not off) and no
     /// policy requires it, so the local switch is what counts.
     fast_startup_on: bool,
+    /// Delivery Optimization shares updates with other PCs and no policy
+    /// decides it, so the optional fix can turn sharing off.
+    delivery_sharing_on: bool,
     /// Bytes in shader caches older than a day (0 = none or not checked).
     shader_bytes: u64,
 }
@@ -1229,6 +1232,41 @@ pub fn build_report(r: &Readings) -> ScanReport {
         checks.push(Check::new("Uptime", Status::Info, format!("Running for {}, as Windows counts it", state::uptime_text(ms)), 0, tip));
     }
 
+    // --- Delivery Optimization: sharing updates with other PCs -------------
+    // Read only. Turning sharing off never stops Windows Update: updates
+    // still come straight from Microsoft. A policy that decides it is left alone.
+    let dlv = state::delivery_sharing(r.do_policy, r.do_settings, r.do_config, state::failed(&r.unreadable, "deliveryOptimization"));
+    let dlv_managed = state::delivery_policy_managed(&dlv);
+    let delivery_sharing_on = dlv.is_on() && !dlv_managed;
+    if dlv.is_unknown() {
+        checks.push(Check::unknown("Delivery Optimization", &dlv));
+    } else if dlv_managed {
+        let detail = if dlv.is_on() { "Sharing updates with other PCs, set by a policy" } else { "Not sharing updates with other PCs, set by a policy" };
+        checks.push(Check::new(
+            "Delivery Optimization",
+            Status::Info,
+            detail,
+            0,
+            "A policy on this PC decides how Windows shares updates, so FrameForge leaves it alone. Whoever manages this PC can change it.",
+        ).with(&dlv));
+    } else if dlv.is_on() {
+        let detail = match state::delivery_mode(r.do_policy, r.do_settings, r.do_config) {
+            Some(2) => "Sharing updates with a group of PCs",
+            Some(3) => "Sharing updates with PCs on your network and the internet",
+            Some(_) => "Sharing updates with PCs on your local network",
+            None => "Sharing updates with PCs on your local network (Windows' default)",
+        };
+        checks.push(Check::new(
+            "Delivery Optimization",
+            Status::Info,
+            detail,
+            0,
+            "Windows can upload parts of updates and Store apps it downloaded to other PCs. Turning sharing off stops those uploads, and Windows Update keeps working, downloading straight from Microsoft. You can turn it off in Fixes (optional).",
+        ).with(&dlv));
+    } else {
+        checks.push(Check::new("Delivery Optimization", Status::Info, "Not sharing updates with other PCs", 0, "").with(&dlv));
+    }
+
     // Every row says how it was checked.
     for c in checks.iter_mut() {
         if c.source.is_none() {
@@ -1276,6 +1314,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         usb_suspend_on,
         hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
         fast_startup_on: fast_startup_on && !fast_required,
+        delivery_sharing_on,
         shader_bytes,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
@@ -1592,6 +1631,20 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         s.selected = false;
         s.needs_admin = true;
         fixes.push(s);
+    }
+    if f.delivery_sharing_on {
+        // Optional: stops uploads to other PCs. Never Windows Update itself,
+        // never a service, never the policy. No points, and no FPS claim.
+        let mut d = fix(
+            "delivery-opt",
+            "Stop sharing Windows updates with other PCs".into(),
+            "Windows stops uploading parts of updates and Store apps to other PCs. Windows Update keeps working and downloads straight from Microsoft. No Windows service is changed.",
+            Risk::Moderate,
+            0,
+        );
+        d.selected = false;
+        d.needs_admin = true;
+        fixes.push(d);
     }
 
     // "Do it yourself" fixes: the app explains, you make the change.
@@ -2384,9 +2437,9 @@ mod tests {
     fn every_area_the_rules_can_emit_has_a_source() {
         // Rows built from a setting's verdict carry their own source with
         // `.with`; every other row needs an entry in `state::source_for`.
-        const FROM_A_VERDICT: [&str; 10] = [
-            "Background apps", "Fast Startup", "GPU scheduling", "Game Bar capture", "Game Mode", "Mouse",
-            "Transparency", "USB power saving", "Visual effects", "Windowed games",
+        const FROM_A_VERDICT: [&str; 11] = [
+            "Background apps", "Delivery Optimization", "Fast Startup", "GPU scheduling", "Game Bar capture", "Game Mode",
+            "Mouse", "Transparency", "USB power saving", "Visual effects", "Windowed games",
         ];
         let mut found = 0;
         for src in [include_str!("rules.rs"), include_str!("library.rs"), include_str!("link.rs"), include_str!("tasks.rs")] {
@@ -2408,6 +2461,75 @@ mod tests {
         for area in ["Shader caches", "Screen max", "Screen cable", "Other screens", "Uptime"] {
             assert!(state::source_for(area).is_some(), "{area}");
         }
+    }
+
+    #[test]
+    fn delivery_optimization_row_and_the_optional_fix() {
+        // Not set anywhere: Windows' default, sharing on the local network.
+        let mut r = gaming_pc();
+        let rep = build_report(&r);
+        let d = check(&rep, "Delivery Optimization");
+        assert_eq!((d.status, d.penalty, d.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        assert_eq!(d.detail, "Sharing updates with PCs on your local network (Windows' default)");
+        assert!(d.source.as_deref().unwrap().contains("Windows default"));
+        let tip = d.tip.as_deref().unwrap();
+        assert!(tip.contains("Windows Update keeps working") && tip.contains("Fixes (optional)"), "{tip}");
+        let f = find(&rep, "delivery-opt").expect("fix offered while sharing is on");
+        assert_eq!(f.title, "Stop sharing Windows updates with other PCs");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain, f.trial, f.info_only), (Risk::Moderate, false, true, 0, false, false));
+        assert!(f.undoable);
+        assert_eq!(f.restart.as_deref(), Some("Restart your PC"));
+        assert!(!f.why.to_lowercase().contains("fps") && f.why.contains("Windows Update keeps working"));
+        assert_eq!(rep.score, build_report(&gaming_pc()).score, "it never costs points");
+
+        // Each saved mode: 1, 2, 3 share (with their own words), 0, 99, 100 don't.
+        for (mode, words) in [
+            (1, "Sharing updates with PCs on your local network"),
+            (2, "Sharing updates with a group of PCs"),
+            (3, "Sharing updates with PCs on your network and the internet"),
+        ] {
+            r.do_config = Some(mode);
+            let rep = build_report(&r);
+            assert_eq!(check(&rep, "Delivery Optimization").detail, words);
+            assert!(find(&rep, "delivery-opt").is_some(), "{mode}");
+        }
+        for mode in [0, 99, 100] {
+            r.do_config = Some(mode);
+            let rep = build_report(&r);
+            let d = check(&rep, "Delivery Optimization");
+            assert_eq!((d.detail.as_str(), d.state.clone()), ("Not sharing updates with other PCs", Some(SettingState::Off)));
+            assert!(find(&rep, "delivery-opt").is_none(), "nothing to turn off at {mode}");
+        }
+        // Settings' copy comes before the machine-wide one.
+        r.do_settings = Some(3);
+        r.do_config = Some(0);
+        assert_eq!(check(&build_report(&r), "Delivery Optimization").detail, "Sharing updates with PCs on your network and the internet");
+
+        // A policy decides: shown as managed either way, and no fix.
+        for (mode, words) in [(1, "Sharing updates with other PCs, set by a policy"), (0, "Not sharing updates with other PCs, set by a policy")] {
+            r.do_policy = Some(mode);
+            let rep = build_report(&r);
+            let d = check(&rep, "Delivery Optimization");
+            assert_eq!(d.detail, words);
+            assert_eq!(d.source.as_deref(), Some(state::DO_FROM_POLICY));
+            assert!(d.tip.as_deref().unwrap().contains("leaves it alone"));
+            assert!(find(&rep, "delivery-opt").is_none(), "no fix over a policy");
+        }
+        r.do_policy = None;
+
+        // An odd value or a blocked read: Unknown, no tip, no fix, never Off.
+        r.do_settings = None;
+        r.do_config = Some(7);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Delivery Optimization").status, Status::Unknown);
+        assert!(find(&rep, "delivery-opt").is_none());
+        r.do_config = None;
+        r.unreadable = vec![("deliveryOptimization".into(), "access denied".into())];
+        let rep = build_report(&r);
+        let d = check(&rep, "Delivery Optimization");
+        assert_eq!((d.status, d.penalty, d.tip.clone()), (Status::Unknown, 0, None));
+        assert!(d.detail.contains("access denied"));
+        assert!(find(&rep, "delivery-opt").is_none());
     }
 
     #[test]

@@ -25,6 +25,7 @@ const FIX_KEYS: Record<string, TextKey> = {
   widgets: 'name.fix.widgets',
   tips: 'name.fix.tips',
   'fast-startup': 'name.fix.fastStartup',
+  'delivery-opt': 'name.fix.deliveryOpt',
 };
 
 /** Changes smaller than this (percent) are within normal run-to-run noise. */

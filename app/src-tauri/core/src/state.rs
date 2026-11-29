@@ -168,6 +168,41 @@ pub fn fast_startup(
     }
 }
 
+/// Where a Delivery Optimization row says it came from when a policy sets it.
+pub const DO_FROM_POLICY: &str = "Set by a policy on this PC (Delivery Optimization download mode)";
+
+/// The download mode that counts, from the first place that has one: the
+/// policy, then Settings' copy, then the machine-wide value. None = not set
+/// anywhere.
+pub fn delivery_mode(policy: Option<u32>, settings: Option<u32>, config: Option<u32>) -> Option<u32> {
+    policy.or(settings).or(config)
+}
+
+/// True when a policy decides Delivery Optimization's sharing, so FrameForge
+/// leaves it alone.
+pub fn delivery_policy_managed(v: &Verdict) -> bool {
+    v.source == DO_FROM_POLICY
+}
+
+/// Delivery Optimization's sharing with other PCs (On = sharing). Microsoft's
+/// download modes: 0 HTTP only, 99 simple, 100 bypass (deprecated in
+/// Windows 11) share nothing; 1 local network, 2 group, 3 internet share.
+/// Not set anywhere is Windows' default, local network sharing ("Default is
+/// configured to LAN(1)"). Any other value or a blocked read is Unknown.
+/// Sharing off never stops Windows Update: updates still come from Microsoft.
+pub fn delivery_sharing(policy: Option<u32>, settings: Option<u32>, config: Option<u32>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    let source = if policy.is_some() { DO_FROM_POLICY } else { REGISTRY };
+    match delivery_mode(policy, settings, config) {
+        Some(0 | 99 | 100) => Verdict::off(source),
+        Some(1..=3) => Verdict::on(source),
+        Some(n) => Verdict::unknown(format!("Couldn't verify: Windows reports an unexpected download mode ({n})"), source),
+        None => Verdict::on("Windows default: sharing with PCs on your local network (not set)"),
+    }
+}
+
 /// Days of uptime from which the Uptime row suggests a clean restart.
 pub const LONG_UPTIME_DAYS: u64 = 7;
 
@@ -376,6 +411,39 @@ mod tests {
         // A blocked read is Unknown even when hibernation reads as off.
         assert!(fast_startup(None, None, Some(0), None, None, Some("access denied")).is_unknown());
         assert_eq!(source_for("Uptime"), Some("Read live from Windows' uptime counter"));
+    }
+
+    #[test]
+    fn delivery_optimization_reads_every_mode_and_never_guesses() {
+        // Every documented mode, wherever it's saved.
+        for (mode, on) in [(0, false), (1, true), (2, true), (3, true), (99, false), (100, false)] {
+            for v in [
+                delivery_sharing(None, None, Some(mode), None),
+                delivery_sharing(None, Some(mode), None, None),
+                delivery_sharing(Some(mode), None, None, None),
+            ] {
+                assert_eq!(v.is_on(), on, "mode {mode}");
+                assert_eq!(v.is_off(), !on, "mode {mode}");
+            }
+        }
+        // Not set anywhere: Windows' default, local network sharing.
+        let d = delivery_sharing(None, None, None, None);
+        assert!(d.is_on() && d.source.contains("Windows default") && !delivery_policy_managed(&d));
+        // Odd values and blocked reads are Unknown, never Off.
+        for odd in [4, 63, 64, 101] {
+            assert!(delivery_sharing(None, None, Some(odd), None).is_unknown(), "{odd}");
+        }
+        assert!(delivery_sharing(None, None, None, Some("access denied")).is_unknown());
+        assert!(delivery_sharing(None, None, Some(0), Some("access denied")).is_unknown());
+        // Order: policy, then Settings, then Config.
+        assert_eq!(delivery_mode(Some(1), Some(0), Some(0)), Some(1));
+        assert_eq!(delivery_mode(None, Some(3), Some(0)), Some(3));
+        assert_eq!(delivery_mode(None, None, Some(0)), Some(0));
+        let p = delivery_sharing(Some(1), Some(0), Some(0), None);
+        assert!(p.is_on() && delivery_policy_managed(&p));
+        let p0 = delivery_sharing(Some(0), Some(3), None, None);
+        assert!(p0.is_off() && delivery_policy_managed(&p0), "a policy is managed whether it shares or not");
+        assert!(!delivery_policy_managed(&delivery_sharing(None, Some(3), Some(0), None)));
     }
 
     #[test]

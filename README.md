@@ -40,7 +40,7 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 
 - BIOS, overclocking, XMP or EXPO, Resizable BAR (explained only)
 - Windows Defender, Memory Integrity or any other security feature (explained only)
-- Windows Update and Windows services
+- Windows services, and nothing that turns off Windows Update. Its one Windows Update setting is optional and can be undone: stop sharing updates with other PCs
 - "Debloat" registry tweaks
 - The internet: the app downloads nothing
 

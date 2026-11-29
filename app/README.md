@@ -110,7 +110,7 @@ Same safety rules as the script:
 - The backup goes in `%LOCALAPPDATA%\FpsBooster\backup.json` before anything changes. It's the same file the script uses, so the script's `-Undo` and the app's Undo can each undo the other's changes.
 - If the backup file is damaged, no fix runs.
 - Driver updates and XMP are explained only. The app never applies them.
-- Never touches BIOS, Windows Defender, Windows Update or services, and downloads nothing.
+- Never touches BIOS, Windows Defender or services, never turns off Windows Update, and downloads nothing. Its one Windows Update setting, stop sharing updates with other PCs, is optional and has Undo.
 - Temp cleanup only deletes files older than a day, only inside your own temp folder, and never follows links out of it.
 
 ### CPU heat

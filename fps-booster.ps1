@@ -28,6 +28,8 @@
       - overclock anything or touch the BIOS
       - run "debloat" registry scripts
       - turn off Defender, Windows Update, services or any security feature
+        (its one Windows Update setting is the optional, reversible "stop
+        sharing updates with other PCs"; updates keep coming from Microsoft)
       - uninstall apps, or close an app you have open
       - download anything from the internet
 
@@ -330,7 +332,7 @@ $script:UndoMachineKeys = @(
 )
 
 # Calm Windows: your own switches only, the same ones FrameForge's app sets
-# (core/src/preview.rs). Never a service, Defender, Windows Update or DiagTrack.
+# (core/src/preview.rs). Never a service, Defender, DiagTrack or a Windows Update setting.
 $script:ExplorerAdvancedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 $script:SearchKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'
 # Fast Startup's switch (HiberbootEnabled: 1 = on, 0 = off), and
@@ -340,6 +342,14 @@ $script:PowerControlKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power'
 # Group Policy's "Require use of fast startup" (HiberbootEnabled: 1 = required).
 # When it's 1 it wins over the local switch. Read only, never written.
 $script:SystemPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
+# Delivery Optimization's download mode, checked in this order: the policy
+# (only ever read), Settings' copy, then the machine-wide value the optional
+# fix sets. 0, 99, 100 share nothing; 1, 2, 3 share with other PCs. Never a
+# service, and Windows Update keeps working. Same as core/src/state.rs.
+$script:DoPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'
+$script:DoSettingsKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'
+$script:DoConfigKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'
+$script:DoFromPolicy = 'Set by a policy on this PC (Delivery Optimization download mode)'
 $script:FastStartupRequired = 'Required by a policy on this PC (Require use of fast startup)'
 $script:SearchPolicyKey = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
 $script:TipsValues = @(
@@ -475,6 +485,26 @@ function Get-FastStartupState($Hiberboot, $Policy, $Hibernate, $HibernateDefault
     return New-State 'Unknown' $script:FromSettings "Couldn't verify: Windows reports an unexpected value ($($Hiberboot.Value))"
 }
 
+# Delivery Optimization's sharing (On = sharing with other PCs). The first
+# place that has a mode decides: policy, Settings' copy, machine-wide. Not
+# set anywhere is Windows' default, local network sharing. An odd value or a
+# blocked read is Unknown, never Off.
+function Get-DeliveryState($Policy, $Settings, $Config) {
+    $why = Get-FirstError @($Policy, $Settings, $Config)
+    if ($why) { return Get-BlockedState $why }
+    $source = if ($null -ne $Policy.Value) { $script:DoFromPolicy } else { $script:FromSettings }
+    $mode = $null
+    foreach ($r in @($Policy, $Settings, $Config)) { if ($null -ne $r.Value) { $mode = $r.Value; break } }
+    if ($null -eq $mode) { return New-State 'On' 'Windows default: sharing with PCs on your local network (not set)' }
+    if (@(0, 99, 100) -contains [long]$mode) { return New-State 'Off' $source }
+    if (@(1, 2, 3) -contains [long]$mode) { return (New-State 'On' $source | Add-Member -NotePropertyName Mode -NotePropertyValue ([long]$mode) -PassThru) }
+    return New-State 'Unknown' $source "Couldn't verify: Windows reports an unexpected download mode ($mode)"
+}
+
+function Get-DeliveryNow {
+    return Get-DeliveryState (Read-RegSetting $script:DoPolicyKey 'DODownloadMode') (Read-RegSetting $script:DoSettingsKey 'DownloadMode') (Read-RegSetting $script:DoConfigKey 'DODownloadMode')
+}
+
 # Fast Startup as Windows has it now: the local switch, the policy and
 # hibernation, all read fresh.
 function Get-FastStartupNow {
@@ -605,12 +635,15 @@ function Test-UndoMayWrite([string]$Path) {
 
 # Single machine-wide values the app changes, with the values each may hold:
 # hardware-accelerated GPU scheduling (HwSchMode: 1 = off, 2 = on), from its
-# opt-in trial, and Fast Startup (HiberbootEnabled: 0 = off, 1 = on), from its
-# optional fix. Only those values in those keys, never the keys as a whole.
-# The app's Undo uses the same list.
+# opt-in trial, Fast Startup (HiberbootEnabled: 0 = off, 1 = on), and
+# Delivery Optimization's download mode (only Microsoft's modes 0, 1, 2, 3,
+# 99, 100, never its policy), from their optional fixes. Only those values in
+# those keys, never the keys as a whole. The app's Undo uses the same list.
 $script:UndoMachineValues = @(
     @{ Key = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Allowed = @(1, 2) },
-    @{ Key = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power'; Name = 'HiberbootEnabled'; Allowed = @(0, 1) }
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power'; Name = 'HiberbootEnabled'; Allowed = @(0, 1) },
+    @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'; Name = 'DODownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) },
+    @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'; Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) }
 )
 
 # The policy values in your own account that FrameForge sets (as
@@ -1394,6 +1427,31 @@ function Invoke-Scan {
         $checks.Add((New-Check 'Uptime' 'Info' "Running for $(Format-Uptime $uptimeMs), as Windows counts it" 0 $uptimeTip)) | Out-Null
     }
 
+    # --- Delivery Optimization: sharing updates with other PCs (read only) -
+    # Turning sharing off never stops Windows Update. A policy is left alone.
+    $dlv = Get-DeliveryNow
+    $dlvManaged = ($dlv.Source -eq $script:DoFromPolicy)
+    $scan.DeliverySharingOn = ($dlv.State -eq 'On' -and -not $dlvManaged)
+    if ($dlv.State -eq 'Unknown') {
+        $checks.Add((New-UnknownCheck 'Delivery Optimization' $dlv)) | Out-Null
+    }
+    elseif ($dlvManaged) {
+        $dlvDetail = if ($dlv.State -eq 'On') { 'Sharing updates with other PCs, set by a policy' } else { 'Not sharing updates with other PCs, set by a policy' }
+        $checks.Add((New-Check 'Delivery Optimization' 'Info' $dlvDetail 0 'A policy on this PC decides how Windows shares updates, so this script leaves it alone. Whoever manages this PC can change it.' $dlv)) | Out-Null
+    }
+    elseif ($dlv.State -eq 'On') {
+        $dlvDetail = switch ($dlv.Mode) {
+            2 { 'Sharing updates with a group of PCs' }
+            3 { 'Sharing updates with PCs on your network and the internet' }
+            1 { 'Sharing updates with PCs on your local network' }
+            default { "Sharing updates with PCs on your local network (Windows' default)" }
+        }
+        $checks.Add((New-Check 'Delivery Optimization' 'Info' $dlvDetail 0 'Windows can upload parts of updates and Store apps it downloaded to other PCs. Turning sharing off stops those uploads, and Windows Update keeps working, downloading straight from Microsoft. This script can turn it off (optional fix, needs admin).' $dlv)) | Out-Null
+    }
+    else {
+        $checks.Add((New-Check 'Delivery Optimization' 'Info' 'Not sharing updates with other PCs' 0 '' $dlv)) | Out-Null
+    }
+
     # --- GPU and driver age -----------------------------------------------
     $scan.HasDedicatedGpu = $false
     try {
@@ -1776,6 +1834,9 @@ function Get-FixList($Scan) {
     if ($Scan.FastStartupOn) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'fast-startup'; Title = 'Turn off Fast Startup (optional, needs admin)'; Why = 'Shut down will then fully restart Windows and your drivers, the same as Restart does. Your PC may take a few seconds longer to start. Hibernation itself stays as it is. Takes effect the next time you shut down.'; Admin = $true; Undoable = $true })
     }
+    if ($Scan.DeliverySharingOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'delivery-opt'; Title = 'Stop sharing Windows updates with other PCs (optional, needs admin)'; Why = 'Windows stops uploading parts of updates and Store apps to other PCs. Windows Update keeps working and downloads straight from Microsoft. No Windows service is changed. Takes effect after a restart.'; Admin = $true; Undoable = $true })
+    }
     if ($Scan.TempBytes -gt 50MB) {
         $mb = [math]::Round($Scan.TempBytes / 1MB)
         [void]$fixes.Add([pscustomobject]@{ Id = 'temp'; Title = "Clean $mb MB of old files in your temp folder"; Why = 'Only files older than 1 day in your own temp folder. This one CAN''T be undone, but apps don''t need these files.'; Admin = $false; Undoable = $false })
@@ -1790,6 +1851,7 @@ $script:FixArea = @{
     power = 'Power plan'; gamemode = 'Game Mode'; dvr = 'Game Bar capture'; startup = 'Startup apps'
     vfx = 'Visual effects'; transparency = 'Transparency'; bgapps = 'Background apps'
     widgets = 'Widgets'; tips = 'Tips and ads'; temp = 'Temp files'; 'fast-startup' = 'Fast Startup'
+    'delivery-opt' = 'Delivery Optimization'
 }
 
 # Every name -Ignore understands (the report's row names).
@@ -1798,7 +1860,7 @@ $script:CheckAreas = @(
     'RAM size', 'RAM speed', 'RAM', 'RAM channels', 'CPU', 'Startup apps', 'Background CPU', 'Top RAM users',
     'Background', 'Overlays and RGB apps', 'Disk space', 'Drive type', 'Temp files', 'Shader caches',
     'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
-    'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime'
+    'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime', 'Delivery Optimization'
 )
 
 function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
@@ -1887,6 +1949,22 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             # Backed up first, then written and read back.
             Set-RegValue $script:SessionPowerKey 'HiberbootEnabled' 0 'DWord'
             Write-Host '    Fast Startup is off. Your next Shut down fully restarts Windows and your drivers.' -ForegroundColor DarkGray
+        }
+        'delivery-opt' {
+            # Machine-wide, so admin only. Read again right before with the
+            # scan's rule. Never the policy, never a service.
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            $now = Get-DeliveryNow
+            if ($now.Source -eq $script:DoFromPolicy) { throw 'a policy on this PC decides update sharing, so this script left it alone' }
+            if ($now.State -eq 'Off') { Write-Host '    Update sharing was already off.' -ForegroundColor DarkGray; return }
+            if ($now.State -ne 'On') { throw "Windows wouldn't say whether update sharing is on, so nothing changed" }
+            # Backed up first, then written and read back. Settings' copy is
+            # kept in step only where Windows already keeps one.
+            Set-RegValue $script:DoConfigKey 'DODownloadMode' 0 'DWord'
+            if ($null -ne (Read-RegSetting $script:DoSettingsKey 'DownloadMode').Value) {
+                Set-RegValue $script:DoSettingsKey 'DownloadMode' 0 'DWord'
+            }
+            Write-Host '    Update sharing is off after you restart your PC. Windows Update keeps working and downloads straight from Microsoft.' -ForegroundColor DarkGray
         }
         'temp' {
             $root = Get-SafeTempRoot       # check the folder again right before deleting

@@ -3,7 +3,8 @@
 //! The rules, same as the script:
 //! - Only fixes the person switched on, one by one.
 //! - The original value is saved to the backup file BEFORE each change.
-//! - Never BIOS, Defender, Windows Update, services, or downloads.
+//! - Never BIOS, Defender, services, or downloads, and never turns off Windows
+//!   Update. Its one Windows Update setting is the optional `delivery-opt` fix.
 //! - "Do it yourself" fixes (driver, XMP) are never applied here.
 //!
 //! Each fix reads the PC again right before changing it, instead of trusting
@@ -39,6 +40,7 @@ const ORDER: &[&str] = &[
     "usb-suspend",
     "hags",
     "fast-startup",
+    "delivery-opt",
     "startup",
     "temp",
     "shader-cache",
@@ -81,6 +83,7 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
             "usb-suspend" => fix_usb_suspend(&mut backup),
             "hags" => fix_hags(&mut backup, admin),
             "fast-startup" => fix_fast_startup(&mut backup, admin),
+            "delivery-opt" => fix_delivery_sharing(&mut backup, admin),
             "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
             "shader-cache" => fix_shader_cache(),
@@ -122,6 +125,7 @@ fn title(id: &str) -> &'static str {
         "usb-suspend" => "USB selective suspend",
         "hags" => "GPU scheduling",
         "fast-startup" => "Fast Startup",
+        "delivery-opt" => "Delivery Optimization sharing",
         "startup" => "Startup apps",
         "temp" => "Temp files",
         "shader-cache" => "Shader caches",
@@ -182,6 +186,11 @@ fn fix_power(backup: &mut Backup) -> FixResult {
 /// apart. Each one is backed up first and read back.
 fn set_targets(backup: &mut Backup, id: &str) -> Result<(), String> {
     for t in preview::targets_for(id, is_x3d(), reg::read_u32(GRAPHICS, "HwSchMode"), is_admin()) {
+        // A value set only where Windows already keeps it is skipped when
+        // it isn't there, the same as the preview shows.
+        if !preview::applies(&t, reg::read(t.path, t.name).as_ref()) {
+            continue;
+        }
         reg::set_with_backup(backup, t.path, t.name, t.new)?;
     }
     Ok(())
@@ -389,6 +398,38 @@ fn fix_fast_startup(backup: &mut Backup, admin: bool) -> FixResult {
     // Backed up first, then written and read back from Windows.
     set_targets(backup, "fast-startup")?;
     Ok(Some("Fast Startup is off. Your next Shut down fully restarts Windows and your drivers.".into()))
+}
+
+/// Optional: stops Delivery Optimization sharing updates with other PCs
+/// (download mode 0, HTTP only). Windows Update keeps working and no service
+/// is touched. Machine-wide, so it needs administrator and never asks for it.
+/// Windows is read again first with the scan's rule; a policy that decides
+/// this is left alone and never written.
+fn fix_delivery_sharing(backup: &mut Backup, admin: bool) -> FixResult {
+    let failed = [(DO_POLICY, "DODownloadMode"), (DO_SETTINGS, "DownloadMode"), (DO_CONFIG, "DODownloadMode")]
+        .iter()
+        .find_map(|(path, name)| reg::read_error(path, name));
+    let now = frameforge_core::state::delivery_sharing(
+        reg::read_u32(DO_POLICY, "DODownloadMode"),
+        reg::read_u32(DO_SETTINGS, "DownloadMode"),
+        reg::read_u32(DO_CONFIG, "DODownloadMode"),
+        failed.as_deref(),
+    );
+    if frameforge_core::state::delivery_policy_managed(&now) {
+        return Err("a policy on this PC decides update sharing, so FrameForge left it alone".into());
+    }
+    if now.is_off() {
+        return unchanged("Update sharing was already off.");
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say whether update sharing is on, so nothing changed".into());
+    }
+    if !admin {
+        return Err("needs FrameForge running as administrator".into());
+    }
+    // Backed up first, then written and read back from Windows.
+    set_targets(backup, "delivery-opt")?;
+    Ok(Some("Update sharing is off after you restart your PC. Windows Update keeps working and downloads straight from Microsoft.".into()))
 }
 
 /// Turns off only the startup apps the person picked, the same way Task

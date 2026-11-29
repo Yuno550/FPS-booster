@@ -379,9 +379,9 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 13] = [
+pub const REVERTABLE_FIXES: [&str; 14] = [
     "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend",
-    "fast-startup",
+    "fast-startup", "delivery-opt",
 ];
 
 /// Each fix FrameForge has applied and not undone, with the backup entries
@@ -394,7 +394,7 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         crate::preview::targets_for(id, false, now, true).iter().map(|t| crate::backup::registry_id(t.path, t.name)).collect()
     };
     let mut wanted: Vec<(&str, Vec<String>)> = Vec::new();
-    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup"] {
+    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup", "delivery-opt"] {
         wanted.push((id, reg_ids(id, None)));
     }
     let mut hags = reg_ids("hags", Some(HAGS_ON));
@@ -720,6 +720,23 @@ mod tests {
         assert_eq!(entries_to_revert(&b, &["fast-startup".into()]), [crate::backup::registry_id(SESSION_POWER, "HiberbootEnabled")]);
         assert!(applied_fixes(&b).contains(&"fast-startup".to_string()));
         assert!(REVERTABLE_FIXES.contains(&"fast-startup"));
+    }
+
+    #[test]
+    fn revert_delivery_optimization_puts_back_its_values_only() {
+        use crate::paths::*;
+        // Only the machine-wide value was set (Settings' copy wasn't there).
+        let mut b = Backup::new("PC");
+        b.entries.push(reg_entry(DO_CONFIG, "DODownloadMode"));
+        b.entries.push(reg_entry(SESSION_POWER, "HiberbootEnabled"));
+        assert_eq!(entries_to_revert(&b, &["delivery-opt".into()]), [crate::backup::registry_id(DO_CONFIG, "DODownloadMode")]);
+        assert!(applied_fixes(&b).contains(&"delivery-opt".to_string()));
+        // Both were set: both go back, and nothing else does.
+        b.entries.push(reg_entry(DO_SETTINGS, "DownloadMode"));
+        let ids = entries_to_revert(&b, &["delivery-opt".into()]);
+        assert_eq!(ids.len(), 2, "{ids:?}");
+        assert!(ids.iter().all(|i| i.contains("DeliveryOptimization")));
+        assert!(REVERTABLE_FIXES.contains(&"delivery-opt"));
     }
 
     #[test]

@@ -132,6 +132,8 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Windowed games", status: 'good', detail: "Optimizations for windowed games are on", penalty: 0 },
       // A policy requires Fast Startup here, so no turn-off fix is offered.
       { area: "Fast Startup", status: 'info', detail: "On, required by a policy on this PC", penalty: 0, state: { kind: 'on' }, source: "Required by a policy on this PC (Require use of fast startup)", tip: "A policy on this PC (Require use of fast startup) keeps Fast Startup on, so FrameForge leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start." },
+      // A policy decides update sharing here too, so no fix for it either.
+      { area: "Delivery Optimization", status: 'info', detail: "Sharing updates with other PCs, set by a policy", penalty: 0, state: { kind: 'on' }, source: "Set by a policy on this PC (Delivery Optimization download mode)", tip: "A policy on this PC decides how Windows shares updates, so FrameForge leaves it alone. Whoever manages this PC can change it." },
     ],
     fixes: withPreview([
       { id: "refresh", title: "Set your screen to 144 Hz", why: "It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
@@ -168,6 +170,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Windowed games", status: 'warn', detail: "Optimizations for windowed games are off", penalty: 2, tip: "Lowers input lag in borderless and windowed games (fix available)" },
       { area: "Transparency", status: 'warn', detail: "See-through taskbar and menus are on", penalty: 2, tip: "Turn off (fix available)" },
       { area: "Fast Startup", status: 'info', detail: "Off, because hibernation is off", penalty: 0, state: { kind: 'off' }, source: "Hibernation is off in Windows' settings, so Fast Startup can't run" },
+      { area: "Delivery Optimization", status: 'info', detail: "Not sharing updates with other PCs", penalty: 0, state: { kind: 'off' }, source: "Read from Windows' settings" },
       { area: "Uptime", status: 'info', detail: "Running for 2 hours, 15 minutes, as Windows counts it", penalty: 0, source: "Read live from Windows' uptime counter" },
     ],
     fixes: withPreview([

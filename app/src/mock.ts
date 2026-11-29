@@ -68,6 +68,7 @@ const SAMPLE_SOURCES: Record<string, string> = {
   Widgets: "Read from Windows' settings",
   'Tips and ads': "Read from Windows' settings",
   'Fast Startup': "Read from Windows' settings",
+  'Delivery Optimization': "Read from Windows' settings",
   Uptime: "Read live from Windows' uptime counter",
 };
 
@@ -112,6 +113,7 @@ export const sampleChecks: Check[] = withSources([
   { area: 'Mouse', status: 'info', detail: 'Enhance pointer precision is on', penalty: 0, state: { kind: 'on' }, tip: 'It changes how far the pointer moves with how fast you move. Many players aim more evenly with it off (fix available).' },
   { area: 'USB power saving', status: 'info', detail: 'USB selective suspend is on', penalty: 0, state: { kind: 'on' }, tip: 'Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available).' },  { area: 'Fast Startup', status: 'info', detail: 'Fast Startup is on', penalty: 0, state: { kind: 'on' }, tip: "Shut down saves Windows' core and drivers to disk so your PC starts faster. Restart always does a full, clean start. You can turn it off in Fixes (optional)." },
   { area: 'Uptime', status: 'info', detail: 'Running for 9 days, 4 hours, as Windows counts it', penalty: 0, tip: "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start, or turn off Fast Startup in Fixes." },
+  { area: 'Delivery Optimization', status: 'info', detail: 'Sharing updates with PCs on your local network', penalty: 0, state: { kind: 'on' }, tip: 'Windows can upload parts of updates and Store apps it downloaded to other PCs. Turning sharing off stops those uploads, and Windows Update keeps working, downloading straight from Microsoft. You can turn it off in Fixes (optional).' },
 ]);
 
 /** Same rule as the script: start at 100 and take off each penalty. */
@@ -143,6 +145,7 @@ export const sampleFixes: Fix[] = withPreview([
   { id: 'mouse', title: 'Turn off Enhance pointer precision', why: 'The pointer then moves the same distance however fast you move the mouse, so your aim stays even. It changes how the mouse feels on the desktop too.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'usb-suspend', title: 'Turn off USB selective suspend', why: 'Stops Windows putting USB devices to sleep, which can stop a mouse, headset or controller cutting out.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'fast-startup', title: 'Turn off Fast Startup', why: 'Shut down will then fully restart Windows and your drivers, the same as Restart does. Your PC may take a few seconds longer to start. Hibernation itself stays as it is.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
+  { id: 'delivery-opt', title: 'Stop sharing Windows updates with other PCs', why: 'Windows stops uploading parts of updates and Store apps to other PCs. Windows Update keeps working and downloads straight from Microsoft. No Windows service is changed.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
   { id: 'temp', title: 'Clean 1,840 MB of old temp files', why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'shader-cache', title: 'Clear 612 MB of old GPU shader caches', why: "Only files older than 1 day in DirectX's, NVIDIA's and AMD's cache folders. Close your games first. Games rebuild the cache, so the first minutes may stutter, and this one can't be undone.", risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'driver', title: 'Update your GPU driver', why: 'Your driver is about 7 months old. New drivers often fix stutter in new games.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: true, gain: 8, howTo: 'Download it from your GPU maker (NVIDIA app, AMD Adrenalin or Intel Arc). FrameForge never downloads drivers for you.', selected: false },

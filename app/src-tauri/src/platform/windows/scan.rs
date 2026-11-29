@@ -286,6 +286,11 @@ pub fn read_all() -> Readings {
     let hiberboot_policy = noted_u32("fastStartup", SYSTEM_POLICY, "HiberbootEnabled", &mut unreadable);
     let hibernate_enabled = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabled", &mut unreadable);
     let hibernate_default = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabledDefault", &mut unreadable);
+    // Delivery Optimization's download mode, read only: the policy, Settings'
+    // copy and the machine-wide value. Any of them blocked makes it Unknown.
+    let do_policy = noted_u32("deliveryOptimization", DO_POLICY, "DODownloadMode", &mut unreadable);
+    let do_settings = noted_u32("deliveryOptimization", DO_SETTINGS, "DownloadMode", &mut unreadable);
+    let do_config = noted_u32("deliveryOptimization", DO_CONFIG, "DODownloadMode", &mut unreadable);
     let visual_fx = noted_u32("visualFx", VISUAL_FX, "VisualFXSetting", &mut unreadable);
     let min_animate = noted_text("visualFx", WINDOW_METRICS, "MinAnimate", &mut unreadable);
     let taskbar_animations = noted_u32("visualFx", EXPLORER_ADVANCED, "TaskbarAnimations", &mut unreadable);
@@ -324,6 +329,9 @@ pub fn read_all() -> Readings {
         uptime_ms: power::uptime_ms(),
         hiberboot,
         hiberboot_policy,
+        do_policy,
+        do_settings,
+        do_config,
         hibernate_enabled,
         hibernate_default,
         hiber_file: power::hiber_file(),
