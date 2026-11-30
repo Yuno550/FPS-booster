@@ -94,7 +94,7 @@ export function plainTitle(area: string): TextKey | undefined {
   return Object.prototype.hasOwnProperty.call(PLAIN_TITLE, area) ? PLAIN_TITLE[area] : undefined;
 }
 
-const FIX_AREAS: Record<string, string> = {
+export const FIX_AREAS: Record<string, string> = {
   power: 'Power plan', gamemode: 'Game Mode', dvr: 'Game Bar capture', startup: 'Startup apps',
   vfx: 'Visual effects', transparency: 'Transparency', bgapps: 'Background apps', widgets: 'Widgets',
   tips: 'Tips and ads', hags: 'GPU scheduling', refresh: 'Refresh rate', windowed: 'Windowed games',

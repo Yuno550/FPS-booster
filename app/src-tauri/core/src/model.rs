@@ -687,6 +687,14 @@ pub struct ApplyReport {
     /// Only for a GPU preset: whether it's now marked as on.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub marked_on: Option<bool>,
+    /// The same three results by fix id, for the chips on each fix row
+    /// ("Applied Nov 30", "Didn't work"). Only Apply fills these.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub applied_ids: Vec<String>,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub unchanged_ids: Vec<String>,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub failed_ids: Vec<String>,
 }
 
 /// The result of "Undo all changes".

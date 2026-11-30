@@ -11,7 +11,7 @@ import { isBusy } from './busy.js';
 import { gameModeNews, shownFixes, shownScore } from './format.js';
 import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
 import { SHARE_MAX_CHARS } from './share.js';
-import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
+import { getState, loadFixResults, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
@@ -428,6 +428,9 @@ app.addEventListener('input', (event) => {
   // One past the limit, so a paste that's too long says so instead of being
   // cut into something that isn't shared profiles.
   if (key === 'sharePaste') getState().drafts.sharePaste = box.value.slice(0, SHARE_MAX_CHARS + 1);
+  // The search on Fixes shows fewer rows as you type, so it redraws. Focus
+  // and the caret stay where they were (see render).
+  if (key === 'fixQuery') update((st) => { st.fixQuery = box.value.slice(0, 60); });
 });
 
 // Drop-down lists with data-change="name" run actions.name(the picked value).
@@ -469,6 +472,7 @@ function blankState(s: AppState): void {
   s.pc = { name: '…', kind: '…', os: '…', cpu: '…', gpu: '…', ram: '…', storage: '…' };
   s.history = loadHistory();
   s.fpsRuns = loadFpsRuns();
+  s.fixResults = loadFixResults();
   s.compare = { a: '', b: '' };
   const last = s.history[s.history.length - 1];
   if (last) s.lastScan = { date: last.date, score: last.score };

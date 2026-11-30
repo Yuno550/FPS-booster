@@ -961,3 +961,14 @@ select.field option { background: var(--surface); color: var(--text); }
 
 @media (prefers-reduced-motion: reduce) { .step { transition: none; } }
 .problems-more { justify-self: start; padding: var(--s-1) var(--s-1) 0; }
+
+/* Fixes: search, filter pills, result chips (fixResults.ts). */
+.fix-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-bottom: var(--s-4); }
+.fix-search { flex: 1 1 240px; min-width: 0; }
+.fix-tools .hint { flex-basis: 100%; margin: 0; min-height: 1.2em; }
+.tag-result { margin-left: 6px; vertical-align: middle; }
+.tag-neutral { color: var(--text-2); background: rgba(255, 255, 255, 0.08); }
+.tag-good { color: var(--green); background: rgba(76, 195, 138, 0.12); }
+.tag-attention { color: var(--orange); background: rgba(252, 115, 77, 0.12); }
+.tag-bad { color: var(--pink); background: rgba(216, 57, 149, 0.14); }
+.empty-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-bottom: var(--s-4); color: var(--text-2); }

@@ -16,8 +16,9 @@ import { fixName, nameForRun, newRunId, pickedPair, presetName, proofFor } from 
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { isBusy } from './busy.js';
 import { restorableFixes, shownFixes, shownScore } from './format.js';
-import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
-import type { AppState, Fix, Notice, Route, Settings } from './types.js';
+import { getState, saveFixResults, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
+import { FIX_FILTERS, recordResults, SETTLES_AT_ONCE } from './fixResults.js';
+import type { AppState, Fix, FixFilter, Notice, Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'results', 'settings'];
 let scanTimer: number | undefined;
@@ -69,9 +70,8 @@ export function recycleConfirmed(s: AppState): number | null {
 
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
   // HAGS is left out: it only reads as changed after a restart.
-  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps', 'mouse', 'usb-suspend', 'fast-startup', 'delivery-opt', 'access-hotkeys', 'copilot-off', 'recall-off']);
   return picked
-    .filter((f) => settled.has(f.id) && fresh.some((x) => x.id === f.id && !x.infoOnly))
+    .filter((f) => SETTLES_AT_ONCE.has(f.id) && fresh.some((x) => x.id === f.id && !x.infoOnly))
     .map((f) => f.title);
 }
 
@@ -597,6 +597,22 @@ export const actions: Record<string, (arg: string) => void> = {
     });
   },
 
+  /** A filter pill on Fixes. Only changes what shows, never what's picked. */
+  setFixFilter(arg) {
+    if (!(FIX_FILTERS as string[]).includes(arg)) return;
+    update((s) => { s.fixFilter = arg as FixFilter; });
+  },
+
+  /** Empties the search on Fixes and shows every fix again. */
+  clearFixSearch() {
+    update((s) => { s.fixQuery = ''; s.fixFilter = 'all'; });
+  },
+
+  /** Opens or closes "Already set or doesn't apply". */
+  toggleNotOffered() {
+    update((s) => { s.notOfferedOpen = !s.notOfferedOpen; });
+  },
+
   /** Applies every fix that's switched on. Real app only. */
   applyFixes() {
     const s0 = getState();
@@ -636,7 +652,11 @@ export const actions: Record<string, (arg: string) => void> = {
         update((s) => {
           s.busy = null;
           s.notice = applyNotice;
+          // Each fix's own result, from the Windows side's read-back, for the
+          // chips on Fixes.
+          recordResults(s.fixResults, { applied: r.appliedIds, unchanged: r.unchangedIds, failed: r.failedIds }, Date.now());
         });
+        saveFixResults();
         // Check again so the score shows what changed.
         const after = await realScan(n > 0 ? r.applied.join(', ') : t('notice.checkAfterFixes'), n, true);
         // Only into Apply's own notice: another one (an fps test that ended
@@ -686,6 +706,10 @@ export const actions: Record<string, (arg: string) => void> = {
           }
         });
         if (!r.nothingToUndo) {
+          // Undo all puts back every fix FrameForge applied, so no "Applied"
+          // chip is true any more.
+          update((s) => { s.fixResults = {}; });
+          saveFixResults();
           // Undo all put the GPU back too: a running game's profile has
           // nothing left to put back there when the game closes.
           gpuChangedByHand();

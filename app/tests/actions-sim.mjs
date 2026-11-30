@@ -333,6 +333,28 @@ assert.equal(win.recycleArgs, null, 'no size without the fix');
 calls();
 update((s) => { s.fixes = s.fixes.filter((f) => f.id !== 'recycle-bin'); s.recycleOk = undefined; });
 
+// 8e. Each fix's own result from Apply is kept for its chip and saved on this
+// PC; Undo all clears every chip, since it puts every fix back.
+win.applyResult = { applied: ['Game Bar capture'], problems: ['Power plan: Windows said no'], notes: [], appliedIds: ['dvr'], failedIds: ['power'] };
+update((s) => { s.busy = null; s.fixResults = {}; s.fixes.forEach((f) => { f.selected = f.id === 'dvr' || f.id === 'power'; }); });
+actions.applyFixes('');
+await settle();
+{
+  const r = getState().fixResults;
+  assert.equal(r.dvr?.result, 'applied');
+  assert.equal(r.power?.result, 'failed');
+  assert.ok(Number.isFinite(r.dvr.at) && r.dvr.at > 0);
+  assert.deepEqual(JSON.parse(store.get('frameforge.fixResults')), r, 'saved for the next start');
+}
+calls();
+win.applyResult = null;
+actions.undoAll('');
+await settle();
+assert.deepEqual(getState().fixResults, {}, 'Undo all clears the chips');
+assert.equal(store.get('frameforge.fixResults'), '{}');
+calls();
+update((s) => { s.busy = null; });
+
 // 9. A failed check after a change adds a line, and keeps what the change did.
 win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: ['Restart to finish.'] };
 win.failScan = 'WMI timed out';

@@ -449,7 +449,21 @@ export interface ApplyReport {
   notes: string[];
   /** Only for a GPU preset: whether it's now marked as on. */
   markedOn?: boolean;
+  /** The same results by fix id, for the chips on each fix row. */
+  appliedIds?: string[];
+  unchangedIds?: string[];
+  failedIds?: string[];
 }
+
+/** A fix's last Apply, kept on this PC for its chip. */
+export interface FixResult {
+  result: 'applied' | 'unchanged' | 'failed';
+  /** Milliseconds since 1970. */
+  at: number;
+}
+
+/** The filter pills on Fixes. */
+export type FixFilter = 'all' | 'picked' | 'safe' | 'restart';
 
 export interface UndoReport {
   restored: number;
@@ -628,6 +642,13 @@ export interface AppState {
    *  counts while it's the size the fix shows, so a new scan with another
    *  size asks again. */
   recycleOk?: number;
+  /** Each fix's last Apply, by id (see fixResults.ts). */
+  fixResults: Record<string, FixResult>;
+  /** What's typed in the search box on Fixes. Only changes what shows. */
+  fixQuery: string;
+  fixFilter: FixFilter;
+  /** "Already set or doesn't apply" is open. */
+  notOfferedOpen: boolean;
   /** The last run closed without turning Game mode off (a crash or power cut). */
   needsRecovery: boolean;
   /** Games Windows runs on the graphics card because FrameForge set it (program paths). */

@@ -305,6 +305,11 @@ export function initialState(): AppState {
     activeProfile: '',
     openGuide: '',
     openPreview: [],
+    // A sample chip: Game Bar capture was applied before and is offered again.
+    fixResults: { dvr: { result: 'applied', at: Date.UTC(2026, 10, 28, 15) } },
+    fixQuery: '',
+    fixFilter: 'all',
+    notOfferedOpen: false,
     needsRecovery: false,
     gpuChoices: [],
     settingsArea: 'general',

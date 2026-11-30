@@ -106,15 +106,20 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
         match result {
             Ok(Some(note)) if note.starts_with(UNCHANGED) => {
                 report.unchanged.push(title(id).to_string());
+                report.unchanged_ids.push(id.to_string());
                 report.notes.push(note[UNCHANGED.len()..].to_string());
             }
             Ok(note) => {
                 report.applied.push(title(id).to_string());
+                report.applied_ids.push(id.to_string());
                 if let Some(note) = note {
                     report.notes.push(note);
                 }
             }
-            Err(e) => report.problems.push(format!("{}: {e}", title(id))),
+            Err(e) => {
+                report.problems.push(format!("{}: {e}", title(id)));
+                report.failed_ids.push(id.to_string());
+            }
         }
     }
     if !report.applied.is_empty() {
