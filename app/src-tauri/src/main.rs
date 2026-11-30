@@ -65,13 +65,16 @@ async fn run_scan() -> Result<ScanReport, String> {
 
 /// Applies the fixes the person switched on. `ids` are fix ids like "power";
 /// `startup` holds the ids of the startup apps they picked (where each
-/// starts from plus its name, see `rules::startup_id`).
+/// starts from plus its name, see `rules::startup_id`); `tasks` the full
+/// names of the scheduled tasks they picked (see `tasks::task_id`). An older
+/// screen that sends no `tasks` turns none off.
 #[tauri::command]
-async fn apply_fixes(ids: Vec<String>, startup: Vec<String>) -> Result<ApplyReport, String> {
+async fn apply_fixes(ids: Vec<String>, startup: Vec<String>, tasks: Option<Vec<String>>) -> Result<ApplyReport, String> {
     let ids = frameforge_core::parse::capped(ids, 64, 64);
     let startup = frameforge_core::parse::capped(startup, 256, 1024);
+    let tasks = frameforge_core::parse::capped(tasks.unwrap_or_default(), frameforge_core::tasks::MAX_OFFER, 512);
     let _changing = CHANGING.enter();
-    in_background(move || platform::apply(&ids, &startup)).await
+    in_background(move || platform::apply(&ids, &startup, &tasks)).await
 }
 
 /// Makes a Windows restore point. Returns a note to show.

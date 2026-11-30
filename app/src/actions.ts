@@ -572,14 +572,25 @@ export const actions: Record<string, (arg: string) => void> = {
     });
   },
 
+  /** One task under "Choose scheduled tasks to turn off". */
+  toggleTask(id) {
+    update((s) => {
+      const task = s.fixes.find((f) => f.id === 'sched-tasks')?.tasks?.find((x) => x.id === id);
+      // Every task needs admin, so without it they stay off.
+      if (task && !(s.real && !s.isAdmin)) task.selected = !task.selected;
+    });
+  },
+
   /** Applies every fix that's switched on. Real app only. */
   applyFixes() {
     const s0 = getState();
     if (!s0.real || isBusy(s0)) return;
     const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.id) ?? [];
-    // "Startup apps" with every app unticked has nothing to do, so leave it out.
-    // None for a check the person ignored: those aren't on the screen.
-    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0));
+    const tasks = s0.fixes.find((f) => f.id === 'sched-tasks')?.tasks?.filter((x) => x.selected).map((x) => x.id) ?? [];
+    // "Startup apps" or "Scheduled tasks" with every item unticked has
+    // nothing to do, so leave it out. None for a check the person ignored:
+    // those aren't on the screen.
+    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0) && !(f.id === 'sched-tasks' && tasks.length === 0));
     if (picked.length === 0) return;
     const before = shownScore(s0);
 
@@ -591,7 +602,7 @@ export const actions: Record<string, (arg: string) => void> = {
       : Promise.resolve([]);
     restore
       .then(async (restoreNotes) => {
-        const r = await backend.apply(picked.map((f) => f.id), startup);
+        const r = await backend.apply(picked.map((f) => f.id), startup, picked.some((f) => f.id === 'sched-tasks') ? tasks : []);
         // The Windows side reads every change back, so "applied" only holds
         // fixes Windows really kept. Anything else is in "problems".
         const n = r.applied.length;

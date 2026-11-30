@@ -34,7 +34,7 @@ globalThis.__TAURI__ = {
       if (cmd === 'app_mode') return 'windows';
       // Reading which games use the graphics card only reads: counted on its own.
       if (cmd === 'gpu_choices') { win.choiceReads = (win.choiceReads ?? 0) + 1; return []; }
-      if (cmd === 'apply_fixes') win.startupArgs = args.startup;
+      if (cmd === 'apply_fixes') { win.startupArgs = args.startup; win.taskArgs = args.tasks; }
       win.calls.push(cmd === 'apply_fixes' ? `apply ${args.ids.join(',')}` : cmd);
       await new Promise((r) => setTimeout(r, 5));
       switch (cmd) {
@@ -268,6 +268,39 @@ actions.applyFixes('');
 await settle();
 assert.deepEqual(win.startupArgs, ['HKLM:\\Run32|Updater'], 'the id goes to Windows, not the name');
 calls();
+
+// 8c. Scheduled tasks: none picked for you, so the fix alone sends nothing;
+// a ticked task goes by its full name, and only with the tasks fix.
+update((s) => {
+  s.busy = null;
+  s.fixes = s.fixes.filter((f) => f.id !== 'sched-tasks');
+  s.fixes.push({ id: 'sched-tasks', title: 'Choose scheduled tasks to turn off (2 found)', why: 'w', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: true,
+    tasks: [
+      { id: '\\Vendor\\Helper', name: 'Helper', folder: '\\Vendor\\', program: 'C:\\V\\h.exe', when: 'Every day', selected: false },
+      { id: '\\Other\\Helper', name: 'Helper', folder: '\\Other\\', program: 'C:\\O\\h.exe', when: 'Every day', selected: false },
+    ] });
+  s.fixes.forEach((f) => { if (f.id !== 'sched-tasks') f.selected = false; });
+});
+actions.applyFixes('');
+await settle();
+assert.deepEqual(calls(), [], 'the tasks fix with no task ticked does nothing');
+actions.toggleTask('\\Other\\Helper');
+assert.deepEqual(getState().fixes.find((f) => f.id === 'sched-tasks').tasks.map((x) => x.selected), [false, true], 'only that one is switched');
+update((s) => { s.isAdmin = false; });
+actions.toggleTask('\\Vendor\\Helper');
+assert.equal(getState().fixes.find((f) => f.id === 'sched-tasks').tasks[0].selected, false, 'without admin they stay off');
+update((s) => { s.isAdmin = true; });
+win.applyResult = { applied: ['Scheduled tasks'], problems: [], notes: [] };
+actions.applyFixes('');
+await settle();
+assert.deepEqual(win.taskArgs, ['\\Other\\Helper'], 'the full name goes to Windows');
+calls();
+update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'dvr'; }); });
+actions.applyFixes('');
+await settle();
+assert.deepEqual(win.taskArgs, [], 'no tasks without the tasks fix');
+calls();
+update((s) => { s.fixes = s.fixes.filter((f) => f.id !== 'sched-tasks'); });
 
 // 9. A failed check after a change adds a line, and keeps what the change did.
 win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: ['Restart to finish.'] };

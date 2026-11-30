@@ -57,7 +57,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 // a command name by hand.
 export const backend = {
   scan: () => call<ScanReport>('run_scan'),
-  apply: (ids: string[], startup: string[]) => call<ApplyReport>('apply_fixes', { ids, startup }),
+  apply: (ids: string[], startup: string[], tasks: string[] = []) => call<ApplyReport>('apply_fixes', { ids, startup, tasks }),
   restorePoint: () => call<string>('make_restore_point'),
   undo: () => call<UndoReport>('undo_all'),
   gameMode: (on: boolean, opts: GameModeOptions) =>

@@ -24,6 +24,11 @@
     snapshots (Windows deletes saved snapshots then, and -Undo can't bring
     those back). The PC's own policies are only ever read.
 
+    Other companies' scheduled tasks can be turned off one by one, as
+    administrator, only the ones you say y to. Windows' own tasks, security,
+    driver, backup and anti-cheat tasks are never offered. Nothing is
+    deleted, and -Undo turns them back on.
+
     Each setting reads as On, Off or Couldn't verify, by the same rules as
     FrameForge's app. A setting that isn't set means Windows' own default,
     never Off. One Windows wouldn't let the script read shows as [ ?? ],
@@ -1276,6 +1281,30 @@ function Invoke-Undo {
                 if ($now -ne $value) { throw "Windows still shows $now for $label" }
                 Write-Host "  [ OK ] $label back to $value" -ForegroundColor Green
             }
+            elseif ($e.Type -eq 'ScheduledTask') {
+                $path = [string]$e.Path
+                $name = [string]$e.Name
+                # Only a task FrameForge or this script turns off, saved as on.
+                if (-not (Test-TaskIdOk $path $name) -or [string]$e.Id -ne "task|$path$name" -or [string]$e.Kind -ne 'Enabled' -or $e.Value -ne 1) {
+                    Write-Host "  [SKIP] $($e.Id) is not a scheduled task FrameForge turns off, so Undo left it alone." -ForegroundColor Yellow
+                    continue
+                }
+                if (-not $isAdmin) {
+                    Write-Host "  [SKIP] Scheduled task $path$name needs admin. Run -Undo as administrator." -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
+                    continue
+                }
+                $found = Find-OneTask $path $name
+                if ($found.Count -eq 0) {
+                    Write-Host "  [NOTE] Scheduled task $path$name isn't on this PC any more, so there was nothing to turn back on." -ForegroundColor Yellow
+                    continue
+                }
+                if ($found.Count -ne 1) { throw 'Task Scheduler has more than one task by that name' }
+                $null = $found[0] | Enable-ScheduledTask -ErrorAction Stop
+                $now = Find-OneTask $path $name
+                if ($now.Count -ne 1 -or [string]$now[0].State -eq 'Disabled') { throw 'Task Scheduler still shows it as off' }
+                Write-Host "  [ OK ] Scheduled task $path$name is back on" -ForegroundColor Green
+            }
             else { throw 'unknown kind of entry' }
         }
         catch {
@@ -1386,6 +1415,85 @@ function Disable-StartupItem($Item) {
     $time = [BitConverter]::GetBytes((Get-Date).ToFileTime())
     $bytes = [byte[]](@(3, 0, 0, 0) + $time)
     Set-RegValue -Path $Item.Approved -Name $Item.Name -Value $bytes -Kind 'Binary'
+}
+
+# ===========================================================================
+# 3b. SCHEDULED TASKS (other companies' only, the same rules as FrameForge)
+#    Only tasks you say y to are turned off, and -Undo only turns them back
+#    on. Nothing is ever deleted, created, run or stopped.
+# ===========================================================================
+
+# Never offered, on top of $ProtectedStartup: anywhere in the task's folder,
+# name or program, or (the short ones) at the start of a word.
+$script:ProtectedTask = '(Antivirus|Security|Firewall|Backup|Driver|Firmware|Recovery|Restore|BitLocker|AntiCheat|BattlEye|BEService|Vanguard|FACEIT|PunkBuster)'
+$script:ProtectedTaskWord = '\b(BIOS|TPM|VPN|EAC|vgc|AV)'
+$script:MaxTaskOffer = 40
+# Characters a task's folder or name may not have: control characters,
+# wildcards, quotes and the like.
+$script:BadTaskChar = '[\x00-\x1f\x7f-\x9f*?\[\]"`$]'
+
+# A folder and name this script may turn off and back on: a folder that
+# starts and ends with \, not Windows' own, and a plain name.
+function Test-TaskIdOk([string]$Path, [string]$Name) {
+    $full = "$Path$Name"
+    if ($full.Length -eq 0 -or $full.Length -gt 512) { return $false }
+    if (-not $Path.StartsWith('\') -or -not $Path.EndsWith('\') -or $Path.Contains('\\')) { return $false }
+    if ($Path -match $script:BadTaskChar -or $Name -match $script:BadTaskChar) { return $false }
+    if ([string]::IsNullOrWhiteSpace($Name) -or $Name -ne $Name.Trim() -or $Name.Contains('\')) { return $false }
+    if ($Path -like '\Microsoft\*') { return $false }
+    return $true
+}
+
+# One of Windows' own programs (cmd, rundll32, PowerShell...), or one with
+# no folder, so the script can't tell what the task does.
+function Test-WindowsProgram([string]$Exe) {
+    $lower = $Exe.Trim().ToLower().Replace('/', '\')
+    if (-not $lower.Contains('\')) { return $true }
+    if ($lower.StartsWith('%windir%\') -or $lower.StartsWith('%systemroot%\')) { return $true }
+    return ($lower -match '^.:\\windows\\')
+}
+
+# The tasks the fix offers: on now, not Windows' own, not protected, running
+# a program outside Windows' folder. At most $script:MaxTaskOffer.
+function Get-TaskOffer {
+    $offer = New-Object System.Collections.ArrayList
+    foreach ($t in @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -notlike '\Microsoft\*' })) {
+        if ($offer.Count -ge $script:MaxTaskOffer) { break }
+        $state = [string]$t.State
+        if ($state -ne 'Ready' -and $state -ne 'Running') { continue }
+        $a = @($t.Actions | Where-Object { $_.Execute }) | Select-Object -First 1
+        $exe = if ($a) { ([string]$a.Execute).Trim().Trim('"') } else { '' }
+        if ([string]::IsNullOrWhiteSpace($exe) -or (Test-WindowsProgram $exe)) { continue }
+        $path = [string]$t.TaskPath
+        $name = [string]$t.TaskName
+        $text = "$name $path $exe"
+        if ($text -match $ProtectedStartup -or $text -match $script:ProtectedTask -or $text -match $script:ProtectedTaskWord) { continue }
+        if (-not (Test-TaskIdOk $path $name)) { continue }
+        [void]$offer.Add([pscustomobject]@{ Path = $path; Name = $name; Exe = $exe })
+    }
+    return , $offer.ToArray()
+}
+
+# The one task with exactly this folder and name (an empty list when it's gone).
+function Find-OneTask([string]$Path, [string]$Name) {
+    return , @(Get-ScheduledTask -TaskPath $Path -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -eq $Path -and $_.TaskName -eq $Name })
+}
+
+# Saves the task as on to the backup, then turns it off and reads it back.
+function Disable-ThirdPartyTask([string]$Path, [string]$Name) {
+    if (-not (Test-TaskIdOk $Path $Name)) { throw 'that is not a task this script turns off' }
+    $found = Find-OneTask $Path $Name
+    if ($found.Count -ne 1) { throw 'Task Scheduler has no single task by that name' }
+    if ([string]$found[0].State -eq 'Disabled') { throw 'it is already off' }
+    $id = "task|$Path$Name"
+    if (-not $script:BackupIds.ContainsKey($id)) {
+        [void]$script:BackupEntries.Add([pscustomobject]@{ Id = $id; Type = 'ScheduledTask'; Path = $Path; Name = $Name; Existed = $true; Kind = 'Enabled'; Value = 1 })
+        $script:BackupIds[$id] = $true
+        Save-Backup   # write the backup to disk BEFORE the change happens
+    }
+    $null = $found[0] | Disable-ScheduledTask -ErrorAction Stop
+    $now = Find-OneTask $Path $Name
+    if ($now.Count -ne 1 -or [string]$now[0].State -ne 'Disabled') { throw 'Task Scheduler still shows it as on' }
 }
 
 # ===========================================================================
@@ -1842,6 +1950,10 @@ function Invoke-Scan {
     }
     catch { $checks.Add((New-Check 'Startup apps' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
 
+    # --- Other companies' scheduled tasks (offered as a fix, read only here)
+    $scan.TaskOffer = @()
+    try { $scan.TaskOffer = @(Get-TaskOffer) } catch { $scan.TaskOffer = @() }
+
     # --- Background programs (CPU over 2 seconds, RAM right now) ----------
     try {
         Write-Host '  Measuring background CPU for 2 seconds...' -ForegroundColor DarkGray
@@ -2097,6 +2209,9 @@ function Get-FixList($Scan) {
     if ($Scan.StartupOffer.Count -gt 0) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'startup'; Title = "Choose startup apps to disable ($($Scan.StartupOffer.Count) found)"; Why = 'Fewer apps running in the background = more CPU and RAM for games. You pick each one.'; Admin = $false; Undoable = $true })
     }
+    if ($Scan.TaskOffer.Count -gt 0) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'sched-tasks'; Title = "Choose scheduled tasks to turn off ($($Scan.TaskOffer.Count) found, optional, needs admin)"; Why = "Other apps' tasks that start on their own (when you sign in, every day, every hour) can begin in the middle of a game. You pick each one. An updater keeps its app safe, so only turn one off if you'll update that app yourself. -Undo turns them back on."; Admin = $true; Undoable = $true })
+    }
     if ($LowEnd -and $Scan.AnimOn) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'vfx'; Title = 'Visual effects: best performance'; Why = 'Turns off window animations, taskbar animations and shadows. Sign out and back in to see it.'; Admin = $false; Undoable = $true })
     }
@@ -2189,6 +2304,23 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
                         Write-Host '      Disabled.' -ForegroundColor Green
                     }
                     catch { Write-Host "      Could not disable: $($_.Exception.Message)" -ForegroundColor Red }
+                }
+            }
+        }
+        'sched-tasks' {
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            Write-Host '    Pick each task. Enter = keep it on. Nothing is deleted, and -Undo turns them back on.' -ForegroundColor DarkGray
+            foreach ($task in $Scan.TaskOffer) {
+                Write-Host ''
+                Write-Host "    $($task.Path)$($task.Name)" -ForegroundColor White
+                Write-Host "      $($task.Exe)" -ForegroundColor DarkGray
+                if (Read-YesNo '      Turn this task off?') {
+                    # One task Windows refuses doesn't stop the others.
+                    try {
+                        Disable-ThirdPartyTask $task.Path $task.Name
+                        Write-Host '      Turned off.' -ForegroundColor Green
+                    }
+                    catch { Write-Host "      Could not turn it off: $($_.Exception.Message)" -ForegroundColor Red }
                 }
             }
         }

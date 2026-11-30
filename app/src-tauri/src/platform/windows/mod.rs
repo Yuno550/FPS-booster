@@ -84,9 +84,9 @@ pub fn own_usage() -> Option<frameforge_core::footprint::Usage> {
 // another copy of the app or the script can't change a file in between.
 // The scan and the other reads don't take it.
 
-pub fn apply(ids: &[String], startup: &[String]) -> Result<ApplyReport, String> {
+pub fn apply(ids: &[String], startup: &[String], tasks: &[String]) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
-    fixes::apply(ids, startup)
+    fixes::apply(ids, startup, tasks)
 }
 
 /// A Windows restore point, made before fixes when the setting is on.

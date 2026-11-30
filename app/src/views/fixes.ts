@@ -57,6 +57,29 @@ function appList(s: AppState, f: Fix): SafeHtml {
     </ul>`;
 }
 
+/** The scheduled tasks under "Choose scheduled tasks to turn off", each with
+ *  its own switch. None is on until the person turns it on. */
+function taskList(s: AppState, f: Fix): SafeHtml {
+  if (!f.tasks || f.tasks.length === 0 || !f.selected) return html``;
+  // Every task here needs admin, so they stay off in the real app without it.
+  const locked = s.real && !s.isAdmin;
+  return html`
+    <ul class="sublist" aria-label="${t('fixes.tasks.list')}">
+      ${f.tasks.map((task) => {
+        const note = locked ? t('fixes.tasks.locked') : task.updater ? t('fixes.tasks.updater', { name: task.updater }) : t('fixes.tasks.unsure');
+        return html`
+          <li>
+            <div class="row-text">
+              <p class="row-title">${task.name}</p>
+              <p class="row-sub">${note} · ${task.when}</p>
+              <p class="row-meta mono">${task.folder}${task.program ? html` · ${task.program}` : ''}</p>
+            </div>
+            ${toggle({ on: task.selected && !locked, label: t('fixes.tasks.toggle', { name: task.name }), action: 'toggleTask', arg: task.id, key: `task-${task.id}`, disabled: locked })}
+          </li>`;
+      })}
+    </ul>`;
+}
+
 function fixRow(s: AppState, f: Fix): SafeHtml {
   return html`
     <li class="row row-top">
@@ -67,6 +90,7 @@ function fixRow(s: AppState, f: Fix): SafeHtml {
         ${meta(f)}
         ${f.trial ? html`<p class="row-how">${trialNote(f)}</p>` : ''}
         ${appList(s, f)}
+        ${taskList(s, f)}
         ${preview(s, f)}
       </div>
       ${f.infoOnly ? '' : toggle({ on: f.selected, label: f.title, action: 'toggleFix', arg: f.id, key: `fix-${f.id}` })}
@@ -97,11 +121,12 @@ function group(s: AppState, id: string, title: string, note: string, fixes: Fix[
 }
 
 /** Fixes FrameForge can apply that would change something. Same rule as
- *  applyFixes: "Startup apps" with no app ticked does nothing, so it's left
- *  out. Home counts from this list too, so the two screens agree. */
+ *  applyFixes: "Startup apps" with no app ticked, or "Scheduled tasks" with
+ *  no task ticked, does nothing, so it's left out. Home counts from this list too, so the two screens agree. */
 export function fixesThatDoSomething(fixes: Fix[]): Fix[] {
   const noStartupApps = !fixes.find((f) => f.id === 'startup')?.apps?.some((a) => a.selected);
-  return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps));
+  const noTasks = !fixes.find((f) => f.id === 'sched-tasks')?.tasks?.some((task) => task.selected);
+  return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps) && !(f.id === 'sched-tasks' && noTasks));
 }
 
 export function renderFixes(s: AppState): SafeHtml {

@@ -46,6 +46,23 @@ export interface StartupApp {
   selected: boolean;
 }
 
+/** One of another company's scheduled tasks the person can switch off
+ *  (only on the sched-tasks fix, see core/src/tasks.rs). Never picked for them. */
+export interface TaskChoice {
+  /** Its full name in Task Scheduler: folder, then name. */
+  id: string;
+  name: string;
+  /** Its Task Scheduler folder, like "\\". */
+  folder: string;
+  /** The program it starts, shown small. */
+  program: string;
+  /** What starts it, in words. */
+  when: string;
+  /** The updater's name, when FrameForge knows it. */
+  updater?: string;
+  selected: boolean;
+}
+
 export interface Fix {
   id: string;
   title: string;
@@ -61,6 +78,8 @@ export interface Fix {
   selected: boolean;
   /** Only the startup fix has these: one switch per app. */
   apps?: StartupApp[];
+  /** Only the scheduled tasks fix has these: one switch per task. */
+  tasks?: TaskChoice[];
   /** "What will this change?": each setting, now and after. */
   changes?: FixChange[];
   /** What it takes to see it, like "Restart your PC". Missing = right away. */

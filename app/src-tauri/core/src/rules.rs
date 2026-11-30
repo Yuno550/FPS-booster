@@ -138,6 +138,8 @@ struct Facts {
     windowed_off: Option<bool>,
     is_win11: bool,
     startup: Vec<StartupChoice>,
+    /// Other companies' scheduled tasks the person may turn off.
+    sched_tasks: Vec<crate::model::TaskChoice>,
     temp_bytes: u64,
     low_end: bool,
     /// Penalties by area, so a fix can say how many points it should add.
@@ -1412,6 +1414,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         windowed_off,
         is_win11,
         startup,
+        sched_tasks: r.scheduled_tasks.as_ref().map(|t| crate::tasks::task_choices(t)).unwrap_or_default(),
         temp_bytes,
         low_end,
         penalties: checks.iter().map(|c| (c.area.clone(), c.penalty)).collect(),
@@ -1521,6 +1524,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         how_to: None,
         selected: risk == Risk::Safe,
         apps: None,
+        tasks: None,
         changes: vec![],
         restart: preview::restart_for(id).map(Into::into),
         trial: false,
@@ -1631,6 +1635,27 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Settings > Apps > Startup (Windows' StartupApproved list)",
             "Starts with Windows",
             "Doesn't start with Windows",
+        ));
+        fixes.push(s);
+    }
+    if !f.sched_tasks.is_empty() {
+        let n = f.sched_tasks.len();
+        let mut s = fix(
+            "sched-tasks",
+            format!("Choose scheduled tasks to turn off ({n} found)"),
+            "Other apps' tasks that start on their own (when you sign in, every day, every hour) can begin in the middle of a game. You pick each one, and none is picked for you. An updater keeps its app safe, so only turn one off if you'll update that app yourself. Undo turns them back on.",
+            Risk::Moderate,
+            0,
+        );
+        s.tasks = Some(f.sched_tasks.clone());
+        // Most of these tasks belong to the whole PC.
+        s.needs_admin = true;
+        s.selected = false;
+        s.changes.push(preview::line(
+            "Each task you tick",
+            "Task Scheduler (its Enabled switch)",
+            "On",
+            "Off (nothing is deleted)",
         ));
         fixes.push(s);
     }
@@ -1841,6 +1866,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             )),
             selected: false,
             apps: None,
+            tasks: None,
             changes: vec![],
             restart: None,
             trial: false,
@@ -1858,6 +1884,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         how_to: Some(how_to.into()),
         selected: false,
         apps: None,
+        tasks: None,
         changes: vec![],
         restart: None,
         trial: false,
@@ -1970,6 +1997,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             ),
             selected: false,
             apps: None,
+            tasks: None,
             changes: vec![],
             restart: None,
             trial: false,
@@ -1991,6 +2019,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             ),
             selected: false,
             apps: None,
+            tasks: None,
             changes: vec![],
             restart: None,
             trial: false,
@@ -3534,5 +3563,36 @@ mod tests {
         assert_eq!(rep.checks.iter().find(|c| c.area == "Game drives").unwrap().status, Status::Unknown);
         assert_eq!(rep.checks.iter().find(|c| c.area == "Scheduled updaters").unwrap().status, Status::Unknown);
         assert_eq!(rep.checks.iter().find(|c| c.area == "CPU slowdowns").unwrap().status, Status::Good);
+    }
+
+    #[test]
+    fn scheduled_tasks_fix_waits_for_your_picks() {
+        let mut r = gaming_pc();
+        r.scheduled_tasks = Ok(crate::tasks::parse(
+            "\\\tGoogleUpdateTaskMachineUA\tReady\tC:\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe\tTime\n\
+\\Vendor\\\tHelper\tReady\tC:\\Program Files\\Vendor\\helper.exe\tLogon\n\
+\\\tAV Update\tReady\tC:\\Program Files\\Acme Antivirus\\up.exe\tDaily\n",
+        ));
+        let rep = build_report(&r);
+        let f = rep.fixes.iter().find(|f| f.id == "sched-tasks").expect("offered");
+        assert_eq!(f.title, "Choose scheduled tasks to turn off (2 found)");
+        assert!(!f.selected && f.needs_admin && f.undoable && !f.info_only);
+        assert_eq!((f.risk, f.gain), (Risk::Moderate, 0));
+        assert!(f.restart.is_none(), "takes effect at once");
+        let tasks = f.tasks.as_ref().unwrap();
+        assert_eq!(tasks.len(), 2);
+        assert!(tasks.iter().all(|t| !t.selected), "none picked for you");
+        assert!(!f.why.to_lowercase().contains("fps"));
+        assert_eq!(f.changes.len(), 1);
+        assert_eq!(rep.score, build_report(&{
+            let mut q = gaming_pc();
+            q.scheduled_tasks = Ok(Vec::new());
+            q
+        }).score, "never costs points");
+
+        r.scheduled_tasks = Ok(crate::tasks::parse("\\Microsoft\\Windows\\Defrag\\\tScheduledDefrag\tReady\tC:\\Windows\\system32\\defrag.exe\tWeekly"));
+        assert!(!build_report(&r).fixes.iter().any(|f| f.id == "sched-tasks"));
+        r.scheduled_tasks = Err("timed out".into());
+        assert!(!build_report(&r).fixes.iter().any(|f| f.id == "sched-tasks"));
     }
 }

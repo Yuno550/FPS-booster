@@ -132,6 +132,26 @@ pub struct StartupChoice {
     pub selected: bool,
 }
 
+/// One of another company's scheduled tasks the person can choose to turn
+/// off (see tasks.rs). Never picked for them.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct TaskChoice {
+    /// Its full name in Task Scheduler: folder, then name.
+    pub id: String,
+    pub name: String,
+    /// Its Task Scheduler folder, like "\" or "\GoogleSystem\".
+    pub folder: String,
+    /// The program it starts. Shown small, so people can tell tasks apart.
+    pub program: String,
+    /// What starts it, in words ("When you sign in, Every day").
+    pub when: String,
+    /// The updater's name, when it's one FrameForge knows.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub updater: Option<String>,
+    pub selected: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct Fix {
@@ -151,6 +171,9 @@ pub struct Fix {
     /// Only the startup fix has these: one switch per app.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub apps: Option<Vec<StartupChoice>>,
+    /// Only the scheduled tasks fix has these: one switch per task.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub tasks: Option<Vec<TaskChoice>>,
     /// "What will this change?": each setting, as it is now and as it will be.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
     pub changes: Vec<FixChange>,

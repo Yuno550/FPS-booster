@@ -264,6 +264,14 @@ pub enum UndoStep {
         value: u32,
         label: String,
     },
+    /// Turn another company's scheduled task back on. The only thing Undo
+    /// ever does to a task: never off, never delete or create.
+    EnableTask {
+        id: String,
+        /// Its Task Scheduler folder, ending in "\".
+        path: String,
+        name: String,
+    },
     /// The entry can't be used (a damaged file). Kept, never guessed at.
     Broken {
         id: String,
@@ -278,6 +286,7 @@ impl UndoStep {
             | UndoStep::SetRegistry { id, .. }
             | UndoStep::DeleteRegistry { id, .. }
             | UndoStep::PowerSetting { id, .. }
+            | UndoStep::EnableTask { id, .. }
             | UndoStep::Broken { id, .. } => id,
         }
     }
@@ -287,6 +296,11 @@ pub const POWER_ID: &str = "powerplan";
 
 pub fn registry_id(path: &str, name: &str) -> String {
     format!("reg|{path}|{name}")
+}
+
+/// A scheduled task's entry: "task|" and its full name (folder + name).
+pub fn task_entry_id(path: &str, name: &str) -> String {
+    format!("task|{path}{name}")
 }
 
 pub fn power_setting_id(scheme: &str, setting: &str) -> String {
@@ -363,6 +377,27 @@ impl Backup {
             label: Some(label.into()),
             kind: Some("DWord".into()),
             value: Some(BackupValue::Number(value as i64)),
+            ..Entry::default()
+        });
+        true
+    }
+
+    /// Remembers that another company's scheduled task was on, before
+    /// turning it off. Only a task FrameForge may turn back on is recorded.
+    /// Returns true if this is new, meaning the file must be saved first.
+    pub fn record_task(&mut self, path: &str, name: &str) -> bool {
+        let id = task_entry_id(path, name);
+        if self.has(&id) {
+            return false;
+        }
+        self.entries.push(Entry {
+            id,
+            kind_of_entry: "ScheduledTask".into(),
+            path: Some(path.into()),
+            name: Some(name.into()),
+            existed: Some(true),
+            kind: Some("Enabled".into()),
+            value: Some(BackupValue::Number(1)),
             ..Entry::default()
         });
         true
@@ -490,6 +525,28 @@ fn step_for(e: &Entry) -> UndoStep {
                     label: e.label.clone().unwrap_or_else(|| "Power setting".into()),
                 },
                 _ => broken("the saved power setting value doesn't look right"),
+            }
+        }
+        "ScheduledTask" => {
+            let (Some(path), Some(name)) = (&e.path, &e.name) else {
+                return broken("the saved scheduled task is missing its name");
+            };
+            let full = format!("{path}{name}");
+            // Only a task FrameForge may turn off: never Windows' own, never a
+            // name with wildcards. The id must match, like a registry entry.
+            if crate::tasks::split_task_id(&full) != Some((path.as_str(), name.as_str())) {
+                return broken("the saved scheduled task isn't one FrameForge turns off");
+            }
+            if !e.id.eq_ignore_ascii_case(&task_entry_id(path, name)) {
+                return broken("the saved entry's name doesn't match its scheduled task");
+            }
+            if e.kind.as_deref() != Some("Enabled") || e.value != Some(BackupValue::Number(1)) {
+                return broken("the saved scheduled task doesn't say it was on");
+            }
+            UndoStep::EnableTask {
+                id,
+                path: path.clone(),
+                name: name.clone(),
             }
         }
         _ => broken("unknown kind of entry"),
@@ -841,5 +898,38 @@ mod tests {
 
         b.keep_only(&["powerplan".to_string()]);
         assert_eq!(b.entries.len(), 1);
+    }
+
+    #[test]
+    fn scheduled_tasks_only_ever_come_back_on() {
+        let mut b = Backup::new("PC");
+        assert!(b.record_task(r"\Vendor\", "Helper"));
+        assert!(!b.record_task(r"\Vendor\", "Helper"), "the first original wins");
+        assert_eq!(
+            b.undo_steps(),
+            vec![UndoStep::EnableTask {
+                id: r"task|\Vendor\Helper".into(),
+                path: r"\Vendor\".into(),
+                name: "Helper".into()
+            }]
+        );
+        let planted = |path: &str, name: &str, id: &str, value: i64| Entry {
+            id: id.into(),
+            kind_of_entry: "ScheduledTask".into(),
+            path: Some(path.into()),
+            name: Some(name.into()),
+            existed: Some(true),
+            kind: Some("Enabled".into()),
+            value: Some(BackupValue::Number(value)),
+            ..Entry::default()
+        };
+        for e in [
+            planted(r"\Microsoft\Windows\Defrag\", "ScheduledDefrag", r"task|\Microsoft\Windows\Defrag\ScheduledDefrag", 1),
+            planted(r"\Vendor\", "*", r"task|\Vendor\*", 1),
+            planted(r"\Vendor\", "Helper", r"task|\Other\Helper", 1),
+            planted(r"\Vendor\", "Helper", r"task|\Vendor\Helper", 0),
+        ] {
+            assert!(matches!(step_for(&e), UndoStep::Broken { .. }), "{e:?}");
+        }
     }
 }

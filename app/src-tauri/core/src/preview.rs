@@ -349,6 +349,7 @@ mod tests {
             how_to: None,
             selected: false,
             apps: None,
+            tasks: None,
             changes: Vec::new(),
             restart: None,
             trial: false,

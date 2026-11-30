@@ -44,6 +44,7 @@ const ORDER: &[&str] = &[
     "access-hotkeys",
     "copilot-off",
     "recall-off",
+    "sched-tasks",
     "startup",
     "temp",
     "shader-cache",
@@ -51,8 +52,9 @@ const ORDER: &[&str] = &[
 
 /// Runs the chosen fixes. `startup_ids` are the ids (see `rules::startup_id`)
 /// of the startup apps the person switched on under "Choose startup apps to
-/// disable".
-pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, String> {
+/// disable", and `task_ids` the full names of the scheduled tasks they
+/// switched on under "Choose scheduled tasks to turn off".
+pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String]) -> Result<ApplyReport, String> {
     // Held until every fix has saved, so an Undo can't run in between.
     let _lock = files::lock_backup()?;
     // A damaged backup file stops everything, like the script.
@@ -90,6 +92,7 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
             "access-hotkeys" => fix_access_hotkeys(&mut backup),
             "copilot-off" => fix_copilot(&mut backup, admin),
             "recall-off" => fix_recall(&mut backup, admin),
+            "sched-tasks" => fix_sched_tasks(&mut backup, task_ids, admin, &mut report),
             "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
             "shader-cache" => fix_shader_cache(),
@@ -135,6 +138,7 @@ fn title(id: &str) -> &'static str {
         "access-hotkeys" => "Accessibility shortcuts",
         "copilot-off" => "Older Copilot sidebar",
         "recall-off" => "Recall snapshots",
+        "sched-tasks" => "Scheduled tasks",
         "startup" => "Startup apps",
         "temp" => "Temp files",
         "shader-cache" => "Shader caches",
@@ -564,6 +568,51 @@ fn fix_recall(backup: &mut Backup, admin: bool) -> FixResult {
     Ok(Some("Recall stops saving snapshots after you sign out and back in, and Windows deletes the ones it saved. Undo puts the setting back, not the deleted snapshots.".into()))
 }
 
+/// Turns off only the scheduled tasks the person picked. Each is matched by
+/// its full name against what the check offers now (read again here), so a
+/// task that's already off, Windows' own, protected or new since the scan is
+/// left alone even if its name is sent. Each one is saved to the backup
+/// first, then turned off, then read back. Nothing is deleted.
+fn fix_sched_tasks(backup: &mut Backup, ids: &[String], admin: bool, report: &mut ApplyReport) -> FixResult {
+    use frameforge_core::tasks;
+    if ids.is_empty() {
+        return Err("no tasks were picked".into());
+    }
+    if !admin {
+        return Err("needs FrameForge running as administrator".into());
+    }
+    let now = super::sched::read()?;
+    let offer = tasks::task_offer(&now);
+    let mut done = 0;
+    for id in ids {
+        let Some(task) = offer.iter().find(|t| tasks::task_id(t) == *id) else {
+            report.problems.push(format!("{id}: not found, already off, or one FrameForge leaves alone, so it was left alone."));
+            continue;
+        };
+        let (path, name) = (task.path.as_str(), task.name.as_str());
+        // Saved before the change, like every other fix.
+        if backup.record_task(path, name) {
+            if let Err(e) = files::save_backup(backup) {
+                report.problems.push(format!("{id}: the backup couldn't be saved ({e}), so it was left on."));
+                continue;
+            }
+        }
+        // One task Windows refuses doesn't stop the others.
+        match super::sched::turn_off(path, name) {
+            Ok(()) => done += 1,
+            Err(e) => report.problems.push(format!("{id}: {e}")),
+        }
+    }
+    if done == 0 {
+        return Err("none of the picked tasks could be turned off".into());
+    }
+    Ok(Some(format!(
+        "Turned off {done} scheduled task{}. Undo turns {} back on, and so does Task Scheduler.",
+        if done == 1 { "" } else { "s" },
+        if done == 1 { "it" } else { "them" }
+    )))
+}
+
 /// Turns off only the startup apps the person picked, the same way Task
 /// Manager does. Each is matched by its id, the place it starts from plus its
 /// name, against what the check offers now, so an app with the same name in
@@ -892,6 +941,16 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
                 }
                 power::write_ac(scheme, subgroup, setting, *value)
             }
+            UndoStep::EnableTask { .. } if !admin => Err("needs FrameForge running as administrator".into()),
+            UndoStep::EnableTask { path, name, .. } => match super::sched::turn_on(path, name) {
+                Ok(true) => Ok(()),
+                // Its app was removed since: nothing to put back.
+                Ok(false) => {
+                    report.notes.push(format!("{path}{name}: that scheduled task isn't on this PC any more, so there was nothing to turn back on."));
+                    continue;
+                }
+                Err(e) => Err(e),
+            },
             UndoStep::Broken { reason, .. } => Err(reason.clone()),
         };
         match result {
@@ -1055,6 +1114,7 @@ fn describe(step: &UndoStep) -> String {
         UndoStep::PowerPlan { label, .. } => format!("Power plan ({label})"),
         UndoStep::SetRegistry { path, name, .. } | UndoStep::DeleteRegistry { path, name, .. } => format!("{path}\\{name}"),
         UndoStep::PowerSetting { label, .. } => label.clone(),
+        UndoStep::EnableTask { path, name, .. } => format!("Scheduled task {path}{name}"),
         UndoStep::Broken { id, .. } => id.clone(),
     }
 }

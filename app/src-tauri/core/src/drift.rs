@@ -227,6 +227,7 @@ mod tests {
             how_to: None,
             selected: true,
             apps: None,
+            tasks: None,
             changes: Vec::new(),
             restart: None,
             trial: false,
@@ -239,6 +240,8 @@ mod tests {
             assert!(fix_area(id).is_some(), "{id} has no scan row");
         }
         assert_eq!(fix_area("startup"), None, "startup apps need the person's own picks");
+        assert_eq!(fix_area("sched-tasks"), None, "so do scheduled tasks");
+        assert!(!REVERTABLE_FIXES.contains(&"sched-tasks"), "Restore my setup can't pick tasks for you");
         assert_eq!(fix_area("temp"), None, "cleaning isn't a setting to restore");
         // The names match rows the scan really makes.
         let rules = include_str!("rules.rs");

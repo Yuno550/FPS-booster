@@ -129,6 +129,8 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       return [reg('Older Copilot sidebar (your policy, as administrator)', COPILOT_USER, 'TurnOffWindowsCopilot', NOT_SET, '1')];
     case 'recall-off':
       return [reg('Recall snapshots (your policy, as administrator)', WINDOWS_AI_USER, 'DisableAIDataAnalysis', NOT_SET, '1')];
+    case 'sched-tasks':
+      return [{ setting: 'Each task you tick', place: 'Task Scheduler (its Enabled switch)', now: 'On', new: 'Off (nothing is deleted)' }];
     case 'startup':
       return [{ setting: 'Each app you tick', place: "Settings > Apps > Startup (Windows' StartupApproved list)", now: 'Starts with Windows', new: "Doesn't start with Windows" }];
     case 'temp':
