@@ -83,7 +83,8 @@ const AREAS = {
     assert.ok(at >= 0, `fn ${name}`);
     const next = src.indexOf('\nfn ', at + 3);
     const next2 = src.indexOf('\npub fn ', at + 3);
-    const ends = [next, next2].filter((n) => n > 0);
+    const next3 = src.indexOf('\n#[cfg(test)]', at + 3);
+    const ends = [next, next2, next3].filter((n) => n > 0);
     return src.slice(at, ends.length ? Math.min(...ends) : undefined);
   };
   for (const [src, name] of [[events, 'driver_resets'], [events, 'whea_errors'], [events, 'count'], [scan, 'page_files'], [sys, 'uefi']]) {
