@@ -8,6 +8,8 @@ import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
 import { refreshGpuChoices, watchGames } from './profiles.js';
 import { isBusy } from './busy.js';
+import { CONFIRM_FROM } from './applySafety.js';
+import { applyBanner, applyConfirm } from './components/applySafety.js';
 import { gameModeNews, shownFixes, shownScore } from './format.js';
 import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
 import { SHARE_MAX_CHARS } from './share.js';
@@ -131,7 +133,7 @@ function shell(s: AppState): SafeHtml {
     <a class="skip-link" href="#content">${t('shell.skip')}</a>
     ${topbar(s)}
     <main class="main" id="content" tabindex="-1">
-      <div class="page page-${s.route}">${notice(s.notice)}${screens[s.route].render(s)}</div>
+      <div class="page page-${s.route}">${applyBanner(s)}${notice(s.notice)}${screens[s.route].render(s)}</div>
     </main>
     ${statusbar(s)}`;
 }
@@ -176,8 +178,9 @@ function welcome(): SafeHtml {
 }
 
 function frame(s: AppState): SafeHtml {
-  if (!s.welcome) return shell(s);
-  return html`<div class="frame-behind" inert>${shell(s)}</div>${welcome()}`;
+  if (s.welcome) return html`<div class="frame-behind" inert>${shell(s)}</div>${welcome()}`;
+  if (s.applyConfirm) return html`<div class="frame-behind" inert>${shell(s)}</div>${applyConfirm(s)}`;
+  return shell(s);
 }
 
 // No animations while a profiled game runs or the window is hidden either.
@@ -346,6 +349,7 @@ let shownNotice: AppState['notice'] = null;
 let lastRoute: Route | null = null;
 let lastPhase = '';
 let lastWelcome = true;
+let lastConfirm: AppState['applyConfirm'] = null;
 
 function render(): void {
   const s = getState();
@@ -401,6 +405,13 @@ function render(): void {
   // Fade the page in only when the screen changes, not on every redraw.
   if (newScreen && !reducedMotion()) app.querySelector('.page')?.classList.add('enter');
   if (s.welcome && !focusedKey?.startsWith('welcome')) app.querySelector<HTMLElement>('[data-key="welcome-start"]')?.focus();
+  // "Back up before applying?": focus goes in when it opens, and back to the
+  // button that opened it when it closes.
+  if (s.applyConfirm && !focusedKey?.startsWith('confirm-')) app.querySelector<HTMLElement>('[data-key="confirm-go"]')?.focus();
+  if (lastConfirm && !s.applyConfirm) {
+    app.querySelector<HTMLElement>(`[data-key="${CONFIRM_FROM[lastConfirm.kind]}"]`)?.focus({ preventScroll: !!s.notice });
+  }
+  lastConfirm = s.applyConfirm;
 
   // Count the score up when Home appears, the welcome closes, or a check finishes.
   if (s.route === 'home' && !s.welcome && s.scan.phase !== 'running' && (newScreen || scanFinished || lastWelcome)) animateScore(app);
@@ -448,9 +459,11 @@ app.addEventListener('keydown', (event) => {
   actions[box.dataset.enter]?.('');
 });
 
-// Esc closes the welcome, like most dialogs.
+// Esc closes the welcome and "Back up before applying?", like most dialogs.
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && getState().welcome) actions.dismissWelcome('');
+  if (event.key !== 'Escape') return;
+  if (getState().welcome) actions.dismissWelcome('');
+  else if (getState().applyConfirm) actions.cancelApply('');
 });
 
 subscribe(render);

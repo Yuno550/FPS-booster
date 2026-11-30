@@ -298,7 +298,7 @@ export function renderFixes(s: AppState): SafeHtml {
               <p class="card-sub">${gain === 1 ? t('fixes.gainOne') : t('fixes.gain', { n: gain })}</p>
               <ul class="plan-list">${picked.map((f) => html`<li>${f.title}${f.restart ? html` <span class="tag tag-restart">${restartBadge(f.restart)}</span>` : ''}</li>`)}</ul>
               ${s.real
-                ? html`<button class="btn btn-primary btn-block" data-action="applyFixes" aria-describedby="apply-note" data-key="apply"
+                ? html`<button class="btn btn-primary btn-block" data-action="askApply" data-arg="fixes" aria-describedby="apply-note" data-key="apply"
                     ${blocked ? html`aria-disabled="true"` : ''}>${applying ? t('fixes.applying') : picked.length === 1 ? t('fixes.applyOne') : t('fixes.applyMany')}</button>`
                 : html`<button class="btn btn-primary btn-block" aria-disabled="true" aria-describedby="apply-note" data-key="apply">${picked.length === 1 ? t('fixes.applyOne') : t('fixes.applyMany')}</button>`}
               ${hiddenPicked > 0 ? html`<p class="hint">${hiddenPicked === 1 ? t('fixes.search.hiddenOne') : t('fixes.search.hidden', { n: hiddenPicked })}</p>` : ''}

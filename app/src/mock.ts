@@ -288,6 +288,8 @@ export function initialState(): AppState {
     own: { ramMb: 148, cpu: 0.3, processes: 5 },
     noise: sampleNoise(),
     welcome: true,
+    applyConfirm: null,
+    applyBanner: null,
     gameMode: false,
     pc: {
       name: 'DESKTOP-SAMPLE',
@@ -335,6 +337,7 @@ export function initialState(): AppState {
       closeToTray: false,
       scanOnLaunch: true,
       restorePoint: false,
+      applyReminder: true,
       gameModeCalmApps: true,
       gameModePowerPlan: true,
       tempUnit: 'C',

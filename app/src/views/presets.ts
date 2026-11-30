@@ -120,7 +120,7 @@ function actionBar(s: AppState, p: PresetsInfo, c: PresetCard): { note: SafeHtml
       ${undo}
       ${isOn || !canApply
         ? ''
-        : html`<button class="btn btn-primary" data-action="applyPreset" data-arg="${c.id}" data-key="preset-apply" aria-describedby="preset-note"
+        : html`<button class="btn btn-primary" data-action="askApply" data-arg="preset:${c.id}" data-key="preset-apply" aria-describedby="preset-note"
             ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'preset' ? t('presets.applying') : t(p.applied ? 'presets.switchTo' : 'presets.apply', { name: c.name })}</button>`}`,
   };
 }

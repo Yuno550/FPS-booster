@@ -1,0 +1,67 @@
+// "Back up before applying?" and the "Keep or Undo" banner: the rules, kept
+// apart from the screens so the tests can check them on their own. Nothing
+// here changes Windows; the banner's Undo uses the same revert as Keep or
+// Revert (backup first, read back from Windows).
+import { CLEANUP_FIXES } from './views/fixes.js';
+import { pickedPair, proofFor } from './compare.js';
+import type { ApplyBanner, ApplyConfirm, AppState, Fix, FpsRun } from './types.js';
+
+/** The button each kind of Apply starts from, so focus goes back to it when
+ *  the dialog closes. */
+export const CONFIRM_FROM: Record<ApplyConfirm['kind'], string> = {
+  fixes: 'apply',
+  preset: 'preset-apply',
+  restore: 'drift-restore-now',
+};
+
+/** "fixes", "restore" or "preset:<id>" from a button, or null for anything
+ *  else (a preset id must be one on the screen). */
+export function readConfirmArg(s: AppState, arg: string): Omit<ApplyConfirm, 'hide'> | null {
+  if (arg === 'fixes' || arg === 'restore') return { kind: arg, arg: '' };
+  const id = arg.startsWith('preset:') ? arg.slice('preset:'.length) : '';
+  if (id && s.presets?.presets.some((p) => p.id === id)) return { kind: 'preset', arg: id };
+  return null;
+}
+
+/** True when the picked fixes include clean-up, which deletes files and
+ *  can't be undone, so the dialog says so. */
+export function picksCleanup(s: AppState): boolean {
+  return s.fixes.some((f) => f.selected && CLEANUP_FIXES.includes(f.id));
+}
+
+/** The banner after Fixes ran: only fixes Windows changed (from Apply's
+ *  read-back) and that Undo can put back. Clean-up and fixes with no Undo
+ *  stay out; a clean-up only adds the "can't come back" line. Adds to a
+ *  banner that's still showing. */
+export function bannerAfterFixes(prev: ApplyBanner | null, applied: string[] | undefined, fixes: Fix[]): ApplyBanner | null {
+  const ids = applied ?? [];
+  const undoable = ids.filter((id) => !CLEANUP_FIXES.includes(id) && fixes.find((f) => f.id === id)?.undoable === true);
+  const cleaned = ids.some((id) => CLEANUP_FIXES.includes(id));
+  // Only clean-up ran: nothing to undo, so no new banner.
+  if (undoable.length === 0) return prev && cleaned ? { ...prev, cleaned: true } : prev;
+  return {
+    fixes: [...new Set([...(prev?.fixes ?? []), ...undoable])],
+    preset: prev?.preset ?? false,
+    cleaned: (prev?.cleaned ?? false) || cleaned,
+  };
+}
+
+/** The banner after a GPU preset changed something. */
+export function bannerAfterPreset(prev: ApplyBanner | null): ApplyBanner {
+  return { fixes: prev?.fixes ?? [], preset: true, cleaned: prev?.cleaned ?? false };
+}
+
+/** Undo can put something back (not only cleaned-up files). */
+export function bannerCanUndo(b: ApplyBanner): boolean {
+  return b.fixes.length > 0 || b.preset;
+}
+
+/** A new fps test shows Keep or Revert when it's the newest test, compared
+ *  fairly or not, with fixes or a preset that changed. Then that card is the
+ *  way back and the banner closes, so there's never two. */
+export function keepOrRevertShows(runs: FpsRun[], newest: FpsRun): boolean {
+  const pair = pickedPair(runs, { a: '', b: '' });
+  if (!pair || pair[1].id !== newest.id) return false;
+  const p = proofFor(pair[0], pair[1]);
+  return !!p && (p.verdict === 'keep' || p.verdict === 'revert') && (p.fixes.length > 0 || p.preset);
+}

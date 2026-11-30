@@ -92,7 +92,7 @@ const SAVED = Date.UTC(2026, 10, 20, 12) / 1000;
   assert.ok(o.includes('Turn on Game Mode') && o.includes('Turn off Xbox Game Bar capture'));
   assert.ok(o.includes('AutoGameModeEnabled'), "the fix's own What will this change? list");
   assert.ok(o.includes('Each change saves the old value first, is read back from Windows, and Undo puts it back.'));
-  assert.ok(o.includes('data-action="restoreSetup"') && o.includes('Restore now'));
+  assert.ok(o.includes('data-action="askApply" data-arg="restore"') && o.includes('Restore now'));
   assert.ok(!o.includes('data-key="drift-open"'), 'the open button gives way to the preview');
 
   update((s) => { s.busy = 'apply'; });

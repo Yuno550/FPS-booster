@@ -127,6 +127,7 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
           <ul class="list">
             ${undoRow(s)}
             ${row(s, 'restorePoint', 'settings.restorePoint', 'settings.restorePoint.sub')}
+            ${row(s, 'applyReminder', 'settings.applyReminder', 'settings.applyReminder.sub')}
           </ul>
           <p class="group-note">${t('settings.safety.note')}</p>
           <h3 class="group-title" id="set-download">${t('settings.download.title')}</h3>

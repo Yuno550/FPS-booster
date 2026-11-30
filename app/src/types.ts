@@ -273,6 +273,8 @@ export interface Settings {
   closeToTray: boolean;
   scanOnLaunch: boolean;
   restorePoint: boolean;
+  /** "Back up before applying?" shows before Fixes, a GPU preset or Restore my setup run. */
+  applyReminder: boolean;
   /** Game mode runs browsers, launchers and sync apps in efficiency mode. */
   gameModeCalmApps: boolean;
   gameModePowerPlan: boolean;
@@ -678,6 +680,11 @@ export interface AppState {
   noise: BackgroundNoise | null;
   /** True until the person closes the first-run welcome. */
   welcome: boolean;
+  /** "Back up before applying?", open until Cancel or Back up & apply. */
+  applyConfirm: ApplyConfirm | null;
+  /** "Keep or Undo" after Fixes or a GPU preset changed something. Stays on
+   *  every screen until Keep, Undo, Undo all or a fair fps test's Keep or Revert. */
+  applyBanner: ApplyBanner | null;
   gameMode: boolean;
   pc: PcInfo;
   lastScan: { date: string; score: number };
@@ -701,4 +708,20 @@ export interface AppState {
   driver: DriverState;
   /** The last check said this PC looks low-end, so the panel suggests the faster choices. */
   lowEnd: boolean;
+}
+
+/** What "Back up & apply" runs: the picked fixes, one GPU preset (arg is its
+ *  id) or Restore my setup. `hide` is the "Don't show this reminder again" box. */
+export interface ApplyConfirm {
+  kind: 'fixes' | 'preset' | 'restore';
+  arg: string;
+  hide: boolean;
+}
+
+/** What the banner's Undo puts back: fixes Windows changed (ids) and the GPU
+ *  preset. `cleaned` is true when clean-up deleted files, which can't come back. */
+export interface ApplyBanner {
+  fixes: string[];
+  preset: boolean;
+  cleaned: boolean;
 }
