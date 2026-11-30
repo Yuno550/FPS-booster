@@ -46,6 +46,9 @@ pub struct LibraryDrive {
     pub media: MediaType,
     pub free_bytes: Option<u64>,
     pub size_bytes: Option<u64>,
+    /// Some(true) when the drive is connected over NVMe, Some(false) for
+    /// any other connection, None when Windows didn't say.
+    pub nvme: Option<bool>,
 }
 
 /// "D:" for a path like "D:\SteamLibrary", in capitals. None for anything
@@ -248,6 +251,7 @@ pub fn by_drive(libraries: &[Library]) -> Vec<LibraryDrive> {
                     media: MediaType::Unknown,
                     free_bytes: None,
                     size_bytes: None,
+                    nvme: None,
                 });
                 out.last_mut().expect("just pushed")
             }
@@ -350,6 +354,39 @@ pub fn checks(drives: &[LibraryDrive], windows_drive: &str) -> Vec<Check> {
     out
 }
 
+/// One line for the Game drives row on DirectStorage, which lets the few
+/// games built for it load faster from an NVMe SSD. Its full storage path
+/// needs Windows 11. None when no game drive's connection is known. Info
+/// only: it never changes the score, and it's about loading, not fps.
+pub fn directstorage_line(drives: &[LibraryDrive], windows_11: bool) -> Option<String> {
+    let nvme: Vec<String> = drives.iter().filter(|d| d.nvme == Some(true)).map(|d| d.drive.clone()).collect();
+    let other_ssd: Vec<String> = drives
+        .iter()
+        .filter(|d| d.nvme == Some(false) && d.media == MediaType::Ssd)
+        .map(|d| d.drive.clone())
+        .collect();
+    if !nvme.is_empty() {
+        Some(if windows_11 {
+            format!(
+                "DirectStorage: ready on {} (NVMe SSD on Windows 11). Only the few games built for it use it, and it speeds up loading, not fps.",
+                and_list(&nvme)
+            )
+        } else {
+            format!(
+                "DirectStorage: {} is NVMe, but its full speed-up needs Windows 11. Games that use it still run on Windows 10.",
+                and_list(&nvme)
+            )
+        })
+    } else if !other_ssd.is_empty() {
+        Some(format!(
+            "DirectStorage: loads fastest from an NVMe SSD. Games that use it still run on {}.",
+            and_list(&other_ssd)
+        ))
+    } else {
+        None
+    }
+}
+
 /// An SSD with less than this share free counts as nearly full, in percent.
 pub const SSD_HEADROOM_PCT: u64 = 15;
 
@@ -395,6 +432,21 @@ pub fn ssd_headroom(windows: Option<(&str, u64, u64)>, drives: &[LibraryDrive]) 
 mod tests {
     use super::*;
 
+    #[test]
+    fn directstorage_is_one_honest_line() {
+        let mut d = ssd("D:", 500, 1000);
+        assert_eq!(directstorage_line(std::slice::from_ref(&d), true), None, "no line when the connection is unknown");
+        d.nvme = Some(true);
+        let line = directstorage_line(std::slice::from_ref(&d), true).unwrap();
+        assert!(line.contains("ready on D:") && line.contains("not fps"));
+        let w10 = directstorage_line(std::slice::from_ref(&d), false).unwrap();
+        assert!(w10.contains("needs Windows 11") && !w10.contains("ready"));
+        d.nvme = Some(false);
+        assert!(directstorage_line(std::slice::from_ref(&d), true).unwrap().contains("still run on D:"));
+        d.media = MediaType::Hdd;
+        assert_eq!(directstorage_line(std::slice::from_ref(&d), true), None, "the hard drive row already says to move games");
+    }
+
     fn ssd(drive: &str, free_gb: u64, size_gb: u64) -> LibraryDrive {
         LibraryDrive {
             drive: drive.into(),
@@ -403,6 +455,7 @@ mod tests {
             media: MediaType::Ssd,
             free_bytes: Some(free_gb << 30),
             size_bytes: Some(size_gb << 30),
+            nvme: None,
         }
     }
 
@@ -576,6 +629,7 @@ mod tests {
             media,
             free_bytes: Some(free_gb << 30),
             size_bytes: Some(size_gb << 30),
+            nvme: None,
         }
     }
 
@@ -611,6 +665,7 @@ mod tests {
             media: MediaType::Unknown,
             free_bytes: None,
             size_bytes: None,
+            nvme: None,
             ..drive("F:", MediaType::Unknown, 0, 0)
         };
         assert!(checks(&[unknown], "C:").is_empty(), "no type, no size: no rows");
@@ -638,6 +693,7 @@ mod tests {
         let bad = LibraryDrive {
             free_bytes: Some(10),
             size_bytes: Some(5),
+            nvme: None,
             ..drive("D:", MediaType::Ssd, 0, 0)
         };
         assert!(

@@ -588,6 +588,9 @@ pub struct Readings {
     pub mouse_speed: Option<String>,
     /// USB selective suspend on the active power plan, plugged in: 1 = on.
     pub usb_suspend_ac: Option<u32>,
+    /// Wi-Fi Power Saving Mode on the active power plan, plugged in:
+    /// 0 = Maximum Performance up to 3 = Maximum Power Saving.
+    pub wifi_power_ac: Option<u32>,
     /// Bytes in DirectX, NVIDIA and AMD shader caches older than a day.
     /// None when no cache folder passed the safety check.
     pub shader_cache_bytes: Option<u64>,
@@ -720,6 +723,7 @@ impl Readings {
             directx_settings: None,
             mouse_speed: None,
             usb_suspend_ac: None,
+            wifi_power_ac: None,
             shader_cache_bytes: None,
             crash_dump_bytes: None,
             windows_temp_bytes: None,

@@ -22,6 +22,7 @@ const FIX_KEYS: Record<string, TextKey> = {
   bgapps: 'name.fix.bgapps',
   mouse: 'name.fix.mouse',
   'usb-suspend': 'name.fix.usbSuspend',
+  'wifi-power': 'name.fix.wifiPower',
   widgets: 'name.fix.widgets',
   tips: 'name.fix.tips',
   'fast-startup': 'name.fix.fastStartup',

@@ -9,7 +9,7 @@
 use crate::autopsy::Autopsy;
 use crate::backup::{Backup, POWER_ID};
 use crate::fps::FpsResult;
-use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND};
+use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, WIFI_POWER_SAVING};
 use crate::preview::{HAGS_OFF, HAGS_ON};
 
 /// NVAPI_GPU_PERF_DECREASE bits, from NVIDIA's nvapi.h (R620 SDK).
@@ -379,8 +379,8 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 19] = [
-    "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend",
+pub const REVERTABLE_FIXES: [&str; 20] = [
+    "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend", "wifi-power",
     "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan",
 ];
 
@@ -433,6 +433,15 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         .collect();
     if !usb.is_empty() {
         out.push(("usb-suspend".into(), usb));
+    }
+    let wifi: Vec<String> = backup
+        .entries
+        .iter()
+        .filter(|e| e.kind_of_entry == "PowerSetting" && e.setting.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(WIFI_POWER_SAVING)))
+        .map(|e| e.id.clone())
+        .collect();
+    if !wifi.is_empty() {
+        out.push(("wifi-power".into(), wifi));
     }
     if backup.entries.iter().any(|e| e.id == crate::backup::HIBERNATE_ID) {
         out.push(("hibernate-off".into(), vec![crate::backup::HIBERNATE_ID.to_string()]));
@@ -623,6 +632,13 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(applied_fixes(&b), ["gamemode", "hags", "windowed", "power", "usb-suspend"]);
+        b.entries.push(Entry {
+            id: crate::backup::power_setting_id("scheme", WIFI_POWER_SAVING),
+            kind_of_entry: "PowerSetting".into(),
+            setting: Some(WIFI_POWER_SAVING.into()),
+            ..Default::default()
+        });
+        assert_eq!(applied_fixes(&b), ["gamemode", "hags", "windowed", "power", "usb-suspend", "wifi-power"]);
         // Tags never hold the PC's name.
         let tags = RunTags { preset: Some("maxfps".into()), driver: Some("32.0.15.6094".into()), fixes: applied_fixes(&b) };
         assert!(!format!("{tags:?}").contains("PC\""));

@@ -39,6 +39,7 @@ const ORDER: &[&str] = &[
     "tips",
     "mouse",
     "usb-suspend",
+    "wifi-power",
     "hags",
     "fast-startup",
     "hibernate-off",
@@ -94,6 +95,7 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
             "tips" => fix_tips(&mut backup),
             "mouse" => fix_mouse(&mut backup),
             "usb-suspend" => fix_usb_suspend(&mut backup),
+            "wifi-power" => fix_wifi_power(&mut backup),
             "hags" => fix_hags(&mut backup, admin),
             "fast-startup" => fix_fast_startup(&mut backup, admin),
             "hibernate-off" => fix_hibernate_off(&mut backup, admin),
@@ -151,6 +153,7 @@ pub(super) fn title(id: &str) -> &'static str {
         "tips" => "Windows tips, suggestions and ads",
         "mouse" => "Enhance pointer precision",
         "usb-suspend" => "USB selective suspend",
+        "wifi-power" => "Wi-Fi power saving",
         "hags" => "GPU scheduling",
         "fast-startup" => "Fast Startup",
         "hibernate-off" => "Hibernation",
@@ -442,6 +445,28 @@ fn fix_usb_suspend(backup: &mut Backup) -> FixResult {
         files::save_backup(backup)?;
     }
     power::write_ac(&scheme, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, 0)?;
+    Ok(None)
+}
+
+/// Wi-Fi Power Saving Mode to Maximum Performance, plugged in, on the power
+/// plan in use. Only that one plan setting changes: the battery value is
+/// left alone, so on battery Windows still saves power. `write_ac` reads it
+/// back, and Undo puts the old mode back.
+fn fix_wifi_power(backup: &mut Backup) -> FixResult {
+    let scheme = power::read()?.active_guid;
+    let Some(now) = power::read_ac(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING) else {
+        return Err("Windows wouldn't say how Wi-Fi power saving is set on this power plan".into());
+    };
+    if now == 0 {
+        return unchanged("Wi-Fi was already set to Maximum Performance when plugged in.");
+    }
+    if now > WIFI_POWER_SAVING_MAX {
+        return Err(format!("Windows shows a Wi-Fi power saving value it doesn't list ({now}), so nothing was changed"));
+    }
+    if backup.record_power_setting(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING, "Wi-Fi power saving", now) {
+        files::save_backup(backup)?;
+    }
+    power::write_ac(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING, 0)?;
     Ok(None)
 }
 

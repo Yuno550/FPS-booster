@@ -426,6 +426,20 @@ pub fn usb_suspend(ac: Option<u32>, failed: Option<&str>) -> Verdict {
     }
 }
 
+/// Wi-Fi power saving while plugged in, from the plan in use. On means any
+/// Power Saving Mode other than Maximum Performance (0). A value Windows
+/// doesn't have is Unknown, never a guess.
+pub fn wifi_power_saving(ac: Option<u32>, failed: Option<&str>) -> Verdict {
+    const SOURCE: &str = "Read from your active power plan: Wireless Adapter Settings > Power Saving Mode, plugged in";
+    match (ac, failed) {
+        (Some(0), _) => Verdict::off(SOURCE),
+        (Some(v), _) if v <= crate::paths::WIFI_POWER_SAVING_MAX => Verdict::on(SOURCE),
+        (Some(_), _) => Verdict::unknown("Couldn't verify: the power plan gave a value Windows doesn't list", SOURCE),
+        (None, Some(why)) => blocked(why),
+        (None, None) => Verdict::unknown("Couldn't verify: the power plan didn't answer", SOURCE),
+    }
+}
+
 /// Animations and shadows. "Let Windows choose" (not set) means on.
 pub fn animations(vfx: Option<u32>, min_animate: Option<&str>, taskbar: Option<u32>, failed: Option<&str>) -> Verdict {
     if let Some(why) = failed {
@@ -525,6 +539,7 @@ mod tests {
             variable_refresh(None, why),
             mouse_accel(None, None, why),
             usb_suspend(None, why),
+            wifi_power_saving(None, why),
             animations(None, None, None, why),
             switch_default_on(None, 0, why),
             fast_startup(Some(1), None, Some(1), None, Some(true), why),
@@ -725,6 +740,10 @@ mod tests {
         assert!(variable_refresh(None, None).is_unknown());
         assert!(variable_refresh(Some(true), None).is_on());
         assert!(usb_suspend(Some(1), None).is_on() && usb_suspend(Some(0), None).is_off());
+        assert!(wifi_power_saving(Some(0), None).is_off());
+        assert!(wifi_power_saving(Some(1), None).is_on() && wifi_power_saving(Some(3), None).is_on());
+        assert!(wifi_power_saving(Some(4), None).is_unknown(), "a value Windows doesn't have");
+        assert!(wifi_power_saving(None, None).is_unknown());
     }
     #[test]
     fn hibernation_reads_its_switch_then_the_file() {

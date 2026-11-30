@@ -835,6 +835,7 @@ export const en = {
   'name.fix.bgapps': 'Background Store apps off',
   'name.fix.mouse': 'Pointer precision off',
   'name.fix.usbSuspend': 'USB selective suspend off',
+  'name.fix.wifiPower': 'Wi-Fi Maximum Performance when plugged in',
   'name.fix.widgets': 'Widgets and web search off',
   'name.fix.tips': 'Tips and ads off',
   'name.fix.fastStartup': 'Fast Startup off',

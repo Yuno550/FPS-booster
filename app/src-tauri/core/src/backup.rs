@@ -362,7 +362,10 @@ pub fn power_setting_id(scheme: &str, setting: &str) -> String {
 /// The power plan settings Undo may put back, with the highest value each
 /// takes. backup.json can be edited by any program you run, so a planted
 /// entry can't change any other setting.
-const UNDO_POWER_SETTINGS: [(&str, &str, u32); 1] = [(crate::paths::USB_SUBGROUP, crate::paths::USB_SELECTIVE_SUSPEND, 1)];
+const UNDO_POWER_SETTINGS: [(&str, &str, u32); 2] = [
+    (crate::paths::USB_SUBGROUP, crate::paths::USB_SELECTIVE_SUSPEND, 1),
+    (crate::paths::WIFI_SUBGROUP, crate::paths::WIFI_POWER_SAVING, crate::paths::WIFI_POWER_SAVING_MAX),
+];
 
 impl Backup {
     pub fn new(computer: &str) -> Backup {

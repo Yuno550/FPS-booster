@@ -13,7 +13,7 @@ use crate::device::{self, DeviceKind};
 use crate::model::*;
 use crate::hw;
 use crate::noise;
-use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP};
+use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP, WIFI_POWER_SAVING, WIFI_SUBGROUP};
 use crate::backup::RegData;
 use crate::preview;
 use crate::state;
@@ -166,6 +166,9 @@ struct Facts {
     mouse_accel_on: bool,
     /// USB selective suspend is on for the plan in use, plugged in.
     usb_suspend_on: bool,
+    /// Wi-Fi Power Saving Mode, plugged in, when it isn't Maximum
+    /// Performance and the PC is online over Wi-Fi.
+    wifi_power_now: Option<u32>,
     /// HwSchMode as read: 1 = supported but off, 2 = on.
     hags_now: Option<u32>,
     /// Fast Startup is on (HiberbootEnabled = 1, hibernation not off) and no
@@ -218,6 +221,17 @@ impl Facts {
 
 /// Shader caches under this size aren't worth a fix.
 const SHADER_CACHE_MIN: u64 = 256 * 1_048_576;
+
+/// Windows' own names for the Wi-Fi Power Saving Mode values.
+fn wifi_power_label(v: u32) -> &'static str {
+    match v {
+        0 => "Maximum Performance",
+        1 => "Low Power Saving",
+        2 => "Medium Power Saving",
+        3 => "Maximum Power Saving",
+        _ => "an unknown mode",
+    }
+}
 
 fn plan_text(p: &PowerPlan) -> String {
     format!("{} ({})", p.name, p.guid)
@@ -754,7 +768,18 @@ pub fn build_report(r: &Readings) -> ScanReport {
     match &r.game_drives {
         Ok(drives) => {
             let windows_drive = r.disk.as_ref().map(|d| d.drive.clone()).unwrap_or_else(|_| "C:".into());
-            checks.extend(crate::library::checks(drives, &windows_drive));
+            let mut rows = crate::library::checks(drives, &windows_drive);
+            // DirectStorage rides on the Game drives row as one line: info
+            // only, no points.
+            if let Some(line) = crate::library::directstorage_line(drives, is_win11) {
+                if let Some(row) = rows.iter_mut().find(|c| c.area == "Game drives") {
+                    row.tip = Some(match row.tip.take().filter(|t| !t.is_empty()) {
+                        Some(t) => format!("{}. {line}", t.trim_end_matches('.')),
+                        None => line,
+                    });
+                }
+            }
+            checks.extend(rows);
         }
         Err(e) => checks.push(could_not_read("Game drives", e)),
     }
@@ -1268,6 +1293,46 @@ pub fn build_report(r: &Readings) -> ScanReport {
         checks.push(Check::unknown("USB power saving", &usb));
     }
 
+    // --- Wi-Fi power saving (plugged in), only when online over Wi-Fi ------
+    // The adapter can doze between packets to save power, which can make
+    // ping jumpy. Only the plugged-in value is read or changed: on battery
+    // Windows still saves power.
+    let mut wifi_power_now = None;
+    if r.network == NetworkKind::WiFi && r.power.is_ok() {
+        let wifi = state::wifi_power_saving(r.wifi_power_ac, state::failed(&r.unreadable, "wifiPower"));
+        if wifi.is_on() {
+            wifi_power_now = r.wifi_power_ac;
+            checks.push(Check::new(
+                "Wi-Fi power saving",
+                Status::Info,
+                format!("Wi-Fi power saving is on while plugged in ({})", wifi_power_label(r.wifi_power_ac.unwrap_or(0))),
+                0,
+                "Your Wi-Fi adapter can doze between packets to save power, which can make ping jumpy in online games. It doesn't change fps (fix available).",
+            ).with(&wifi));
+        } else if wifi.is_off() {
+            checks.push(Check::new("Wi-Fi power saving", Status::Good, "Maximum Performance while plugged in", 0, "").with(&wifi));
+        } else {
+            checks.push(Check::unknown("Wi-Fi power saving", &wifi));
+        }
+    }
+
+    // --- Do Not Disturb while gaming (Windows 11 22H2 and later) ----------
+    // Microsoft doesn't document where Windows keeps this switch, so we never
+    // guess: the row says so and gives the steps.
+    if r.windows_build >= state::WIN11_22H2 {
+        let dnd = state::Verdict::unknown(
+            "Couldn't verify: Windows doesn't say where it keeps this switch",
+            "Not read: Microsoft doesn't document where this setting is stored, so FrameForge doesn't guess",
+        );
+        checks.push(Check::new(
+            "Do Not Disturb",
+            Status::Unknown,
+            "Couldn't verify: Windows doesn't say where it keeps this switch",
+            0,
+            "To stop pop-ups while you play: Settings > System > Notifications > Turn on do not disturb automatically > When playing a game.",
+        ).with(&dnd));
+    }
+
     // --- Fast Startup and uptime (read only; the fix is optional) ----------
     let fast = state::fast_startup(
         r.hiberboot,
@@ -1539,6 +1604,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         directx_now: r.directx_settings.clone(),
         mouse_accel_on,
         usb_suspend_on,
+        wifi_power_now,
         hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
         fast_startup_on: fast_startup_on && !fast_required,
         delivery_sharing_on,
@@ -1960,6 +2026,23 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Off (0)",
         ));
         fixes.push(u);
+    }
+    if let Some(now) = f.wifi_power_now {
+        let why = if f.is_laptop {
+            "Keeps your Wi-Fi adapter awake while plugged in, which can steady ping in online games. On battery Windows still saves power. It doesn't change fps."
+        } else {
+            "Keeps your Wi-Fi adapter awake, which can steady ping in online games. Uses a little more power. It doesn't change fps."
+        };
+        let mut w = fix("wifi-power", "Set Wi-Fi to Maximum Performance when plugged in".into(), why, Risk::Moderate, 0);
+        w.selected = false;
+        // The plan in use when the fix runs: the power fix may switch it first.
+        w.changes.push(preview::line(
+            "Wi-Fi power saving (plugged in)",
+            format!("Power plan in use > Wireless Adapter Settings ({WIFI_SUBGROUP} / {WIFI_POWER_SAVING})"),
+            format!("{} ({now})", wifi_power_label(now)),
+            "Maximum Performance (0)",
+        ));
+        fixes.push(w);
     }
     if f.hags_now == Some(preview::HAGS_OFF) {
         let mut h = fix(
@@ -2970,9 +3053,9 @@ mod tests {
     fn every_area_the_rules_can_emit_has_a_source() {
         // Rows built from a setting's verdict carry their own source with
         // `.with`; every other row needs an entry in `state::source_for`.
-        const FROM_A_VERDICT: [&str; 16] = [
-            "Accessibility shortcuts", "Background apps", "Copilot", "Delivery Optimization", "Fast Startup", "GPU scheduling", "GPU MSI mode", "Hibernation",
-            "Game Bar capture", "Game Mode", "Mouse", "Recall", "Transparency", "USB power saving", "Visual effects", "Windowed games",
+        const FROM_A_VERDICT: [&str; 18] = [
+            "Accessibility shortcuts", "Background apps", "Copilot", "Delivery Optimization", "Do Not Disturb", "Fast Startup", "GPU scheduling", "GPU MSI mode", "Hibernation",
+            "Game Bar capture", "Game Mode", "Mouse", "Recall", "Transparency", "USB power saving", "Visual effects", "Wi-Fi power saving", "Windowed games",
         ];
         let mut found = 0;
         for src in [include_str!("rules.rs"), include_str!("library.rs"), include_str!("link.rs"), include_str!("tasks.rs")] {
@@ -3591,6 +3674,89 @@ mod tests {
     }
 
     #[test]
+    fn wifi_power_saving_only_on_wifi_with_an_optional_fix() {
+        let mut r = gaming_pc();
+        r.wifi_power_ac = Some(2);
+        let rep = build_report(&r);
+        assert!(rep.checks.iter().all(|c| c.area != "Wi-Fi power saving"), "no row when the PC isn't on Wi-Fi");
+        assert!(find(&rep, "wifi-power").is_none());
+
+        r.network = NetworkKind::WiFi;
+        let rep = build_report(&r);
+        let c = check(&rep, "Wi-Fi power saving");
+        assert_eq!(c.status, Status::Info);
+        assert_eq!(c.penalty, 0);
+        assert_eq!(c.state, Some(SettingState::On));
+        assert!(c.detail.contains("Medium Power Saving"));
+        let f = find(&rep, "wifi-power").expect("fix offered");
+        assert!(!f.selected, "never picked for you");
+        assert_eq!(f.gain, 0);
+        assert_eq!(f.risk, Risk::Moderate);
+        assert!(f.why.contains("doesn't change fps"));
+        assert_eq!(f.changes.len(), 1);
+        assert!(f.changes[0].place.contains(WIFI_POWER_SAVING) && f.changes[0].now.contains("(2)") && f.changes[0].new.contains("(0)"));
+
+        r.wifi_power_ac = Some(0);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Wi-Fi power saving").status, Status::Good);
+        assert!(find(&rep, "wifi-power").is_none());
+
+        r.wifi_power_ac = None;
+        r.unreadable.push(("wifiPower".into(), "access denied".into()));
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Wi-Fi power saving").status, Status::Unknown);
+        assert!(find(&rep, "wifi-power").is_none(), "no fix over a value we couldn't read");
+
+        r.unreadable.clear();
+        r.wifi_power_ac = Some(9);
+        assert_eq!(check(&build_report(&r), "Wi-Fi power saving").status, Status::Unknown, "a value Windows doesn't have");
+    }
+
+    #[test]
+    fn do_not_disturb_is_unknown_with_steps_never_a_guess() {
+        let mut r = gaming_pc();
+        r.windows_build = state::WIN11_22H2 - 1;
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Do Not Disturb"), "only on Windows 11 22H2 and later");
+        r.windows_build = state::WIN11_22H2;
+        let rep = build_report(&r);
+        let c = check(&rep, "Do Not Disturb");
+        assert_eq!(c.status, Status::Unknown);
+        assert_eq!(c.penalty, 0);
+        assert!(matches!(c.state, Some(SettingState::Unknown { .. })));
+        assert!(c.source.as_deref().unwrap().contains("doesn't guess"));
+        assert!(c.tip.as_deref().unwrap().contains("When playing a game"));
+        assert!(rep.fixes.iter().all(|f| !f.id.contains("dnd")), "no fix until the setting is known");
+    }
+
+    #[test]
+    fn directstorage_rides_on_the_game_drives_row() {
+        let mut r = gaming_pc();
+        r.windows_build = 22631;
+        let drive = |nvme| crate::library::LibraryDrive {
+            drive: "D:".into(),
+            stores: vec!["Steam".into()],
+            games: 3,
+            media: MediaType::Ssd,
+            free_bytes: Some(500 << 30),
+            size_bytes: Some(1000 << 30),
+            nvme,
+        };
+        r.game_drives = Ok(vec![drive(Some(true))]);
+        let rep = build_report(&r);
+        let before = build_report(&{
+            let mut q = r.clone();
+            q.game_drives = Ok(vec![drive(None)]);
+            q
+        });
+        let c = check(&rep, "Game drives");
+        assert_eq!(c.status, Status::Good);
+        assert!(c.tip.as_deref().unwrap().contains("ready on D:"));
+        assert_eq!(rep.score, before.score, "no points either way");
+        assert!(check(&before, "Game drives").tip.is_none());
+        assert!(rep.checks.iter().all(|c| c.area != "DirectStorage"), "a line, not a row");
+    }
+
+    #[test]
     fn ultimate_plan_is_desktop_only_and_optional() {
         let mut r = gaming_pc();
         r.device.chassis_types = vec![3];
@@ -4060,6 +4226,7 @@ mod tests {
             media: MediaType::Hdd,
             free_bytes: Some(5 << 30),
             size_bytes: Some(1000 << 30),
+            nvme: None,
         }]);
         r.cpu_limit_events = Some(12);
         r.scheduled_tasks = Ok(crate::tasks::parse("\\\tx\tReady\tC:\\a\\GoogleUpdate.exe\tLogon"));

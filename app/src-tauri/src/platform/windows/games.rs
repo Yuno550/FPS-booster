@@ -121,7 +121,7 @@ pub fn read(wmi: &Result<WMIConnection, String>) -> Vec<LibraryDrive> {
     let mut drives = library::by_drive(&found);
     drives.retain(|d| fixed.contains(&d.drive));
     for d in &mut drives {
-        d.media = wmi_reads::drive_media(&d.drive);
+        (d.media, d.nvme) = wmi_reads::drive_kind(&d.drive);
         if let Ok(conn) = wmi {
             if let Ok(size) = wmi_reads::disk(conn, &d.drive) {
                 d.free_bytes = Some(size.free_bytes);

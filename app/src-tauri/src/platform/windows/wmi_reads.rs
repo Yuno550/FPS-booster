@@ -193,7 +193,13 @@ struct PhysicalDisk {
     /// 3 = HDD, 4 = SSD.
     #[serde(default, deserialize_with = "flex_u64")]
     media_type: Option<u64>,
+    /// How the drive is connected. 17 = NVMe, 0 = Windows doesn't know.
+    #[serde(default, deserialize_with = "flex_u64")]
+    bus_type: Option<u64>,
 }
+
+/// MSFT_PhysicalDisk's BusType for NVMe.
+const BUS_NVME: u64 = 17;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -321,8 +327,15 @@ pub fn disk(conn: &WMIConnection, drive: &str) -> Result<DiskReading, String> {
 
 /// HDD or SSD. A bonus check, so any problem just gives Unknown.
 pub fn drive_media(drive: &str) -> MediaType {
+    drive_kind(drive).0
+}
+
+/// HDD or SSD, and whether the drive is connected over NVMe (None when
+/// Windows didn't say). Read only. A bonus check, so any problem just gives
+/// Unknown and None.
+pub fn drive_kind(drive: &str) -> (MediaType, Option<bool>) {
     let Ok(conn) = connect(Some("ROOT\\Microsoft\\Windows\\Storage")) else {
-        return MediaType::Unknown;
+        return (MediaType::Unknown, None);
     };
     let letter = drive.chars().next().unwrap_or('C').to_ascii_uppercase();
     let parts: Vec<Partition> = query(&conn, "SELECT DiskNumber, DriveLetter FROM MSFT_Partition").unwrap_or_default();
@@ -332,18 +345,20 @@ pub fn drive_media(drive: &str) -> MediaType {
         .find(|p| p.drive_letter.as_deref().is_some_and(matches_letter))
         .and_then(|p| p.disk_number)
     else {
-        return MediaType::Unknown;
+        return (MediaType::Unknown, None);
     };
-    let disks: Vec<PhysicalDisk> = query(&conn, "SELECT DeviceId, MediaType FROM MSFT_PhysicalDisk").unwrap_or_default();
-    match disks
-        .iter()
-        .find(|d| d.device_id.as_deref() == Some(&disk_number.to_string()))
-        .and_then(|d| d.media_type)
-    {
+    let disks: Vec<PhysicalDisk> = query(&conn, "SELECT DeviceId, MediaType, BusType FROM MSFT_PhysicalDisk").unwrap_or_default();
+    let Some(disk) = disks.iter().find(|d| d.device_id.as_deref() == Some(&disk_number.to_string())) else {
+        return (MediaType::Unknown, None);
+    };
+    let media = match disk.media_type {
         Some(3) => MediaType::Hdd,
         Some(4) => MediaType::Ssd,
         _ => MediaType::Unknown,
-    }
+    };
+    // 0 means Windows doesn't know the bus, so we don't say either way.
+    let nvme = disk.bus_type.filter(|b| *b != 0).map(|b| b == BUS_NVME);
+    (media, nvme)
 }
 
 /// CPU use per program, measured over 2 seconds like the script, plus RAM.

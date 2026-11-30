@@ -1084,10 +1084,14 @@ function Test-UndoMayWriteEntry($Entry) {
 }
 
 # Power plan settings Undo may put back, with the values each may hold:
-# USB selective suspend (0 = off, 1 = on). The app uses the same list.
+# USB selective suspend (0 = off, 1 = on) and Wi-Fi Power Saving Mode
+# (0 = Maximum Performance up to 3 = Maximum Power Saving). The app uses
+# the same list.
 $script:UsbSubgroup = '2a737441-1930-4402-8d77-b2bebba308a3'
+$script:WifiSubgroup = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1'
 $script:UndoPowerSettings = @(
-    @{ Subgroup = $script:UsbSubgroup; Setting = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; Max = 1 }
+    @{ Subgroup = $script:UsbSubgroup; Setting = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; Max = 1 },
+    @{ Subgroup = $script:WifiSubgroup; Setting = '12bbebe6-58d6-4636-95bb-3217ef867c1a'; Max = 3 }
 )
 
 function Test-RegValuePresent([string]$Path, [string]$Name) {

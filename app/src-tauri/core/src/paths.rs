@@ -91,3 +91,9 @@ pub const MEMORY_INTEGRITY: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Devi
 pub const USB_SUBGROUP: &str = "2a737441-1930-4402-8d77-b2bebba308a3";
 /// USB selective suspend: 0 = disabled, 1 = enabled.
 pub const USB_SELECTIVE_SUSPEND: &str = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";
+/// Power Options > Wireless Adapter Settings, and its Power Saving Mode:
+/// 0 Maximum Performance, 1 Low, 2 Medium, 3 Maximum Power Saving.
+pub const WIFI_SUBGROUP: &str = "19cbb8fa-5279-450e-9fac-8a3d5fedd0c1";
+pub const WIFI_POWER_SAVING: &str = "12bbebe6-58d6-4636-95bb-3217ef867c1a";
+/// The highest Power Saving Mode value Windows has.
+pub const WIFI_POWER_SAVING_MAX: u32 = 3;

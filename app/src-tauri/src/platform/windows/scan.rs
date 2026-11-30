@@ -426,6 +426,11 @@ pub fn read_all() -> Readings {
         .as_ref()
         .ok()
         .and_then(|p| power::read_ac(&p.active_guid, USB_SUBGROUP, USB_SELECTIVE_SUSPEND));
+    // Read only. The rules show it only when the PC is online over Wi-Fi.
+    let wifi_power_ac = power_now
+        .as_ref()
+        .ok()
+        .and_then(|p| power::read_ac(&p.active_guid, WIFI_SUBGROUP, WIFI_POWER_SAVING));
 
     // Phase A: tell a missing value (Windows' default) apart from one
     // Windows wouldn't let us read.
@@ -567,6 +572,7 @@ pub fn read_all() -> Readings {
         game_dvr_policy,
         unreadable,
         usb_suspend_ac,
+        wifi_power_ac,
         shader_cache_bytes: shader_cache_bytes(),
         crash_dump_bytes: crash_dump_bytes(),
         windows_temp_bytes: windows_temp_bytes(),

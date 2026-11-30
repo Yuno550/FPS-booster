@@ -27,6 +27,8 @@ const PRIVACY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Privacy';
 const DIRECTX_USER = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
 const MOUSE = 'HKCU:\\Control Panel\\Mouse';
 const USB_SUBGROUP = '2a737441-1930-4402-8d77-b2bebba308a3';
+const WIFI_SUBGROUP = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1';
+const WIFI_POWER_SAVING = '12bbebe6-58d6-4636-95bb-3217ef867c1a';
 const USB_SELECTIVE_SUSPEND = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226';
 
 const NOT_SET = 'Not set (Windows default)';
@@ -117,6 +119,8 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       ];
     case 'usb-suspend':
       return [{ setting: 'USB selective suspend (plugged in)', place: `Power plan in use > USB settings (${USB_SUBGROUP} / ${USB_SELECTIVE_SUSPEND})`, now: 'On (1)', new: 'Off (0)' }];
+    case 'wifi-power':
+      return [{ setting: 'Wi-Fi power saving (plugged in)', place: `Power plan in use > Wireless Adapter Settings (${WIFI_SUBGROUP} / ${WIFI_POWER_SAVING})`, now: 'Medium Power Saving (2)', new: 'Maximum Performance (0)' }];
     case 'hags':
       return [reg('Hardware-accelerated GPU scheduling', GRAPHICS, 'HwSchMode', '1', '2')];
     case 'fast-startup':
