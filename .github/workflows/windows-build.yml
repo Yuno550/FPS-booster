@@ -107,10 +107,21 @@ jobs:
       - name: Build the installer
         run: npx tauri build --bundles nsis -- --locked
 
+      # The same checksum file as a release, so a test build can be checked
+      # with Get-FileHash too.
+      - name: Make the checksum file
+        shell: pwsh
+        run: |
+          Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          } | Set-Content -Encoding ascii src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
+
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5 (v5.0.0), checked Nov 26, 2026
         with:
           name: FrameForge-setup
-          path: app/src-tauri/target/release/bundle/nsis/*.exe
+          path: |
+            app/src-tauri/target/release/bundle/nsis/*.exe
+            app/src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
           if-no-files-found: error
 
       - name: Get PresentMon for the live fps test

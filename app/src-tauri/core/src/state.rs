@@ -434,6 +434,7 @@ pub fn source_for(area: &str) -> Option<&'static str> {
         "Game drives" | "Game drive space" => "Read from Steam, Epic and Xbox app libraries and your drives",
         "CPU slowdowns" => "Read from Windows' event log, last 7 days",
         "Scheduled updaters" => "Read from Task Scheduler",
+        "Other optimizers" => "Read from your installed apps and the apps running now",
         "Uptime" => "Read live from Windows' uptime counter",
         "Widgets" | "Tips and ads" => REGISTRY,
         "X3D driver" | "Xbox Game Bar" => "Read from your installed drivers and apps",

@@ -47,7 +47,7 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 ## Install
 
 1. Open [Releases](../../releases) and download `FrameForge_x.y.z_x64-setup.exe`.
-2. Check the file against `SHA256SUMS.txt` on the same page if you like (`certutil -hashfile file.exe SHA256` in Command Prompt).
+2. Check the file against `SHA256SUMS.txt` on the same page if you like. In PowerShell, in the folder with the installer: `Get-FileHash .\FrameForge_x.y.z_x64-setup.exe -Algorithm SHA256` (or `certutil -hashfile file.exe SHA256` in Command Prompt). The code must match the one listed for that file. FrameForge's Settings > Safety shows the same steps.
 3. Run it. The installer isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 
 Some fixes and the fps test need administrator: right-click FrameForge and pick **Run as administrator**.

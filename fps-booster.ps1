@@ -11,7 +11,8 @@
 
     Calm Windows fixes (Widgets and web results in Start search, Windows tips
     and ads) change only your own settings, the same ones FrameForge's app
-    changes. Overlays and RGB apps are listed, never closed.
+    changes. Overlays and RGB apps are listed, never closed, and so are other
+    optimizers and game boosters (named only, never changed or removed).
 
     Fast Startup and uptime are read only. Turning Fast Startup off is an
     optional fix that needs admin: it changes one value (HiberbootEnabled,
@@ -402,6 +403,49 @@ $script:TipsValues = @(
     @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy'; Name = 'TailoredExperiencesWithDiagnosticDataEnabled' }
 )
 # Listed only, never closed: overlays draw inside the game, RGB apps run lights.
+# Other optimizers and game boosters, the same short list as the app's
+# core/src/optimizers.rs. Only named in the report, never changed, closed or
+# removed. Installed names match as whole words (a version may follow).
+$script:OtherOptimizers = @(
+    @{ Name = 'Razer Cortex'; Installed = @('razer cortex'); Exes = @('razercortex.exe') },
+    @{ Name = 'Advanced SystemCare'; Installed = @('advanced systemcare', 'iobit advanced systemcare'); Exes = @() },
+    @{ Name = 'Wise Game Booster'; Installed = @('wise game booster'); Exes = @('wisegamebooster.exe') },
+    @{ Name = 'Wise Care 365'; Installed = @('wise care 365'); Exes = @() },
+    @{ Name = 'Smart Game Booster'; Installed = @('smart game booster'); Exes = @() },
+    @{ Name = 'Game Fire'; Installed = @('game fire'); Exes = @() },
+    @{ Name = 'Process Lasso'; Installed = @('process lasso'); Exes = @('processlasso.exe', 'processgovernor.exe') },
+    @{ Name = 'Hone'; Installed = @('hone'); Exes = @() },
+    @{ Name = 'optimizerDuck'; Installed = @('optimizerduck'); Exes = @('optimizerduck.exe') },
+    @{ Name = 'CCleaner'; Installed = @('ccleaner'); Exes = @() },
+    @{ Name = 'Ashampoo WinOptimizer'; Installed = @('ashampoo winoptimizer'); Exes = @() },
+    @{ Name = 'AVG TuneUp'; Installed = @('avg tuneup', 'avg pc tuneup'); Exes = @() },
+    @{ Name = 'Avast Cleanup'; Installed = @('avast cleanup', 'avast cleanup premium'); Exes = @() },
+    @{ Name = 'Glary Utilities'; Installed = @('glary utilities'); Exes = @() },
+    @{ Name = 'Auslogics BoostSpeed'; Installed = @('auslogics boostspeed'); Exes = @() },
+    @{ Name = 'Norton Utilities'; Installed = @('norton utilities', 'norton utilities premium', 'norton utilities ultimate'); Exes = @() }
+)
+$script:OtherOptimizersTip = "This script never changes, closes or removes these. Two tools that change the same settings can undo each other's changes. If you keep one, turn off its game tweaks while you test this script's"
+
+function Test-NameStarts([string]$Name, [string]$Start) {
+    $n = $Name.Trim().ToLowerInvariant()
+    if (-not $n.StartsWith($Start)) { return $false }
+    $rest = $n.Substring($Start.Length).TrimStart()
+    return ($rest -eq '' -or $rest -match '^(\d|\x28|v\d)')
+}
+
+# The names in Windows' installed apps lists (read only).
+function Get-InstalledAppNames {
+    $names = New-Object System.Collections.ArrayList
+    foreach ($list in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall')) {
+        foreach ($key in @(Get-ChildItem -LiteralPath $list -ErrorAction SilentlyContinue | Select-Object -First 2000)) {
+            $n = $null
+            try { $n = [string]$key.GetValue('DisplayName') } catch { }
+            if ($n -and $n.Trim().Length -le 256) { [void]$names.Add($n.Trim()) }
+        }
+    }
+    return , $names.ToArray()
+}
+
 $script:OverlayApps = @('discord', 'overwolf', 'gameoverlayui', 'nvidia overlay', 'rtss', 'msiafterburner', 'gamebar', 'medal')
 $script:RgbApps = @('icue', 'armourycrate', 'armourycrate.service', 'asus_framework', 'lightingservice', 'lghub', 'lghub_agent', 'razer synapse', 'razer synapse 3', 'razer central', 'steelseriesgg', 'steelseriesengine', 'nzxt cam', 'signalrgb')
 
@@ -807,6 +851,7 @@ function Get-CheckSource([string]$Area) {
         '^(Disk space|Drive type|Temp files|Shader caches)$' { return 'Read from your drives' }
         '^(Widgets|Tips and ads)$' { return $script:FromSettings }
         '^Uptime$' { return "Read live from Windows' uptime counter" }
+        '^Other optimizers$' { return 'Read from your installed apps and the apps running now' }
     }
     return $null
 }
@@ -2145,6 +2190,19 @@ function Invoke-Scan {
     if ($tips.On) { $checks.Add((New-Check 'Tips and ads' 'Warn' 'Windows tips, suggestions or the advertising ID are on' 1 'Turn off (fix available)')) | Out-Null }
     elseif ($tips.Error) { $checks.Add((New-UnknownCheck 'Tips and ads' (Get-BlockedState $tips.Error))) | Out-Null }
     else { $checks.Add((New-Check 'Tips and ads' 'Good' 'Off' 0 '')) | Out-Null }
+    try {
+        $installed = Get-InstalledAppNames
+        $running = @($scan.ProcessNames | ForEach-Object { ([string]$_) -replace '\.exe$', '' })
+        $others = @($script:OtherOptimizers | Where-Object {
+                $k = $_
+                (@($installed | Where-Object { $app = $_; @($k.Installed | Where-Object { Test-NameStarts $app $_ }).Count -gt 0 }).Count -gt 0) -or
+                (@($k.Exes | Where-Object { $running -contains ($_ -replace '\.exe$', '') }).Count -gt 0)
+            } | ForEach-Object { $_.Name })
+        if ($others.Count -gt 0) {
+            $checks.Add((New-Check 'Other optimizers' 'Info' ("Found: " + ($others -join ', ')) 0 $script:OtherOptimizersTip)) | Out-Null
+        }
+    }
+    catch { }   # a bonus row; skip quietly if Windows won't say
     if ($scan.ProcessNames) {
         $seen = @($script:OverlayApps + $script:RgbApps | Where-Object { $scan.ProcessNames -contains $_ })
         if ($seen.Count -gt 0) {
@@ -2338,7 +2396,7 @@ $script:CheckAreas = @(
     'Background', 'Overlays and RGB apps', 'Disk space', 'Drive type', 'Temp files', 'Shader caches',
     'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
     'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime', 'Delivery Optimization', 'Accessibility shortcuts',
-    'Copilot', 'Recall'
+    'Copilot', 'Recall', 'Other optimizers'
 )
 
 function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {

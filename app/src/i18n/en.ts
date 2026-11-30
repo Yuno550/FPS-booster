@@ -56,6 +56,10 @@ export const en = {
   'settings.undo.busy': 'Undoing…',
   'settings.restorePoint': 'Make a restore point first',
   'settings.restorePoint.sub': 'Before fixes, so Windows can roll back if something goes wrong. Needs administrator.',
+  'settings.download.title': 'Check your download',
+  // A PowerShell line, kept as it is in every language.
+  'settings.download.command': 'Get-FileHash .\\FrameForge_*_x64-setup.exe -Algorithm SHA256',
+  'settings.download.note': 'Each release on GitHub has a SHA256SUMS.txt file next to the installer. In PowerShell, run the line below in the folder with the installer, and check the long code matches the one for that file. A different code means the file isn\'t the one that was published.',
   'settings.safety.note': 'FrameForge never touches BIOS, Windows Defender or services, never turns off Windows Update, and never downloads anything. Its one Windows Update setting is optional and can be undone: stop sharing updates with other PCs.',
   'settings.gameMode': 'Game mode',
   'settings.calmApps': 'Calm background apps',

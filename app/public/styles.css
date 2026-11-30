@@ -751,6 +751,8 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .field:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .steps { margin: var(--s-2) 0 0; padding-left: var(--s-5); color: var(--text-2); display: grid; gap: var(--s-1); }
 .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: var(--t-xs); word-break: break-all; }
+/* A line to copy into PowerShell. */
+.code-line { margin: var(--s-2) 0 0; padding: var(--s-2) var(--s-3); border-radius: 8px; background: var(--surface); white-space: pre-wrap; user-select: all; }
 .pills-gap { margin-top: var(--s-3); }
 .row-inset { padding-left: var(--s-8); }
 .chev-open, .row-link:hover .chev-open { transform: rotate(90deg); }

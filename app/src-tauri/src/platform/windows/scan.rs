@@ -46,6 +46,34 @@ fn noted_text(id: &str, path: &str, name: &str, unreadable: &mut Vec<(String, St
     v
 }
 
+/// Windows' installed apps lists: for every user, for 32-bit apps, and your own.
+const UNINSTALL: [&str; 3] = [
+    r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+    r"HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+    r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+];
+
+/// The names in Windows' installed apps lists, for "Other optimizers". Read
+/// only. None when none of the lists could be opened.
+fn installed_apps() -> Option<Vec<String>> {
+    let mut names = Vec::new();
+    let mut opened = false;
+    for list in UNINSTALL {
+        let Some(keys) = reg::subkey_names(list) else { continue };
+        opened = true;
+        // A PC has a few hundred; this stops a broken list running long.
+        for key in keys.iter().take(2_000) {
+            if let Some(name) = reg::read_text(&format!("{list}\\{key}"), "DisplayName") {
+                let name = name.trim();
+                if !name.is_empty() && name.len() <= 256 {
+                    names.push(name.to_string());
+                }
+            }
+        }
+    }
+    opened.then_some(names)
+}
+
 /// Whether the Xbox Game Bar app is installed. Read only.
 pub fn game_bar_installed() -> Option<bool> {
     let names = reg::subkey_names(APP_PACKAGES)?;
@@ -426,6 +454,7 @@ pub fn read_all() -> Readings {
         shader_cache_bytes: shader_cache_bytes(),
         crash_dump_bytes: crash_dump_bytes(),
         recycle_bin: super::recycle::read(),
+        installed_apps: installed_apps(),
         displays: display::read(),
         memory_integrity: reg::read_u32(MEMORY_INTEGRITY, "Enabled"),
         device_guard: wmi_reads::device_guard(),

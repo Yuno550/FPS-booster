@@ -544,6 +544,9 @@ pub struct Readings {
     /// What's in the Recycle Bin on every drive, read only. None when
     /// Windows didn't say.
     pub recycle_bin: Option<RecycleBin>,
+    /// Names from Windows' installed apps list (the Uninstall keys), for
+    /// "Other optimizers". None when it couldn't be read.
+    pub installed_apps: Option<Vec<String>>,
 
     /// Screens and their refresh rates.
     pub displays: Result<Vec<DisplayReading>, String>,
@@ -643,6 +646,7 @@ impl Readings {
             shader_cache_bytes: None,
             crash_dump_bytes: None,
             recycle_bin: None,
+            installed_apps: None,
             displays: Err("not read".into()),
             memory_integrity: None,
             device_guard: None,

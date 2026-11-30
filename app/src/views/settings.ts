@@ -129,6 +129,9 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
             ${row(s, 'restorePoint', 'settings.restorePoint', 'settings.restorePoint.sub')}
           </ul>
           <p class="group-note">${t('settings.safety.note')}</p>
+          <h3 class="group-title" id="set-download">${t('settings.download.title')}</h3>
+          <p class="group-note">${t('settings.download.note')}</p>
+          <pre class="mono code-line">${t('settings.download.command')}</pre>
         </section>`;
     case 'gameMode':
       return html`

@@ -1132,6 +1132,12 @@ pub fn build_report(r: &Readings) -> ScanReport {
         .filter(|x| x.id == "overlays" || x.id == "rgb")
         .flat_map(|x| x.apps.iter().cloned())
         .collect();
+    // Other optimizers: read only, never changed, closed or removed.
+    let running: Vec<String> = r.processes.as_deref().map(|p| p.iter().map(|x| x.name.clone()).collect()).unwrap_or_default();
+    let others = crate::optimizers::found(r.installed_apps.as_deref().unwrap_or_default(), &running);
+    if !others.is_empty() {
+        checks.push(Check::new("Other optimizers", Status::Info, format!("Found: {}", others.join(", ")), 0, crate::optimizers::TIP));
+    }
     if !listed.is_empty() {
         checks.push(Check::new(
             "Overlays and RGB apps",
@@ -2205,6 +2211,22 @@ mod tests {
             q.shader_cache_bytes = None;
             q
         }).score, "mouse, USB and caches cost no points");
+    }
+
+    #[test]
+    fn other_optimizers_are_only_named() {
+        let mut r = gaming_pc();
+        let before = build_report(&r);
+        assert!(before.checks.iter().all(|c| c.area != "Other optimizers"), "none found, no row");
+        r.installed_apps = Some(vec!["Razer Cortex".into(), "Steam".into()]);
+        let rep = build_report(&r);
+        let c = check(&rep, "Other optimizers");
+        assert_eq!(c.status, Status::Info);
+        assert_eq!(c.penalty, 0);
+        assert_eq!(c.detail, "Found: Razer Cortex");
+        assert_eq!(c.source.as_deref(), Some("Read from your installed apps and the apps running now"));
+        assert_eq!(rep.score, before.score, "costs no points");
+        assert_eq!(rep.fixes.len(), before.fixes.len(), "no fix: FrameForge never changes them");
     }
 
     #[test]

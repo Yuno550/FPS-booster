@@ -56,6 +56,7 @@ pub mod link;
 pub mod live;
 pub mod model;
 pub mod noise;
+pub mod optimizers;
 pub mod parse;
 pub mod paths;
 pub mod preview;
