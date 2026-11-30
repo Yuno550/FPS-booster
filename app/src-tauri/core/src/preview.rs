@@ -124,12 +124,45 @@ pub fn registry_targets(id: &str, x3d: bool, hags_now: Option<u32>) -> Vec<RegTa
             t("Share updates with other PCs", DO_CONFIG, "DODownloadMode", Dword(DO_HTTP_ONLY)),
             t_if_set("Share updates with other PCs (Settings' copy)", DO_SETTINGS, "DownloadMode", Dword(DO_HTTP_ONLY)),
         ],
+        // Your own policy only, as administrator. The PC's policy is never
+        // written. The new Copilot app ignores this one (Microsoft's note).
+        "copilot-off" => vec![t("Older Copilot sidebar (your policy, as administrator)", COPILOT_POLICY_USER, "TurnOffWindowsCopilot", Dword(1))],
+        // Your own policy only, as administrator. Windows stops saving Recall
+        // snapshots and deletes the ones it has; Undo can't bring those back.
+        "recall-off" => vec![t("Recall snapshots (your policy, as administrator)", WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis", Dword(1))],
         "hags" => match hags_target(hags_now) {
             Some(new) => vec![t("Hardware-accelerated GPU scheduling", GRAPHICS, "HwSchMode", Dword(new))],
             None => vec![],
         },
         _ => vec![],
     }
+}
+
+/// The three Accessibility shortcuts, in the order Readings keeps them.
+pub const ACCESS_SHORTCUTS: [(&str, &str); 3] = [
+    ("Sticky Keys shortcut (press Shift five times)", ACCESS_STICKY),
+    ("Filter Keys shortcut (hold right Shift)", ACCESS_FILTER),
+    ("Toggle Keys shortcut (hold Num Lock)", ACCESS_TOGGLE),
+];
+
+/// What the shortcuts fix sets, from each feature's switches now: only the
+/// shortcut bit goes, and only where it can pop up (shortcut on, feature
+/// off). A feature you have running, an unread one, or one already off is
+/// left out. The preview and the Windows code both use this.
+pub fn hotkey_targets(flags: [Option<u32>; 3]) -> Vec<RegTarget> {
+    ACCESS_SHORTCUTS
+        .iter()
+        .zip(flags)
+        .filter_map(|((setting, path), f)| {
+            let new = crate::parse::hotkey_cleared(f?)?;
+            Some(t(setting, path, "Flags", RegData::Str(new.to_string())))
+        })
+        .collect()
+}
+
+/// Every place the shortcuts fix may set, for Keep or Revert.
+pub fn hotkey_places() -> [(&'static str, &'static str); 3] {
+    [(ACCESS_STICKY, "Flags"), (ACCESS_FILTER, "Flags"), (ACCESS_TOGGLE, "Flags")]
 }
 
 /// Extra values a fix sets only when FrameForge runs as administrator,
@@ -214,6 +247,7 @@ pub fn restart_for(id: &str) -> Option<&'static str> {
         "hags" => Some("Restart your PC"),
         "fast-startup" => Some("Next time you shut down"),
         "delivery-opt" => Some("Restart your PC"),
+        "copilot-off" | "recall-off" => Some("Sign out and back in"),
         _ => None,
     }
 }
@@ -439,6 +473,85 @@ mod tests {
                     (UndoStep::DeleteRegistry { path, name, .. }, None) => {
                         assert_eq!((path.as_str(), name.as_str()), (tg.path, tg.name));
                         assert!(crate::parse::undo_may_write_value(path, name, None));
+                    }
+                    other => panic!("unexpected undo step {other:?}"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hotkey_targets_clear_only_the_shortcut_bit_and_skip_features_in_use() {
+        // Windows' usual values: all three, each with only 0x4 gone.
+        let all = hotkey_targets([Some(510), Some(126), Some(62)]);
+        assert_eq!(all.len(), 3);
+        let got: Vec<(&str, &str, RegData)> = all.iter().map(|t| (t.path, t.name, t.new.clone())).collect();
+        assert_eq!(
+            got,
+            [
+                (ACCESS_STICKY, "Flags", RegData::Str("506".into())),
+                (ACCESS_FILTER, "Flags", RegData::Str("122".into())),
+                (ACCESS_TOGGLE, "Flags", RegData::Str("58".into())),
+            ]
+        );
+        // Sticky Keys running, Filter unread, Toggle already off: none set.
+        assert!(hotkey_targets([Some(511), None, Some(58)]).is_empty());
+        // Only the armed one.
+        let one = hotkey_targets([Some(506), Some(126), Some(63)]);
+        assert_eq!(one.len(), 1);
+        assert_eq!((one[0].path, &one[0].new), (ACCESS_FILTER, &RegData::Str("122".into())));
+        assert!(all.iter().all(|t| !t.only_if_set));
+        assert!(registry_targets("access-hotkeys", false, None).is_empty(), "built from the live switches, not a fixed list");
+        assert_eq!(restart_for("access-hotkeys"), None, "it changes right away");
+
+        // Preview: the saved text now, the new text.
+        let lines = registry_changes(&all, |p, _| Some(RegData::Str(if p == ACCESS_STICKY { "510" } else { "126" }.into())));
+        assert_eq!(lines[0].place, r"HKCU:\Control Panel\Accessibility\StickyKeys\Flags");
+        assert_eq!((lines[0].now.as_str(), lines[0].new.as_str()), ("\"510\"", "\"506\""));
+
+        // Backup, then Undo puts the exact text back.
+        use crate::backup::{Backup, UndoStep};
+        for tg in &all {
+            let mut b = Backup::new("PC");
+            assert!(b.record_registry(tg.path, tg.name, Some(&RegData::Str("510".into()))));
+            match &b.undo_steps()[0] {
+                UndoStep::SetRegistry { path, name, data, .. } => {
+                    assert_eq!((path.as_str(), name.as_str(), data), (tg.path, "Flags", &RegData::Str("510".into())));
+                    assert!(crate::parse::undo_may_write_value(path, name, Some(data)));
+                }
+                other => panic!("unexpected undo step {other:?}"),
+            }
+        }
+        let places: Vec<(&str, &str)> = all.iter().map(|t| (t.path, t.name)).collect();
+        assert_eq!(places, hotkey_places());
+    }
+
+    #[test]
+    fn copilot_and_recall_set_your_own_policy_only() {
+        for (id, path, name) in [
+            ("copilot-off", COPILOT_POLICY_USER, "TurnOffWindowsCopilot"),
+            ("recall-off", WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis"),
+        ] {
+            let all = targets_for(id, false, None, true);
+            assert_eq!(all, targets_for(id, false, None, false));
+            assert_eq!(all.len(), 1);
+            assert_eq!((all[0].path, all[0].name, &all[0].new), (path, name, &RegData::Dword(1)));
+            assert!(all[0].path.starts_with("HKCU:"), "never the PC's policy");
+            assert_eq!(restart_for(id), Some("Sign out and back in"));
+            let lines = registry_changes(&all, |_, _| None);
+            assert_eq!((lines[0].now.as_str(), lines[0].new.as_str()), ("Not set (Windows default)", "1"));
+
+            use crate::backup::{Backup, UndoStep};
+            for before in [None, Some(RegData::Dword(0)), Some(RegData::Dword(1))] {
+                let mut b = Backup::new("PC");
+                assert!(b.record_registry(path, name, before.as_ref()));
+                match (&b.undo_steps()[0], &before) {
+                    (UndoStep::SetRegistry { path: p, name: n, data, .. }, Some(old)) => {
+                        assert_eq!(data, old);
+                        assert!(crate::parse::undo_may_write_value(p, n, Some(data)));
+                    }
+                    (UndoStep::DeleteRegistry { path: p, name: n, .. }, None) => {
+                        assert!(crate::parse::undo_may_write_value(p, n, None));
                     }
                     other => panic!("unexpected undo step {other:?}"),
                 }

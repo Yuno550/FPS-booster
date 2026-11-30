@@ -434,6 +434,28 @@ pub struct Readings {
     pub do_policy: Option<u32>,
     pub do_settings: Option<u32>,
     pub do_config: Option<u32>,
+    /// The Accessibility shortcuts' switches as Windows runs them now
+    /// (SystemParametersInfo dwFlags) for Sticky, Filter and Toggle Keys.
+    /// None = Windows wouldn't say.
+    pub access_live: [Option<u32>; 3],
+    /// The same switches as saved in the registry (Flags, text), for the
+    /// preview and the backup.
+    pub access_saved: [Option<String>; 3],
+    /// TurnOffWindowsCopilot: the PC's policy and your own (1 = off).
+    pub copilot_policy_machine: Option<u32>,
+    pub copilot_policy_user: Option<u32>,
+    /// DisableAIDataAnalysis: the PC's policy and your own (1 = no Recall
+    /// snapshots). AllowRecallEnablement: the PC's (0 = Recall removed).
+    pub recall_policy_machine: Option<u32>,
+    pub recall_policy_user: Option<u32>,
+    pub recall_allow_machine: Option<u32>,
+    /// Recall's optional feature, InstallState from Win32_OptionalFeature:
+    /// 1 = enabled, 2 = disabled, 3 = absent. None = not on this PC.
+    pub recall_feature: Option<u32>,
+    /// Windows' update revision (UBR, the number after the build's dot) and
+    /// edition (EditionID, "Core" on Home). None = not read.
+    pub windows_ubr: Option<u32>,
+    pub edition_id: Option<String>,
     /// Hibernation's switch, HibernateEnabled: 0 = hibernation is off.
     pub hibernate_enabled: Option<u32>,
     /// Windows' own default for it, HibernateEnabledDefault.
@@ -541,6 +563,16 @@ impl Readings {
             do_policy: None,
             do_settings: None,
             do_config: None,
+            access_live: [None, None, None],
+            access_saved: [None, None, None],
+            copilot_policy_machine: None,
+            copilot_policy_user: None,
+            recall_policy_machine: None,
+            recall_policy_user: None,
+            recall_allow_machine: None,
+            recall_feature: None,
+            windows_ubr: None,
+            edition_id: None,
             hibernate_enabled: None,
             hibernate_default: None,
             hiber_file: None,

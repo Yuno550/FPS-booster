@@ -14,6 +14,7 @@ use crate::model::*;
 use crate::hw;
 use crate::noise;
 use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP};
+use crate::backup::RegData;
 use crate::preview;
 use crate::state;
 use crate::parse::{self, gb, mb, thousands, BALANCED_GUID, HIGH_PERF_GUID, ULTIMATE_GUID};
@@ -171,8 +172,26 @@ struct Facts {
     /// Delivery Optimization shares updates with other PCs and no policy
     /// decides it, so the optional fix can turn sharing off.
     delivery_sharing_on: bool,
+    /// The Accessibility shortcuts' switches, when at least one can pop up
+    /// mid-game, and the saved texts for the preview.
+    access_flags: Option<[Option<u32>; 3]>,
+    access_saved: [Option<String>; 3],
+    /// The older Copilot sidebar is allowed and no PC policy decides it.
+    copilot_on: bool,
+    /// Recall may save snapshots, no PC policy decides it, and the policy
+    /// works on this Windows (24H2 26100.3915+, not Home).
+    recall_fix: bool,
     /// Bytes in shader caches older than a day (0 = none or not checked).
     shader_bytes: u64,
+}
+
+/// "A", "A and B", "A, B and C".
+fn join_and(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 impl Facts {
@@ -1267,6 +1286,103 @@ pub fn build_report(r: &Readings) -> ScanReport {
         checks.push(Check::new("Delivery Optimization", Status::Info, "Not sharing updates with other PCs", 0, "").with(&dlv));
     }
 
+    // --- Accessibility shortcuts: Sticky, Filter and Toggle Keys -----------
+    // Read only. Only the shortcut can be turned off; a feature you have
+    // running is left alone, shortcut and all.
+    let (acc_flags, acc_live) = state::access_flags(&r.access_live, &r.access_saved);
+    let acc = state::access_hotkeys(acc_flags, acc_live, state::failed(&r.unreadable, "accessHotkeys"));
+    if acc.is_unknown() {
+        checks.push(Check::unknown("Accessibility shortcuts", &acc));
+    } else if acc.is_on() {
+        let names: Vec<&str> = ["Sticky Keys", "Filter Keys", "Toggle Keys"]
+            .iter()
+            .zip(acc_flags)
+            .filter(|(_, f)| f.is_some_and(crate::parse::hotkey_armed))
+            .map(|(n, _)| *n)
+            .collect();
+        checks.push(Check::new(
+            "Accessibility shortcuts",
+            Status::Info,
+            format!("{} can switch on from the keyboard mid-game", join_and(&names)),
+            0,
+            "Pressing Shift five times, or holding right Shift or Num Lock, can open an Accessibility box mid-game. You can turn off just the shortcuts in Fixes (optional). The features stay in Settings > Accessibility > Keyboard.",
+        ).with(&acc));
+    } else {
+        checks.push(Check::new("Accessibility shortcuts", Status::Info, "No Accessibility shortcut can pop up mid-game", 0, "").with(&acc));
+    }
+    let access_armed = acc.is_on().then_some(acc_flags);
+
+    // --- Copilot: the older sidebar's policy (Windows 11 only) -------------
+    // Read only. The PC's policy wins and is left alone. The new Copilot
+    // app ignores this policy, so the row says how to remove that app.
+    let mut copilot_on = false;
+    if r.windows_build >= state::WIN11 {
+        let cop = state::copilot(r.copilot_policy_machine, r.copilot_policy_user, state::failed(&r.unreadable, "copilot"));
+        let managed = cop.source == state::COPILOT_FROM_POLICY;
+        let new_app = "The new Copilot app doesn't follow this setting. To remove it, go to Settings > Apps > Installed apps.";
+        if cop.is_unknown() {
+            checks.push(Check::unknown("Copilot", &cop));
+        } else if managed {
+            let detail = if cop.is_on() { "The older Copilot sidebar is allowed by a policy" } else { "The older Copilot sidebar is turned off by a policy" };
+            checks.push(Check::new(
+                "Copilot",
+                Status::Info,
+                detail,
+                0,
+                format!("A policy on this PC decides this, so FrameForge leaves it alone. {new_app}"),
+            ).with(&cop));
+        } else if cop.is_on() {
+            copilot_on = true;
+            checks.push(Check::new(
+                "Copilot",
+                Status::Info,
+                "The older Copilot sidebar is allowed",
+                0,
+                format!("You can turn the older sidebar off in Fixes (optional). {new_app}"),
+            ).with(&cop));
+        } else {
+            checks.push(Check::new("Copilot", Status::Info, "The older Copilot sidebar is turned off", 0, new_app).with(&cop));
+        }
+    }
+
+    // --- Recall: snapshots (only where Recall is switched on) ---------------
+    // Read only. Recall only saves snapshots if you turned it on in
+    // Settings. The PC's policies win and are left alone.
+    let mut recall_fix = false;
+    let recall = state::recall_snapshots(
+        r.recall_feature,
+        r.recall_allow_machine,
+        r.recall_policy_machine,
+        r.recall_policy_user,
+        state::failed(&r.unreadable, "recall"),
+    );
+    if let Some(rec) = recall {
+        let settings = "Settings > Privacy & security > Recall & snapshots";
+        if rec.is_unknown() {
+            checks.push(Check::unknown("Recall", &rec));
+        } else if rec.source == state::RECALL_FROM_POLICY {
+            let detail = if rec.is_on() { "Recall is allowed to save snapshots, set by a policy" } else { "Recall can't save snapshots, set by a policy" };
+            checks.push(Check::new(
+                "Recall",
+                Status::Info,
+                detail,
+                0,
+                "A policy on this PC decides this, so FrameForge leaves it alone. Whoever manages this PC can change it.",
+            ).with(&rec));
+        } else if rec.is_on() {
+            let supported = state::recall_policy_supported(r.windows_build, r.windows_ubr, r.edition_id.as_deref());
+            recall_fix = supported;
+            let tip = if supported {
+                format!("Recall only saves snapshots if you turned it on in {settings}. You can stop it saving them in Fixes (optional). Windows then deletes the snapshots it has, and Undo can't bring those back.")
+            } else {
+                format!("Recall only saves snapshots if you turned it on. To stop it, use {settings}. The policy FrameForge would use needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education.")
+            };
+            checks.push(Check::new("Recall", Status::Info, "Recall is installed and allowed to save snapshots", 0, tip).with(&rec));
+        } else {
+            checks.push(Check::new("Recall", Status::Info, "Recall is set not to save snapshots", 0, "").with(&rec));
+        }
+    }
+
     // Every row says how it was checked.
     for c in checks.iter_mut() {
         if c.source.is_none() {
@@ -1315,6 +1431,10 @@ pub fn build_report(r: &Readings) -> ScanReport {
         hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
         fast_startup_on: fast_startup_on && !fast_required,
         delivery_sharing_on,
+        access_flags: access_armed,
+        access_saved: r.access_saved.clone(),
+        copilot_on,
+        recall_fix,
         shader_bytes,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
@@ -1645,6 +1765,47 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         d.selected = false;
         d.needs_admin = true;
         fixes.push(d);
+    }
+    if let Some(flags) = f.access_flags {
+        // Optional: only the shortcut bit of each feature that's off. Your
+        // own account, no admin, changes right away. No FPS claim.
+        let mut a = fix(
+            "access-hotkeys",
+            "Turn off the Sticky, Filter and Toggle Keys shortcuts".into(),
+            "Stops Shift five times, or holding right Shift or Num Lock, from opening an Accessibility box mid-game. Only the shortcuts change: the features stay in Settings > Accessibility > Keyboard, and any you have on are left alone.",
+            Risk::Moderate,
+            0,
+        );
+        a.selected = false;
+        let saved = &f.access_saved;
+        a.changes = preview::registry_changes(&preview::hotkey_targets(flags), |path, _| {
+            preview::ACCESS_SHORTCUTS.iter().position(|(_, p)| *p == path).and_then(|i| saved[i].clone()).map(RegData::Str)
+        });
+        fixes.push(a);
+    }
+    if f.copilot_on {
+        let mut c = fix(
+            "copilot-off",
+            "Turn off the older Copilot sidebar".into(),
+            "Sets your own Turn off Windows Copilot policy. The new Copilot app ignores it: to remove that app, go to Settings > Apps > Installed apps.",
+            Risk::Moderate,
+            0,
+        );
+        c.selected = false;
+        c.needs_admin = true;
+        fixes.push(c);
+    }
+    if f.recall_fix {
+        let mut c = fix(
+            "recall-off",
+            "Stop Recall saving snapshots".into(),
+            "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed.",
+            Risk::Moderate,
+            0,
+        );
+        c.selected = false;
+        c.needs_admin = true;
+        fixes.push(c);
     }
 
     // "Do it yourself" fixes: the app explains, you make the change.
@@ -2437,9 +2598,9 @@ mod tests {
     fn every_area_the_rules_can_emit_has_a_source() {
         // Rows built from a setting's verdict carry their own source with
         // `.with`; every other row needs an entry in `state::source_for`.
-        const FROM_A_VERDICT: [&str; 11] = [
-            "Background apps", "Delivery Optimization", "Fast Startup", "GPU scheduling", "Game Bar capture", "Game Mode",
-            "Mouse", "Transparency", "USB power saving", "Visual effects", "Windowed games",
+        const FROM_A_VERDICT: [&str; 14] = [
+            "Accessibility shortcuts", "Background apps", "Copilot", "Delivery Optimization", "Fast Startup", "GPU scheduling",
+            "Game Bar capture", "Game Mode", "Mouse", "Recall", "Transparency", "USB power saving", "Visual effects", "Windowed games",
         ];
         let mut found = 0;
         for src in [include_str!("rules.rs"), include_str!("library.rs"), include_str!("link.rs"), include_str!("tasks.rs")] {
@@ -2461,6 +2622,149 @@ mod tests {
         for area in ["Shader caches", "Screen max", "Screen cable", "Other screens", "Uptime"] {
             assert!(state::source_for(area).is_some(), "{area}");
         }
+    }
+
+    #[test]
+    fn accessibility_shortcuts_row_and_the_optional_fix() {
+        let mut r = gaming_pc();
+        let base = build_report(&gaming_pc()).score;
+        // Windows' usual values: all three armed.
+        r.access_live = [Some(510), Some(126), Some(62)];
+        r.access_saved = [Some("510".into()), Some("126".into()), Some("62".into())];
+        let rep = build_report(&r);
+        let a = check(&rep, "Accessibility shortcuts");
+        assert_eq!((a.status, a.penalty, a.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        assert_eq!(a.detail, "Sticky Keys, Filter Keys and Toggle Keys can switch on from the keyboard mid-game");
+        assert_eq!(a.source.as_deref(), Some(state::ACCESS_LIVE));
+        assert!(a.tip.as_deref().unwrap().contains("Fixes (optional)"));
+        let f = find(&rep, "access-hotkeys").expect("fix offered");
+        assert_eq!(f.title, "Turn off the Sticky, Filter and Toggle Keys shortcuts");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain, f.trial, f.info_only), (Risk::Moderate, false, false, 0, false, false));
+        assert!(f.undoable && f.restart.is_none());
+        assert!(!f.why.to_lowercase().contains("fps"));
+        let changes: Vec<(&str, &str)> = f.changes.iter().map(|c| (c.now.as_str(), c.new.as_str())).collect();
+        assert_eq!(changes, [("\"510\"", "\"506\""), ("\"126\"", "\"122\""), ("\"62\"", "\"58\"")]);
+        assert_eq!(rep.score, base, "it never costs points");
+
+        // Sticky Keys in use and Toggle Keys' shortcut already off: only Filter.
+        r.access_live = [Some(511), Some(126), Some(58)];
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Accessibility shortcuts").detail, "Filter Keys can switch on from the keyboard mid-game");
+        let f = find(&rep, "access-hotkeys").unwrap();
+        assert_eq!(f.changes.len(), 1);
+        assert!(f.changes[0].place.ends_with(r"Keyboard Response\Flags"));
+
+        // Nothing armed: Off, no fix.
+        r.access_live = [Some(506), Some(122), Some(58)];
+        let rep = build_report(&r);
+        let a = check(&rep, "Accessibility shortcuts");
+        assert_eq!((a.detail.as_str(), a.state.clone()), ("No Accessibility shortcut can pop up mid-game", Some(SettingState::Off)));
+        assert!(find(&rep, "access-hotkeys").is_none());
+
+        // Can't tell: Unknown, no tip, no fix.
+        r.access_live = [Some(506), None, Some(58)];
+        r.access_saved = [None, Some("junk".into()), None];
+        let rep = build_report(&r);
+        let a = check(&rep, "Accessibility shortcuts");
+        assert_eq!((a.status, a.tip.clone()), (Status::Unknown, None));
+        assert!(find(&rep, "access-hotkeys").is_none());
+    }
+
+    #[test]
+    fn copilot_row_only_on_windows_11_and_a_pc_policy_wins() {
+        let mut r = gaming_pc();
+        r.windows_build = 19045;
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Copilot"), "Windows 10 has no row");
+        r.windows_build = 22631;
+        let rep = build_report(&r);
+        let c = check(&rep, "Copilot");
+        assert_eq!((c.status, c.penalty, c.detail.as_str()), (Status::Info, 0, "The older Copilot sidebar is allowed"));
+        assert!(c.tip.as_deref().unwrap().contains("Settings > Apps > Installed apps"));
+        let f = find(&rep, "copilot-off").expect("fix offered");
+        assert_eq!(f.title, "Turn off the older Copilot sidebar");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain), (Risk::Moderate, false, true, 0));
+        assert!(f.why.contains("new Copilot app ignores it"));
+        assert_eq!(f.restart.as_deref(), Some("Sign out and back in"));
+
+        r.copilot_policy_user = Some(1);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Copilot").detail, "The older Copilot sidebar is turned off");
+        assert!(find(&rep, "copilot-off").is_none());
+
+        for (machine, words) in [(1, "The older Copilot sidebar is turned off by a policy"), (0, "The older Copilot sidebar is allowed by a policy")] {
+            r.copilot_policy_machine = Some(machine);
+            r.copilot_policy_user = None;
+            let rep = build_report(&r);
+            let c = check(&rep, "Copilot");
+            assert_eq!(c.detail, words);
+            assert_eq!(c.source.as_deref(), Some(state::COPILOT_FROM_POLICY));
+            assert!(find(&rep, "copilot-off").is_none(), "no fix over a policy");
+        }
+        r.copilot_policy_machine = None;
+        r.unreadable = vec![("copilot".into(), "access denied".into())];
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Copilot").status, Status::Unknown);
+        assert!(find(&rep, "copilot-off").is_none());
+    }
+
+    #[test]
+    fn recall_row_only_where_recall_is_on_and_the_fix_only_where_the_policy_works() {
+        let mut r = gaming_pc();
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Recall"), "no Recall here: no row");
+        r.recall_feature = Some(2);
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Recall"), "Recall switched off as a feature: no row");
+
+        r.recall_feature = Some(1);
+        r.windows_build = 26100;
+        r.windows_ubr = Some(4061);
+        r.edition_id = Some("Professional".into());
+        let rep = build_report(&r);
+        let c = check(&rep, "Recall");
+        assert_eq!((c.status, c.penalty, c.detail.as_str()), (Status::Info, 0, "Recall is installed and allowed to save snapshots"));
+        assert!(c.tip.as_deref().unwrap().contains("Undo can't bring those back"));
+        let f = find(&rep, "recall-off").expect("fix offered");
+        assert_eq!(f.title, "Stop Recall saving snapshots");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain), (Risk::Moderate, false, true, 0));
+        assert!(f.why.contains("deletes the snapshots") && f.why.contains("Undo can't bring those back"));
+
+        // Home, or too old: the row stays, the fix doesn't, and the tip says why.
+        for (build, ubr, edition) in [(26100, Some(4061), "Core"), (26100, Some(3000), "Professional"), (26100, None, "Professional")] {
+            r.windows_build = build;
+            r.windows_ubr = ubr;
+            r.edition_id = Some(edition.into());
+            let rep = build_report(&r);
+            assert!(check(&rep, "Recall").tip.as_deref().unwrap().contains("26100.3915"), "{edition} {ubr:?}");
+            assert!(find(&rep, "recall-off").is_none(), "{edition} {ubr:?}");
+        }
+        r.windows_ubr = Some(4061);
+        r.edition_id = Some("Professional".into());
+
+        r.recall_policy_user = Some(1);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Recall").detail, "Recall is set not to save snapshots");
+        assert!(find(&rep, "recall-off").is_none());
+
+        for (allow, machine, words) in [
+            (Some(0), None, "Recall can't save snapshots, set by a policy"),
+            (None, Some(1), "Recall can't save snapshots, set by a policy"),
+            (None, Some(0), "Recall is allowed to save snapshots, set by a policy"),
+        ] {
+            r.recall_allow_machine = allow;
+            r.recall_policy_machine = machine;
+            r.recall_policy_user = None;
+            let rep = build_report(&r);
+            let c = check(&rep, "Recall");
+            assert_eq!(c.detail, words);
+            assert_eq!(c.source.as_deref(), Some(state::RECALL_FROM_POLICY));
+            assert!(find(&rep, "recall-off").is_none(), "no fix over a policy");
+        }
+        r.recall_allow_machine = None;
+        r.recall_policy_machine = None;
+        r.recall_feature = None;
+        r.unreadable = vec![("recall".into(), "WMI said no".into())];
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Recall").status, Status::Unknown);
+        assert!(find(&rep, "recall-off").is_none());
     }
 
     #[test]

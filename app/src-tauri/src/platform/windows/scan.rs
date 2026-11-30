@@ -66,7 +66,7 @@ pub fn is_admin() -> bool {
 }
 
 pub fn windows_build() -> u32 {
-    reg::read_text(r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber")
+    reg::read_text(WINDOWS_VERSION, "CurrentBuildNumber")
         .and_then(|b| b.trim().parse().ok())
         .unwrap_or(0)
 }
@@ -291,6 +291,41 @@ pub fn read_all() -> Readings {
     let do_policy = noted_u32("deliveryOptimization", DO_POLICY, "DODownloadMode", &mut unreadable);
     let do_settings = noted_u32("deliveryOptimization", DO_SETTINGS, "DownloadMode", &mut unreadable);
     let do_config = noted_u32("deliveryOptimization", DO_CONFIG, "DODownloadMode", &mut unreadable);
+    // Accessibility shortcuts: Windows' live switches, and the saved texts
+    // for the preview. A blocked saved value only matters where Windows
+    // wouldn't answer live either.
+    let access_live = apply_now::access_flags();
+    let access_saved = [ACCESS_STICKY, ACCESS_FILTER, ACCESS_TOGGLE].map(|path| {
+        let mut notes = Vec::new();
+        let v = noted_text("accessHotkeys", path, "Flags", &mut notes);
+        (v, notes)
+    });
+    for (i, (_, notes)) in access_saved.iter().enumerate() {
+        if access_live[i].is_none() {
+            unreadable.extend(notes.iter().cloned());
+        }
+    }
+    let access_saved = access_saved.map(|(v, _)| v);
+    // Copilot and Recall policies, read only. The PC's ones win.
+    let copilot_policy_machine = noted_u32("copilot", COPILOT_POLICY_MACHINE, "TurnOffWindowsCopilot", &mut unreadable);
+    let copilot_policy_user = noted_u32("copilot", COPILOT_POLICY_USER, "TurnOffWindowsCopilot", &mut unreadable);
+    let recall_policy_machine = noted_u32("recall", WINDOWS_AI_POLICY_MACHINE, "DisableAIDataAnalysis", &mut unreadable);
+    let recall_policy_user = noted_u32("recall", WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis", &mut unreadable);
+    let recall_allow_machine = noted_u32("recall", WINDOWS_AI_POLICY_MACHINE, "AllowRecallEnablement", &mut unreadable);
+    // Recall's feature, only asked on Windows 11 24H2 and later, where it can exist.
+    let recall_feature = if windows_build() >= frameforge_core::state::WIN11_24H2 {
+        match with_wmi(&wmi, wmi_reads::recall_feature) {
+            Ok(v) => v,
+            Err(e) => {
+                unreadable.push(("recall".into(), e));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let windows_ubr = reg::read_u32(WINDOWS_VERSION, "UBR");
+    let edition_id = reg::read_text(WINDOWS_VERSION, "EditionID");
     let visual_fx = noted_u32("visualFx", VISUAL_FX, "VisualFXSetting", &mut unreadable);
     let min_animate = noted_text("visualFx", WINDOW_METRICS, "MinAnimate", &mut unreadable);
     let taskbar_animations = noted_u32("visualFx", EXPLORER_ADVANCED, "TaskbarAnimations", &mut unreadable);
@@ -332,6 +367,16 @@ pub fn read_all() -> Readings {
         do_policy,
         do_settings,
         do_config,
+        access_live,
+        access_saved,
+        copilot_policy_machine,
+        copilot_policy_user,
+        recall_policy_machine,
+        recall_policy_user,
+        recall_allow_machine,
+        recall_feature,
+        windows_ubr,
+        edition_id,
         hibernate_enabled,
         hibernate_default,
         hiber_file: power::hiber_file(),

@@ -327,8 +327,42 @@ const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 4] = [
 
 /// The policy values in your own account that FrameForge sets (as
 /// administrator only), with the values each may take: web suggestions in
-/// Start search, 0 = shown, 1 = hidden.
-const UNDO_USER_POLICY_VALUES: [(&str, &str, &[u32]); 1] = [(r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", &[0, 1])];
+/// Start search, 0 = shown, 1 = hidden; the older Copilot sidebar, 0 = on,
+/// 1 = off; Recall snapshots, 0 = allowed, 1 = not saved.
+const UNDO_USER_POLICY_VALUES: [(&str, &str, &[u32]); 3] = [
+    (r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", &[0, 1]),
+    (r"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", &[0, 1]),
+    (r"Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", &[0, 1]),
+];
+
+/// The Accessibility shortcut switches (dwFlags of STICKYKEYS, FILTERKEYS
+/// and TOGGLEKEYS). ON = the feature is running. HOTKEY = its keyboard
+/// shortcut can switch it on. Every other bit is left as it is.
+pub const ACCESS_ON: u32 = 0x1;
+pub const ACCESS_HOTKEY: u32 = 0x4;
+
+/// The Flags text Windows saves ("510"), as a number. Only plain decimal
+/// that fits; anything else is None, so an odd value is never guessed at.
+pub fn parse_flags(text: Option<&str>) -> Option<u32> {
+    let t = text?.trim();
+    if t.is_empty() || t.len() > 10 || !t.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    t.parse::<u32>().ok()
+}
+
+/// True when the shortcut can switch the feature on while it's off: the
+/// case that pops up a box mid-game.
+pub fn hotkey_armed(flags: u32) -> bool {
+    flags & ACCESS_HOTKEY != 0 && flags & ACCESS_ON == 0
+}
+
+/// The switches with only the shortcut turned off. None when there's
+/// nothing to do: the shortcut is already off, or the feature is running
+/// (you use it, so FrameForge leaves it alone).
+pub fn hotkey_cleared(flags: u32) -> Option<u32> {
+    hotkey_armed(flags).then_some(flags & !ACCESS_HOTKEY)
+}
 
 fn listed_value(list: &[(&str, &str, &[u32])], rest: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
     let rest = rest.trim_end_matches('\\');
@@ -682,6 +716,67 @@ mod tests {
         let dop = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
         assert!(!undo_may_write_value(dop, "DODownloadMode", Some(&RegData::Dword(0))), "the policy is never written");
         assert!(!undo_may_write_value(dop, "DODownloadMode", None));
+    }
+
+    #[test]
+    fn accessibility_shortcut_bits_change_only_the_shortcut() {
+        // Windows' usual saved texts: Sticky 510, Filter 126, Toggle 62.
+        assert_eq!(parse_flags(Some("510")), Some(510));
+        assert_eq!(parse_flags(Some(" 126 ")), Some(126));
+        for odd in [None, Some(""), Some("-1"), Some("0x1FE"), Some("5 10"), Some("99999999999"), Some("1e3")] {
+            assert_eq!(parse_flags(odd), None, "{odd:?}");
+        }
+        // Only bit 0x4 goes; every other bit stays exactly as it was.
+        for (flags, want) in [(510, 506), (126, 122), (62, 58), (0x4, 0), (0xFFFF_FFFE, 0xFFFF_FFFA)] {
+            assert_eq!(hotkey_cleared(flags), Some(want), "{flags}");
+            assert_eq!(hotkey_cleared(flags).unwrap() ^ flags, ACCESS_HOTKEY);
+        }
+        // Already off: nothing to do.
+        for flags in [506, 122, 58, 0, 2] {
+            assert_eq!(hotkey_cleared(flags), None, "{flags}");
+            assert!(!hotkey_armed(flags));
+        }
+        // The feature is running: left alone, shortcut and all.
+        for flags in [511, 127, 63, 0x5, 0x1] {
+            assert_eq!(hotkey_cleared(flags), None, "{flags}");
+            assert!(!hotkey_armed(flags));
+        }
+        assert!(hotkey_armed(510) && hotkey_armed(126) && hotkey_armed(62));
+    }
+
+    #[test]
+    fn undo_may_put_back_the_copilot_and_recall_policies_only_as_on_or_off() {
+        use crate::backup::RegData;
+        for (key, name) in [
+            (r"HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot"),
+            (r"HKCU:\Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis"),
+        ] {
+            assert!(!undo_may_write(key), "the policy key as a whole stays off limits");
+            assert!(undo_may_write_value(key, name, Some(&RegData::Dword(0))));
+            assert!(undo_may_write_value(key, name, Some(&RegData::Dword(1))));
+            assert!(undo_may_write_value(key, name, None));
+            assert!(!undo_may_write_value(key, name, Some(&RegData::Dword(2))));
+            assert!(!undo_may_write_value(key, name, Some(&RegData::Str("1".into()))));
+            assert!(!undo_may_write_value(key, "SomethingElse", Some(&RegData::Dword(1))));
+        }
+        // The PC's policies are never written, nor Recall's removal switch.
+        for (key, name) in [
+            (r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot"),
+            (r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis"),
+            (r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement"),
+            (r"HKCU:\Software\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement"),
+        ] {
+            assert!(!undo_may_write_value(key, name, Some(&RegData::Dword(0))), "{key} {name}");
+            assert!(!undo_may_write_value(key, name, None), "{key} {name}");
+        }
+        // The Accessibility switches are plain settings in your own account.
+        for key in [
+            r"HKCU:\Control Panel\Accessibility\StickyKeys",
+            r"HKCU:\Control Panel\Accessibility\Keyboard Response",
+            r"HKCU:\Control Panel\Accessibility\ToggleKeys",
+        ] {
+            assert!(undo_may_write_value(key, "Flags", Some(&RegData::Str("510".into()))));
+        }
     }
 
     use super::*;

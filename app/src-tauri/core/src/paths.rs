@@ -50,6 +50,33 @@ pub const SYSTEM_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\Syst
 pub const DO_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
 pub const DO_SETTINGS: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings";
 pub const DO_CONFIG: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config";
+/// The three keyboard shortcuts Accessibility keeps (Sticky Keys: Shift five
+/// times; Filter Keys: hold right Shift 8 seconds; Toggle Keys: hold Num
+/// Lock 5 seconds). Each keeps its switches as a decimal number in Flags
+/// (REG_SZ). Microsoft documents the bits (STICKYKEYS, FILTERKEYS,
+/// TOGGLEKEYS) but not this registry place, so the fix also asks Windows
+/// through SystemParametersInfo, which is the documented way.
+/// https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-stickykeys
+pub const ACCESS_STICKY: &str = r"HKCU:\Control Panel\Accessibility\StickyKeys";
+pub const ACCESS_FILTER: &str = r"HKCU:\Control Panel\Accessibility\Keyboard Response";
+pub const ACCESS_TOGGLE: &str = r"HKCU:\Control Panel\Accessibility\ToggleKeys";
+/// "Turn off Windows Copilot" (TurnOffWindowsCopilot: 1 = off). The machine
+/// policy wins and is only ever read; the optional fix sets your own one.
+/// Microsoft notes the new Copilot app ignores it.
+/// https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai#turnoffwindowscopilot
+pub const COPILOT_POLICY_MACHINE: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot";
+pub const COPILOT_POLICY_USER: &str = r"HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot";
+/// Recall's policies: DisableAIDataAnalysis (1 = no snapshots saved, and
+/// Windows deletes the ones it has) for the PC or your account, and
+/// AllowRecallEnablement (0 = Recall removed) for the PC. The machine ones
+/// win and are only ever read; the optional fix sets your own
+/// DisableAIDataAnalysis.
+/// https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai#disableaidataanalysis
+pub const WINDOWS_AI_POLICY_MACHINE: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI";
+pub const WINDOWS_AI_POLICY_USER: &str = r"HKCU:\Software\Policies\Microsoft\Windows\WindowsAI";
+/// Windows' own version facts: CurrentBuildNumber, UBR (the update
+/// revision, the part after the dot) and EditionID. Read only.
+pub const WINDOWS_VERSION: &str = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 /// Hibernation's own switches (HibernateEnabled, HibernateEnabledDefault).
 /// Read only, never written.
 pub const POWER_CONTROL: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Power";

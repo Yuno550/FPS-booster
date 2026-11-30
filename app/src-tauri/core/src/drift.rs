@@ -196,6 +196,9 @@ pub fn fix_area(id: &str) -> Option<&'static str> {
         "usb-suspend" => "USB power saving",
         "fast-startup" => "Fast Startup",
         "delivery-opt" => "Delivery Optimization",
+        "access-hotkeys" => "Accessibility shortcuts",
+        "copilot-off" => "Copilot",
+        "recall-off" => "Recall",
         _ => return None,
     })
 }

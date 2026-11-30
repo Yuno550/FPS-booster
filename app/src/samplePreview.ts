@@ -10,6 +10,9 @@ const GAMECONFIG = 'HKCU:\\System\\GameConfigStore';
 const GRAPHICS = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers';
 const SESSION_POWER = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power';
 const DO_CONFIG = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Config';
+const ACCESS = 'HKCU:\\Control Panel\\Accessibility';
+const COPILOT_USER = 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot';
+const WINDOWS_AI_USER = 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsAI';
 const VISUAL_FX = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects';
 const WINDOW_METRICS = 'HKCU:\\Control Panel\\Desktop\\WindowMetrics';
 const EXPLORER_ADVANCED = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced';
@@ -40,6 +43,8 @@ export function sampleRestart(id: string): string | undefined {
     hags: 'Restart your PC',
     'fast-startup': 'Next time you shut down',
     'delivery-opt': 'Restart your PC',
+    'copilot-off': 'Sign out and back in',
+    'recall-off': 'Sign out and back in',
   } as Record<string, string>)[id];
 }
 
@@ -113,6 +118,17 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
     case 'delivery-opt':
       // Settings' copy isn't kept on the sample PC, so only this one shows.
       return [reg('Share updates with other PCs', DO_CONFIG, 'DODownloadMode', NOT_SET, '0')];
+    case 'access-hotkeys':
+      // Windows' usual saved switches: only the shortcut bit (4) goes.
+      return [
+        reg('Sticky Keys shortcut (press Shift five times)', `${ACCESS}\\StickyKeys`, 'Flags', '"510"', '"506"'),
+        reg('Filter Keys shortcut (hold right Shift)', `${ACCESS}\\Keyboard Response`, 'Flags', '"126"', '"122"'),
+        reg('Toggle Keys shortcut (hold Num Lock)', `${ACCESS}\\ToggleKeys`, 'Flags', '"62"', '"58"'),
+      ];
+    case 'copilot-off':
+      return [reg('Older Copilot sidebar (your policy, as administrator)', COPILOT_USER, 'TurnOffWindowsCopilot', NOT_SET, '1')];
+    case 'recall-off':
+      return [reg('Recall snapshots (your policy, as administrator)', WINDOWS_AI_USER, 'DisableAIDataAnalysis', NOT_SET, '1')];
     case 'startup':
       return [{ setting: 'Each app you tick', place: "Settings > Apps > Startup (Windows' StartupApproved list)", now: 'Starts with Windows', new: "Doesn't start with Windows" }];
     case 'temp':

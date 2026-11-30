@@ -203,6 +203,121 @@ pub fn delivery_sharing(policy: Option<u32>, settings: Option<u32>, config: Opti
     }
 }
 
+/// Windows 11's first build.
+pub const WIN11: u32 = 22000;
+/// Recall's DisableAIDataAnalysis policy works from Windows 11 24H2 build
+/// 26100.3915 (KB5055627) on, on Pro, Enterprise and Education.
+pub const RECALL_POLICY_FROM: (u32, u32) = (26100, 3915);
+
+/// Where the Accessibility shortcuts row says it came from.
+pub const ACCESS_LIVE: &str = "Read live from Windows (SystemParametersInfo)";
+pub const ACCESS_SAVED: &str = "Read from Windows' saved Accessibility settings";
+
+/// Each shortcut's switches: Windows' live answer, or the saved text when
+/// Windows wouldn't say. The bool is true when all three came live.
+pub fn access_flags(live: &[Option<u32>; 3], saved: &[Option<String>; 3]) -> ([Option<u32>; 3], bool) {
+    let mut out = [None; 3];
+    let mut all_live = true;
+    for i in 0..3 {
+        out[i] = match live[i] {
+            Some(v) => Some(v),
+            None => {
+                all_live = false;
+                crate::parse::parse_flags(saved[i].as_deref())
+            }
+        };
+    }
+    (out, all_live)
+}
+
+/// The Sticky, Filter and Toggle Keys shortcuts (On = at least one can pop
+/// up mid-game: its shortcut is on while the feature itself is off). A
+/// feature you have running counts as in use and is never changed. If none
+/// is armed and one can't be read, it's Unknown, never Off.
+pub fn access_hotkeys(flags: [Option<u32>; 3], all_live: bool, failed: Option<&str>) -> Verdict {
+    let source = if all_live { ACCESS_LIVE } else { ACCESS_SAVED };
+    if flags.iter().flatten().any(|f| crate::parse::hotkey_armed(*f)) {
+        return Verdict::on(source);
+    }
+    if flags.iter().any(Option::is_none) {
+        return match failed {
+            Some(why) => blocked(why),
+            None => Verdict::unknown("Couldn't verify: Windows wouldn't say how its Accessibility shortcuts are set", source),
+        };
+    }
+    Verdict::off(source)
+}
+
+/// Where the Copilot row says it came from when the PC's policy sets it.
+pub const COPILOT_FROM_POLICY: &str = "Set by a policy on this PC (Turn off Windows Copilot)";
+
+/// The older Copilot sidebar's policy (On = allowed, Off = turned off).
+/// The PC's policy wins over your own; not set is Windows' default, allowed.
+/// Only 0 and 1 are known values; anything else is Unknown.
+pub fn copilot(machine: Option<u32>, user: Option<u32>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    let read = |v: u32, source: &'static str| match v {
+        1 => Verdict::off(source),
+        0 => Verdict::on(source),
+        n => Verdict::unknown(format!("Couldn't verify: the Copilot policy has an unexpected value ({n})"), source),
+    };
+    match (machine, user) {
+        (Some(v), _) => read(v, COPILOT_FROM_POLICY),
+        (None, Some(v)) => read(v, REGISTRY),
+        (None, None) => Verdict::on("Windows default: allowed (no policy set)"),
+    }
+}
+
+/// Where the Recall row says it came from when the PC's policy sets it.
+pub const RECALL_FROM_POLICY: &str = "Set by a policy on this PC (Recall)";
+
+/// Whether Recall is allowed to save snapshots (On = allowed; it still only
+/// saves them if you turned it on in Settings). None = Recall isn't
+/// switched on as a Windows feature here, so there's no row. The PC's
+/// policies win: AllowRecallEnablement 0 removes Recall, and its
+/// DisableAIDataAnalysis wins over your own.
+pub fn recall_snapshots(
+    feature: Option<u32>,
+    allow_machine: Option<u32>,
+    machine: Option<u32>,
+    user: Option<u32>,
+    failed: Option<&str>,
+) -> Option<Verdict> {
+    if let Some(why) = failed {
+        return Some(blocked(why));
+    }
+    if feature != Some(1) {
+        return None;
+    }
+    let odd = |n: u32, source: &'static str| Verdict::unknown(format!("Couldn't verify: a Recall policy has an unexpected value ({n})"), source);
+    match allow_machine {
+        Some(0) => return Some(Verdict::off(RECALL_FROM_POLICY)),
+        None | Some(1) => {}
+        Some(n) => return Some(odd(n, RECALL_FROM_POLICY)),
+    }
+    let read = |v: u32, source: &'static str| match v {
+        1 => Verdict::off(source),
+        0 => Verdict::on(source),
+        n => odd(n, source),
+    };
+    Some(match (machine, user) {
+        (Some(v), _) => read(v, RECALL_FROM_POLICY),
+        (None, Some(v)) => read(v, REGISTRY),
+        (None, None) => Verdict::on("Windows default: allowed (no policy set)"),
+    })
+}
+
+/// True when the Recall policy can work here: Windows 11 24H2 26100.3915 or
+/// later, and not Home (EditionID "Core..."). An unread edition is a no.
+pub fn recall_policy_supported(build: u32, ubr: Option<u32>, edition: Option<&str>) -> bool {
+    let (b, rev) = RECALL_POLICY_FROM;
+    let new_enough = build > b || (build == b && ubr.is_some_and(|u| u >= rev));
+    let not_home = edition.is_some_and(|e| !e.trim().is_empty() && !e.trim().to_ascii_lowercase().starts_with("core"));
+    new_enough && not_home
+}
+
 /// Days of uptime from which the Uptime row suggests a clean restart.
 pub const LONG_UPTIME_DAYS: u64 = 7;
 
@@ -411,6 +526,86 @@ mod tests {
         // A blocked read is Unknown even when hibernation reads as off.
         assert!(fast_startup(None, None, Some(0), None, None, Some("access denied")).is_unknown());
         assert_eq!(source_for("Uptime"), Some("Read live from Windows' uptime counter"));
+    }
+
+    #[test]
+    fn accessibility_shortcuts_use_the_live_answer_and_never_guess() {
+        let none: [Option<String>; 3] = [None, None, None];
+        // Windows' usual values: all three armed.
+        let (f, live) = access_flags(&[Some(510), Some(126), Some(62)], &none);
+        assert!(live);
+        let v = access_hotkeys(f, live, None);
+        assert!(v.is_on() && v.source == ACCESS_LIVE);
+        // All three shortcuts off: Off.
+        assert!(access_hotkeys([Some(506), Some(122), Some(58)], true, None).is_off());
+        // A feature you have running isn't armed (you use it).
+        assert!(access_hotkeys([Some(511), Some(122), Some(58)], true, None).is_off());
+        // One still armed is enough for On, even if another can't be read.
+        assert!(access_hotkeys([Some(506), None, Some(62)], false, None).is_on());
+        // None armed and one unread: Unknown, never Off.
+        assert!(access_hotkeys([Some(506), None, Some(58)], false, None).is_unknown());
+        assert!(access_hotkeys([Some(506), None, Some(58)], false, Some("access denied")).is_unknown());
+        // The saved text fills in where Windows won't say live.
+        let saved = [Some("510".to_string()), Some("junk".to_string()), None];
+        let (f, live) = access_flags(&[None, None, Some(58)], &saved);
+        assert_eq!((f, live), ([Some(510), None, Some(58)], false));
+        assert_eq!(access_hotkeys(f, live, None).source, ACCESS_SAVED);
+        // Live wins over saved.
+        let (f, _) = access_flags(&[Some(506), Some(122), Some(58)], &[Some("510".into()), Some("126".into()), Some("62".into())]);
+        assert!(access_hotkeys(f, true, None).is_off());
+    }
+
+    #[test]
+    fn copilot_policy_reads_the_pc_first_then_yours() {
+        assert!(copilot(None, None, None).is_on());
+        assert!(copilot(None, Some(1), None).is_off());
+        assert!(copilot(None, Some(0), None).is_on());
+        assert!(copilot(None, Some(7), None).is_unknown());
+        // The PC's policy wins either way, and is marked as a policy.
+        let p = copilot(Some(1), Some(0), None);
+        assert!(p.is_off() && p.source == COPILOT_FROM_POLICY);
+        let p0 = copilot(Some(0), Some(1), None);
+        assert!(p0.is_on() && p0.source == COPILOT_FROM_POLICY);
+        assert!(copilot(Some(2), None, None).is_unknown());
+        assert!(copilot(None, Some(1), Some("access denied")).is_unknown());
+    }
+
+    #[test]
+    fn recall_row_only_where_recall_is_on_and_the_pc_policy_wins() {
+        // Not switched on as a feature (or absent): no row at all.
+        for feature in [None, Some(2), Some(3)] {
+            assert_eq!(recall_snapshots(feature, None, None, None, None), None);
+        }
+        // A read Windows refused is Unknown, shown as a row.
+        assert!(recall_snapshots(None, None, None, None, Some("WMI said no")).unwrap().is_unknown());
+        let on = Some(1);
+        assert!(recall_snapshots(on, None, None, None, None).unwrap().is_on());
+        assert!(recall_snapshots(on, None, None, Some(1), None).unwrap().is_off());
+        assert!(recall_snapshots(on, None, None, Some(0), None).unwrap().is_on());
+        assert!(recall_snapshots(on, None, None, Some(5), None).unwrap().is_unknown());
+        // The PC's policies win.
+        let r = recall_snapshots(on, Some(0), None, Some(0), None).unwrap();
+        assert!(r.is_off() && r.source == RECALL_FROM_POLICY);
+        let m = recall_snapshots(on, None, Some(1), Some(0), None).unwrap();
+        assert!(m.is_off() && m.source == RECALL_FROM_POLICY);
+        let m0 = recall_snapshots(on, Some(1), Some(0), Some(1), None).unwrap();
+        assert!(m0.is_on() && m0.source == RECALL_FROM_POLICY);
+        assert!(recall_snapshots(on, Some(9), None, None, None).unwrap().is_unknown());
+    }
+
+    #[test]
+    fn recall_policy_needs_24h2_3915_and_not_home() {
+        assert!(recall_policy_supported(26100, Some(3915), Some("Professional")));
+        assert!(recall_policy_supported(26100, Some(4000), Some("Enterprise")));
+        assert!(recall_policy_supported(26200, None, Some("Education")));
+        assert!(!recall_policy_supported(26100, Some(3914), Some("Professional")));
+        assert!(!recall_policy_supported(26100, None, Some("Professional")), "unknown revision: no");
+        assert!(!recall_policy_supported(22631, Some(9999), Some("Professional")));
+        for home in ["Core", "CoreN", "CoreSingleLanguage", "coreCountrySpecific"] {
+            assert!(!recall_policy_supported(26200, Some(1), Some(home)), "{home}");
+        }
+        assert!(!recall_policy_supported(26200, Some(1), None), "unknown edition: no");
+        assert!(!recall_policy_supported(26200, Some(1), Some(" ")));
     }
 
     #[test]

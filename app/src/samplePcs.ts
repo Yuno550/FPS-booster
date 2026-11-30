@@ -134,6 +134,10 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Fast Startup", status: 'info', detail: "On, required by a policy on this PC", penalty: 0, state: { kind: 'on' }, source: "Required by a policy on this PC (Require use of fast startup)", tip: "A policy on this PC (Require use of fast startup) keeps Fast Startup on, so FrameForge leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start." },
       // A policy decides update sharing here too, so no fix for it either.
       { area: "Delivery Optimization", status: 'info', detail: "Sharing updates with other PCs, set by a policy", penalty: 0, state: { kind: 'on' }, source: "Set by a policy on this PC (Delivery Optimization download mode)", tip: "A policy on this PC decides how Windows shares updates, so FrameForge leaves it alone. Whoever manages this PC can change it." },
+      // Sticky Keys is in use here, so its shortcut is left alone; the other two are already off.
+      { area: "Accessibility shortcuts", status: 'info', detail: "No Accessibility shortcut can pop up mid-game", penalty: 0, state: { kind: 'off' }, source: "Read live from Windows (SystemParametersInfo)" },
+      // A policy turns the older Copilot sidebar off, so no fix is offered.
+      { area: "Copilot", status: 'info', detail: "The older Copilot sidebar is turned off by a policy", penalty: 0, state: { kind: 'off' }, source: "Set by a policy on this PC (Turn off Windows Copilot)", tip: "A policy on this PC decides this, so FrameForge leaves it alone. The new Copilot app doesn't follow this setting. To remove it, go to Settings > Apps > Installed apps." },
     ],
     fixes: withPreview([
       { id: "refresh", title: "Set your screen to 144 Hz", why: "It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
@@ -171,6 +175,8 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Transparency", status: 'warn', detail: "See-through taskbar and menus are on", penalty: 2, tip: "Turn off (fix available)" },
       { area: "Fast Startup", status: 'info', detail: "Off, because hibernation is off", penalty: 0, state: { kind: 'off' }, source: "Hibernation is off in Windows' settings, so Fast Startup can't run" },
       { area: "Delivery Optimization", status: 'info', detail: "Not sharing updates with other PCs", penalty: 0, state: { kind: 'off' }, source: "Read from Windows' settings" },
+      // Windows wouldn't answer here, so it's Couldn't verify: no points, no fix.
+      { area: "Accessibility shortcuts", status: 'unknown', detail: "Couldn't verify: Windows wouldn't say how its Accessibility shortcuts are set", penalty: 0, state: { kind: 'unknown', reason: "Couldn't verify: Windows wouldn't say how its Accessibility shortcuts are set" }, source: "Read from Windows' saved Accessibility settings" },
       { area: "Uptime", status: 'info', detail: "Running for 2 hours, 15 minutes, as Windows counts it", penalty: 0, source: "Read live from Windows' uptime counter" },
     ],
     fixes: withPreview([

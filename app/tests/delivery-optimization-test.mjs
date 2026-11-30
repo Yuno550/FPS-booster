@@ -122,7 +122,7 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
   for (const line of ['Set by a policy on this PC (Delivery Optimization download mode)', 'Windows default: sharing with PCs on your local network (not set)']) {
     assert.ok(ps.includes(line) && state.includes(line), `same how: line: ${line}`);
   }
-  assert.ok(/'Delivery Optimization'\s*\)/.test(ps), '-Ignore knows the row');
+  assert.ok(/\$script:CheckAreas = @\([^)]*'Delivery Optimization'/.test(ps), '-Ignore knows the row');
 }
 
 // --- 4. The safety note says what changed, and only that ------------------------

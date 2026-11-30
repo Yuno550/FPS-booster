@@ -379,9 +379,9 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 14] = [
+pub const REVERTABLE_FIXES: [&str; 17] = [
     "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend",
-    "fast-startup", "delivery-opt",
+    "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off",
 ];
 
 /// Each fix FrameForge has applied and not undone, with the backup entries
@@ -394,9 +394,11 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         crate::preview::targets_for(id, false, now, true).iter().map(|t| crate::backup::registry_id(t.path, t.name)).collect()
     };
     let mut wanted: Vec<(&str, Vec<String>)> = Vec::new();
-    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup", "delivery-opt"] {
+    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup", "delivery-opt", "copilot-off", "recall-off"] {
         wanted.push((id, reg_ids(id, None)));
     }
+    // The shortcuts fix sets only the ones that were armed, so every place it may set.
+    wanted.push(("access-hotkeys", crate::preview::hotkey_places().iter().map(|(p, n)| crate::backup::registry_id(p, n)).collect()));
     let mut hags = reg_ids("hags", Some(HAGS_ON));
     hags.extend(reg_ids("hags", Some(HAGS_OFF)));
     wanted.push(("hags", hags));
@@ -737,6 +739,26 @@ mod tests {
         assert_eq!(ids.len(), 2, "{ids:?}");
         assert!(ids.iter().all(|i| i.contains("DeliveryOptimization")));
         assert!(REVERTABLE_FIXES.contains(&"delivery-opt"));
+    }
+
+    #[test]
+    fn revert_the_shortcuts_copilot_and_recall_fixes_puts_back_their_own_values() {
+        use crate::paths::*;
+        let mut b = Backup::new("PC");
+        b.entries.push(reg_entry(ACCESS_STICKY, "Flags"));
+        b.entries.push(reg_entry(ACCESS_TOGGLE, "Flags"));
+        b.entries.push(reg_entry(COPILOT_POLICY_USER, "TurnOffWindowsCopilot"));
+        b.entries.push(reg_entry(WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis"));
+        b.entries.push(reg_entry(DO_CONFIG, "DODownloadMode"));
+        let ids = entries_to_revert(&b, &["access-hotkeys".into()]);
+        assert_eq!(ids, [crate::backup::registry_id(ACCESS_STICKY, "Flags"), crate::backup::registry_id(ACCESS_TOGGLE, "Flags")]);
+        assert_eq!(entries_to_revert(&b, &["copilot-off".into()]), [crate::backup::registry_id(COPILOT_POLICY_USER, "TurnOffWindowsCopilot")]);
+        assert_eq!(entries_to_revert(&b, &["recall-off".into()]), [crate::backup::registry_id(WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis")]);
+        let applied = applied_fixes(&b);
+        for id in ["access-hotkeys", "copilot-off", "recall-off", "delivery-opt"] {
+            assert!(applied.contains(&id.to_string()), "{id}");
+            assert!(REVERTABLE_FIXES.contains(&id));
+        }
     }
 
     #[test]

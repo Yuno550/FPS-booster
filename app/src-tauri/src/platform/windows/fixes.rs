@@ -41,6 +41,9 @@ const ORDER: &[&str] = &[
     "hags",
     "fast-startup",
     "delivery-opt",
+    "access-hotkeys",
+    "copilot-off",
+    "recall-off",
     "startup",
     "temp",
     "shader-cache",
@@ -84,6 +87,9 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
             "hags" => fix_hags(&mut backup, admin),
             "fast-startup" => fix_fast_startup(&mut backup, admin),
             "delivery-opt" => fix_delivery_sharing(&mut backup, admin),
+            "access-hotkeys" => fix_access_hotkeys(&mut backup),
+            "copilot-off" => fix_copilot(&mut backup, admin),
+            "recall-off" => fix_recall(&mut backup, admin),
             "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
             "shader-cache" => fix_shader_cache(),
@@ -126,6 +132,9 @@ fn title(id: &str) -> &'static str {
         "hags" => "GPU scheduling",
         "fast-startup" => "Fast Startup",
         "delivery-opt" => "Delivery Optimization sharing",
+        "access-hotkeys" => "Accessibility shortcuts",
+        "copilot-off" => "Older Copilot sidebar",
+        "recall-off" => "Recall snapshots",
         "startup" => "Startup apps",
         "temp" => "Temp files",
         "shader-cache" => "Shader caches",
@@ -432,6 +441,129 @@ fn fix_delivery_sharing(backup: &mut Backup, admin: bool) -> FixResult {
     Ok(Some("Update sharing is off after you restart your PC. Windows Update keeps working and downloads straight from Microsoft.".into()))
 }
 
+/// Optional: turns off only the Sticky, Filter and Toggle Keys shortcuts
+/// (bit 0x4), each one that can pop up mid-game. Every other bit stays as
+/// it was, and a feature you have running is left alone. Your own account,
+/// so no administrator. Windows is read again first, then each saved value
+/// is backed up, written, read back, and switched live with the same call
+/// Settings uses, then asked again.
+fn fix_access_hotkeys(backup: &mut Backup) -> FixResult {
+    use frameforge_core::state;
+    let live = apply_now::access_flags();
+    let saved = [ACCESS_STICKY, ACCESS_FILTER, ACCESS_TOGGLE].map(|p| reg::read_text(p, "Flags"));
+    let (flags, all_live) = state::access_flags(&live, &saved);
+    let now = state::access_hotkeys(flags, all_live, None);
+    if now.is_off() {
+        return unchanged("The Accessibility shortcuts were already off.");
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say how its Accessibility shortcuts are set, so nothing changed".into());
+    }
+    let mut later = false;
+    for t in preview::hotkey_targets(flags) {
+        let Some(i) = preview::ACCESS_SHORTCUTS.iter().position(|(_, p)| *p == t.path) else { continue };
+        let RegData::Str(text) = &t.new else { continue };
+        let Ok(new) = text.parse::<u32>() else { continue };
+        reg::set_with_backup(backup, t.path, t.name, t.new.clone())?;
+        if live[i].is_none() {
+            // Windows wouldn't answer live: the saved value applies at sign-in.
+            later = true;
+            continue;
+        }
+        apply_now::set_access_flags(i, new);
+        if apply_now::access_flags()[i] != Some(new) {
+            return Err(format!("{} is saved, but Windows still runs the old switch", t.setting));
+        }
+    }
+    let mut note = String::from("The Sticky, Filter and Toggle Keys shortcuts are off. The features stay in Settings > Accessibility > Keyboard.");
+    if later {
+        note.push_str(" Part of it shows after you sign out and back in.");
+    }
+    Ok(Some(note))
+}
+
+/// Optional, Windows 11: sets your own "Turn off Windows Copilot" policy.
+/// Policy keys take administrator. The PC's policy is never written; when
+/// it decides, this leaves it alone. The new Copilot app ignores it.
+fn fix_copilot(backup: &mut Backup, admin: bool) -> FixResult {
+    use frameforge_core::state;
+    if windows_build() < state::WIN11 {
+        return Err("this setting is only on Windows 11".into());
+    }
+    let failed = [(COPILOT_POLICY_MACHINE, "TurnOffWindowsCopilot"), (COPILOT_POLICY_USER, "TurnOffWindowsCopilot")]
+        .iter()
+        .find_map(|(path, name)| reg::read_error(path, name));
+    let now = state::copilot(
+        reg::read_u32(COPILOT_POLICY_MACHINE, "TurnOffWindowsCopilot"),
+        reg::read_u32(COPILOT_POLICY_USER, "TurnOffWindowsCopilot"),
+        failed.as_deref(),
+    );
+    if now.source == state::COPILOT_FROM_POLICY {
+        return Err("a policy on this PC decides Copilot, so FrameForge left it alone".into());
+    }
+    if now.is_off() {
+        return unchanged("The older Copilot sidebar was already off.");
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say how the Copilot policy is set, so nothing changed".into());
+    }
+    if !admin {
+        return Err("needs FrameForge running as administrator".into());
+    }
+    set_targets(backup, "copilot-off")?;
+    Ok(Some("The older Copilot sidebar is off after you sign out and back in. The new Copilot app ignores this setting; you can remove it in Settings > Apps > Installed apps.".into()))
+}
+
+/// Optional: sets your own policy so Recall stops saving snapshots. Only
+/// where Recall is switched on, the policy works (24H2 26100.3915+, not
+/// Home) and no PC policy decides it. Windows also deletes the snapshots it
+/// has; Undo puts the setting back but can't bring those back.
+fn fix_recall(backup: &mut Backup, admin: bool) -> FixResult {
+    use frameforge_core::state;
+    let build = windows_build();
+    if !state::recall_policy_supported(build, reg::read_u32(WINDOWS_VERSION, "UBR"), reg::read_text(WINDOWS_VERSION, "EditionID").as_deref()) {
+        return Err("this needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education".into());
+    }
+    let feature = super::wmi_reads::connect(None).and_then(|c| super::wmi_reads::recall_feature(&c));
+    let (feature, wmi_failed) = match feature {
+        Ok(v) => (v, None),
+        Err(e) => (None, Some(e)),
+    };
+    let failed = wmi_failed.or_else(|| {
+        [
+            (WINDOWS_AI_POLICY_MACHINE, "AllowRecallEnablement"),
+            (WINDOWS_AI_POLICY_MACHINE, "DisableAIDataAnalysis"),
+            (WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis"),
+        ]
+        .iter()
+        .find_map(|(path, name)| reg::read_error(path, name))
+    });
+    let now = state::recall_snapshots(
+        feature,
+        reg::read_u32(WINDOWS_AI_POLICY_MACHINE, "AllowRecallEnablement"),
+        reg::read_u32(WINDOWS_AI_POLICY_MACHINE, "DisableAIDataAnalysis"),
+        reg::read_u32(WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis"),
+        failed.as_deref(),
+    );
+    let Some(now) = now else {
+        return unchanged("Recall isn't switched on in Windows here, so there was nothing to change.");
+    };
+    if now.source == state::RECALL_FROM_POLICY {
+        return Err("a policy on this PC decides Recall, so FrameForge left it alone".into());
+    }
+    if now.is_off() {
+        return unchanged("Recall was already set not to save snapshots.");
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say how Recall is set, so nothing changed".into());
+    }
+    if !admin {
+        return Err("needs FrameForge running as administrator".into());
+    }
+    set_targets(backup, "recall-off")?;
+    Ok(Some("Recall stops saving snapshots after you sign out and back in, and Windows deletes the ones it saved. Undo puts the setting back, not the deleted snapshots.".into()))
+}
+
 /// Turns off only the startup apps the person picked, the same way Task
 /// Manager does. Each is matched by its id, the place it starts from plus its
 /// name, against what the check offers now, so an app with the same name in
@@ -706,6 +838,7 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
     let admin = is_admin();
     let mut report = UndoReport::default();
     let mut keep: Vec<String> = Vec::new();
+    let mut restored_ids: Vec<String> = Vec::new();
     let chosen = only.map(|fixes| frameforge_core::runs::entries_to_revert(&backup, fixes));
     if let Some(ids) = &chosen {
         if ids.is_empty() {
@@ -762,7 +895,10 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
             UndoStep::Broken { reason, .. } => Err(reason.clone()),
         };
         match result {
-            Ok(()) => report.restored += 1,
+            Ok(()) => {
+                report.restored += 1;
+                restored_ids.push(step.id().to_string());
+            }
             Err(e) => {
                 report.left.push(format!("{}: {e}", describe(&step)));
                 keep.push(step.id().to_string());
@@ -788,6 +924,11 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
         if let Err(e) = sync_mouse() {
             report.notes.push(format!("Enhance pointer precision: {e}. It's back after you sign out."));
         }
+    }
+
+    // The Accessibility shortcuts change now too, for each one put back.
+    if let Err(e) = sync_access_shortcuts(&restored_ids) {
+        report.notes.push(format!("Accessibility shortcuts: {e}. They're back after you sign out."));
     }
 
     if keep.is_empty() {
@@ -860,6 +1001,45 @@ fn sync_live_settings() -> Result<(), String> {
             if on { "off" } else { "on" }
         )),
         _ => Ok(()),
+    }
+}
+
+/// After Undo, makes each Accessibility shortcut Windows runs match the
+/// value just put back, for the ones in `restored` only. Only the shortcut
+/// bit changes live: a feature you switched on or off since stays as it is.
+/// A missing value is Windows' default, shortcut on. An error means Windows
+/// answered and still runs the other way.
+fn sync_access_shortcuts(restored: &[String]) -> Result<(), String> {
+    use frameforge_core::parse::{parse_flags, ACCESS_HOTKEY};
+    let live = apply_now::access_flags();
+    let mut wrong: Vec<&str> = Vec::new();
+    for (i, (path, name)) in preview::hotkey_places().iter().enumerate() {
+        let id = frameforge_core::backup::registry_id(path, name);
+        if !restored.iter().any(|r| r.eq_ignore_ascii_case(&id)) {
+            continue;
+        }
+        // Windows won't say: the saved value applies at the next sign-in.
+        let Some(now) = live[i] else { continue };
+        let want_shortcut = match reg::read_text(path, name) {
+            None => true,
+            Some(text) => match parse_flags(Some(&text)) {
+                Some(f) => f & ACCESS_HOTKEY != 0,
+                None => continue,
+            },
+        };
+        let want = if want_shortcut { now | ACCESS_HOTKEY } else { now & !ACCESS_HOTKEY };
+        if want == now {
+            continue;
+        }
+        apply_now::set_access_flags(i, want);
+        if apply_now::access_flags()[i] != Some(want) {
+            wrong.push(preview::ACCESS_SHORTCUTS[i].0);
+        }
+    }
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("the setting is back, but Windows still runs the old switch for {}", wrong.join(", ")))
     }
 }
 

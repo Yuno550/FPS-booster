@@ -18,6 +18,12 @@
     1 to 0), saved first like every other fix, and -Undo puts it back.
     Hibernation itself is never changed.
 
+    Three more optional fixes, each saved first and put back by -Undo: the
+    Sticky, Filter and Toggle Keys shortcuts (only the shortcut bit, never a
+    feature you have on), the older Copilot sidebar's policy, and Recall
+    snapshots (Windows deletes saved snapshots then, and -Undo can't bring
+    those back). The PC's own policies are only ever read.
+
     Each setting reads as On, Off or Couldn't verify, by the same rules as
     FrameForge's app. A setting that isn't set means Windows' own default,
     never Off. One Windows wouldn't let the script read shows as [ ?? ],
@@ -351,6 +357,30 @@ $script:DoSettingsKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Deliver
 $script:DoConfigKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'
 $script:DoFromPolicy = 'Set by a policy on this PC (Delivery Optimization download mode)'
 $script:FastStartupRequired = 'Required by a policy on this PC (Require use of fast startup)'
+# Accessibility shortcuts (Sticky Keys: Shift five times; Filter Keys: hold
+# right Shift; Toggle Keys: hold Num Lock). Each keeps its switches as a
+# decimal number in Flags. Only bit 0x4 (the shortcut) is ever cleared, and a
+# feature you have running (bit 0x1) is left alone. Get/Set are Windows'
+# SystemParametersInfo calls for each, Size its struct in bytes. Same as
+# core/src/preview.rs and the app's apply_now.rs.
+$script:AccessShortcuts = @(
+    @{ Name = 'Sticky Keys'; Setting = 'Sticky Keys shortcut (press Shift five times)'; Path = 'HKCU:\Control Panel\Accessibility\StickyKeys'; Get = 0x003A; Set = 0x003B; Size = 8 },
+    @{ Name = 'Filter Keys'; Setting = 'Filter Keys shortcut (hold right Shift)'; Path = 'HKCU:\Control Panel\Accessibility\Keyboard Response'; Get = 0x0032; Set = 0x0033; Size = 24 },
+    @{ Name = 'Toggle Keys'; Setting = 'Toggle Keys shortcut (hold Num Lock)'; Path = 'HKCU:\Control Panel\Accessibility\ToggleKeys'; Get = 0x0034; Set = 0x0035; Size = 8 }
+)
+$script:AccessOn = 0x1
+$script:AccessHotkey = 0x4
+$script:AccessLive = 'Read live from Windows (SystemParametersInfo)'
+$script:AccessSaved = "Read from Windows' saved Accessibility settings"
+# Copilot and Recall policies. The PC's (HKLM) ones win and are only ever
+# read; the optional fixes set your own (HKCU) ones, as administrator.
+$script:CopilotPolicyMachine = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot'
+$script:CopilotPolicyUser = 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot'
+$script:CopilotFromPolicy = 'Set by a policy on this PC (Turn off Windows Copilot)'
+$script:WindowsAiPolicyMachine = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI'
+$script:WindowsAiPolicyUser = 'HKCU:\Software\Policies\Microsoft\Windows\WindowsAI'
+$script:RecallFromPolicy = 'Set by a policy on this PC (Recall)'
+$script:WindowsVersionKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $script:SearchPolicyKey = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
 $script:TipsValues = @(
     @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SystemPaneSuggestionsEnabled' },
@@ -505,6 +535,188 @@ function Get-DeliveryNow {
     return Get-DeliveryState (Read-RegSetting $script:DoPolicyKey 'DODownloadMode') (Read-RegSetting $script:DoSettingsKey 'DownloadMode') (Read-RegSetting $script:DoConfigKey 'DODownloadMode')
 }
 
+# --- Accessibility shortcuts, Copilot and Recall ----------------------------
+# Same rules as core/src/state.rs. Read only, apart from the optional fixes.
+
+# SystemParametersInfo for the Accessibility structs: six uints, the size
+# first, then the switches, then (Filter Keys only) four timings that are
+# read and written back as they were.
+function Initialize-NativeAccess {
+    if ('FrameForge.NativeAccess' -as [type]) { return }
+    $sig = @'
+[DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern int SystemParametersInfo(uint action, uint param, [In, Out] uint[] data, uint flags);
+'@
+    Add-Type -Namespace FrameForge -Name NativeAccess -MemberDefinition $sig -ErrorAction Stop
+}
+
+# The whole struct for shortcut $i, or $null if Windows wouldn't say.
+function Get-AccessStruct([int]$I) {
+    try {
+        Initialize-NativeAccess
+        $a = $script:AccessShortcuts[$I]
+        $buf = New-Object 'uint32[]' 6
+        $buf[0] = [uint32]$a.Size
+        if ([FrameForge.NativeAccess]::SystemParametersInfo([uint32]$a.Get, [uint32]$a.Size, $buf, 0) -eq 0) { return $null }
+        return , $buf
+    }
+    catch { return $null }
+}
+
+# The switches Windows runs now for each shortcut ($null where it won't say).
+function Get-AccessLive {
+    $out = @($null, $null, $null)
+    for ($i = 0; $i -lt 3; $i++) {
+        $buf = Get-AccessStruct $i
+        if ($null -ne $buf) { $out[$i] = [long]$buf[1] }
+    }
+    return , $out
+}
+
+# Sets one shortcut's switches now, keeping the rest of its struct, and tells
+# open apps (SPIF_SENDCHANGE). The registry is written by the caller.
+function Set-AccessLive([int]$I, [long]$Flags) {
+    $buf = Get-AccessStruct $I
+    if ($null -eq $buf) { return $false }
+    $a = $script:AccessShortcuts[$I]
+    $buf[0] = [uint32]$a.Size
+    $buf[1] = [uint32]$Flags
+    try { return ([FrameForge.NativeAccess]::SystemParametersInfo([uint32]$a.Set, [uint32]$a.Size, $buf, 2) -ne 0) }
+    catch { return $false }
+}
+
+# The saved Flags text as a number: plain decimal only, else $null.
+function ConvertFrom-AccessFlags($Text) {
+    if ($null -eq $Text) { return $null }
+    $t = ([string]$Text).Trim()
+    if ($t.Length -eq 0 -or $t.Length -gt 10 -or $t -notmatch '^[0-9]+$') { return $null }
+    $n = [long]$t
+    if ($n -gt 4294967295) { return $null }
+    return $n
+}
+
+function Test-HotkeyArmed($Flags) {
+    if ($null -eq $Flags) { return $false }
+    return ((([long]$Flags) -band $script:AccessHotkey) -ne 0 -and (([long]$Flags) -band $script:AccessOn) -eq 0)
+}
+
+# Each shortcut's switches: the live answer, or the saved text where Windows
+# won't say. AllLive is true when all three came live.
+function Get-AccessNow {
+    $live = Get-AccessLive
+    $flags = @($null, $null, $null)
+    $saved = @($null, $null, $null)
+    $errors = @()
+    $allLive = $true
+    for ($i = 0; $i -lt 3; $i++) {
+        $read = Read-RegSetting $script:AccessShortcuts[$i].Path 'Flags' 'Text'
+        $saved[$i] = $read.Value
+        if ($null -ne $live[$i]) { $flags[$i] = $live[$i] }
+        else {
+            $allLive = $false
+            $flags[$i] = ConvertFrom-AccessFlags $read.Value
+            if ($read.Error) { $errors += $read.Error }
+        }
+    }
+    $source = if ($allLive) { $script:AccessLive } else { $script:AccessSaved }
+    $state = $null
+    $armed = @($flags | Where-Object { Test-HotkeyArmed $_ })
+    if ($armed.Count -gt 0) { $state = New-State 'On' $source }
+    elseif (@($flags | Where-Object { $null -eq $_ }).Count -gt 0) {
+        if ($errors.Count -gt 0) { $state = Get-BlockedState $errors[0] }
+        else { $state = New-State 'Unknown' $source "Couldn't verify: Windows wouldn't say how its Accessibility shortcuts are set" }
+    }
+    else { $state = New-State 'Off' $source }
+    return [pscustomobject]@{ State = $state; Flags = $flags; Live = $live; Saved = $saved }
+}
+
+# The older Copilot sidebar's policy (On = allowed). The PC's policy wins.
+function Get-CopilotState($Machine, $User) {
+    $why = Get-FirstError @($Machine, $User)
+    if ($why) { return Get-BlockedState $why }
+    $pick = $null; $source = $script:FromSettings
+    if ($null -ne $Machine.Value) { $pick = $Machine.Value; $source = $script:CopilotFromPolicy }
+    elseif ($null -ne $User.Value) { $pick = $User.Value }
+    else { return New-State 'On' 'Windows default: allowed (no policy set)' }
+    if ($pick -eq 1) { return New-State 'Off' $source }
+    if ($pick -eq 0) { return New-State 'On' $source }
+    return New-State 'Unknown' $source "Couldn't verify: the Copilot policy has an unexpected value ($pick)"
+}
+
+function Get-CopilotNow {
+    return Get-CopilotState (Read-RegSetting $script:CopilotPolicyMachine 'TurnOffWindowsCopilot') (Read-RegSetting $script:CopilotPolicyUser 'TurnOffWindowsCopilot')
+}
+
+# Recall's optional feature, InstallState (1 = enabled). Value $null = not on
+# this PC; Error says why WMI wouldn't answer. Only asked on 24H2 and later.
+function Get-RecallFeature([int]$Build) {
+    if ($Build -lt 26100) { return [pscustomobject]@{ Value = $null; Error = $null } }
+    try {
+        $f = Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name='Recall'" -ErrorAction Stop | Select-Object -First 1
+        if ($null -eq $f) { return [pscustomobject]@{ Value = $null; Error = $null } }
+        return [pscustomobject]@{ Value = [long]$f.InstallState; Error = $null }
+    }
+    catch { return [pscustomobject]@{ Value = $null; Error = $_.Exception.Message } }
+}
+
+# Whether Recall may save snapshots (On = allowed; it still only saves them
+# if you turned it on in Settings). $null = Recall isn't switched on as a
+# feature here, so no row. The PC's policies win.
+function Get-RecallState($Feature, $AllowMachine, $Machine, $User) {
+    $why = Get-FirstError @($Feature, $AllowMachine, $Machine, $User)
+    if ($why) { return Get-BlockedState $why }
+    if ($Feature.Value -ne 1) { return $null }
+    $a = $AllowMachine.Value
+    if ($null -ne $a -and $a -eq 0) { return New-State 'Off' $script:RecallFromPolicy }
+    if ($null -ne $a -and $a -ne 1) { return New-State 'Unknown' $script:RecallFromPolicy "Couldn't verify: a Recall policy has an unexpected value ($a)" }
+    $pick = $null; $source = $script:FromSettings
+    if ($null -ne $Machine.Value) { $pick = $Machine.Value; $source = $script:RecallFromPolicy }
+    elseif ($null -ne $User.Value) { $pick = $User.Value }
+    else { return New-State 'On' 'Windows default: allowed (no policy set)' }
+    if ($pick -eq 1) { return New-State 'Off' $source }
+    if ($pick -eq 0) { return New-State 'On' $source }
+    return New-State 'Unknown' $source "Couldn't verify: a Recall policy has an unexpected value ($pick)"
+}
+
+function Get-RecallNow([int]$Build) {
+    return Get-RecallState (Get-RecallFeature $Build) (Read-RegSetting $script:WindowsAiPolicyMachine 'AllowRecallEnablement') (Read-RegSetting $script:WindowsAiPolicyMachine 'DisableAIDataAnalysis') (Read-RegSetting $script:WindowsAiPolicyUser 'DisableAIDataAnalysis')
+}
+
+# The Recall policy works from 24H2 26100.3915 on, and not on Home
+# (EditionID "Core..."). An unread revision or edition is a no.
+function Test-RecallPolicySupported([int]$Build) {
+    $ubr = (Read-RegSetting $script:WindowsVersionKey 'UBR').Value
+    $edition = (Read-RegSetting $script:WindowsVersionKey 'EditionID' 'Text').Value
+    $newEnough = ($Build -gt 26100 -or ($Build -eq 26100 -and $null -ne $ubr -and $ubr -ge 3915))
+    $notHome = ($null -ne $edition -and $edition.Trim().Length -gt 0 -and $edition.Trim() -notmatch '^(?i)core')
+    return ($newEnough -and $notHome)
+}
+
+# After Undo puts a shortcut's saved Flags back, makes the live shortcut bit
+# match it. Only that bit changes live. A missing value is Windows' default,
+# shortcut on.
+function Sync-AccessShortcuts($RestoredPaths) {
+    $touched = @($script:AccessShortcuts | Where-Object { $p = $_.Path; $RestoredPaths | Where-Object { $_ -ieq $p } })
+    if ($touched.Count -eq 0) { return }
+    $live = Get-AccessLive
+    for ($i = 0; $i -lt 3; $i++) {
+        $a = $script:AccessShortcuts[$i]
+        if (-not ($RestoredPaths | Where-Object { $_ -ieq $a.Path })) { continue }
+        if ($null -eq $live[$i]) { continue }
+        $text = Get-RegValue $a.Path 'Flags'
+        $wantOn = $true
+        if ($null -ne $text) {
+            $saved = ConvertFrom-AccessFlags $text
+            if ($null -eq $saved) { continue }
+            $wantOn = (($saved -band $script:AccessHotkey) -ne 0)
+        }
+        $want = if ($wantOn) { $live[$i] -bor $script:AccessHotkey } else { $live[$i] -band (-bnot [long]$script:AccessHotkey) -band 0xFFFFFFFFL }
+        if ($want -eq $live[$i]) { continue }
+        [void](Set-AccessLive $i $want)
+        $after = (Get-AccessLive)[$i]
+        if ($after -ne $want) { Write-Host "  [NOTE] $($a.Name): the setting is back, but Windows still runs the old switch. It's back after you sign out." -ForegroundColor Yellow }
+    }
+}
+
 # Fast Startup as Windows has it now: the local switch, the policy and
 # hibernation, all read fresh.
 function Get-FastStartupNow {
@@ -647,9 +859,13 @@ $script:UndoMachineValues = @(
 )
 
 # The policy values in your own account that FrameForge sets (as
-# administrator only): web suggestions in Start search, 0 = shown, 1 = hidden.
+# administrator only): web suggestions in Start search, 0 = shown, 1 = hidden;
+# the older Copilot sidebar, 0 = on, 1 = off; Recall snapshots, 0 = allowed,
+# 1 = not saved.
 $script:UndoUserPolicyValues = @(
-    @{ Key = 'Software\Policies\Microsoft\Windows\Explorer'; Name = 'DisableSearchBoxSuggestions'; Allowed = @(0, 1) }
+    @{ Key = 'Software\Policies\Microsoft\Windows\Explorer'; Name = 'DisableSearchBoxSuggestions'; Allowed = @(0, 1) },
+    @{ Key = 'Software\Policies\Microsoft\Windows\WindowsCopilot'; Name = 'TurnOffWindowsCopilot'; Allowed = @(0, 1) },
+    @{ Key = 'Software\Policies\Microsoft\Windows\WindowsAI'; Name = 'DisableAIDataAnalysis'; Allowed = @(0, 1) }
 )
 
 function Test-ListedValue($List, [string]$Rest, $Entry) {
@@ -937,6 +1153,7 @@ function Invoke-Undo {
     }
     $isAdmin = Test-IsAdmin
     $notRestored = New-Object System.Collections.ArrayList
+    $restoredPaths = New-Object System.Collections.ArrayList
 
     Write-Host "  Restoring settings from $BackupPath" -ForegroundColor Cyan
     foreach ($e in $script:BackupEntries) {
@@ -1013,6 +1230,7 @@ function Invoke-Undo {
                     # The value did not exist before we started, so remove it.
                     Remove-RegValueChecked -Path $path -Name ([string]$e.Name)
                 }
+                [void]$restoredPaths.Add($path)
                 Write-Host "  [ OK ] $where" -ForegroundColor Green
             }
             elseif ($e.Type -eq 'PowerSetting') {
@@ -1065,6 +1283,9 @@ function Invoke-Undo {
             [void]$notRestored.Add($e)
         }
     }
+
+    # The Accessibility shortcuts change now too, for each one put back.
+    Sync-AccessShortcuts $restoredPaths
 
     if ($notRestored.Count -eq 0) {
         # Keep the old file with a timestamp instead of deleting it.
@@ -1452,6 +1673,66 @@ function Invoke-Scan {
         $checks.Add((New-Check 'Delivery Optimization' 'Info' 'Not sharing updates with other PCs' 0 '' $dlv)) | Out-Null
     }
 
+    # --- Accessibility shortcuts (read only) -------------------------------
+    # Only the shortcut can be turned off; a feature you have running is left alone.
+    $acc = Get-AccessNow
+    $scan.AccessArmed = ($acc.State.State -eq 'On')
+    if ($acc.State.State -eq 'Unknown') {
+        $checks.Add((New-UnknownCheck 'Accessibility shortcuts' $acc.State)) | Out-Null
+    }
+    elseif ($acc.State.State -eq 'On') {
+        $names = @()
+        for ($i = 0; $i -lt 3; $i++) { if (Test-HotkeyArmed $acc.Flags[$i]) { $names += $script:AccessShortcuts[$i].Name } }
+        $joined = if ($names.Count -le 1) { $names -join '' } else { (($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1] }
+        $checks.Add((New-Check 'Accessibility shortcuts' 'Info' "$joined can switch on from the keyboard mid-game" 0 'Pressing Shift five times, or holding right Shift or Num Lock, can open an Accessibility box mid-game. This script can turn off just the shortcuts (optional fix). The features stay in Settings > Accessibility > Keyboard.' $acc.State)) | Out-Null
+    }
+    else {
+        $checks.Add((New-Check 'Accessibility shortcuts' 'Info' 'No Accessibility shortcut can pop up mid-game' 0 '' $acc.State)) | Out-Null
+    }
+
+    # --- Copilot: the older sidebar's policy (Windows 11, read only) ------
+    $scan.CopilotOn = $false
+    if ($scan.IsWin11) {
+        $cop = Get-CopilotNow
+        $newApp = "The new Copilot app doesn't follow this setting. To remove it, go to Settings > Apps > Installed apps."
+        if ($cop.State -eq 'Unknown') {
+            $checks.Add((New-UnknownCheck 'Copilot' $cop)) | Out-Null
+        }
+        elseif ($cop.Source -eq $script:CopilotFromPolicy) {
+            $copDetail = if ($cop.State -eq 'On') { 'The older Copilot sidebar is allowed by a policy' } else { 'The older Copilot sidebar is turned off by a policy' }
+            $checks.Add((New-Check 'Copilot' 'Info' $copDetail 0 "A policy on this PC decides this, so this script leaves it alone. $newApp" $cop)) | Out-Null
+        }
+        elseif ($cop.State -eq 'On') {
+            $scan.CopilotOn = $true
+            $checks.Add((New-Check 'Copilot' 'Info' 'The older Copilot sidebar is allowed' 0 "This script can turn the older sidebar off (optional fix, needs admin). $newApp" $cop)) | Out-Null
+        }
+        else {
+            $checks.Add((New-Check 'Copilot' 'Info' 'The older Copilot sidebar is turned off' 0 $newApp $cop)) | Out-Null
+        }
+    }
+
+    # --- Recall: snapshots (only where Recall is switched on, read only) --
+    $scan.RecallFix = $false
+    $rec = Get-RecallNow $build
+    if ($null -ne $rec) {
+        $recSettings = 'Settings > Privacy & security > Recall & snapshots'
+        if ($rec.State -eq 'Unknown') {
+            $checks.Add((New-UnknownCheck 'Recall' $rec)) | Out-Null
+        }
+        elseif ($rec.Source -eq $script:RecallFromPolicy) {
+            $recDetail = if ($rec.State -eq 'On') { 'Recall is allowed to save snapshots, set by a policy' } else { "Recall can't save snapshots, set by a policy" }
+            $checks.Add((New-Check 'Recall' 'Info' $recDetail 0 'A policy on this PC decides this, so this script leaves it alone. Whoever manages this PC can change it.' $rec)) | Out-Null
+        }
+        elseif ($rec.State -eq 'On') {
+            $scan.RecallFix = (Test-RecallPolicySupported $build)
+            $recTip = if ($scan.RecallFix) { "Recall only saves snapshots if you turned it on in $recSettings. This script can stop it saving them (optional fix, needs admin). Windows then deletes the snapshots it has, and Undo can't bring those back." } else { "Recall only saves snapshots if you turned it on. To stop it, use $recSettings. The policy this script would use needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education." }
+            $checks.Add((New-Check 'Recall' 'Info' 'Recall is installed and allowed to save snapshots' 0 $recTip $rec)) | Out-Null
+        }
+        else {
+            $checks.Add((New-Check 'Recall' 'Info' 'Recall is set not to save snapshots' 0 '' $rec)) | Out-Null
+        }
+    }
+
     # --- GPU and driver age -----------------------------------------------
     $scan.HasDedicatedGpu = $false
     try {
@@ -1837,6 +2118,15 @@ function Get-FixList($Scan) {
     if ($Scan.DeliverySharingOn) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'delivery-opt'; Title = 'Stop sharing Windows updates with other PCs (optional, needs admin)'; Why = 'Windows stops uploading parts of updates and Store apps to other PCs. Windows Update keeps working and downloads straight from Microsoft. No Windows service is changed. Takes effect after a restart.'; Admin = $true; Undoable = $true })
     }
+    if ($Scan.AccessArmed) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'access-hotkeys'; Title = 'Turn off the Sticky, Filter and Toggle Keys shortcuts (optional)'; Why = 'Stops Shift five times, or holding right Shift or Num Lock, from opening an Accessibility box mid-game. Only the shortcuts change: the features stay in Settings > Accessibility > Keyboard, and any you have on are left alone.'; Admin = $false; Undoable = $true })
+    }
+    if ($Scan.CopilotOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'copilot-off'; Title = 'Turn off the older Copilot sidebar (optional, needs admin)'; Why = 'Sets your own Turn off Windows Copilot policy. The new Copilot app ignores it: to remove that app, go to Settings > Apps > Installed apps. Sign out and back in to see it.'; Admin = $true; Undoable = $true })
+    }
+    if ($Scan.RecallFix) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'recall-off'; Title = 'Stop Recall saving snapshots (optional, needs admin)'; Why = "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed. Sign out and back in to see it."; Admin = $true; Undoable = $true })
+    }
     if ($Scan.TempBytes -gt 50MB) {
         $mb = [math]::Round($Scan.TempBytes / 1MB)
         [void]$fixes.Add([pscustomobject]@{ Id = 'temp'; Title = "Clean $mb MB of old files in your temp folder"; Why = 'Only files older than 1 day in your own temp folder. This one CAN''T be undone, but apps don''t need these files.'; Admin = $false; Undoable = $false })
@@ -1851,7 +2141,8 @@ $script:FixArea = @{
     power = 'Power plan'; gamemode = 'Game Mode'; dvr = 'Game Bar capture'; startup = 'Startup apps'
     vfx = 'Visual effects'; transparency = 'Transparency'; bgapps = 'Background apps'
     widgets = 'Widgets'; tips = 'Tips and ads'; temp = 'Temp files'; 'fast-startup' = 'Fast Startup'
-    'delivery-opt' = 'Delivery Optimization'
+    'delivery-opt' = 'Delivery Optimization'; 'access-hotkeys' = 'Accessibility shortcuts'
+    'copilot-off' = 'Copilot'; 'recall-off' = 'Recall'
 }
 
 # Every name -Ignore understands (the report's row names).
@@ -1860,7 +2151,8 @@ $script:CheckAreas = @(
     'RAM size', 'RAM speed', 'RAM', 'RAM channels', 'CPU', 'Startup apps', 'Background CPU', 'Top RAM users',
     'Background', 'Overlays and RGB apps', 'Disk space', 'Drive type', 'Temp files', 'Shader caches',
     'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
-    'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime', 'Delivery Optimization'
+    'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime', 'Delivery Optimization', 'Accessibility shortcuts',
+    'Copilot', 'Recall'
 )
 
 function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
@@ -1965,6 +2257,51 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
                 Set-RegValue $script:DoSettingsKey 'DownloadMode' 0 'DWord'
             }
             Write-Host '    Update sharing is off after you restart your PC. Windows Update keeps working and downloads straight from Microsoft.' -ForegroundColor DarkGray
+        }
+        'access-hotkeys' {
+            # Your own account, no admin. Read again right before. Only bit
+            # 0x4 of each shortcut that can pop up; every other bit stays.
+            $now = Get-AccessNow
+            if ($now.State.State -eq 'Off') { Write-Host '    The Accessibility shortcuts were already off.' -ForegroundColor DarkGray; return }
+            if ($now.State.State -ne 'On') { throw "Windows wouldn't say how its Accessibility shortcuts are set, so nothing changed" }
+            $later = $false
+            for ($i = 0; $i -lt 3; $i++) {
+                $f = $now.Flags[$i]
+                if (-not (Test-HotkeyArmed $f)) { continue }
+                $new = ([long]$f) -band (-bnot [long]$script:AccessHotkey) -band 0xFFFFFFFFL
+                $a = $script:AccessShortcuts[$i]
+                # Backed up first, then written and read back.
+                Set-RegValue $a.Path 'Flags' ([string]$new) 'String'
+                if ($null -eq $now.Live[$i]) { $later = $true; continue }
+                [void](Set-AccessLive $i $new)
+                if ((Get-AccessLive)[$i] -ne $new) { throw "$($a.Setting) is saved, but Windows still runs the old switch" }
+            }
+            Write-Host '    The Sticky, Filter and Toggle Keys shortcuts are off. The features stay in Settings > Accessibility > Keyboard.' -ForegroundColor DarkGray
+            if ($later) { Write-Host '    Part of it shows after you sign out and back in.' -ForegroundColor DarkGray }
+        }
+        'copilot-off' {
+            # Your own policy key, so admin only. The PC's policy is never written.
+            if ([Environment]::OSVersion.Version.Build -lt 22000) { throw 'this setting is only on Windows 11' }
+            $now = Get-CopilotNow
+            if ($now.Source -eq $script:CopilotFromPolicy) { throw 'a policy on this PC decides Copilot, so this script left it alone' }
+            if ($now.State -eq 'Off') { Write-Host '    The older Copilot sidebar was already off.' -ForegroundColor DarkGray; return }
+            if ($now.State -ne 'On') { throw "Windows wouldn't say how the Copilot policy is set, so nothing changed" }
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            Set-RegValue $script:CopilotPolicyUser 'TurnOffWindowsCopilot' 1 'DWord'
+            Write-Host '    The older Copilot sidebar is off after you sign out and back in. The new Copilot app ignores this setting; you can remove it in Settings > Apps > Installed apps.' -ForegroundColor DarkGray
+        }
+        'recall-off' {
+            # Your own policy key, so admin only. The PC's policies are never written.
+            $b = [Environment]::OSVersion.Version.Build
+            if (-not (Test-RecallPolicySupported $b)) { throw 'this needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education' }
+            $now = Get-RecallNow $b
+            if ($null -eq $now) { Write-Host "    Recall isn't switched on in Windows here, so there was nothing to change." -ForegroundColor DarkGray; return }
+            if ($now.Source -eq $script:RecallFromPolicy) { throw 'a policy on this PC decides Recall, so this script left it alone' }
+            if ($now.State -eq 'Off') { Write-Host '    Recall was already set not to save snapshots.' -ForegroundColor DarkGray; return }
+            if ($now.State -ne 'On') { throw "Windows wouldn't say how Recall is set, so nothing changed" }
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            Set-RegValue $script:WindowsAiPolicyUser 'DisableAIDataAnalysis' 1 'DWord'
+            Write-Host "    Recall stops saving snapshots after you sign out and back in, and Windows deletes the ones it saved. Undo puts the setting back, not the deleted snapshots." -ForegroundColor DarkGray
         }
         'temp' {
             $root = Get-SafeTempRoot       # check the folder again right before deleting
