@@ -232,6 +232,7 @@ mod tests {
             changes: Vec::new(),
             restart: None,
             trial: false,
+            tier: crate::model::Tier::Safe,
         }
     }
 

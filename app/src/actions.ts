@@ -7,7 +7,7 @@
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { backend, connect, errorText } from './backend.js';
-import { initialState, SAMPLE_CALMED, sampleChecks, sampleDrift, scoreFrom, withSources } from './mock.js';
+import { initialState, SAMPLE_CALMED, sampleChanges, sampleChecks, sampleDrift, scoreFrom, withSources } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
 import { gameModeCounts, gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
@@ -132,8 +132,10 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
   } finally {
     // Every change runs a check afterwards, and the driver panel's suggestions
     // come from the check (laptop, low-end PC, which card). So read the panel
-    // again here when it's showing or was read before.
+    // again here when it's showing or was read before. History too: every
+    // change writes a line to it.
     reloadDriverIfShown();
+    reloadChangesIfLoaded();
   }
 }
 
@@ -142,6 +144,12 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
 export function reloadDriverIfShown(): void {
   const st = getState();
   if (st.driver.phase !== 'idle' || st.route === 'presets') actions.loadDriver('');
+}
+
+/** Reads Settings > History again once it has been opened, so a change made
+ *  anywhere shows there. Only reads. */
+function reloadChangesIfLoaded(): void {
+  if (getState().changes !== null) actions.loadChanges('');
 }
 
 /** The checks of the sample PC on show in the preview. */
@@ -250,6 +258,7 @@ export const actions: Record<string, (arg: string) => void> = {
         });
         if (r.applied.length > 0 && row.presetManaged) gpuChangedByHand();
         actions.loadDriver('');
+        reloadChangesIfLoaded();
       })
       .catch((e) => {
         update((s) => {
@@ -260,6 +269,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.notice = { tone: 'bad', title: t('notice.driverMayNotHaveChanged', { name: row.label }), lines: [errorText(e), t('notice.theValuesBelowAre')] };
         });
         actions.loadDriver('');
+        reloadChangesIfLoaded();
       });
   },
 
@@ -297,6 +307,7 @@ export const actions: Record<string, (arg: string) => void> = {
         });
         if (r.applied.length > 0 && row.presetManaged) gpuChangedByHand();
         actions.loadDriver('');
+        reloadChangesIfLoaded();
       })
       .catch((e) => {
         update((s) => {
@@ -305,6 +316,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.notice = { tone: 'bad', title: t('notice.driverMayNotBeBack', { name: row.label }), lines: [errorText(e), t('notice.theValuesBelowAre')] };
         });
         actions.loadDriver('');
+        reloadChangesIfLoaded();
       });
   },
 
@@ -626,6 +638,12 @@ export const actions: Record<string, (arg: string) => void> = {
   /** Opens or closes "Already set or doesn't apply". */
   toggleNotOffered() {
     update((s) => { s.notOfferedOpen = !s.notOfferedOpen; });
+  },
+
+  /** Opens or closes the Advanced group on Fixes. Only what shows changes:
+   *  nothing is picked or unpicked. */
+  toggleAdvanced() {
+    update((s) => { s.advancedOpen = !s.advancedOpen; });
   },
 
   /** Apply, a GPU preset or Restore my setup: "Back up before applying?"
@@ -1220,9 +1238,139 @@ export const actions: Record<string, (arg: string) => void> = {
   },
 
   setSettingsArea(arg) {
-    const areas = ['general', 'safety', 'gameMode', 'display', 'sample', 'pc'] as const;
+    const areas = ['general', 'safety', 'history', 'gameMode', 'display', 'sample', 'pc'] as const;
     const area = areas.find((a) => a === arg);
-    if (area) update((s) => { s.settingsArea = area; });
+    if (!area) return;
+    update((s) => { s.settingsArea = area; });
+    if (area === 'history') actions.loadChanges('');
+  },
+
+  /** Settings > History: reads history.json through the Rust side (only
+   *  reads). The preview shows sample lines. */
+  loadChanges() {
+    const s0 = getState();
+    if (!s0.real) {
+      if (s0.changes === null) update((s) => { s.changes = structuredClone(sampleChanges); s.changesError = ''; });
+      return;
+    }
+    backend
+      .changeHistory()
+      .then((rows) => update((s) => { s.changes = rows; s.changesError = ''; }))
+      .catch((e) => update((s) => { s.changes ??= []; s.changesError = errorText(e); }));
+  },
+
+  /** Put back on one History line ("kind:key"). It never reads the line to
+   *  decide what to write: it starts the same verified Undo as the rest of
+   *  the app (Keep or Revert's revert for a fix, Undo preset, the driver
+   *  panel's Put back), which writes only the original saved in the backup
+   *  and reads it back from Windows. Only the line the Rust side offers it on. */
+  putBackChange(arg) {
+    const s0 = getState();
+    const [kind = '', key = ''] = arg.split(':');
+    const row = s0.changes?.find((r) => r.kind === kind && r.key === key && r.canPutBack);
+    if (!row || key === 'all' || !/^[a-z0-9-]{1,40}$/.test(key) || isBusy(s0)) return;
+    if (!s0.real) {
+      update((s) => {
+        const r = s.changes?.find((x) => x.kind === kind && x.key === key);
+        if (!r || !s.changes) return;
+        r.canPutBack = false;
+        s.changes.unshift({ ...r, at: new Date().toISOString().slice(0, 19) + 'Z', before: r.after, after: r.before, status: 'put-back', source: 'app', canPutBack: false });
+        s.notice = { tone: 'good', title: t('notice.putBackPreview', { name: r.name }), lines: [t('notice.putBackPreviewLine')] };
+      });
+      return;
+    }
+    if (kind === 'preset') {
+      actions.undoPreset('');
+      return;
+    }
+    if (kind === 'driver') {
+      update((s) => { s.busy = 'driver'; s.notice = null; });
+      const f = panelFacts();
+      backend
+        .driverPutBack(key, f.laptop, f.lowEnd)
+        .then(async (r) => {
+          const ok = r.problems.length === 0;
+          update((s) => {
+            s.busy = null;
+            s.notice = { tone: ok ? 'good' : 'bad', title: t(ok ? 'notice.driverBack' : 'notice.driverNotBack', { name: row.name }), lines: [...r.problems, ...r.notes] };
+          });
+          if (r.applied.length > 0) {
+            gpuChangedByHand();
+            await realScan(t('history.scanNote', { name: row.name }), 0, true);
+          } else {
+            reloadChangesIfLoaded();
+          }
+        })
+        .catch(async (e) => {
+          update((s) => {
+            s.busy = null;
+            s.notice = { tone: 'bad', title: t('notice.driverMayNotBeBack', { name: row.name }), lines: [errorText(e)] };
+          });
+          await realScan(t('history.scanNote', { name: row.name }), 0, true);
+        });
+      return;
+    }
+    // A fix: the same revert as Keep or Revert and the banner's Undo.
+    update((s) => { s.busy = 'revert'; s.notice = null; });
+    backend
+      .revertChanges([key], false)
+      .then(async (r) => {
+        const notes = r.notes ?? [];
+        update((s) => {
+          s.busy = null;
+          delete s.fixResults[key];
+          // The banner shouldn't offer to undo it a second time.
+          if (s.applyBanner) {
+            const fixes = s.applyBanner.fixes.filter((id) => id !== key);
+            s.applyBanner = fixes.length > 0 || s.applyBanner.preset || s.applyBanner.cleaned ? { ...s.applyBanner, fixes } : null;
+          }
+          if (r.nothingToUndo) {
+            s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+          } else if (r.left.length === 0) {
+            s.notice = { tone: 'good', title: t('notice.putBackDone', { name: row.name }), lines: [t('notice.revertDoneLine', { list: row.name }), ...notes] };
+          } else {
+            s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
+          }
+        });
+        saveFixResults();
+        if (!r.nothingToUndo) await realScan(t('history.scanNote', { name: row.name }), 0, true);
+        else reloadChangesIfLoaded();
+      })
+      .catch(async (e) => {
+        update((s) => {
+          s.busy = null;
+          // Some settings may have gone back before the error, so the check
+          // below shows what the PC has now.
+          s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
+        });
+        await realScan(t('history.scanNote', { name: row.name }), 0, true);
+      });
+  },
+
+  /** Settings > Safety > Export recovery kit: a folder in Documents with a
+   *  checked copy of the backup, the script and a fixed Undo file. Changes
+   *  nothing in Windows. */
+  exportRecovery() {
+    const s0 = getState();
+    if (isBusy(s0)) return;
+    if (!s0.real) {
+      update((s) => { s.notice = { tone: 'good', title: t('notice.recoveryPreview'), lines: [t('notice.recoveryPreviewLine')] }; });
+      return;
+    }
+    update((s) => { s.busy = 'recovery'; s.notice = null; });
+    backend
+      .exportRecovery()
+      .then((r) => update((s) => {
+        s.busy = null;
+        const lines = [t('notice.recoveryWhere', { folder: r.folder }), r.kept === 1 ? t('notice.recoveryKeptOne') : t('notice.recoveryKept', { n: r.kept })];
+        if (r.skipped > 0) lines.push(r.skipped === 1 ? t('notice.recoverySkippedOne') : t('notice.recoverySkipped', { n: r.skipped }));
+        if (r.gpuSaved) lines.push(t('notice.recoveryGpu'));
+        s.notice = { tone: 'good', title: t('notice.recoveryMade'), lines };
+      }))
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: t('notice.recoveryFailed'), lines: [errorText(e)] };
+      }));
   },
 
   /** Ignore or stop ignoring one check. Saved on this PC only, and undone

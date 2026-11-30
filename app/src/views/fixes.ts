@@ -1,10 +1,13 @@
-// Fixes: plain groups instead of a filter.
-//   Recommended     = safe, and you can undo them. Picked for you.
-//   Optional        = read first. You decide.
-//   Clean up        = frees space by deleting files, with each one's size.
-//                     Never fps, never undoable, never picked for you.
-//   Try it and test = helps some PCs and hurts others. Never picked for you.
-//   Do it yourself  = the app explains, you make the change (BIOS, drivers).
+// Fixes: plain groups instead of a filter. Every row carries its tier tag
+// (Safe, Optional or Advanced, see tierOf).
+//   Safe           = safe, and you can undo them. Picked for you.
+//   Optional       = read first. You decide.
+//   Clean up       = frees space by deleting files, with each one's size.
+//                    Never fps, never undoable, never picked for you.
+//   Advanced       = helps some PCs and hurts others. Never picked for you,
+//                    and closed until you open it, with a warning and a
+//                    restore point reminder.
+//   Do it yourself = the app explains, you make the change (BIOS, drivers).
 // Risky changes are never applied by the app.
 //
 // Search and the filter pills only change which rows show, never what's
@@ -15,10 +18,10 @@ import { isBusy } from '../busy.js';
 import { shownFixes, shownScore, sizeWords } from '../format.js';
 import { toggle } from '../components/controls.js';
 import { previewButton, previewList } from '../components/preview.js';
-import { FIX_FILTERS, fixShows, kindText, notOffered, notOfferedShows, resultChip, subMatches, chipDate } from '../fixResults.js';
+import { FIX_FILTERS, fixShows, kindText, notOffered, notOfferedShows, resultChip, subMatches, chipDate, tierOf } from '../fixResults.js';
 import type { NotOffered } from '../fixResults.js';
 import { html, SafeHtml } from '../ui.js';
-import type { AppState, Fix, FixFilter } from '../types.js';
+import type { AppState, Fix, FixFilter, Tier } from '../types.js';
 
 /** The fixes on the Clean up card, in the order the Rust side lists them
  *  (cleanup::CLEANUP_FIXES). */
@@ -111,6 +114,16 @@ function taskList(s: AppState, f: Fix): SafeHtml {
     </ul>`;
 }
 
+const TIER_KEYS: Record<Tier, 'fixes.tier.safe' | 'fixes.tier.optional' | 'fixes.tier.advanced'> = {
+  safe: 'fixes.tier.safe', optional: 'fixes.tier.optional', advanced: 'fixes.tier.advanced',
+};
+
+/** The tier tag after a fix's title. */
+export function tierTag(f: Fix): SafeHtml {
+  const tier = tierOf(f);
+  return html` <span class="tag tag-tier tag-tier-${tier}">${t(TIER_KEYS[tier])}</span>`;
+}
+
 /** The chip from a fix's last Apply, after its title. */
 function chip(s: AppState, f: Fix): SafeHtml {
   const c = resultChip(f, s.fixResults[f.id], isCleanup(f));
@@ -123,7 +136,7 @@ function fixRow(s: AppState, f: Fix): SafeHtml {
   return html`
     <li class="row row-top">
       <div class="row-text">
-        <p class="row-title">${f.title}${f.bytes ? html` <span class="tag tag-size">${sizeWords(f.bytes)}</span>` : ''}${chip(s, f)}</p>
+        <p class="row-title">${f.title}${tierTag(f)}${f.bytes ? html` <span class="tag tag-size">${sizeWords(f.bytes)}</span>` : ''}${chip(s, f)}</p>
         <p class="row-sub">${f.why}</p>
         ${inside.length ? html`<p class="row-meta">${t('fixes.search.inside', { list: inside.join(', ') })}</p>` : ''}
         ${f.howTo ? html`<p class="row-how"><strong>${t('fixes.how')}</strong> ${f.howTo}</p>` : ''}
@@ -138,7 +151,7 @@ function fixRow(s: AppState, f: Fix): SafeHtml {
     </li>`;
 }
 
-/** Why a trial is under "Try it and test", and what to do about it. */
+/** Why a trial is under Advanced, and what to do about it. */
 function trialNote(f: Fix): string {
   const caveat = f.id === 'hags' ? t('fixes.trial.hags') : t('fixes.trial.depends');
   return `${caveat} ${t('fixes.trial.test')}`;
@@ -159,6 +172,33 @@ function group(s: AppState, id: string, title: string, note: string, all: Fix[])
       <h2 class="group-title" id="${id}">${title}</h2>
       <p class="group-note">${note}</p>
       <ul class="list">${fixes.map((f) => fixRow(s, f))}</ul>
+    </section>`;
+}
+
+/** Advanced: closed until opened, with the warning and the restore point
+ *  reminder above its rows. A search or a filter opens it, so a match isn't
+ *  hidden. While it's closed, it says how many of its fixes are picked. */
+function advancedGroup(s: AppState, all: Fix[]): SafeHtml {
+  const fixes = all.filter((f) => fixShows(f, s.fixQuery, s.fixFilter));
+  if (fixes.length === 0) return html``;
+  const narrowed = s.fixQuery.trim() !== '' || s.fixFilter !== 'all';
+  const open = s.advancedOpen || narrowed;
+  const picked = fixes.filter((f) => f.selected).length;
+  return html`
+    <section class="group group-advanced" aria-labelledby="g-try">
+      <h2 class="group-title" id="g-try">${t('fixes.group.adv')}</h2>
+      <p class="group-note">${t('fixes.group.advNote')}</p>
+      ${narrowed ? '' : html`<button class="link preview-toggle" data-action="toggleAdvanced" data-key="adv-toggle"
+        aria-expanded="${String(open)}" aria-controls="adv-list">${open
+          ? t('fixes.adv.hide')
+          : fixes.length === 1 ? t('fixes.adv.showOne') : t('fixes.adv.show', { n: fixes.length })}</button>`}
+      ${!open && picked > 0 ? html`<p class="hint">${picked === 1 ? t('fixes.adv.pickedOne') : t('fixes.adv.picked', { n: picked })}</p>` : ''}
+      ${open ? html`
+        <div class="adv-warn" role="note">
+          <p><strong>${t('fixes.adv.warnTitle')}</strong> ${t('fixes.adv.warn')}</p>
+          <p>${s.settings.restorePoint ? t('fixes.adv.restoreOn') : t('fixes.adv.restoreOff')}</p>
+        </div>
+        <ul class="list" id="adv-list">${fixes.map((f) => fixRow(s, f))}</ul>` : ''}
     </section>`;
 }
 
@@ -280,10 +320,10 @@ export function renderFixes(s: AppState): SafeHtml {
           ? html`<div class="empty-note"><p>${t('fixes.search.none')}</p>
               <button class="btn btn-small" data-action="clearFixSearch" data-key="fix-clear">${t('fixes.search.clear')}</button></div>`
           : ''}
-        ${group(s, 'g-rec', t('fixes.group.rec'), t('fixes.group.recNote'), fixes.filter((f) => f.risk === 'safe' && !f.infoOnly && !f.trial && !isCleanup(f)))}
-        ${group(s, 'g-opt', t('fixes.group.opt'), t('fixes.group.optNote'), fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly && !f.trial && !isCleanup(f)))}
+        ${group(s, 'g-rec', t('fixes.group.rec'), t('fixes.group.recNote'), fixes.filter((f) => tierOf(f) === 'safe' && !f.infoOnly && !isCleanup(f)))}
+        ${group(s, 'g-opt', t('fixes.group.opt'), t('fixes.group.optNote'), fixes.filter((f) => tierOf(f) === 'optional' && !f.infoOnly && !isCleanup(f)))}
         ${cleanupGroup(s, fixes, picked)}
-        ${group(s, 'g-try', t('fixes.group.try'), t('fixes.group.tryNote'), fixes.filter((f) => f.trial && !f.infoOnly))}
+        ${advancedGroup(s, fixes.filter((f) => tierOf(f) === 'advanced' && !f.infoOnly && !isCleanup(f)))}
         ${group(s, 'g-diy', t('fixes.group.diy'), t('fixes.group.diyNote'), fixes.filter((f) => f.infoOnly))}
         ${notOfferedGroup(s, notHere, narrowed)}
       </div>

@@ -86,9 +86,17 @@ export interface Fix {
   changes?: FixChange[];
   /** What it takes to see it, like "Restart your PC". Missing = right away. */
   restart?: string;
-  /** Shown under "Try it and test": never picked for you. */
+  /** Shown under "Advanced" (it was "Try it and test"): never picked for you. */
   trial?: boolean;
+  /** Safe, Optional or Advanced, from the Rust side (model::tier_for).
+   *  Missing in older data: tierOf works it out the same way. */
+  tier?: Tier;
 }
+
+/** How careful to be with a fix. Safe: can be undone and is picked for
+ *  you. Optional: read first. Advanced: helps some PCs and hurts others,
+ *  never picked for you and closed until you open it. */
+export type Tier = 'safe' | 'optional' | 'advanced';
 
 /** One line of "What will this change?" (see core/src/model.rs). */
 export interface FixChange {
@@ -512,7 +520,33 @@ export interface LiveReading {
 }
 
 /** The parts of Settings, in the list on its left. */
-export type SettingsArea = 'general' | 'safety' | 'gameMode' | 'display' | 'sample' | 'pc';
+export type SettingsArea = 'general' | 'safety' | 'history' | 'gameMode' | 'display' | 'sample' | 'pc';
+
+/** One line of Settings > History (see core/src/history.rs HistoryRow). */
+export interface ChangeRow {
+  /** UTC, like 2026-11-30T10:00:00Z. */
+  at: string;
+  kind: 'fix' | 'preset' | 'driver';
+  /** The fix id, preset id or driver panel row key. "all" is Undo all. */
+  key: string;
+  name: string;
+  before: string;
+  after: string;
+  status: 'applied' | 'put-back' | 'failed';
+  /** "app" or "script" (fps-booster.ps1). */
+  source: string;
+  /** Put back is offered: the newest line for this setting, and its
+   *  original is still in the backup. */
+  canPutBack: boolean;
+}
+
+/** What Export recovery kit made (see core/src/recovery.rs). */
+export interface RecoveryReport {
+  folder: string;
+  kept: number;
+  skipped: number;
+  gpuSaved: boolean;
+}
 
 /** USB port finder (core/src/usb.rs). */
 export type UsbSpeed = 'low' | 'full' | 'high' | 'super';
@@ -612,7 +646,7 @@ export interface AppState {
   /** Running as administrator. Some startup apps need it. */
   isAdmin: boolean;
   /** Applying fixes or undoing, so buttons can say "Applying...". */
-  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'revert' | 'knownGood' | 'restore' | 'profile' | 'driver' | 'startup' | null;
+  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'revert' | 'knownGood' | 'restore' | 'profile' | 'driver' | 'startup' | 'recovery' | null;
   /** GPU presets from the last check. Null before the first one. */
   presets: PresetsInfo | null;
   /** The last check found built-in graphics and a graphics card. */
@@ -657,6 +691,12 @@ export interface AppState {
   gpuChoices: string[];
   /** Which part of Settings is showing ('general', 'safety', ...). */
   settingsArea: SettingsArea;
+  /** Settings > History, newest first. null until it's opened. */
+  changes: ChangeRow[] | null;
+  /** Why History couldn't be read, or ''. */
+  changesError: string;
+  /** The Advanced group on Fixes is open. Closed by default. */
+  advancedOpen: boolean;
   presentMon: PresentMonStatus | null;
   fpsRuns: FpsRun[];
   /** The two tests in "Compare two tests", by id. '' picks one for you. */

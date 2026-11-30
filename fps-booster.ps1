@@ -9,6 +9,11 @@
     change, the original value is saved to a backup file, so -Undo can put
     everything back.
 
+    Each fix applied and each -Undo is also added to a change history
+    (%LOCALAPPDATA%\FpsBooster\history.json), the same one FrameForge shows
+    in Settings > History. It holds no PC name or user name, and it's only a
+    record: nothing is ever put back from it.
+
     Calm Windows fixes (Widgets and web results in Start search, Windows tips
     and ads) change only your own settings, the same ones FrameForge's app
     changes. Overlays and RGB apps are listed, never closed, and so are other
@@ -74,6 +79,8 @@
 
 .PARAMETER BackupPath
     Where the backup JSON lives. Default: %LOCALAPPDATA%\FpsBooster\backup.json
+    FrameForge's recovery kit (Settings > Safety) passes its own copy here
+    when the live backup is gone.
 
 .EXAMPLE
     Set-ExecutionPolicy -Scope Process Bypass
@@ -335,6 +342,95 @@ function Save-Backup {
         Entries  = $script:BackupEntries.ToArray()
     }
     Write-FileSafely -Path $BackupPath -Text ($data | ConvertTo-Json -Depth 6)
+}
+
+# --- Change history (Settings > History in the FrameForge app) --------------
+# Each fix this script applies, and each -Undo, is added to the end of
+# history.json next to the app's backup, under the same lock. Only the newest
+# 500 are kept. No PC name and no user name go in: a folder in your profile
+# is written as %USERPROFILE%. The history is only a record: the app never
+# decides what to put back from it, and a problem saving it never stops a fix.
+
+$script:HistoryPath = Join-Path $script:LocalAppData 'FpsBooster\history.json'
+$script:NewHistory = New-Object System.Collections.ArrayList
+
+function ConvertTo-HistoryText([string]$Text) {
+    if ($null -eq $Text) { return '' }
+    $t = [regex]::Replace($Text, '(?i)([a-z]:)?\\users\\[^\\";,]*', '%USERPROFILE%')
+    $pc = [string]$env:COMPUTERNAME
+    if ($pc.Length -ge 3) { $t = [regex]::Replace($t, [regex]::Escape($pc), 'this PC', 'IgnoreCase') }
+    $t = ([regex]::Replace($t, '\p{Cc}', ' ')).Trim()
+    if ($t.Length -gt 160) { $t = $t.Substring(0, 157).TrimEnd() + '...' }
+    return $t
+}
+
+# A saved or current registry value in words, the same way the app shows it.
+function Format-HistoryValue($Value, [string]$Kind) {
+    if ($null -eq $Value) { return 'Not set (Windows default)' }
+    if ($Kind -eq 'Binary' -or $Value -is [byte[]]) { return "$(@($Value).Count) bytes" }
+    if ($Kind -eq 'MultiString' -or $Value -is [string[]]) { return (@($Value) -join ', ') }
+    if ($Kind -in @('String', 'ExpandString') -or $Value -is [string]) { return "`"$Value`"" }
+    return [string]$Value
+}
+
+# Before and after for the backup entries saved from $From on (one fix's).
+function Get-HistoryTexts([int]$From) {
+    $b = @(); $a = @()
+    for ($n = $From; $n -lt $script:BackupEntries.Count; $n++) {
+        $e = $script:BackupEntries[$n]
+        switch ([string]$e.Type) {
+            'Registry' {
+                if ($e.Existed) { $b += (Format-HistoryValue $e.Value ([string]$e.Kind)) } else { $b += 'Not set (Windows default)' }
+                $a += (Format-HistoryValue (Get-RegValue ([string]$e.Path) ([string]$e.Name)) '')
+            }
+            'PowerPlan' { $b += [string]$e.Label; $a += 'Changed' }
+            'PowerSetting' { $b += "$([string]$e.Label): $([string]$e.Value)"; $a += 'Changed' }
+            default { $b += 'On'; $a += 'Off' }
+        }
+    }
+    if ($b.Count -eq 0) { return $null }
+    return , @(($b -join '; '), ($a -join '; '))
+}
+
+function Add-HistoryEntry([string]$Key, [string]$Name, [string]$Before, [string]$After, [string]$Status) {
+    if ($Key -cnotmatch '^[a-z0-9-]{1,40}$') { return }
+    if ($Status -cnotin @('applied', 'put-back', 'failed')) { return }
+    [void]$script:NewHistory.Add([pscustomobject][ordered]@{
+        At     = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [System.Globalization.CultureInfo]::InvariantCulture)
+        Kind   = 'fix'
+        Key    = $Key
+        Name   = (ConvertTo-HistoryText $Name)
+        Before = (ConvertTo-HistoryText $Before)
+        After  = (ConvertTo-HistoryText $After)
+        Status = $Status
+        Source = 'script'
+    })
+}
+
+# Call while holding the files lock, like Save-Backup.
+function Save-History {
+    if ($script:NewHistory.Count -eq 0) { return }
+    try {
+        $old = @()
+        if (Test-Path -LiteralPath $script:HistoryPath) {
+            Assert-NoLink $script:HistoryPath
+            try { $old = @(@((Read-JsonFile $script:HistoryPath).Entries) | Where-Object { $null -ne $_ }) }
+            catch {
+                # Damaged: set aside, the same as the app does, and a new one starts.
+                $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+                Move-Item -LiteralPath $script:HistoryPath -Destination "$($script:HistoryPath).damaged-$stamp" -Force
+                $old = @()
+            }
+        }
+        $all = @($old) + @($script:NewHistory.ToArray())
+        if ($all.Count -gt 500) { $all = @($all[($all.Count - 500)..($all.Count - 1)]) }
+        $data = [pscustomobject][ordered]@{ Tool = 'FrameForge'; Version = 1; Entries = $all }
+        Write-FileSafely -Path $script:HistoryPath -Text ($data | ConvertTo-Json -Depth 4)
+        $script:NewHistory.Clear()
+    }
+    catch {
+        Write-Host "  The changes worked, but the history in FrameForge's Settings couldn't be saved: $($_.Exception.Message)" -ForegroundColor DarkGray
+    }
 }
 
 # --- Registry, through .NET ------------------------------------------------
@@ -1230,6 +1326,7 @@ function Invoke-Undo {
     $isAdmin = Test-IsAdmin
     $notRestored = New-Object System.Collections.ArrayList
     $restoredPaths = New-Object System.Collections.ArrayList
+    $total = $script:BackupEntries.Count
 
     Write-Host "  Restoring settings from $BackupPath" -ForegroundColor Cyan
     foreach ($e in $script:BackupEntries) {
@@ -1393,12 +1490,16 @@ function Invoke-Undo {
         Assert-NoLink (Split-Path -Parent $BackupPath)
         Assert-NoLink $BackupPath
         Move-Item -LiteralPath $BackupPath -Destination "$BackupPath.restored-$stamp" -Force
+        Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by FrameForge" 'Everything FrameForge changed is back to how it was' 'put-back'
+        Save-History
         Write-Host ''
         Write-Host '  Everything is back to how it was. Sign out and back in so visual changes show.' -ForegroundColor Green
     }
     else {
         $script:BackupEntries = $notRestored
         Save-Backup
+        Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by FrameForge" "$($notRestored.Count) setting(s) still need putting back" 'failed'
+        Save-History
         Write-Host ''
         Write-Host "  $($notRestored.Count) setting(s) still need restoring. They are kept in the backup file." -ForegroundColor Yellow
     }
@@ -2793,18 +2894,28 @@ try {
         Write-Host ("  [{0}/{1}] {2}" -f $i, $fixes.Count, $fix.Title) -ForegroundColor White
         Write-Host "        $($fix.Why)" -ForegroundColor DarkGray
         if (-not (Read-YesNo '        Apply this fix?')) { Write-Host '        Skipped.' -ForegroundColor DarkGray; Write-Host ''; continue }
+        $mark = $script:BackupEntries.Count
         try {
             Invoke-Fix -Fix $fix -Scan $before -IsAdmin $isAdmin
             [void]$applied.Add($fix.Title)
+            $texts = if ($fix.Id -eq 'startup') { @('Starting with Windows', 'Turned off') } else { Get-HistoryTexts $mark }
+            if ($null -eq $texts) {
+                $texts = if (-not $fix.Undoable) { @('Files were there', "Deleted (can't be undone)") } else { @('Saved by an earlier change', 'Applied') }
+            }
+            Add-HistoryEntry $fix.Id $fix.Title $texts[0] $texts[1] 'applied'
             Write-Host '        Done.' -ForegroundColor Green
         }
         catch {
+            Add-HistoryEntry $fix.Id $fix.Title 'As it was' "Didn't work" 'failed'
             Write-Host "        Could not apply: $($_.Exception.Message)" -ForegroundColor Red
         }
         Write-Host ''
     }
 }
-finally { Exit-FilesLock }
+finally {
+    Save-History
+    Exit-FilesLock
+}
 
 if ($applied.Count -eq 0) {
     Write-Host '  No changes made.' -ForegroundColor Cyan

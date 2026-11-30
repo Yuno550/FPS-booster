@@ -1556,6 +1556,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         changes: vec![],
         restart: preview::restart_for(id).map(Into::into),
         trial: false,
+        tier: crate::model::Tier::Safe,
     };
 
     if let Some(target) = &f.power_target {
@@ -1941,6 +1942,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             changes: vec![],
             restart: None,
             trial: false,
+            tier: crate::model::Tier::Safe,
         });
     }
     let diy = |id: &str, title: String, why: String, gain: u32, how_to: &str| Fix {
@@ -1960,6 +1962,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         changes: vec![],
         restart: None,
         trial: false,
+        tier: crate::model::Tier::Safe,
     };
     if let Some(chip) = &f.screen_on_built_in {
         fixes.push(diy(
@@ -2074,6 +2077,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             changes: vec![],
             restart: None,
             trial: false,
+            tier: crate::model::Tier::Safe,
         });
     }
     if f.ram_slow {
@@ -2097,7 +2101,15 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             changes: vec![],
             restart: None,
             trial: false,
+            tier: crate::model::Tier::Safe,
         });
+    }
+    // Every fix gets its tier, and an Advanced one is never picked for you.
+    for fix in &mut fixes {
+        fix.tier = crate::model::tier_for(fix);
+        if fix.tier == crate::model::Tier::Advanced {
+            fix.selected = false;
+        }
     }
     fixes
 }
@@ -2193,6 +2205,35 @@ mod tests {
 
     fn find<'a>(rep: &'a ScanReport, id: &str) -> Option<&'a Fix> {
         rep.fixes.iter().find(|f| f.id == id)
+    }
+
+    #[test]
+    fn every_fix_has_a_tier_and_advanced_is_never_picked() {
+        use crate::model::Tier;
+        let mut r = gaming_pc();
+        r.mouse_speed = Some("1".into());
+        r.usb_suspend_ac = Some(1);
+        r.gpu_scheduling = Some(1);
+        r.shader_cache_bytes = Some(900 * 1_048_576);
+        let rep = build_report(&r);
+        assert!(!rep.fixes.is_empty());
+        for f in &rep.fixes {
+            assert_eq!(f.tier, crate::model::tier_for(f), "{}", f.id);
+            if f.tier == Tier::Advanced {
+                assert!(!f.selected, "{} is Advanced and picked", f.id);
+            }
+            if f.trial || f.risk == Risk::Risky {
+                assert_eq!(f.tier, Tier::Advanced, "{}", f.id);
+            }
+        }
+        assert_eq!(find(&rep, "hags").unwrap().tier, Tier::Advanced);
+        assert_eq!(find(&rep, "gamemode").map(|f| f.tier), Some(Tier::Safe));
+        assert_eq!(find(&rep, "usb-suspend").map(|f| f.tier), Some(Tier::Optional));
+        assert_eq!(find(&rep, "shader-cache").map(|f| f.tier), Some(Tier::Optional), "can't be undone");
+        // Even a fix that would be picked loses its pick once it's Advanced.
+        let mut picked = find(&rep, "gamemode").unwrap().clone();
+        picked.trial = true;
+        assert_eq!(crate::model::tier_for(&picked), Tier::Advanced);
     }
 
     #[test]

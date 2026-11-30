@@ -128,7 +128,7 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
     Ok(report)
 }
 
-fn title(id: &str) -> &'static str {
+pub(super) fn title(id: &str) -> &'static str {
     match id {
         "power" => "Power plan",
         "refresh" => "Refresh rate",

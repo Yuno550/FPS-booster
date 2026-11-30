@@ -354,6 +354,7 @@ mod tests {
             changes: Vec::new(),
             restart: None,
             trial: false,
+            tier: crate::model::Tier::Safe,
         };
         let mut fixes = vec![fix("widgets")];
         fill_registry(&mut fixes, false, None, false, |_, _| None);

@@ -999,3 +999,24 @@ select.field option { background: var(--surface); color: var(--text); }
 .tag-attention { color: var(--orange); background: rgba(252, 115, 77, 0.12); }
 .tag-bad { color: var(--pink); background: rgba(216, 57, 149, 0.14); }
 .empty-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-bottom: var(--s-4); color: var(--text-2); }
+
+/* ---------- Tiers on Fixes: Safe, Optional, Advanced ---------- */
+.tag-tier { margin-left: 6px; vertical-align: middle; }
+.tag-tier-safe { color: var(--green); background: rgba(76, 195, 138, 0.12); }
+.tag-tier-optional { color: var(--blue); background: rgba(63, 184, 242, 0.12); }
+.tag-tier-advanced { color: var(--orange); background: rgba(252, 115, 77, 0.12); }
+.adv-warn {
+  margin: var(--s-2) 0; padding: var(--s-3) var(--s-4); border-radius: var(--radius);
+  border: 1px solid var(--line); border-left: 3px solid var(--orange);
+  background: linear-gradient(90deg, rgba(252, 115, 77, 0.09), rgba(255, 255, 255, 0.02) 40%);
+  color: var(--text-2); font-size: var(--t-sm);
+}
+.adv-warn p + p { margin-top: var(--s-1); }
+
+/* ---------- Settings > History: one line per change, newest first ---------- */
+.timeline { list-style: none; }
+.timeline .row { align-items: flex-start; }
+.change-when { font-size: var(--t-xs); color: var(--text-3); }
+.change-values { font-size: var(--t-sm); color: var(--text-2); display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); overflow-wrap: anywhere; }
+.change-arrow { color: var(--text-3); }
+.change-after { color: var(--blue); font-weight: 600; }

@@ -1,0 +1,198 @@
+//! The recovery kit: a folder you can keep, with what you need to put your
+//! settings back even if FrameForge won't open. Settings > Safety >
+//! Export recovery kit writes it to `Documents\FrameForge recovery`:
+//!
+//! - backup.json : a checked copy of your originals. Only entries that pass
+//!   Undo's own checks AND are a place FrameForge changes (one of the fixes,
+//!   a startup app's switch, a game's graphics choice, FrameForge's own
+//!   Start with Windows line) are copied. Anything else, such as an entry
+//!   another program planted, is left out and counted.
+//! - fps-booster.ps1 : the script, as built into this copy of FrameForge.
+//! - Undo-FrameForge.cmd : a fixed file that starts the script's -Undo.
+//! - READ ME.txt : what it does and what it can't do.
+//!
+//! No code is made from your settings. The .cmd is the same text for
+//! everyone, the backup is JSON data that the script reads with
+//! ConvertFrom-Json and checks again entry by entry, and nothing from it is
+//! ever run. The copy holds no PC name.
+
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+use crate::backup::{Backup, UndoStep};
+
+/// What Export recovery kit made, for the note in Settings.
+#[derive(Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct RecoveryReport {
+    /// Where it is, without your user name: `Documents\FrameForge recovery`.
+    pub folder: String,
+    /// Saved settings copied into it.
+    pub kept: usize,
+    /// Entries left out because they didn't pass the checks.
+    pub skipped: usize,
+    /// True when FrameForge has GPU driver settings saved, which the kit
+    /// can't put back.
+    pub gpu_saved: bool,
+}
+
+/// The kit's folder name inside Documents.
+pub const FOLDER: &str = "FrameForge recovery";
+
+/// Starts the script's Undo. If your live backup is still there, it uses
+/// that one (so FrameForge and the kit never disagree), and otherwise the
+/// copy next to it. PowerShell by its full path, so a powershell.exe on
+/// PATH or in this folder never runs instead.
+pub const UNDO_CMD: &str = "@echo off\r
+rem FrameForge recovery kit: puts back the settings FrameForge or fps-booster.ps1 changed.\r
+rem This file is the same for everyone. It never changes and holds none of your settings.\r
+setlocal\r
+set \"PS=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\"\r
+set \"KIT=%~dp0\"\r
+if exist \"%LOCALAPPDATA%\\FpsBooster\\backup.json\" (\r
+  echo Using your current backup in %%LOCALAPPDATA%%\\FpsBooster.\r
+  \"%PS%\" -NoProfile -ExecutionPolicy Bypass -File \"%KIT%fps-booster.ps1\" -Undo\r
+) else (\r
+  echo Using the copy of your backup in this folder.\r
+  \"%PS%\" -NoProfile -ExecutionPolicy Bypass -File \"%KIT%fps-booster.ps1\" -Undo -BackupPath \"%KIT%backup.json\"\r
+)\r
+echo.\r
+pause\r
+";
+
+/// A copy of the backup that holds only entries Undo may write, with no PC
+/// name, and how many were left out.
+pub fn checked_backup(b: &Backup) -> (Backup, usize) {
+    let mut out = Backup::new("");
+    out.saved = b.saved.clone();
+    let mut skipped = 0;
+    let fixes: Vec<String> = crate::runs::fix_entries(b).into_iter().flat_map(|(_, ids)| ids).collect();
+    let known = |id: &str, path: &str, name: &str| fixes.iter().any(|f| f.eq_ignore_ascii_case(id)) || known_place(path, name);
+    for (e, step) in b.entries.iter().zip(b.undo_steps()) {
+        let ok = match &step {
+            UndoStep::SetRegistry { id, path, name, data } => known(id, path, name) && crate::parse::undo_may_write_value(path, name, Some(data)),
+            UndoStep::DeleteRegistry { id, path, name } => known(id, path, name) && crate::parse::undo_may_write_value(path, name, None),
+            UndoStep::PowerPlan { .. } | UndoStep::PowerSetting { .. } | UndoStep::EnableTask { .. } => true,
+            UndoStep::Broken { .. } => false,
+        };
+        // A second entry for the same setting is never guessed between.
+        let twice = b.entries.iter().filter(|o| o.id.eq_ignore_ascii_case(&e.id)).count() > 1;
+        if ok && !twice {
+            out.entries.push(e.clone());
+        } else {
+            skipped += 1;
+        }
+    }
+    (out, skipped)
+}
+
+/// A place FrameForge changes that isn't one fix's list: a startup app's
+/// on/off switch, a game's graphics choice, FrameForge's own Run line.
+fn known_place(path: &str, name: &str) -> bool {
+    let p = path.trim_end_matches('\\').to_lowercase();
+    let approved = ["\\explorer\\startupapproved\\run", "\\explorer\\startupapproved\\run32", "\\explorer\\startupapproved\\startupfolder"];
+    let under_windows = p.starts_with(r"hkcu:\software\microsoft\windows\currentversion") || p.starts_with(r"hklm:\software\microsoft\windows\currentversion");
+    (under_windows && approved.iter().any(|a| p.ends_with(a)))
+        || p == crate::paths::DIRECTX_USER.to_lowercase()
+        || (p == crate::startup::RUN_KEY.to_lowercase() && name == crate::startup::RUN_NAME)
+}
+
+/// READ ME.txt, with the day it was made and what went in.
+pub fn readme(date: &str, kept: usize, skipped: usize, gpu_saved: bool) -> String {
+    let mut t = String::new();
+    t.push_str("FrameForge recovery kit\r\n=======================\r\n\r\n");
+    t.push_str(&format!("Made on {date} (UTC). It holds {kept} saved setting(s).\r\n\r\n"));
+    t.push_str("To put your Windows settings back to how they were before FrameForge:\r\n");
+    t.push_str("1. Close FrameForge if it's open.\r\n");
+    t.push_str("2. Double-click Undo-FrameForge.cmd.\r\n");
+    t.push_str("   Some settings need administrator rights: if it says so, right-click it and choose Run as administrator.\r\n\r\n");
+    t.push_str("It uses your current backup if FrameForge still has one, and the copy in this folder if not.\r\n");
+    t.push_str("If you apply more fixes later, export the kit again so the copy stays up to date.\r\n\r\n");
+    t.push_str("What it can't do:\r\n");
+    t.push_str("- It can't put back GPU driver settings (presets and the driver panel) or your refresh rate. Open FrameForge and use Undo all for those.\r\n");
+    t.push_str("- It can't bring back files a Clean up deleted.\r\n");
+    if gpu_saved {
+        t.push_str("- FrameForge has GPU driver settings saved right now, so use its Undo all for those.\r\n");
+    }
+    if skipped > 0 {
+        t.push_str(&format!(
+            "\r\n{skipped} entry(s) in your backup didn't pass FrameForge's checks (not a setting FrameForge changes, or damaged), so they were left out of this copy.\r\n"
+        ));
+    }
+    t.push_str("\r\nNothing in this folder runs on its own, and nothing in it goes online.\r\n");
+    t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backup::{BackupValue, Entry, RegData};
+
+    #[test]
+    fn the_cmd_is_fixed_and_only_starts_the_undo() {
+        let lower = UNDO_CMD.to_lowercase();
+        for banned in ["-command", "-encodedcommand", "invoke-expression", "iex ", "start-process", "http", "curl", "reg add", "reg delete", "del ", "rmdir"] {
+            assert!(!lower.contains(banned), "{banned}");
+        }
+        assert_eq!(UNDO_CMD.matches(" -Undo").count(), 2);
+        assert!(UNDO_CMD.contains(r"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"), "PowerShell by its full path");
+        // Only Windows' own variables and the kit's folder: nothing of yours.
+        let mut rest = UNDO_CMD.to_string();
+        for v in ["%%LOCALAPPDATA%%", "%SystemRoot%", "%LOCALAPPDATA%", "%~dp0", "%PS%", "%KIT%"] {
+            rest = rest.replace(v, "");
+        }
+        assert!(!rest.contains('%'), "{rest}");
+    }
+
+    #[test]
+    fn only_entries_undo_may_write_go_in_the_copy() {
+        let mut b = Backup::new("SAM-PC");
+        b.saved = "2026-11-30T10:00:00".into();
+        b.record_registry(r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", Some(&RegData::Dword(0)));
+        // A planted entry aimed at a key FrameForge never changes.
+        b.entries.push(Entry {
+            id: r"reg|HKCU:\Software\Microsoft\Windows\CurrentVersion\Run|Evil".into(),
+            kind_of_entry: "Registry".into(),
+            path: Some(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run".into()),
+            name: Some("Evil".into()),
+            existed: Some(true),
+            kind: Some("String".into()),
+            value: Some(BackupValue::Text("cmd /c whatever".into())),
+            ..Entry::default()
+        });
+        // A damaged one.
+        b.entries.push(Entry { id: "x".into(), kind_of_entry: "Registry".into(), ..Entry::default() });
+        // Places FrameForge changes outside the fixes' own lists.
+        b.record_registry(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", "Discord", None);
+        b.record_registry(crate::paths::DIRECTX_USER, r"C:\Games\g.exe", None);
+        b.record_registry(crate::startup::RUN_KEY, crate::startup::RUN_NAME, None);
+        b.record_registry(crate::startup::RUN_KEY, "SomeoneElse", None);
+        let (copy, skipped) = checked_backup(&b);
+        let ids: Vec<&str> = copy.entries.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(copy.entries.len(), 4, "{ids:?}");
+        assert!(!ids.iter().any(|i| i.contains("Evil") || i.contains("SomeoneElse")));
+        assert_eq!(skipped, 3);
+        assert_eq!(copy.computer, "", "no PC name");
+        assert_eq!(copy.saved, b.saved);
+    }
+
+    #[test]
+    fn a_setting_saved_twice_is_left_out() {
+        let mut b = Backup::new("");
+        b.record_registry(r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", Some(&RegData::Dword(0)));
+        let dup = b.entries[0].clone();
+        b.entries.push(dup);
+        let (copy, skipped) = checked_backup(&b);
+        assert!(copy.entries.is_empty());
+        assert_eq!(skipped, 2);
+    }
+
+    #[test]
+    fn the_readme_says_what_it_cant_do() {
+        let r = readme("2026-11-30", 4, 1, true);
+        assert!(r.contains("can't put back GPU driver settings"));
+        assert!(r.contains("1 entry(s)"));
+        assert!(r.contains("Run as administrator"));
+        assert!(!r.to_lowercase().contains("fps gain"));
+    }
+}

@@ -13,6 +13,7 @@ mod fixes;
 mod footprint;
 mod fps_test;
 mod games;
+mod history;
 mod instance;
 mod live;
 #[cfg(test)]
@@ -23,6 +24,7 @@ mod pcie;
 mod power;
 mod presets;
 mod processes;
+mod recovery;
 mod recycle;
 mod registry;
 mod restore;
@@ -87,7 +89,10 @@ pub fn own_usage() -> Option<frameforge_core::footprint::Usage> {
 
 pub fn apply(ids: &[String], startup: &[String], tasks: &[String], recycle: Option<u64>) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
-    fixes::apply(ids, startup, tasks, recycle)
+    let before = files::backup_or_empty();
+    let mut report = fixes::apply(ids, startup, tasks, recycle)?;
+    history::after_fixes(&before, &mut report);
+    Ok(report)
 }
 
 /// A Windows restore point, made before fixes when the setting is on.
@@ -97,7 +102,9 @@ pub fn restore_point() -> Result<String, String> {
 
 pub fn undo() -> Result<UndoReport, String> {
     let _lock = files::lock_backup()?;
-    fixes::undo_all()
+    let mut report = fixes::undo_all()?;
+    history::after_undo_all(&mut report);
+    Ok(report)
 }
 
 pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>) -> Result<GameModeReport, String> {
@@ -124,20 +131,29 @@ pub fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
 /// Applies Most fps, Balanced or Best looks ("maxfps", "balanced", "quality").
 pub fn apply_preset(id: &str) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
-    presets::apply(id)
+    let was = files::applied_preset();
+    let mut report = presets::apply(id)?;
+    history::after_preset(id, was, &mut report);
+    Ok(report)
 }
 
 /// Keep or Revert: undoes only the fixes (and the preset) changed between
 /// two fps tests.
 pub fn revert_changes(fixes: &[String], preset: bool) -> Result<UndoReport, String> {
     let _lock = files::lock_backup()?;
-    fixes::revert_fixes(fixes, preset)
+    let was = history::before_revert(fixes, preset);
+    let mut report = fixes::revert_fixes(fixes, preset)?;
+    history::after_revert(was, &mut report);
+    Ok(report)
 }
 
 /// Puts back the GPU settings and refresh rate from before any preset.
 pub fn undo_preset() -> Result<UndoReport, String> {
     let _lock = files::lock_backup()?;
-    presets::undo_preset()
+    let was = files::applied_preset();
+    let mut report = presets::undo_preset()?;
+    history::after_undo_preset(was, &mut report);
+    Ok(report)
 }
 
 /// The driver panel: each NVIDIA or AMD setting and its value now. Only reads.
@@ -148,13 +164,33 @@ pub fn driver_panel(laptop: bool, low_end: bool) -> Result<frameforge_core::driv
 /// Changes one driver panel setting, after saving the old value.
 pub fn driver_set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
-    panel::set(key, choice, laptop, low_end)
+    let was = history::driver_now(key, laptop, low_end);
+    let mut report = panel::set(key, choice, laptop, low_end)?;
+    history::after_driver(key, was, false, laptop, low_end, &mut report);
+    Ok(report)
 }
 
 /// Puts one driver panel setting back to how it was before FrameForge.
 pub fn driver_put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
-    panel::put_back(key, laptop, low_end)
+    let was = history::driver_now(key, laptop, low_end);
+    let mut report = panel::put_back(key, laptop, low_end)?;
+    history::after_driver(key, was, true, laptop, low_end, &mut report);
+    Ok(report)
+}
+
+/// Settings > Safety > Export recovery kit. Changes nothing in Windows.
+pub fn export_recovery() -> Result<frameforge_core::recovery::RecoveryReport, String> {
+    recovery::export()
+}
+
+/// Settings > History: every change applied or put back, newest first.
+/// Only reads FrameForge's own files.
+pub fn change_history() -> Vec<frameforge_core::history::HistoryRow> {
+    // Under the lock when it can be had, so a damaged file is only set aside
+    // while nothing else writes it. If a change is running, it still reads.
+    let _lock = files::lock_backup().ok();
+    history::rows()
 }
 
 /// The games FrameForge set to run on the graphics card. Only reads.

@@ -7,7 +7,7 @@
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
 import { t } from './i18n/index.js';
-import type { ApplyReport, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, ScanReport, StartupStatus, UndoReport, UsbReport } from './types.js';
+import type { ApplyReport, ChangeRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
@@ -94,6 +94,10 @@ export const backend = {
   setCloseToTray: (on: boolean) => call<void>('set_close_to_tray', { on }),
   /** True when Windows started FrameForge hidden in the tray. */
   startedInTray: () => call<boolean>('started_in_tray'),
+  /** Settings > History, newest first. Only reads. */
+  changeHistory: () => call<ChangeRow[]>('change_history'),
+  /** Writes the recovery kit to Documents\\FrameForge recovery and opens it. Changes nothing in Windows. */
+  exportRecovery: () => call<RecoveryReport>('export_recovery'),
 };
 
 /** Runs `handler` each time the Rust side sends `event`. Does nothing in the preview. */

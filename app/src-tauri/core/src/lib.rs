@@ -9,6 +9,7 @@
 //! - `device` : desktop, laptop or gaming laptop, and built-in graphics.
 //! - `gpu`    : NVIDIA / AMD presets (Most fps, Balanced, Best looks).
 //! - `gpu_backup` : old driver values, so a preset can be undone.
+//! - `history` : the change history in Settings, and what may be put back.
 //! - `driver_panel` : NVIDIA Control Panel and AMD Software settings, one at a time.
 //! - `temp`   : the careful temp folder cleanup.
 //! - `profiles` : game profiles (which game is running).
@@ -26,6 +27,7 @@
 //! - `edid`   : a screen's own modes and refresh range.
 //! - `paths`  : the registry places FrameForge reads and changes.
 //! - `preview`: "What will this change?" before a fix runs.
+//! - `recovery`: the recovery kit Settings exports (a checked backup copy).
 //! - `runs`   : what an fps test means: the likely limit, slowdowns, run tags,
 //!   advice for this PC, and Keep or Revert after a change.
 //! - `autopsy`: what lined up with each hitch during an fps test.
@@ -50,6 +52,7 @@ pub mod footprint;
 pub mod fps;
 pub mod gpu;
 pub mod gpu_backup;
+pub mod history;
 pub mod hw;
 pub mod library;
 pub mod link;
@@ -62,6 +65,7 @@ pub mod parse;
 pub mod paths;
 pub mod preview;
 pub mod profiles;
+pub mod recovery;
 pub mod rules;
 pub mod runs;
 pub mod startup;

@@ -86,6 +86,14 @@ pub fn driver_put_back(_key: &str, _laptop: bool, _low_end: bool) -> Result<Appl
     Err(ONLY_WINDOWS.into())
 }
 
+pub fn change_history() -> Vec<frameforge_core::history::HistoryRow> {
+    Vec::new()
+}
+
+pub fn export_recovery() -> Result<frameforge_core::recovery::RecoveryReport, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
 pub fn running_games(_exes: &[String]) -> Vec<String> {
     Vec::new()
 }

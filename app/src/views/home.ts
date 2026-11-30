@@ -16,6 +16,7 @@ import { smoothLine } from '../components/charts.js';
 import type { TextKey } from '../i18n/en.js';
 import type { AppState, Check, FpsRun, NoiseSource, NoiseSourceId } from '../types.js';
 import { fixesThatDoSomething } from './fixes.js';
+import { tierOf } from '../fixResults.js';
 import { driftBanner, knownGoodPanel } from '../components/drift.js';
 
 interface Stat {
@@ -117,10 +118,11 @@ function problemsOf(s: AppState) {
     .sort((a, b) => b.penalty - a.penalty);
 }
 
-/** The safe fixes the Fixes screen picks for you, by its own rule (so
- *  "Startup apps" with no app ticked isn't counted), so the two screens agree. */
+/** The Safe-tier fixes the Fixes screen picks for you, by its own rule (so
+ *  "Startup apps" with no app ticked isn't counted), so the two screens agree.
+ *  Never an Optional or Advanced one. */
 function safeFixes(s: AppState) {
-  return fixesThatDoSomething(shownFixes(s)).filter((f) => f.risk === 'safe' && !f.trial);
+  return fixesThatDoSomething(shownFixes(s)).filter((f) => tierOf(f) === 'safe');
 }
 
 /** The top of Home: the score, one line, and one big button. Changes with the check. */

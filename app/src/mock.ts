@@ -6,7 +6,7 @@ import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { withPreview } from './samplePreview.js';
 import { sampleFpsRuns } from './sampleRuns.js';
-import type { AppState, BackgroundNoise, Check, Drift, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
+import type { AppState, BackgroundNoise, ChangeRow, Check, Drift, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
 
 /**
  * A "seeded" random number generator (mulberry32). Same seed = same numbers
@@ -185,6 +185,19 @@ export const sampleFixes: Fix[] = withPreview([
 /** Background apps the sample's Game mode calms (home.gm.sampleOn says 4). */
 export const SAMPLE_CALMED = 4;
 
+/** Sample lines for Settings > History in the preview, newest first, in the
+ *  shape history.rs gives them. Put back is offered on the newest line for a
+ *  setting while its original is still saved. */
+export const sampleChanges: ChangeRow[] = [
+  { at: '2026-11-29T19:42:10Z', kind: 'driver', key: 'nv-latency', name: 'Low Latency Mode', before: 'Off', after: 'On', status: 'applied', source: 'app', canPutBack: true },
+  { at: '2026-11-29T19:40:03Z', kind: 'preset', key: 'balanced', name: 'Balanced preset', before: 'Your own driver settings', after: 'Balanced preset', status: 'applied', source: 'app', canPutBack: true },
+  { at: '2026-11-29T19:31:55Z', kind: 'fix', key: 'gamemode', name: 'Turn on Game Mode', before: 'AutoGameModeEnabled: 0', after: 'AutoGameModeEnabled: 1', status: 'applied', source: 'app', canPutBack: true },
+  { at: '2026-11-29T19:31:55Z', kind: 'fix', key: 'mouse', name: 'Turn off Enhance pointer precision', before: 'MouseSpeed: "1"', after: 'MouseSpeed: "0"', status: 'applied', source: 'app', canPutBack: true },
+  { at: '2026-11-29T19:31:55Z', kind: 'fix', key: 'usb-suspend', name: 'Turn off USB selective suspend', before: 'As it was', after: "Didn't work, nothing changed", status: 'failed', source: 'app', canPutBack: false },
+  { at: '2026-11-28T21:05:12Z', kind: 'fix', key: 'dvr', name: 'Turn off Xbox Game Bar capture', before: 'AppCaptureEnabled: 0', after: 'AppCaptureEnabled: 1', status: 'put-back', source: 'app', canPutBack: false },
+  { at: '2026-11-28T20:58:40Z', kind: 'fix', key: 'dvr', name: 'Turn off Xbox Game Bar capture', before: 'AppCaptureEnabled: 1', after: 'AppCaptureEnabled: 0', status: 'applied', source: 'script', canPutBack: false },
+];
+
 /** The sample Background noise card. The app reads it from Windows. */
 export function sampleNoise(): BackgroundNoise {
   return {
@@ -325,6 +338,9 @@ export function initialState(): AppState {
     needsRecovery: false,
     gpuChoices: [],
     settingsArea: 'general',
+    changes: null,
+    changesError: '',
+    advancedOpen: false,
     presentMon: null,
     fpsRuns: sampleFpsRuns(),
     compare: { a: '', b: '' },

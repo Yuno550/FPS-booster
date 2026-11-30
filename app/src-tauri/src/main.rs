@@ -169,6 +169,20 @@ async fn driver_put_back(key: String, laptop: bool, low_end: bool) -> Result<App
     in_background(move || platform::driver_put_back(&key, laptop, low_end)).await
 }
 
+/// Settings > History: every change FrameForge or the script applied or
+/// put back, newest first. Only reads FrameForge's own files.
+#[tauri::command]
+async fn change_history() -> Result<Vec<frameforge_core::history::HistoryRow>, String> {
+    in_background(|| Ok(platform::change_history())).await
+}
+
+/// Settings > Safety > Export recovery kit. Writes a folder in Documents
+/// and opens it; changes nothing in Windows.
+#[tauri::command]
+async fn export_recovery() -> Result<frameforge_core::recovery::RecoveryReport, String> {
+    in_background(platform::export_recovery).await
+}
+
 /// CPU, memory and graphics card right now, asked for every second.
 /// On a background thread: a sync command would run on the main thread and
 /// the GPU counters and HWiNFO's shared memory can be slow to answer.
@@ -376,6 +390,8 @@ fn main() {
             driver_panel,
             driver_set,
             driver_put_back,
+            change_history,
+            export_recovery,
             running_games,
             use_graphics_card,
             presentmon_status,

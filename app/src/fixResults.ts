@@ -9,7 +9,7 @@
 //   check didn't offer, with its row's own result and words.
 import { t } from './i18n/index.js';
 import { FIX_AREAS, shortDate } from './format.js';
-import type { AppState, Check, Fix, FixFilter, FixResult } from './types.js';
+import type { AppState, Check, Fix, FixFilter, FixResult, Tier } from './types.js';
 
 /** Fixes whose change a new check sees at once, so a check that still offers
  *  one means it was changed back. Apply's "still needed" line uses the same
@@ -98,9 +98,20 @@ export function subMatches(f: Fix, q: string): string[] {
 
 /** Whether a fix shows with this search and filter. Only what's shown
  *  changes: what's picked stays as it is. */
+/** A fix's tier: the Rust side's, or worked out the same way as
+ *  model::tier_for when it's missing (older data, the samples). A trial or a
+ *  risky change is Advanced; a moderate one, or one that can't be undone,
+ *  is Optional; the rest are Safe. */
+export function tierOf(f: Fix): Tier {
+  if (f.tier === 'safe' || f.tier === 'optional' || f.tier === 'advanced') return f.tier;
+  if (f.trial || f.risk === 'risky') return 'advanced';
+  if (f.risk === 'moderate' || !f.undoable) return 'optional';
+  return 'safe';
+}
+
 export function fixShows(f: Fix, q: string, filter: FixFilter): boolean {
   if (filter === 'picked' && !(f.selected && !f.infoOnly)) return false;
-  if (filter === 'safe' && !(f.risk === 'safe' && !f.infoOnly)) return false;
+  if (filter === 'safe' && !(tierOf(f) === 'safe' && !f.infoOnly)) return false;
   if (filter === 'restart' && !f.restart) return false;
   const needle = lower(q.trim());
   if (!needle) return true;

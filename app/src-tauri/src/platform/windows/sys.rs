@@ -442,6 +442,15 @@ pub const FOLDERID_PROFILE: Guid = Guid {
     data4: [0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73],
 };
 
+/// FOLDERID_Documents, {FDD39AD0-238F-46AF-ADB4-6C85480369C7}: your
+/// Documents folder, wherever OneDrive or you moved it.
+pub const FOLDERID_DOCUMENTS: Guid = Guid {
+    data1: 0xFDD3_9AD0,
+    data2: 0x238F,
+    data3: 0x46AF,
+    data4: [0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7],
+};
+
 #[cfg(windows)]
 #[link(name = "shell32")]
 extern "system" {

@@ -111,6 +111,20 @@ pub enum Risk {
     Risky,
 }
 
+/// How carefully to read a fix first, shown as a tag on its row.
+/// - Safe: you can undo it, and it suits most PCs.
+/// - Optional: read it first. It has a catch, or it can't be undone.
+/// - Advanced: helps some PCs and hurts others, or only you can make it.
+///   Collapsed by default with a warning, and never picked for you.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
+pub enum Tier {
+    #[default]
+    Safe,
+    Optional,
+    Advanced,
+}
+
 /// One startup app the person can choose to turn off.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
@@ -196,6 +210,21 @@ pub struct Fix {
     /// with the fps test before and after.
     #[cfg_attr(feature = "serde", serde(default))]
     pub trial: bool,
+    /// Safe, Optional or Advanced (see `Tier` and `tier_for`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tier: Tier,
+}
+
+/// A fix's tier from its risk: a trial or a risky one is Advanced, a
+/// moderate one or one that can't be undone is Optional, the rest Safe.
+pub fn tier_for(f: &Fix) -> Tier {
+    if f.trial || f.risk == Risk::Risky {
+        Tier::Advanced
+    } else if f.risk == Risk::Moderate || !f.undoable {
+        Tier::Optional
+    } else {
+        Tier::Safe
+    }
 }
 
 /// One line of "What will this change?".
