@@ -25,6 +25,7 @@ const FIX_KEYS: Record<string, TextKey> = {
   widgets: 'name.fix.widgets',
   tips: 'name.fix.tips',
   'fast-startup': 'name.fix.fastStartup',
+  'hibernate-off': 'name.fix.hibernateOff',
   'delivery-opt': 'name.fix.deliveryOpt',
   'access-hotkeys': 'name.fix.accessHotkeys',
   'copilot-off': 'name.fix.copilotOff',

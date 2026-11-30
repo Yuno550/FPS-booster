@@ -40,6 +40,7 @@ const ORDER: &[&str] = &[
     "usb-suspend",
     "hags",
     "fast-startup",
+    "hibernate-off",
     "delivery-opt",
     "access-hotkeys",
     "copilot-off",
@@ -47,7 +48,9 @@ const ORDER: &[&str] = &[
     "sched-tasks",
     "startup",
     "temp",
+    "windows-temp",
     "shader-cache",
+    "launcher-cache",
     "crash-dumps",
     "recycle-bin",
 ];
@@ -91,6 +94,7 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
             "usb-suspend" => fix_usb_suspend(&mut backup),
             "hags" => fix_hags(&mut backup, admin),
             "fast-startup" => fix_fast_startup(&mut backup, admin),
+            "hibernate-off" => fix_hibernate_off(&mut backup, admin),
             "delivery-opt" => fix_delivery_sharing(&mut backup, admin),
             "access-hotkeys" => fix_access_hotkeys(&mut backup),
             "copilot-off" => fix_copilot(&mut backup, admin),
@@ -98,7 +102,9 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
             "sched-tasks" => fix_sched_tasks(&mut backup, task_ids, admin, &mut report),
             "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
+            "windows-temp" => fix_windows_temp(admin),
             "shader-cache" => fix_shader_cache(),
+            "launcher-cache" => fix_launcher_cache(),
             "crash-dumps" => fix_crash_dumps(),
             "recycle-bin" => super::recycle::empty(recycle_ok).map(Some),
             _ => unreachable!("ORDER only holds known ids"),
@@ -144,6 +150,7 @@ pub(super) fn title(id: &str) -> &'static str {
         "usb-suspend" => "USB selective suspend",
         "hags" => "GPU scheduling",
         "fast-startup" => "Fast Startup",
+        "hibernate-off" => "Hibernation",
         "delivery-opt" => "Delivery Optimization sharing",
         "access-hotkeys" => "Accessibility shortcuts",
         "copilot-off" => "Older Copilot sidebar",
@@ -151,7 +158,9 @@ pub(super) fn title(id: &str) -> &'static str {
         "sched-tasks" => "Scheduled tasks",
         "startup" => "Startup apps",
         "temp" => "Temp files",
+        "windows-temp" => "Windows temp files",
         "shader-cache" => "Shader caches",
+        "launcher-cache" => "Launcher web caches",
         "crash-dumps" => "Crash dumps",
         "recycle-bin" => "Recycle Bin",
         _ => "Fix",
@@ -423,6 +432,61 @@ fn fix_fast_startup(backup: &mut Backup, admin: bool) -> FixResult {
     // Backed up first, then written and read back from Windows.
     set_targets(backup, "fast-startup")?;
     Ok(Some("Fast Startup is off. Your next Shut down fully restarts Windows and your drivers.".into()))
+}
+
+/// Optional and desktop-only: hibernation off (`powercfg /hibernate off`),
+/// which makes Windows delete hiberfil.sys. Fast Startup needs that file,
+/// so it goes off too; its own switch is left as it is, so Undo brings it
+/// back with hibernation. Windows is read again first: the case type must
+/// say desktop, hibernation must be on, and a policy that requires Fast
+/// Startup is left alone. The backup is saved before powercfg runs, and
+/// Windows is read back after, so a change that didn't take is never
+/// reported as done.
+fn fix_hibernate_off(backup: &mut Backup, admin: bool) -> FixResult {
+    // Read again here, not taken from the scan: the case must say desktop
+    // and no battery may show, the same rule the check used to offer it.
+    let wmi = super::wmi_reads::connect(None).ok();
+    let reading = frameforge_core::device::DeviceReading {
+        chassis_types: wmi.as_ref().map(super::wmi_reads::chassis_types).unwrap_or_default(),
+        has_battery: wmi.as_ref().map(super::wmi_reads::has_battery).unwrap_or(true),
+        power: None,
+    };
+    if reading.has_battery || !frameforge_core::device::is_known_desktop(&reading) {
+        return Err("Windows doesn't say this PC is a desktop, so hibernation was left on. Laptops use it to save your work when the battery runs low".into());
+    }
+    if reg::read_u32(SYSTEM_POLICY, "HiberbootEnabled") == Some(1) {
+        return Err("a policy on this PC requires Fast Startup, which needs hibernation, so FrameForge left it alone".into());
+    }
+    match hibernation_now() {
+        Some(false) => return unchanged("Hibernation was already off."),
+        None => return Err("Windows wouldn't say whether hibernation is on, so nothing changed".into()),
+        Some(true) => {}
+    }
+    if !admin {
+        return Err("needs FrameForge running as administrator".into());
+    }
+    if backup.record_hibernate() {
+        files::save_backup(backup)?;
+    }
+    power::set_hibernate(false)?;
+    // Read back from Windows: its own switch and power capabilities.
+    match hibernation_now() {
+        Some(false) => Ok(Some(
+            "Hibernation is off and Windows deleted hiberfil.sys. Fast Startup is off too, so Shut down fully restarts Windows. Undo turns hibernation back on.".into(),
+        )),
+        Some(true) => Err("Windows still shows hibernation on. Undo all can put it back as it was".into()),
+        None => Err("Windows wouldn't say whether hibernation went off. Undo all can put it back as it was".into()),
+    }
+}
+
+/// Undo for hibernation: on again, read back from Windows.
+fn hibernation_on() -> Result<(), String> {
+    power::set_hibernate(true)?;
+    match hibernation_now() {
+        Some(true) => Ok(()),
+        Some(false) => Err("Windows still shows hibernation off".into()),
+        None => Err("Windows wouldn't say whether hibernation is back on".into()),
+    }
 }
 
 /// Optional: stops Delivery Optimization sharing updates with other PCs
@@ -697,6 +761,86 @@ fn fix_temp() -> FixResult {
             parse::thousands(left as u64),
             if left == 1 { "file" } else { "files" },
             if left == 1 { "it" } else { "them" },
+            if left == 1 { "it" } else { "they" }
+        ));
+    }
+    Ok(Some(note))
+}
+
+/// Windows' own Temp folder, files older than a week. Needs administrator.
+/// The same checked deleter as your own temp folder: the folder is checked
+/// again right before, and each file is deleted through an open file after
+/// checking where it really is, so no link can send a delete elsewhere.
+fn fix_windows_temp(admin: bool) -> FixResult {
+    if !admin {
+        return Err("needs FrameForge running as administrator".into());
+    }
+    let root = windows_temp_root().ok_or("Windows' Temp folder didn't pass the safety check, so nothing was deleted")?;
+    let cutoff = temp::cutoff_days(frameforge_core::cleanup::WINDOWS_TEMP_DAYS);
+    let (count, bytes) = temp_clean::clean(&root, cutoff);
+    let left = temp::old_files(&root, cutoff).len();
+    let mut note = format!(
+        "Deleted {} old Windows temp files and freed {}.",
+        parse::thousands(count),
+        frameforge_core::cleanup::size_words(bytes)
+    );
+    if left > 0 {
+        note.push_str(&format!(
+            " {} {} couldn't be deleted (often because Windows or an installer is using {}), so {} stayed.",
+            parse::thousands(left as u64),
+            if left == 1 { "file" } else { "files" },
+            if left == 1 { "it" } else { "them" },
+            if left == 1 { "it" } else { "they" }
+        ));
+    }
+    Ok(Some(note))
+}
+
+/// The launchers' web caches, files older than a day. Each launcher is
+/// checked again right before: one that's open now is skipped. Then the
+/// same checked deleter as temp files, folder by folder.
+fn fix_launcher_cache() -> FixResult {
+    let running = processes::running();
+    let cutoff = temp::default_cutoff();
+    let (mut count, mut bytes, mut left) = (0u64, 0u64, 0usize);
+    let (mut cleared, mut skipped): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    for spot in &frameforge_core::cleanup::LAUNCHER_CACHES {
+        let roots = launcher_cache_roots(spot);
+        if roots.is_empty() {
+            continue;
+        }
+        if frameforge_core::cleanup::launcher_open(spot, &running) {
+            skipped.push(spot.name);
+            continue;
+        }
+        for root in &roots {
+            let (c, b) = temp_clean::clean(root, cutoff);
+            count += c;
+            bytes += b;
+            left += temp::old_files(root, cutoff).len();
+        }
+        cleared.push(spot.name);
+    }
+    if cleared.is_empty() {
+        return Err(if skipped.is_empty() {
+            "no launcher cache folder passed the safety check, so nothing was deleted".into()
+        } else {
+            format!("{} is open, so its cache was left alone. Close it and try again", skipped.join(" and "))
+        });
+    }
+    let mut note = format!(
+        "Deleted {} old launcher cache files and freed {}.",
+        parse::thousands(count),
+        frameforge_core::cleanup::size_words(bytes)
+    );
+    if !skipped.is_empty() {
+        note.push_str(&format!(" {} was open, so its cache was skipped.", skipped.join(" and ")));
+    }
+    if left > 0 {
+        note.push_str(&format!(
+            " {} {} couldn't be deleted, so {} stayed.",
+            parse::thousands(left as u64),
+            if left == 1 { "file" } else { "files" },
             if left == 1 { "it" } else { "they" }
         ));
     }
@@ -988,6 +1132,8 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
                 }
                 Err(e) => Err(e),
             },
+            UndoStep::Hibernate { .. } if !admin => Err("needs FrameForge running as administrator".into()),
+            UndoStep::Hibernate { .. } => hibernation_on(),
             UndoStep::Broken { reason, .. } => Err(reason.clone()),
         };
         match result {
@@ -1152,6 +1298,7 @@ fn describe(step: &UndoStep) -> String {
         UndoStep::SetRegistry { path, name, .. } | UndoStep::DeleteRegistry { path, name, .. } => format!("{path}\\{name}"),
         UndoStep::PowerSetting { label, .. } => label.clone(),
         UndoStep::EnableTask { path, name, .. } => format!("Scheduled task {path}{name}"),
+        UndoStep::Hibernate { .. } => "Hibernation".into(),
         UndoStep::Broken { id, .. } => id.clone(),
     }
 }

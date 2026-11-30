@@ -9,6 +9,12 @@
 //!   checked deleter as temp files.
 //! - Recycle Bin: emptied only after you tick a second box that names its
 //!   size, and only if it hasn't grown since you saw that size.
+//! - Windows' own Temp folder (`C:\Windows\Temp`): needs administrator,
+//!   files older than a week (Disk Cleanup's own rule), same checked deleter.
+//! - Launcher web caches: Steam's, Discord's and the Epic Games Launcher's
+//!   built-in browser caches, files older than a day. Each launcher rebuilds
+//!   them. A launcher that's open is skipped, both in the scan and at Apply,
+//!   so nothing it's using is pulled out from under it.
 //!
 //! Left out on purpose: the thumbnail cache (File Explorer keeps those files
 //! open and rewrites them all the time, so a delete mostly fails; Windows'
@@ -17,7 +23,83 @@
 //! Storage > Cleanup recommendations does both).
 
 /// The fixes on the Clean up card, in the order they show.
-pub const CLEANUP_FIXES: [&str; 4] = ["temp", "shader-cache", "crash-dumps", "recycle-bin"];
+pub const CLEANUP_FIXES: [&str; 6] = ["temp", "windows-temp", "shader-cache", "launcher-cache", "crash-dumps", "recycle-bin"];
+
+/// Files in Windows' own Temp folder count as old after this many days.
+pub const WINDOWS_TEMP_DAYS: u64 = 7;
+
+/// Windows' Temp or the launcher caches under this size aren't worth a fix.
+pub const WINDOWS_TEMP_MIN: u64 = 50 * 1_048_576;
+pub const LAUNCHER_CACHE_MIN: u64 = 50 * 1_048_576;
+
+/// Which app data folder a launcher keeps its cache in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Base {
+    /// `%LOCALAPPDATA%`
+    Local,
+    /// `%APPDATA%`
+    Roaming,
+}
+
+/// One launcher's web cache: where it is and which programs mean it's open.
+pub struct LauncherCacheSpot {
+    pub name: &'static str,
+    pub base: Base,
+    /// Folders under the base, each one cleared on its own.
+    pub folders: &'static [&'static str],
+    /// A folder under the base whose children named like `webcache` or
+    /// `webcache_4147` are caches too (Epic makes a new one per version).
+    pub numbered_in: Option<&'static str>,
+    /// Any of these running means the launcher is open.
+    pub programs: &'static [&'static str],
+}
+
+pub const LAUNCHER_CACHES: [LauncherCacheSpot; 3] = [
+    LauncherCacheSpot {
+        name: "Steam",
+        base: Base::Local,
+        folders: &[r"Steam\htmlcache"],
+        numbered_in: None,
+        programs: &["steam.exe", "steamwebhelper.exe"],
+    },
+    LauncherCacheSpot {
+        name: "Discord",
+        base: Base::Roaming,
+        folders: &[r"discord\Cache", r"discord\Code Cache", r"discord\GPUCache"],
+        numbered_in: None,
+        programs: &["discord.exe"],
+    },
+    LauncherCacheSpot {
+        name: "Epic Games",
+        base: Base::Local,
+        folders: &[],
+        numbered_in: Some(r"EpicGamesLauncher\Saved"),
+        programs: &["epicgameslauncher.exe", "epicwebhelper.exe"],
+    },
+];
+
+/// True for Epic's cache folder names: `webcache`, or `webcache_` and digits.
+pub fn numbered_cache_name(name: &str) -> bool {
+    match name.to_ascii_lowercase().strip_prefix("webcache") {
+        Some("") => true,
+        Some(rest) => rest.strip_prefix('_').is_some_and(|d| !d.is_empty() && d.len() <= 8 && d.bytes().all(|b| b.is_ascii_digit())),
+        None => false,
+    }
+}
+
+/// True when any of the launcher's programs is in `running` (names as
+/// Windows lists them, any case).
+pub fn launcher_open(spot: &LauncherCacheSpot, running: &[String]) -> bool {
+    running.iter().any(|r| spot.programs.iter().any(|p| p.eq_ignore_ascii_case(r)))
+}
+
+/// "Steam and Discord": the names of the launchers with something to clear
+/// that are closed, and the ones skipped because they're open.
+pub fn launcher_names(caches: &[crate::model::LauncherCache]) -> (Vec<String>, Vec<String>) {
+    let closed = caches.iter().filter(|c| !c.running && c.bytes > 0).map(|c| c.name.clone()).collect();
+    let open = caches.iter().filter(|c| c.running).map(|c| c.name.clone()).collect();
+    (closed, open)
+}
 
 /// The crash dumps folder under `%LOCALAPPDATA%`.
 pub const CRASH_DUMPS: &str = "CrashDumps";
@@ -85,4 +167,39 @@ mod tests {
         assert!(grew.contains("holds more now"), "{grew}");
         assert!(recycle_bin_ok(Some(gb), 0).is_err(), "nothing to empty");
     }
+    #[test]
+    fn epic_cache_names_are_exact() {
+        for ok in ["webcache", "webcache_4147", "WebCache_4430"] {
+            assert!(numbered_cache_name(ok), "{ok}");
+        }
+        for bad in ["webcache_", "webcache4147", "webcache_41a7", "webcache_123456789", "webcache_1\\..", "Saved", "xwebcache"] {
+            assert!(!numbered_cache_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_open_launcher_is_skipped() {
+        let steam = &LAUNCHER_CACHES[0];
+        assert!(launcher_open(steam, &["SteamWebHelper.exe".into()]));
+        assert!(!launcher_open(steam, &["discord.exe".into()]));
+        let caches = vec![
+            crate::model::LauncherCache { name: "Steam".into(), bytes: 900, running: true },
+            crate::model::LauncherCache { name: "Discord".into(), bytes: 500, running: false },
+            crate::model::LauncherCache { name: "Epic Games".into(), bytes: 0, running: false },
+        ];
+        let (closed, open) = launcher_names(&caches);
+        assert_eq!(closed, ["Discord"]);
+        assert_eq!(open, ["Steam"]);
+    }
+
+    #[test]
+    fn every_cache_folder_is_a_plain_relative_path() {
+        for spot in &LAUNCHER_CACHES {
+            for f in spot.folders.iter().chain(spot.numbered_in.iter()) {
+                assert!(!f.contains(':') && !f.starts_with('\\') && !f.split('\\').any(|p| p.is_empty() || p == ".."), "{f}");
+            }
+            assert!(!spot.programs.is_empty());
+        }
+    }
+
 }

@@ -189,6 +189,13 @@ struct Facts {
     crash_bytes: u64,
     /// The Recycle Bin, when Windows said what's in it.
     recycle_bin: Option<crate::model::RecycleBin>,
+    /// Bytes of files older than a week in Windows' own Temp folder.
+    windows_temp_bytes: u64,
+    /// The launchers' web caches, open ones included (they're skipped).
+    launcher_caches: Vec<crate::model::LauncherCache>,
+    /// The desktop-only hibernation fix: hiberfil.sys's size, where it is,
+    /// and whether Fast Startup is on now (it goes off with hibernation).
+    hiber_offer: Option<(u64, String, bool)>,
 }
 
 /// "A", "A and B", "A, B and C".
@@ -749,6 +756,16 @@ pub fn build_report(r: &Readings) -> ScanReport {
         Err(e) => checks.push(could_not_read("Game drives", e)),
     }
 
+    // --- SSD headroom: SSDs with Windows or games on them ------------------
+    let windows_ssd = match (&r.disk, r.drive_media) {
+        (Ok(d), MediaType::Ssd) if d.size_bytes > 0 => Some((d.drive.as_str(), d.free_bytes, d.size_bytes)),
+        _ => None,
+    };
+    let game_drives: &[crate::library::LibraryDrive] = r.game_drives.as_deref().unwrap_or(&[]);
+    if let Some(c) = crate::library::ssd_headroom(windows_ssd, game_drives) {
+        checks.push(c);
+    }
+
     // --- Temp files --------------------------------------------------------
     let mut temp_bytes = 0;
     match &r.temp_bytes {
@@ -1263,6 +1280,37 @@ pub fn build_report(r: &Readings) -> ScanReport {
     } else {
         checks.push(Check::unknown("Fast Startup", &fast));
     }
+    // --- Hibernation (read only; the fix is desktop-only and optional) -----
+    // Laptops use it to save your work when the battery runs low, so they
+    // never get the fix. Only a case that says desktop counts.
+    let hib = state::hibernation(r.hibernate_enabled, r.hibernate_default, r.hiber_file, state::failed(&r.unreadable, "fastStartup"));
+    let known_desktop = !is_laptop && device::is_known_desktop(&r.device);
+    let hiber_size = r.hiber_bytes.filter(|b| *b > 0);
+    let windows_drive = r.disk.as_ref().map(|d| d.drive.clone()).unwrap_or_else(|_| "C:".into());
+    let hiber_place = format!("{windows_drive}\\hiberfil.sys");
+    let mut hiber_offer = None;
+    if hib.is_on() {
+        let detail = match hiber_size {
+            Some(b) => format!("On. Its file, hiberfil.sys, takes {}", crate::cleanup::size_words(b)),
+            None => "Hibernation is on".to_string(),
+        };
+        let tip = if is_laptop {
+            "Laptops use hibernation to save your work when the battery runs low, so FrameForge leaves it on."
+        } else if known_desktop && hiber_size.is_some() && !fast_required {
+            "Hibernation saves what's open to disk so the PC can power off and pick up where it was. Fast Startup uses the same file. If you never hibernate this desktop, turning it off frees that space (fix available, optional)."
+        } else {
+            "Hibernation saves what's open to disk so the PC can power off and pick up where it was. Fast Startup uses the same file."
+        };
+        checks.push(Check::new("Hibernation", Status::Info, detail, 0, tip).with(&hib));
+        if known_desktop && !fast_required {
+            hiber_offer = hiber_size.map(|b| (b, hiber_place.clone(), fast_startup_on));
+        }
+    } else if hib.is_off() {
+        checks.push(Check::new("Hibernation", Status::Info, "Hibernation is off", 0, "").with(&hib));
+    } else {
+        checks.push(Check::unknown("Hibernation", &hib));
+    }
+
     if let Some(ms) = r.uptime_ms {
         let long = ms / 86_400_000 >= state::LONG_UPTIME_DAYS;
         let tip = match (long, fast_startup_on) {
@@ -1466,6 +1514,9 @@ pub fn build_report(r: &Readings) -> ScanReport {
         shader_bytes,
         crash_bytes: r.crash_dump_bytes.unwrap_or(0),
         recycle_bin: r.recycle_bin,
+        windows_temp_bytes: r.windows_temp_bytes.unwrap_or(0),
+        launcher_caches: r.launcher_caches.clone(),
+        hiber_offer,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
 
@@ -1537,6 +1588,16 @@ fn group_processes(rows: &[ProcessSample]) -> Vec<ProcessSample> {
 
 /// Builds the fix list from what the scan found. Each fix is off unless it's
 /// safe, and the person still turns on the ones they want.
+/// Where a launcher's cache lives, for "What will this change?".
+fn launcher_place(name: &str) -> String {
+    match name {
+        "Steam" => r"AppData\Local\Steam\htmlcache".into(),
+        "Discord" => r"AppData\Roaming\discord: Cache, Code Cache, GPUCache".into(),
+        "Epic Games" => r"AppData\Local\EpicGamesLauncher\Saved\webcache".into(),
+        other => other.into(),
+    }
+}
+
 fn fix_list(f: &Facts) -> Vec<Fix> {
     let mut fixes = Vec::new();
     let fix = |id: &str, title: String, why: &str, risk: Risk, gain: u32| Fix {
@@ -1752,6 +1813,49 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         ));
         fixes.push(c);
     }
+    if f.windows_temp_bytes > crate::cleanup::WINDOWS_TEMP_MIN {
+        let size = crate::cleanup::size_words(f.windows_temp_bytes);
+        let mut w = fix(
+            "windows-temp",
+            format!("Clean {size} of old Windows temp files"),
+            "Only files older than 7 days in Windows' own Temp folder, the same rule Disk Cleanup uses. Installers and updates leave these behind. Frees space, not fps, and this one can't be undone.",
+            Risk::Moderate,
+            0,
+        );
+        w.undoable = false;
+        w.selected = false;
+        w.needs_admin = true;
+        w.bytes = Some(f.windows_temp_bytes);
+        w.changes.push(preview::line("Windows temp files older than 7 days", "Windows\\Temp", size, "Deleted (can't be undone)"));
+        fixes.push(w);
+    }
+    let launcher_bytes: u64 = f.launcher_caches.iter().filter(|c| !c.running).map(|c| c.bytes).sum();
+    let (closed, open) = crate::cleanup::launcher_names(&f.launcher_caches);
+    if launcher_bytes > crate::cleanup::LAUNCHER_CACHE_MIN && !closed.is_empty() {
+        let size = crate::cleanup::size_words(launcher_bytes);
+        let names: Vec<&str> = closed.iter().map(String::as_str).collect();
+        let mut why = format!(
+            "Only files older than 1 day in {}'s built-in browser cache (store pages, news, chat images). Each launcher rebuilds it, so its pages may load a little slower once. Your games, logins and settings aren't touched. Frees space, not fps, and this one can't be undone.",
+            join_and(&names)
+        );
+        if !open.is_empty() {
+            let open: Vec<&str> = open.iter().map(String::as_str).collect();
+            why.push_str(&format!(" {} is open, so its cache is skipped.", join_and(&open)));
+        }
+        let mut l = fix("launcher-cache", format!("Clear {size} of launcher web caches"), &why, Risk::Moderate, 0);
+        l.undoable = false;
+        l.selected = false;
+        l.bytes = Some(launcher_bytes);
+        for c in f.launcher_caches.iter().filter(|c| !c.running && c.bytes > 0) {
+            l.changes.push(preview::line(
+                format!("{} web cache, files older than 1 day", c.name),
+                launcher_place(&c.name),
+                crate::cleanup::size_words(c.bytes),
+                "Deleted (can't be undone)",
+            ));
+        }
+        fixes.push(l);
+    }
     if f.crash_bytes > crate::cleanup::CRASH_DUMPS_MIN {
         let size = crate::cleanup::size_words(f.crash_bytes);
         let mut d = fix(
@@ -1847,6 +1951,26 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         s.selected = false;
         s.needs_admin = true;
         fixes.push(s);
+    }
+    if let Some((bytes, place, fast_on)) = &f.hiber_offer {
+        // Optional and desktop-only. Frees disk space, never fps, so no
+        // points. Undo turns hibernation back on.
+        let size = crate::cleanup::size_words(*bytes);
+        let mut h = fix(
+            "hibernate-off",
+            format!("Turn off Hibernation (Free {size})"),
+            "Windows deletes hiberfil.sys and the Hibernate option goes away. Fast Startup needs that file, so it goes off too, and Shut down then fully restarts Windows. Sleep still works. Undo turns hibernation back on, and Windows makes the file again.",
+            Risk::Moderate,
+            0,
+        );
+        h.selected = false;
+        h.needs_admin = true;
+        h.changes = vec![
+            preview::line("Hibernation", "powercfg /hibernate", "On", "Off"),
+            preview::line("Hibernation file", place.clone(), size, "Deleted by Windows (Undo makes it again)"),
+            preview::line("Fast Startup", "Needs the hibernation file", if *fast_on { "On" } else { "Off" }, "Off"),
+        ];
+        fixes.push(h);
     }
     if f.delivery_sharing_on {
         // Optional: stops uploads to other PCs. Never Windows Update itself,
@@ -2793,8 +2917,8 @@ mod tests {
     fn every_area_the_rules_can_emit_has_a_source() {
         // Rows built from a setting's verdict carry their own source with
         // `.with`; every other row needs an entry in `state::source_for`.
-        const FROM_A_VERDICT: [&str; 14] = [
-            "Accessibility shortcuts", "Background apps", "Copilot", "Delivery Optimization", "Fast Startup", "GPU scheduling",
+        const FROM_A_VERDICT: [&str; 15] = [
+            "Accessibility shortcuts", "Background apps", "Copilot", "Delivery Optimization", "Fast Startup", "GPU scheduling", "Hibernation",
             "Game Bar capture", "Game Mode", "Mouse", "Recall", "Transparency", "USB power saving", "Visual effects", "Windowed games",
         ];
         let mut found = 0;
@@ -2960,6 +3084,97 @@ mod tests {
         let rep = build_report(&r);
         assert_eq!(check(&rep, "Recall").status, Status::Unknown);
         assert!(find(&rep, "recall-off").is_none());
+    }
+
+    #[test]
+    fn hibernation_row_and_the_desktop_only_fix() {
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        r.hibernate_enabled = Some(1);
+        r.hiber_file = Some(true);
+        r.hiber_bytes = Some(13 << 30);
+        r.hiberboot = Some(1);
+        let rep = build_report(&r);
+        let c = check(&rep, "Hibernation");
+        assert_eq!((c.status, c.penalty, c.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        assert_eq!(c.detail, "On. Its file, hiberfil.sys, takes 13 GB");
+        let f = find(&rep, "hibernate-off").expect("offered on a desktop");
+        assert_eq!(f.title, "Turn off Hibernation (Free 13 GB)");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain, f.undoable, f.tier), (Risk::Moderate, false, true, 0, true, Tier::Optional));
+        assert!(f.bytes.is_none(), "not a Clean up card item");
+        assert!(f.why.contains("Fast Startup") && f.why.contains("Undo") && !f.why.to_lowercase().contains("fps"));
+        let places: Vec<&str> = f.changes.iter().map(|l| l.place.as_str()).collect();
+        assert_eq!(places, ["powercfg /hibernate", r"C:\hiberfil.sys", "Needs the hibernation file"]);
+        assert_eq!(f.changes[2].now, "On");
+        assert_eq!(rep.score, build_report(&gaming_pc()).score, "it never costs points");
+
+        // Never on a laptop, a PC whose case type isn't known, or with no file size.
+        for chassis in [vec![10], vec![3, 10], vec![]] {
+            let mut l = r.clone();
+            l.device.chassis_types = chassis.clone();
+            assert!(find(&build_report(&l), "hibernate-off").is_none(), "{chassis:?}");
+        }
+        let mut laptop = r.clone();
+        laptop.device.chassis_types = vec![10];
+        assert!(check(&build_report(&laptop), "Hibernation").tip.as_deref().unwrap().contains("Laptops use hibernation"));
+        let mut no_size = r.clone();
+        no_size.hiber_bytes = None;
+        assert!(find(&build_report(&no_size), "hibernate-off").is_none());
+        // A policy that requires Fast Startup: left alone.
+        let mut policy = r.clone();
+        policy.hiberboot_policy = Some(1);
+        assert!(find(&build_report(&policy), "hibernate-off").is_none());
+        // Already off, or can't tell: no fix.
+        let mut off = r.clone();
+        off.hibernate_enabled = Some(0);
+        let rep = build_report(&off);
+        assert_eq!(check(&rep, "Hibernation").detail, "Hibernation is off");
+        assert!(find(&rep, "hibernate-off").is_none());
+        let mut blocked = r.clone();
+        blocked.unreadable = vec![("fastStartup".into(), "access denied".into())];
+        let rep = build_report(&blocked);
+        assert_eq!(check(&rep, "Hibernation").status, Status::Unknown);
+        assert!(find(&rep, "hibernate-off").is_none());
+    }
+
+    #[test]
+    fn windows_temp_and_launcher_caches_join_the_clean_up_card() {
+        let mut r = gaming_pc();
+        r.windows_temp_bytes = Some(300 * 1_048_576);
+        r.launcher_caches = vec![
+            LauncherCache { name: "Steam".into(), bytes: 400 * 1_048_576, running: true },
+            LauncherCache { name: "Discord".into(), bytes: 200 * 1_048_576, running: false },
+            LauncherCache { name: "Epic Games".into(), bytes: 100 * 1_048_576, running: false },
+        ];
+        let rep = build_report(&r);
+        let w = find(&rep, "windows-temp").expect("Windows temp");
+        assert_eq!(w.title, "Clean 300 MB of old Windows temp files");
+        assert_eq!((w.undoable, w.selected, w.needs_admin, w.bytes), (false, false, true, Some(300 * 1_048_576)));
+        let l = find(&rep, "launcher-cache").expect("launcher caches");
+        assert_eq!(l.title, "Clear 300 MB of launcher web caches", "the open launcher isn't counted");
+        assert_eq!((l.undoable, l.selected, l.needs_admin), (false, false, false));
+        assert!(l.why.contains("Discord and Epic Games") && l.why.contains("Steam is open, so its cache is skipped"), "{}", l.why);
+        assert_eq!(l.changes.len(), 2);
+        assert!(crate::cleanup::CLEANUP_FIXES.contains(&"windows-temp") && crate::cleanup::CLEANUP_FIXES.contains(&"launcher-cache"));
+
+        // Small, or only an open launcher: no fix.
+        r.windows_temp_bytes = Some(10 * 1_048_576);
+        r.launcher_caches = vec![LauncherCache { name: "Steam".into(), bytes: 900 * 1_048_576, running: true }];
+        let rep = build_report(&r);
+        assert!(find(&rep, "windows-temp").is_none() && find(&rep, "launcher-cache").is_none());
+    }
+
+    #[test]
+    fn ssd_headroom_covers_windows_and_game_drives() {
+        let mut r = gaming_pc();
+        r.disk = Ok(DiskReading { drive: "C:".into(), free_bytes: 50 << 30, size_bytes: 500 << 30 });
+        let rep = build_report(&r);
+        let c = check(&rep, "SSD headroom");
+        assert_eq!((c.status, c.penalty), (Status::Warn, 0));
+        assert_eq!(c.detail, "Nearly full: C: has 10% free (50 GB)");
+        r.drive_media = MediaType::Hdd;
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "SSD headroom"), "no SSD measured, no row");
+        assert_eq!(check(&build_report(&gaming_pc()), "SSD headroom").status, Status::Good);
     }
 
     #[test]

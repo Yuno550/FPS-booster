@@ -27,7 +27,9 @@
     Fast Startup and uptime are read only. Turning Fast Startup off is an
     optional fix that needs admin: it changes one value (HiberbootEnabled,
     1 to 0), saved first like every other fix, and -Undo puts it back.
-    Hibernation itself is never changed.
+    The script never turns hibernation off. The app's desktop-only
+    Turn off Hibernation fix can, and -Undo (as administrator) turns it
+    back on through Windows' own powercfg tool.
 
     Three more optional fixes, each saved first and put back by -Undo: the
     Sticky, Filter and Toggle Keys shortcuts (only the shortcut bit, never a
@@ -1472,6 +1474,25 @@ function Invoke-Undo {
                 $now = Find-OneTask $path $name
                 if ($now.Count -ne 1 -or [string]$now[0].State -eq 'Disabled') { throw 'Task Scheduler still shows it as off' }
                 Write-Host "  [ OK ] Scheduled task $path$name is back on" -ForegroundColor Green
+            }
+            elseif ($e.Type -eq 'Hibernation') {
+                # Saved by the app's desktop-only "Turn off Hibernation" fix.
+                # Only ever "it was on": Undo turns hibernation on and nothing
+                # else, through powercfg by its full path, then reads it back.
+                if ([string]$e.Id -cne 'hibernate' -or [string]$e.Kind -cne 'On' -or $e.Value -ne 1) {
+                    Write-Host "  [SKIP] $($e.Id) is not a hibernation entry FrameForge saved, so Undo left it alone." -ForegroundColor Yellow
+                    continue
+                }
+                if (-not $isAdmin) {
+                    Write-Host '  [SKIP] Hibernation needs admin. Run -Undo as administrator.' -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
+                    continue
+                }
+                & $script:PowerCfg /hibernate on | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'powercfg could not turn hibernation on' }
+                $now = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
+                if ($now -ne 1) { throw 'Windows still shows hibernation off' }
+                Write-Host '  [ OK ] Hibernation is back on (Windows makes hiberfil.sys again)' -ForegroundColor Green
             }
             else { throw 'unknown kind of entry' }
         }

@@ -272,6 +272,12 @@ pub enum UndoStep {
         path: String,
         name: String,
     },
+    /// Turn hibernation back on (`powercfg /hibernate on`). The only thing
+    /// Undo ever does to it: never off. Windows keeps the hibernation file's
+    /// type and size settings while it's off, so on brings back the same file.
+    Hibernate {
+        id: String,
+    },
     /// The entry can't be used (a damaged file). Kept, never guessed at.
     Broken {
         id: String,
@@ -287,12 +293,17 @@ impl UndoStep {
             | UndoStep::DeleteRegistry { id, .. }
             | UndoStep::PowerSetting { id, .. }
             | UndoStep::EnableTask { id, .. }
+            | UndoStep::Hibernate { id }
             | UndoStep::Broken { id, .. } => id,
         }
     }
 }
 
 pub const POWER_ID: &str = "powerplan";
+
+/// The hibernation entry's id. There's only ever one: it says hibernation
+/// was on before FrameForge turned it off.
+pub const HIBERNATE_ID: &str = "hibernate";
 
 pub fn registry_id(path: &str, name: &str) -> String {
     format!("reg|{path}|{name}")
@@ -398,6 +409,24 @@ impl Backup {
             existed: Some(true),
             kind: Some("Enabled".into()),
             value: Some(BackupValue::Number(1)),
+            ..Entry::default()
+        });
+        true
+    }
+
+    /// Remembers that hibernation was on, before turning it off. Returns true
+    /// if this is new, meaning the file must be saved first.
+    pub fn record_hibernate(&mut self) -> bool {
+        if self.has(HIBERNATE_ID) {
+            return false;
+        }
+        self.entries.push(Entry {
+            id: HIBERNATE_ID.into(),
+            kind_of_entry: "Hibernation".into(),
+            existed: Some(true),
+            kind: Some("On".into()),
+            value: Some(BackupValue::Number(1)),
+            label: Some("Hibernation".into()),
             ..Entry::default()
         });
         true
@@ -548,6 +577,13 @@ fn step_for(e: &Entry) -> UndoStep {
                 path: path.clone(),
                 name: name.clone(),
             }
+        }
+        "Hibernation" => {
+            // Only ever "it was on": Undo turns it on and nothing else.
+            if e.id != HIBERNATE_ID || e.kind.as_deref() != Some("On") || e.value != Some(BackupValue::Number(1)) {
+                return broken("the saved hibernation entry doesn't say it was on");
+            }
+            UndoStep::Hibernate { id }
         }
         _ => broken("unknown kind of entry"),
     }
@@ -898,6 +934,24 @@ mod tests {
 
         b.keep_only(&["powerplan".to_string()]);
         assert_eq!(b.entries.len(), 1);
+    }
+
+    #[test]
+    fn hibernation_only_ever_comes_back_on() {
+        let mut b = Backup::new("PC");
+        assert!(b.record_hibernate());
+        assert!(!b.record_hibernate(), "the first original wins");
+        assert_eq!(b.undo_steps(), vec![UndoStep::Hibernate { id: HIBERNATE_ID.into() }]);
+        let planted = |id: &str, kind: &str, value: i64| Entry {
+            id: id.into(),
+            kind_of_entry: "Hibernation".into(),
+            kind: Some(kind.into()),
+            value: Some(BackupValue::Number(value)),
+            ..Entry::default()
+        };
+        for e in [planted("hibernate", "Off", 0), planted("hibernate", "On", 0), planted("other", "On", 1)] {
+            assert!(matches!(step_for(&e), UndoStep::Broken { .. }), "{e:?}");
+        }
     }
 
     #[test]

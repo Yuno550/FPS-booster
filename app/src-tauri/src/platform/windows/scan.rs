@@ -216,6 +216,102 @@ pub fn crash_dumps_root() -> Option<PathBuf> {
     safe_local_root(frameforge_core::cleanup::CRASH_DUMPS)
 }
 
+/// Windows' own Temp folder (`<Windows>\Temp`, the Windows folder asked of
+/// Windows itself), only if it passes `temp::safe_windows_temp_root`.
+pub fn windows_temp_root() -> Option<PathBuf> {
+    let win = super::sys::windows_folder();
+    let folder = win.join("Temp");
+    let root_is_link = std::fs::symlink_metadata(&folder).map(|m| temp::is_link(&m)).unwrap_or(true);
+    let win_resolved = std::fs::canonicalize(&win).ok()?;
+    let resolved = std::fs::canonicalize(&folder).ok()?;
+    temp::safe_windows_temp_root(&win_resolved.to_string_lossy(), &resolved.to_string_lossy(), root_is_link).map(PathBuf::from)
+}
+
+/// Bytes of files older than a week in Windows' own Temp folder. Without
+/// administrator Windows usually won't list it, which counts as nothing
+/// found, so no fix is offered then.
+fn windows_temp_bytes() -> Option<u64> {
+    let root = windows_temp_root()?;
+    let cutoff = temp::cutoff_days(frameforge_core::cleanup::WINDOWS_TEMP_DAYS);
+    Some(temp::old_files(&root, cutoff).iter().map(|(_, size)| size).sum())
+}
+
+/// One launcher's cache folders that exist and pass the safety checks.
+/// Epic's numbered `webcache_NNNN` folders are found by listing their
+/// parent, and each one is checked on its own like the fixed ones.
+pub fn launcher_cache_roots(spot: &frameforge_core::cleanup::LauncherCacheSpot) -> Vec<PathBuf> {
+    use frameforge_core::cleanup::Base;
+    let base = match spot.base {
+        Base::Local => &super::sys::FOLDERID_LOCAL_APP_DATA,
+        Base::Roaming => &super::sys::FOLDERID_ROAMING_APP_DATA,
+    };
+    let mut roots: Vec<PathBuf> = spot.folders.iter().filter_map(|f| safe_root(base, f)).collect();
+    if let Some(parent) = spot.numbered_in {
+        if let Some(dir) = safe_root(base, parent) {
+            let names: Vec<String> = std::fs::read_dir(&dir)
+                .map(|it| {
+                    it.flatten()
+                        .take(64)
+                        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .filter(|n| frameforge_core::cleanup::numbered_cache_name(n))
+                        .collect()
+                })
+                .unwrap_or_default();
+            roots.extend(names.iter().filter_map(|n| safe_root(base, &format!("{parent}\\{n}"))));
+        }
+    }
+    roots
+}
+
+/// The launchers' web caches: bytes older than a day, and whether each
+/// launcher is open now (then the fix skips it).
+fn launcher_caches() -> Vec<frameforge_core::model::LauncherCache> {
+    let running = super::processes::running();
+    let cutoff = temp::default_cutoff();
+    frameforge_core::cleanup::LAUNCHER_CACHES
+        .iter()
+        .filter_map(|spot| {
+            let roots = launcher_cache_roots(spot);
+            (!roots.is_empty()).then(|| frameforge_core::model::LauncherCache {
+                name: spot.name.into(),
+                bytes: roots.iter().flat_map(|r| temp::old_files(r, cutoff)).map(|(_, size)| size).sum(),
+                running: frameforge_core::cleanup::launcher_open(spot, &running),
+            })
+        })
+        .collect()
+}
+
+/// The size of hiberfil.sys at the top of the Windows drive. Only its size
+/// is asked: the file is never opened or read.
+fn hiber_bytes() -> Option<u64> {
+    let win = super::sys::windows_folder().to_string_lossy().into_owned();
+    let drive = win.get(..2).filter(|d| d.ends_with(':') && d.as_bytes()[0].is_ascii_alphabetic())?.to_string();
+    let meta = std::fs::symlink_metadata(format!("{drive}\\hiberfil.sys")).ok()?;
+    (meta.is_file() && !temp::is_link(&meta)).then_some(meta.len())
+}
+
+/// Whether hibernation is on now, by the scan's own rule. None when
+/// Windows won't say.
+pub fn hibernation_now() -> Option<bool> {
+    let failed = [(POWER_CONTROL, "HibernateEnabled"), (POWER_CONTROL, "HibernateEnabledDefault")]
+        .iter()
+        .find_map(|(path, name)| reg::read_error(path, name));
+    let v = frameforge_core::state::hibernation(
+        reg::read_u32(POWER_CONTROL, "HibernateEnabled"),
+        reg::read_u32(POWER_CONTROL, "HibernateEnabledDefault"),
+        power::hiber_file(),
+        failed.as_deref(),
+    );
+    if v.is_on() {
+        Some(true)
+    } else if v.is_off() {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// Bytes of crash dumps older than a day. None when the folder is missing
 /// or didn't pass the safety check.
 fn crash_dump_bytes() -> Option<u64> {
@@ -225,10 +321,16 @@ fn crash_dump_bytes() -> Option<u64> {
 /// One folder under your app data folder, after the safety checks in
 /// `temp::safe_local_root`. None if it's missing or fails any of them.
 fn safe_local_root(sub: &str) -> Option<PathBuf> {
+    safe_root(&super::sys::FOLDERID_LOCAL_APP_DATA, sub)
+}
+
+/// The same checks for a folder under one of your own app data folders
+/// (Local or Roaming), asked of Windows by its id.
+fn safe_root(base: &super::sys::Guid, sub: &str) -> Option<PathBuf> {
     // Both asked of Windows itself, not read from the LOCALAPPDATA and
     // USERPROFILE settings, which any program you run can change for you.
     // Your profile folder comes from the PC's own list of profiles.
-    let local = super::sys::known_folder(&super::sys::FOLDERID_LOCAL_APP_DATA)?;
+    let local = super::sys::known_folder(base)?;
     let profile = super::sys::known_folder(&super::sys::FOLDERID_PROFILE)?;
     let folder = local.join(sub);
     // canonicalize follows a junction to wherever it points, so first look
@@ -467,6 +569,9 @@ pub fn read_all() -> Readings {
         usb_suspend_ac,
         shader_cache_bytes: shader_cache_bytes(),
         crash_dump_bytes: crash_dump_bytes(),
+        windows_temp_bytes: windows_temp_bytes(),
+        launcher_caches: launcher_caches(),
+        hiber_bytes: hiber_bytes(),
         recycle_bin: super::recycle::read(),
         installed_apps: installed_apps(),
         displays: display::read(),

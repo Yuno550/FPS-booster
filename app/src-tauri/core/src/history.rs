@@ -312,7 +312,7 @@ pub fn saved_text(step: &UndoStep) -> String {
         UndoStep::DeleteRegistry { .. } => crate::preview::value_text(None),
         UndoStep::PowerPlan { label, .. } => label.clone(),
         UndoStep::PowerSetting { label, value, .. } => format!("{label}: {value}"),
-        UndoStep::EnableTask { .. } => "On".into(),
+        UndoStep::EnableTask { .. } | UndoStep::Hibernate { .. } => "On".into(),
         UndoStep::Broken { .. } => "Saved in the backup".into(),
     }
 }

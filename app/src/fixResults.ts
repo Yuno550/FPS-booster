@@ -15,11 +15,11 @@ import type { AppState, Check, Fix, FixFilter, FixResult, Tier } from './types.j
  *  one means it was changed back. Apply's "still needed" line uses the same
  *  list. GPU scheduling needs a restart first, and the Clean up fixes come
  *  back as files pile up again. */
-export const SETTLES_AT_ONCE = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps', 'mouse', 'usb-suspend', 'fast-startup', 'delivery-opt', 'access-hotkeys', 'copilot-off', 'recall-off']);
+export const SETTLES_AT_ONCE = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps', 'mouse', 'usb-suspend', 'fast-startup', 'hibernate-off', 'delivery-opt', 'access-hotkeys', 'copilot-off', 'recall-off']);
 
 /** The fixes the "Already set or doesn't apply" list can show, in the order
  *  of the Fixes page. Clean up fixes aren't here: nothing to clean isn't news. */
-export const LISTED_FIXES = ['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'startup', 'bgapps', 'widgets', 'tips', 'mouse', 'usb-suspend', 'hags', 'fast-startup', 'delivery-opt', 'access-hotkeys', 'copilot-off', 'recall-off'];
+export const LISTED_FIXES = ['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'startup', 'bgapps', 'widgets', 'tips', 'mouse', 'usb-suspend', 'hags', 'fast-startup', 'hibernate-off', 'delivery-opt', 'access-hotkeys', 'copilot-off', 'recall-off'];
 
 /** Why a fix isn't offered. `set`: the check found Windows already set that
  *  way. `notHere`: this PC doesn't have it, or the check only explains it.

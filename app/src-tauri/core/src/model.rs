@@ -146,6 +146,17 @@ pub struct StartupChoice {
     pub selected: bool,
 }
 
+/// One launcher's web cache, measured by the scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LauncherCache {
+    /// "Steam", "Discord" or "Epic Games".
+    pub name: String,
+    /// Bytes of files older than a day in its cache folders.
+    pub bytes: u64,
+    /// The launcher is open now, so its caches are skipped.
+    pub running: bool,
+}
+
 /// The Recycle Bin on every drive, as Windows' SHQueryRecycleBin says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
@@ -572,6 +583,16 @@ pub struct Readings {
     /// `%LOCALAPPDATA%\CrashDumps`. None when the folder is missing or
     /// didn't pass the safety check.
     pub crash_dump_bytes: Option<u64>,
+    /// Bytes of files older than a week in Windows' own Temp folder
+    /// (`C:\Windows\Temp`). None when it's missing, didn't pass the safety
+    /// check, or Windows wouldn't let FrameForge look inside.
+    pub windows_temp_bytes: Option<u64>,
+    /// The launchers' web caches (see `cleanup::LAUNCHER_CACHES`), one per
+    /// launcher that has any folder that passed the safety check.
+    pub launcher_caches: Vec<LauncherCache>,
+    /// The size of `hiberfil.sys` at the top of the Windows drive, in bytes.
+    /// None = not there or not read. Only read, never opened.
+    pub hiber_bytes: Option<u64>,
     /// What's in the Recycle Bin on every drive, read only. None when
     /// Windows didn't say.
     pub recycle_bin: Option<RecycleBin>,
@@ -689,6 +710,9 @@ impl Readings {
             usb_suspend_ac: None,
             shader_cache_bytes: None,
             crash_dump_bytes: None,
+            windows_temp_bytes: None,
+            launcher_caches: Vec::new(),
+            hiber_bytes: None,
             recycle_bin: None,
             installed_apps: None,
             page_files: None,

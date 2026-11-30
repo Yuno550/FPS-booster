@@ -39,8 +39,10 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
   for (const [b, w] of [['0', '1 MB'], ['840 * 1_048_576', '840 MB'], ['1_500 * 1_048_576', '1.5 GB'], ['2 * 1_073_741_824', '2 GB']]) {
     assert.ok(cleanupRs.includes(`assert_eq!(size_words(${b}), "${w}"`), `Rust says ${w} too`);
   }
-  assert.ok(cleanupRs.includes('pub const CLEANUP_FIXES: [&str; 4] = ["temp", "shader-cache", "crash-dumps", "recycle-bin"];'));
-  assert.deepEqual(CLEANUP_FIXES, ['temp', 'shader-cache', 'crash-dumps', 'recycle-bin']);
+  // Nov 30, Phase 2: Windows Temp and launcher web caches joined the card.
+  const ids = ['temp', 'windows-temp', 'shader-cache', 'launcher-cache', 'crash-dumps', 'recycle-bin'];
+  assert.ok(cleanupRs.includes(`pub const CLEANUP_FIXES: [&str; ${ids.length}] = [${ids.map((i) => `"${i}"`).join(', ')}];`), 'the Rust list matches');
+  assert.deepEqual(CLEANUP_FIXES, ids);
 }
 
 // --- 2. The samples match the app's words, and none is picked -------------

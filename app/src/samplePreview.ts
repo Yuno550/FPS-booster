@@ -136,6 +136,19 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       return [{ setting: 'Each app you tick', place: "Settings > Apps > Startup (Windows' StartupApproved list)", now: 'Starts with Windows', new: "Doesn't start with Windows" }];
     case 'temp':
       return [{ setting: 'Temp files older than 1 day', place: 'Your own temp folder (%TEMP%)', now: `${mb(f.title)} MB`, new: "Deleted (can't be undone)" }];
+    case 'windows-temp':
+      return [{ setting: 'Windows temp files older than 7 days', place: 'Windows\\Temp', now: sizeWords(f.bytes ?? 0), new: "Deleted (can't be undone)" }];
+    case 'launcher-cache':
+      return [
+        { setting: 'Steam web cache, files older than 1 day', place: 'AppData\\Local\\Steam\\htmlcache', now: '540 MB', new: "Deleted (can't be undone)" },
+        { setting: 'Epic Games web cache, files older than 1 day', place: 'AppData\\Local\\EpicGamesLauncher\\Saved\\webcache', now: '220 MB', new: "Deleted (can't be undone)" },
+      ];
+    case 'hibernate-off':
+      return [
+        { setting: 'Hibernation', place: 'powercfg /hibernate', now: 'On', new: 'Off' },
+        { setting: 'Hibernation file', place: 'C:\\hiberfil.sys', now: '13 GB', new: 'Deleted by Windows (Undo makes it again)' },
+        { setting: 'Fast Startup', place: 'Needs the hibernation file', now: 'On', new: 'Off' },
+      ];
     case 'shader-cache':
       return [{ setting: 'Shader cache files older than 1 day', place: 'AppData\\Local: D3DSCache, NVIDIA\\DXCache, NVIDIA\\GLCache, AMD\\DxCache', now: `${mb(f.title)} MB`, new: "Deleted (can't be undone)" }];
     case 'crash-dumps':

@@ -25,7 +25,7 @@ import type { AppState, Fix, FixFilter, Tier } from '../types.js';
 
 /** The fixes on the Clean up card, in the order the Rust side lists them
  *  (cleanup::CLEANUP_FIXES). */
-export const CLEANUP_FIXES = ['temp', 'shader-cache', 'crash-dumps', 'recycle-bin'];
+export const CLEANUP_FIXES = ['temp', 'windows-temp', 'shader-cache', 'launcher-cache', 'crash-dumps', 'recycle-bin'];
 const isCleanup = (f: Fix): boolean => CLEANUP_FIXES.includes(f.id);
 
 function meta(f: Fix): SafeHtml {
@@ -221,11 +221,13 @@ function cleanupGroup(s: AppState, fixes: Fix[], picked: Fix[]): SafeHtml {
   const rows = CLEANUP_FIXES.map((id) => fixes.find((f) => f.id === id)).filter((f): f is Fix => !!f && !f.infoOnly && fixShows(f, s.fixQuery, s.fixFilter));
   if (rows.length === 0) return html``;
   const free = picked.filter(isCleanup).reduce((sum, f) => sum + (f.bytes ?? 0), 0);
+  // Everything on the card, ticked or not, so the total shows before a pick.
+  const all = rows.reduce((sum, f) => sum + (f.bytes ?? 0), 0);
   return html`
     <section class="group" aria-labelledby="g-clean">
       <h2 class="group-title" id="g-clean">${t('fixes.group.clean')}</h2>
       <p class="group-note">${t('fixes.group.cleanNote')}</p>
-      <p class="group-note"><strong>${free > 0 ? t('fixes.clean.free', { size: sizeWords(free) }) : t('fixes.clean.none')}</strong></p>
+      <p class="group-note"><strong>${free > 0 ? t('fixes.clean.free', { size: sizeWords(free) }) : t('fixes.clean.none')}</strong>${all > free ? html` · ${t('fixes.clean.upTo', { size: sizeWords(all) })}` : ''}</p>
       <ul class="list">${rows.map((f) => fixRow(s, f))}</ul>
     </section>`;
 }

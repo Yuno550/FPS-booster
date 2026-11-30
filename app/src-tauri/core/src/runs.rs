@@ -379,9 +379,9 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 17] = [
+pub const REVERTABLE_FIXES: [&str; 18] = [
     "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend",
-    "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off",
+    "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off",
 ];
 
 /// Each fix FrameForge has applied and not undone, with the backup entries
@@ -433,6 +433,9 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         .collect();
     if !usb.is_empty() {
         out.push(("usb-suspend".into(), usb));
+    }
+    if backup.entries.iter().any(|e| e.id == crate::backup::HIBERNATE_ID) {
+        out.push(("hibernate-off".into(), vec![crate::backup::HIBERNATE_ID.to_string()]));
     }
     out
 }
@@ -722,6 +725,10 @@ mod tests {
         assert_eq!(entries_to_revert(&b, &["fast-startup".into()]), [crate::backup::registry_id(SESSION_POWER, "HiberbootEnabled")]);
         assert!(applied_fixes(&b).contains(&"fast-startup".to_string()));
         assert!(REVERTABLE_FIXES.contains(&"fast-startup"));
+        let mut h = Backup::new("PC");
+        h.record_hibernate();
+        assert_eq!(entries_to_revert(&h, &["hibernate-off".into()]), [crate::backup::HIBERNATE_ID]);
+        assert_eq!(applied_fixes(&h), ["hibernate-off"]);
     }
 
     #[test]

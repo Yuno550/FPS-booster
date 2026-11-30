@@ -100,7 +100,7 @@ export const FIX_AREAS: Record<string, string> = {
   tips: 'Tips and ads', hags: 'GPU scheduling', refresh: 'Refresh rate', windowed: 'Windowed games',
   temp: 'Temp files', 'shader-cache': 'Shader caches', mouse: 'Mouse', 'usb-suspend': 'USB power saving',
   'fast-startup': 'Fast Startup', 'delivery-opt': 'Delivery Optimization', 'access-hotkeys': 'Accessibility shortcuts',
-  'copilot-off': 'Copilot', 'recall-off': 'Recall',
+  'copilot-off': 'Copilot', 'recall-off': 'Recall', 'windows-temp': 'Temp files', 'hibernate-off': 'Hibernation',
 };
 
 /** The fixes to show and apply: none for a check the person ignored. */

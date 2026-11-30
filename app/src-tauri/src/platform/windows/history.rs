@@ -40,6 +40,11 @@ fn now_text(step: &UndoStep) -> String {
             None => format!("{label}: couldn't read it back"),
         },
         UndoStep::EnableTask { .. } => "Off".into(),
+        UndoStep::Hibernate { .. } => match super::scan::hibernation_now() {
+            Some(true) => "On".into(),
+            Some(false) => "Off".into(),
+            None => "Couldn't read it back".into(),
+        },
         UndoStep::Broken { .. } => "Changed".into(),
     }
 }

@@ -53,6 +53,14 @@ pub fn set_active(plan: &PowerPlan) -> Result<(), String> {
     }
 }
 
+/// Turns hibernation on or off with `powercfg /hibernate on|off` (needs
+/// administrator). Off makes Windows delete hiberfil.sys; on makes it again
+/// with the file type and size settings Windows kept. The caller reads it
+/// back from Windows; powercfg's own text is never trusted for that.
+pub fn set_hibernate(on: bool) -> Result<(), String> {
+    powercfg(&["/hibernate", if on { "on" } else { "off" }]).map(|_| ())
+}
+
 // --- One setting inside a plan (USB selective suspend) ----------------------
 // Windows' own power API, so nothing depends on powercfg's translated text.
 

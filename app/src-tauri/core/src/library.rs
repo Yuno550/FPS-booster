@@ -350,9 +350,78 @@ pub fn checks(drives: &[LibraryDrive], windows_drive: &str) -> Vec<Check> {
     out
 }
 
+/// An SSD with less than this share free counts as nearly full, in percent.
+pub const SSD_HEADROOM_PCT: u64 = 15;
+
+/// The SSD headroom row: every SSD that holds Windows (`windows`: its drive,
+/// free and total bytes, only when it's an SSD) or games, with less than
+/// 15% free. Read only, no points (Disk space already scores the Windows
+/// drive). None when no SSD could be measured.
+pub fn ssd_headroom(windows: Option<(&str, u64, u64)>, drives: &[LibraryDrive]) -> Option<Check> {
+    let mut seen: Vec<(String, u64, u64)> = Vec::new();
+    if let Some((d, f, s)) = windows {
+        seen.push((d.trim().to_ascii_uppercase(), f, s));
+    }
+    for d in drives.iter().filter(|d| d.media == MediaType::Ssd) {
+        if let (Some(f), Some(s)) = (d.free_bytes, d.size_bytes) {
+            if !seen.iter().any(|(x, _, _)| *x == d.drive) {
+                seen.push((d.drive.clone(), f, s));
+            }
+        }
+    }
+    let measured: Vec<(String, u64, u64)> = seen.into_iter().filter(|(_, f, s)| *s > 0 && f <= s).collect();
+    if measured.is_empty() {
+        return None;
+    }
+    let tight: Vec<String> = measured
+        .iter()
+        .filter(|(_, f, s)| f.saturating_mul(100) / s < SSD_HEADROOM_PCT)
+        .map(|(d, f, s)| format!("{d} has {}% free ({} GB)", f.saturating_mul(100) / s, gb(*f)))
+        .collect();
+    Some(if tight.is_empty() {
+        Check::new("SSD headroom", Status::Good, "Your SSDs with Windows or games have at least 15% free", 0, "")
+    } else {
+        Check::new(
+            "SSD headroom",
+            Status::Warn,
+            format!("Nearly full: {}", and_list(&tight)),
+            0,
+            "A nearly full SSD has fewer free blocks to write to, so it slows down, and games that stream textures and levels from it while you play can stutter. Keep at least 15% free: uninstall games you finished, clean up in Fixes, or move some games to another drive",
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn ssd(drive: &str, free_gb: u64, size_gb: u64) -> LibraryDrive {
+        LibraryDrive {
+            drive: drive.into(),
+            stores: vec!["Steam".into()],
+            games: 1,
+            media: MediaType::Ssd,
+            free_bytes: Some(free_gb << 30),
+            size_bytes: Some(size_gb << 30),
+        }
+    }
+
+    #[test]
+    fn ssd_headroom_flags_each_ssd_under_15_percent_once() {
+        let g = 1u64 << 30;
+        let c = ssd_headroom(Some(("c:", 40 * g, 500 * g)), &[ssd("C:", 40, 500), ssd("D:", 300, 1000)]).unwrap();
+        assert_eq!(c.status, Status::Warn);
+        assert_eq!(c.detail, "Nearly full: C: has 8% free (40 GB)");
+        assert_eq!(c.penalty, 0, "read only, no points");
+        let ok = ssd_headroom(None, &[ssd("D:", 300, 1000)]).unwrap();
+        assert_eq!(ok.status, Status::Good);
+        let mut hdd = ssd("E:", 1, 1000);
+        hdd.media = MediaType::Hdd;
+        assert!(ssd_headroom(None, &[hdd]).is_none(), "hard drives aren't SSDs");
+        let both = ssd_headroom(Some(("C:", 10 * g, 100 * g)), &[ssd("D:", 50, 1000)]).unwrap();
+        assert!(both.detail.contains("C: has 10% free") && both.detail.contains("D: has 5% free"), "{}", both.detail);
+        assert!(c.tip.as_deref().is_some_and(|t| t.contains("stutter")));
+    }
 
     const VDF: &str = r#"
 "libraryfolders"

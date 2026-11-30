@@ -199,6 +199,7 @@ pub fn fix_area(id: &str) -> Option<&'static str> {
         "access-hotkeys" => "Accessibility shortcuts",
         "copilot-off" => "Copilot",
         "recall-off" => "Recall",
+        "hibernate-off" => "Hibernation",
         _ => return None,
     })
 }

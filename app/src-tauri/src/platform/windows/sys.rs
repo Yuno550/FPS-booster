@@ -433,6 +433,15 @@ pub const FOLDERID_LOCAL_APP_DATA: Guid = Guid {
     data4: [0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91],
 };
 
+/// FOLDERID_RoamingAppData, {3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}: your
+/// AppData\Roaming, where Discord keeps its cache.
+pub const FOLDERID_ROAMING_APP_DATA: Guid = Guid {
+    data1: 0x3EB6_85DB,
+    data2: 0x65F9,
+    data3: 0x4CF6,
+    data4: [0xA0, 0x3A, 0xE3, 0xEF, 0x65, 0x72, 0x9F, 0x3D],
+};
+
 /// FOLDERID_Profile, {5E6C858F-0E22-4760-9AFE-EA3317B67173}: your profile
 /// folder, like C:\Users\Sam.
 pub const FOLDERID_PROFILE: Guid = Guid {

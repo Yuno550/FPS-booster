@@ -72,7 +72,7 @@ pub fn checked_backup(b: &Backup) -> (Backup, usize) {
         let ok = match &step {
             UndoStep::SetRegistry { id, path, name, data } => known(id, path, name) && crate::parse::undo_may_write_value(path, name, Some(data)),
             UndoStep::DeleteRegistry { id, path, name } => known(id, path, name) && crate::parse::undo_may_write_value(path, name, None),
-            UndoStep::PowerPlan { .. } | UndoStep::PowerSetting { .. } | UndoStep::EnableTask { .. } => true,
+            UndoStep::PowerPlan { .. } | UndoStep::PowerSetting { .. } | UndoStep::EnableTask { .. } | UndoStep::Hibernate { .. } => true,
             UndoStep::Broken { .. } => false,
         };
         // A second entry for the same setting is never guessed between.

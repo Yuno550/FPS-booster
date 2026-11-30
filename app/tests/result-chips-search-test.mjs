@@ -136,7 +136,8 @@ const picks = (s) => s.fixes.map((f) => [f.id, f.selected, (f.apps ?? []).map((a
   assert.ok(out.includes('Found in its list: Discord'));
   const mainCol = (o) => o.slice(0, o.indexOf('split-side'));
   assert.ok(!mainCol(out).includes('Turn on Game Mode'), 'other rows hidden');
-  assert.match(out, /Showing 1 of \d+ fixes/);
+  // Nov 30: the launcher web caches row names Discord too.
+  assert.match(out, /Showing 2 of \d+ fixes/);
   assert.ok(out.includes('role="status" aria-live="polite"'), 'a screen reader hears the count');
   // Picked fixes the search hides still apply, and the plan card says so.
   assert.match(out, /\d+ picked fixes are hidden by the search or filter\. Apply still runs them\./);

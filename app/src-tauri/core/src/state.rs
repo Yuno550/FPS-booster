@@ -168,6 +168,28 @@ pub fn fast_startup(
     }
 }
 
+/// Hibernation itself, for its own row and the optional desktop fix (see
+/// `fast_startup` for the same switches). Its own switch first, then
+/// Windows' default for it; no hibernation file means Off. Any other value
+/// or a blocked read is Unknown, so no fix is offered.
+pub fn hibernation(hibernate: Option<u32>, hibernate_default: Option<u32>, hiber_file: Option<bool>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    let switch = hibernate.or(hibernate_default);
+    match (switch, hiber_file) {
+        (Some(0), _) => Verdict::off(REGISTRY),
+        (_, Some(false)) => Verdict::off(NO_HIBER_FILE),
+        (Some(1), _) => Verdict::on(REGISTRY),
+        (Some(n), _) => Verdict::unknown(format!("Couldn't verify: Windows reports an unexpected value ({n})"), REGISTRY),
+        (None, Some(true)) => Verdict::on(HIBER_FILE_SEEN),
+        (None, None) => Verdict::unknown("Couldn't verify: hibernation's switch isn't set", "Not set"),
+    }
+}
+
+const NO_HIBER_FILE: &str = "Windows' power settings show no hibernation file";
+const HIBER_FILE_SEEN: &str = "Windows' power settings show a hibernation file";
+
 /// Where a Delivery Optimization row says it came from when a policy sets it.
 pub const DO_FROM_POLICY: &str = "Set by a policy on this PC (Delivery Optimization download mode)";
 
@@ -432,6 +454,7 @@ pub fn source_for(area: &str) -> Option<&'static str> {
         "Connection" | "Cable speed" => "Read from your network adapters",
         "Wi-Fi signal" | "Wi-Fi band" => "Read from Windows' Wi-Fi list",
         "Game drives" | "Game drive space" => "Read from Steam, Epic and Xbox app libraries and your drives",
+        "SSD headroom" => "Read from your drives and your Steam, Epic and Xbox app libraries",
         "CPU slowdowns" => "Read from Windows' event log, last 7 days",
         "Scheduled updaters" => "Read from Task Scheduler",
         "Other optimizers" => "Read from your installed apps and the apps running now",
@@ -687,4 +710,16 @@ mod tests {
         assert!(variable_refresh(Some(true), None).is_on());
         assert!(usb_suspend(Some(1), None).is_on() && usb_suspend(Some(0), None).is_off());
     }
+    #[test]
+    fn hibernation_reads_its_switch_then_the_file() {
+        assert!(hibernation(Some(1), None, Some(true), None).is_on());
+        assert!(hibernation(None, Some(1), None, None).is_on(), "Windows' default counts when the switch isn't set");
+        assert!(hibernation(Some(0), Some(1), Some(true), None).is_off());
+        assert!(hibernation(Some(1), None, Some(false), None).is_off(), "no file, no hibernation");
+        assert!(hibernation(None, None, Some(true), None).is_on());
+        assert!(hibernation(Some(7), None, Some(true), None).is_unknown());
+        assert!(hibernation(None, None, None, None).is_unknown());
+        assert!(hibernation(Some(1), None, Some(true), Some("access denied")).is_unknown());
+    }
+
 }
