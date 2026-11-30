@@ -203,6 +203,7 @@ extern "system" {
     pub fn SetProcessInformation(process: *mut c_void, class: i32, info: *const c_void, size: u32) -> i32;
     pub fn K32EmptyWorkingSet(process: *mut c_void) -> i32;
     pub fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut MemoryCounters, size: u32) -> i32;
+    pub fn GetFirmwareType(kind: *mut u32) -> i32;
 }
 
 #[cfg(windows)]
@@ -546,6 +547,21 @@ pub fn system32() -> PathBuf {
 /// The real Windows folder, asked the same way.
 pub fn windows_folder() -> PathBuf {
     ask_folder(GetSystemWindowsDirectoryW, r"C:\Windows")
+}
+
+/// Some(true) when Windows started in UEFI mode, Some(false) for legacy
+/// BIOS, None when Windows doesn't say (FIRMWARE_TYPE: 1 BIOS, 2 UEFI).
+/// Only reads; no admin needed.
+#[cfg(windows)]
+pub fn uefi() -> Option<bool> {
+    let mut kind = 0u32;
+    // Safety: Windows writes one number into `kind`.
+    let ok = unsafe { GetFirmwareType(&mut kind) } != 0;
+    match (ok, kind) {
+        (true, 1) => Some(false),
+        (true, 2) => Some(true),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

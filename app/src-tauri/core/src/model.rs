@@ -337,6 +337,8 @@ pub struct RamStick {
     pub configured: Option<u32>,
     /// 26 = DDR4, 34 = DDR5.
     pub smbios_type: u32,
+    /// The slot's name on the board, like "DIMM1" (DeviceLocator). Can be empty.
+    pub slot: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -547,6 +549,19 @@ pub struct Readings {
     /// Names from Windows' installed apps list (the Uninstall keys), for
     /// "Other optimizers". None when it couldn't be read.
     pub installed_apps: Option<Vec<String>>,
+    /// Memory Management's PagingFiles lines, like `C:\pagefile.sys 0 0`.
+    /// None when it couldn't be read. See stability.rs.
+    pub page_files: Option<Vec<String>>,
+    /// The commit limit (RAM plus every page file) in bytes.
+    pub commit_limit: Option<u64>,
+    /// Graphics driver resets (Display event 4101) in the last 7 days.
+    pub driver_resets: Option<u32>,
+    /// WHEA-Logger events in the last 7 days: (serious, corrected).
+    pub whea_errors: Option<(u32, u32)>,
+    /// UEFISecureBootEnabled: 1 on, 0 off. None when it couldn't be read.
+    pub secure_boot: Option<u32>,
+    /// Some(true) when the PC starts in UEFI mode, Some(false) for legacy BIOS.
+    pub uefi: Option<bool>,
 
     /// Screens and their refresh rates.
     pub displays: Result<Vec<DisplayReading>, String>,
@@ -647,6 +662,12 @@ impl Readings {
             crash_dump_bytes: None,
             recycle_bin: None,
             installed_apps: None,
+            page_files: None,
+            commit_limit: None,
+            driver_resets: None,
+            whea_errors: None,
+            secure_boot: None,
+            uefi: None,
             displays: Err("not read".into()),
             memory_integrity: None,
             device_guard: None,

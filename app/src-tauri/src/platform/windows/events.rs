@@ -1,7 +1,9 @@
-//! Counts one kind of entry in Windows' System event log: Kernel-Processor-
-//! Power event 37, "the speed of processor ... is being limited by system
-//! firmware". Only reads the log, with Windows' own event log functions
-//! (wevtapi.dll). See core/src/rules.rs for how the count is shown.
+//! Counts entries in Windows' System event log from the last 7 days. Only
+//! reads the log, with Windows' own event log functions (wevtapi.dll):
+//! - Kernel-Processor-Power event 37, "the speed of processor ... is being
+//!   limited by system firmware" (see core/src/rules.rs).
+//! - Display event 4101, a graphics driver reset (see core/src/stability.rs).
+//! - WHEA-Logger events 17, 18 and 19, hardware errors (stability.rs).
 
 use super::sys::wide;
 
@@ -32,9 +34,26 @@ impl Drop for Handle {
 /// Times in the last 7 days that firmware held the CPU below its normal
 /// speed. None when the log can't be read.
 pub fn cpu_limit_events() -> Option<u32> {
-    let query = format!(
-        "*[System[Provider[@Name='Microsoft-Windows-Kernel-Processor-Power'] and (EventID=37) and TimeCreated[timediff(@SystemTime) <= {WEEK_MS}]]]"
-    );
+    count("Microsoft-Windows-Kernel-Processor-Power", "EventID=37")
+}
+
+/// Graphics driver resets (TDR) in the last 7 days. None when the log can't
+/// be read.
+pub fn driver_resets() -> Option<u32> {
+    count("Display", "EventID=4101")
+}
+
+/// Hardware errors in the last 7 days: (serious, corrected). Event 18 is a
+/// fatal error Windows logs after the restart; 17 and 19 were corrected.
+pub fn whea_errors() -> Option<(u32, u32)> {
+    let provider = "Microsoft-Windows-WHEA-Logger";
+    Some((count(provider, "EventID=18")?, count(provider, "(EventID=17 or EventID=19)")?))
+}
+
+/// Events from one provider in the System log in the last 7 days. `ids` is
+/// a fixed XPath test from this file, never outside text.
+fn count(provider: &str, ids: &str) -> Option<u32> {
+    let query = format!("*[System[Provider[@Name='{provider}'] and {ids} and TimeCreated[timediff(@SystemTime) <= {WEEK_MS}]]]");
     let path = wide("System");
     let query = wide(&query);
     // Safety: 0-ended texts that outlive the call; 0 is the local computer.

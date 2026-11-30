@@ -360,6 +360,11 @@ fn memory_status() -> Option<MemoryStatus> {
     ok.then_some(mem)
 }
 
+/// The commit limit in bytes: RAM plus every page file (ullTotalPageFile).
+pub fn commit_limit() -> Option<u64> {
+    memory_status().map(|m| m.total_page_file).filter(|v| *v > 0)
+}
+
 /// Total and available RAM in bytes.
 pub fn memory() -> Option<(u64, u64)> {
     memory_status().map(|m| (m.total_phys, m.avail_phys))

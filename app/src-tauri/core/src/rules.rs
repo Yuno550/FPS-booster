@@ -575,6 +575,21 @@ pub fn build_report(r: &Readings) -> ScanReport {
         Err(e) => checks.push(could_not_read("RAM", e)),
     }
 
+    // --- Stability and This PC (read only, no fixes, no points) ------------
+    let ram_bytes = r.ram.as_ref().map(|ram| {
+        let sum: u64 = ram.sticks.iter().map(|s| s.capacity_bytes).sum();
+        if sum == 0 { ram.total_bytes_fallback } else { sum }
+    }).unwrap_or(0);
+    if let Ok(ram) = &r.ram {
+        if let Some(c) = crate::stability::ram_sticks_check(&ram.sticks) {
+            checks.push(c);
+        }
+    }
+    checks.push(crate::stability::page_file_check(r.page_files.as_deref(), ram_bytes, r.commit_limit));
+    checks.push(crate::stability::driver_resets_check(r.driver_resets));
+    checks.push(crate::stability::hardware_errors_check(r.whea_errors));
+    checks.push(crate::stability::secure_boot_check(r.secure_boot, r.uefi));
+
     // --- Startup apps ----------------------------------------------------
     let mut startup = Vec::new();
     match &r.startup {
@@ -2129,6 +2144,7 @@ mod tests {
             speed: Some(3200),
             configured: Some(2133),
             smbios_type: 26,
+            slot: String::new(),
         };
         r.ram = Ok(RamReading {
             sticks: vec![stick.clone(), stick],
@@ -2435,6 +2451,7 @@ mod tests {
                 speed: Some(2400),
                 configured: Some(2400),
                 smbios_type: 26,
+                slot: String::new(),
             }],
             total_bytes_fallback: 0,
         });
@@ -3116,6 +3133,7 @@ mod tests {
                 speed: Some(3200),
                 configured: Some(2133),
                 smbios_type: 26,
+                slot: String::new(),
             }],
             total_bytes_fallback: 0,
         });
@@ -3224,6 +3242,7 @@ mod tests {
                 speed: Some(3200),
                 configured: Some(3200),
                 smbios_type: 26,
+                slot: String::new(),
             }],
             total_bytes_fallback: 0,
         });
@@ -3323,6 +3342,7 @@ mod tests {
             speed: Some(2666),
             configured: Some(2666),
             smbios_type: 26,
+            slot: String::new(),
         };
         r.ram = Ok(RamReading {
             sticks: vec![stick.clone(), stick],
@@ -3338,6 +3358,7 @@ mod tests {
             speed: Some(4800),
             configured: Some(4800),
             smbios_type: 34,
+            slot: String::new(),
         };
         r.ram = Ok(RamReading {
             sticks: vec![stick.clone(), stick],

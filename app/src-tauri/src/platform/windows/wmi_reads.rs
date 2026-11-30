@@ -125,6 +125,8 @@ struct PhysicalMemory {
     configured_clock_speed: Option<u64>,
     #[serde(default, rename = "SMBIOSMemoryType", deserialize_with = "flex_u64")]
     smbios_memory_type: Option<u64>,
+    #[serde(default, deserialize_with = "flex_text")]
+    device_locator: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -265,7 +267,7 @@ pub fn gpus(conn: &WMIConnection) -> Result<Vec<GpuReading>, String> {
 pub fn ram(conn: &WMIConnection) -> Result<RamReading, String> {
     let rows: Vec<PhysicalMemory> = query(
         conn,
-        "SELECT Capacity, Speed, ConfiguredClockSpeed, SMBIOSMemoryType FROM Win32_PhysicalMemory",
+        "SELECT Capacity, Speed, ConfiguredClockSpeed, SMBIOSMemoryType, DeviceLocator FROM Win32_PhysicalMemory",
     )?;
     let sticks = rows
         .into_iter()
@@ -274,6 +276,7 @@ pub fn ram(conn: &WMIConnection) -> Result<RamReading, String> {
             speed: m.speed.map(|v| v as u32),
             configured: m.configured_clock_speed.map(|v| v as u32),
             smbios_type: m.smbios_memory_type.unwrap_or(0) as u32,
+            slot: m.device_locator.unwrap_or_default().trim().chars().take(40).collect(),
         })
         .collect();
     let total = query::<ComputerSystem>(conn, "SELECT TotalPhysicalMemory FROM Win32_ComputerSystem")

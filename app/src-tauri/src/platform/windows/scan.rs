@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use frameforge_core::backup::RegData;
 use frameforge_core::model::{MediaType, Readings, RegReading, StartupItem};
 use frameforge_core::temp;
 
@@ -72,6 +73,19 @@ fn installed_apps() -> Option<Vec<String>> {
         }
     }
     opened.then_some(names)
+}
+
+/// Where Windows keeps the page file setting and the Secure Boot state.
+const MEMORY_MANAGEMENT: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
+const SECURE_BOOT: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State";
+
+/// The PagingFiles lines, read only. An empty list means no page file.
+fn page_files() -> Option<Vec<String>> {
+    match reg::read(MEMORY_MANAGEMENT, "PagingFiles")? {
+        RegData::Multi(lines) => Some(lines.into_iter().take(26).collect()),
+        RegData::Str(line) => Some(vec![line]),
+        _ => None,
+    }
 }
 
 /// Whether the Xbox Game Bar app is installed. Read only.
@@ -467,6 +481,12 @@ pub fn read_all() -> Readings {
         wifi,
         game_drives: Ok(games::read(&wmi)),
         cpu_limit_events: events::cpu_limit_events(),
+        page_files: page_files(),
+        commit_limit: super::live::commit_limit(),
+        driver_resets: events::driver_resets(),
+        whea_errors: events::whea_errors(),
+        secure_boot: reg::read_u32(SECURE_BOOT, "UEFISecureBootEnabled"),
+        uefi: super::sys::uefi(),
         scheduled_tasks: tasks.join().unwrap_or_else(|_| Err("Task Scheduler's list couldn't be read".into())),
         gpu_api_found: presets::driver_found(&gpu_name),
         preset_applied: files::applied_preset(),

@@ -14,6 +14,11 @@
     changes. Overlays and RGB apps are listed, never closed, and so are other
     optimizers and game boosters (named only, never changed or removed).
 
+    The page file, graphics driver resets, hardware errors, Secure Boot and
+    the RAM in each slot are read only, with steps where they help. None has
+    a fix: they live in Windows' own settings or the PC's firmware, and this
+    script never touches the BIOS, overclocking, XMP or EXPO.
+
     Fast Startup and uptime are read only. Turning Fast Startup off is an
     optional fix that needs admin: it changes one value (HiberbootEnabled,
     1 to 0), saved first like every other fix, and -Undo puts it back.
@@ -431,6 +436,19 @@ function Test-NameStarts([string]$Name, [string]$Start) {
     if (-not $n.StartsWith($Start)) { return $false }
     $rest = $n.Substring($Start.Length).TrimStart()
     return ($rest -eq '' -or $rest -match '^(\d|\x28|v\d)')
+}
+
+# Events from one provider in the System log in the last 7 days (read only).
+# $null when the log can't be read; 0 when there are none.
+function Get-SystemEventCount([string]$Provider, [int[]]$Ids) {
+    try {
+        $filter = @{ LogName = 'System'; ProviderName = $Provider; Id = $Ids; StartTime = (Get-Date).AddDays(-7) }
+        return @(Get-WinEvent -FilterHashtable $filter -MaxEvents 10000 -ErrorAction Stop).Count
+    }
+    catch {
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return 0 }
+        return $null
+    }
 }
 
 # The names in Windows' installed apps lists (read only).
@@ -852,6 +870,10 @@ function Get-CheckSource([string]$Area) {
         '^(Widgets|Tips and ads)$' { return $script:FromSettings }
         '^Uptime$' { return "Read live from Windows' uptime counter" }
         '^Other optimizers$' { return 'Read from your installed apps and the apps running now' }
+        '^Page file$' { return "Read from Windows' memory settings" }
+        '^(Graphics driver resets|Hardware errors)$' { return "Read from Windows' event log" }
+        '^Secure Boot$' { return "Read from Windows' boot settings" }
+        '^RAM sticks$' { return "Read from Windows' hardware list" }
     }
     return $null
 }
@@ -2028,8 +2050,93 @@ function Invoke-Scan {
         if ($sticks.Count -eq 1 -and -not $scan.IsLaptop) {
             $checks.Add((New-Check 'RAM channels' 'Warn' 'One stick = single channel' 5 'Two matching sticks (dual channel) can add a lot of fps in CPU-heavy games.')) | Out-Null
         }
+
+        # RAM sticks: each slot's size and speed when there are two or more.
+        $real = @($sticks | Where-Object { $_.Capacity })
+        if ($real.Count -ge 2) {
+            $list = @($real | Select-Object -First 8 | ForEach-Object {
+                    $slot = if ([string]::IsNullOrWhiteSpace([string]$_.DeviceLocator)) { 'A slot' } else { ([string]$_.DeviceLocator).Trim() }
+                    $gb = [math]::Round($_.Capacity / 1GB)
+                    if ($_.ConfiguredClockSpeed) { "${slot}: $gb GB at $($_.ConfiguredClockSpeed) MT/s" } else { "${slot}: $gb GB" }
+                }) -join ', '
+            $sizes = @($real | ForEach-Object { $_.Capacity } | Sort-Object -Unique)
+            $speeds = @($real | Where-Object { $_.ConfiguredClockSpeed } | ForEach-Object { $_.ConfiguredClockSpeed } | Sort-Object -Unique)
+            if ($sizes.Count -gt 1 -or $speeds.Count -gt 1) {
+                $checks.Add((New-Check 'RAM sticks' 'Info' "They don't match: $list" 0 'Sticks of different sizes can run partly in single channel, and the fastest ones slow to the slowest. Two (or four) matching sticks run best.')) | Out-Null
+            }
+            else {
+                $checks.Add((New-Check 'RAM sticks' 'Good' "$($real.Count) matching sticks: $list" 0 '')) | Out-Null
+            }
+        }
     }
     catch { $checks.Add((New-Check 'RAM' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
+
+    # --- Stability and This PC (read only, no fixes, no points) -------------
+    $pfSteps = "Big games can crash or freeze when Windows runs out of memory to hand out. This script doesn't change this setting. To let Windows manage it: Settings > System > About > Advanced system settings > Performance Settings > Advanced > Virtual memory > Change, then tick Automatically manage paging file size for all drives and restart."
+    try {
+        $mm = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management' -Name PagingFiles -ErrorAction Stop
+        $lines = @($mm.PagingFiles | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { ([string]$_).Trim() })
+        $managed = $false
+        $fixedMb = 0
+        foreach ($line in $lines) {
+            if ($line.StartsWith('?:')) { $managed = $true; break }
+            $sizes = @(@($line -split '\s+') | Select-Object -Skip 1 | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int64]$_ })
+            if ($sizes.Count -eq 0 -or $sizes.Count -gt 2 -or ($sizes.Count -eq 2 -and $sizes[0] -eq 0 -and $sizes[1] -eq 0)) { $managed = $true; break }
+            $fixedMb += $sizes[-1]
+        }
+        if ($lines.Count -eq 0) {
+            $checks.Add((New-Check 'Page file' 'Warn' 'Turned off on every drive' 0 $pfSteps)) | Out-Null
+        }
+        elseif ($managed) {
+            $checks.Add((New-Check 'Page file' 'Good' 'Windows manages its size' 0 '')) | Out-Null
+        }
+        else {
+            $size = ([math]::Round($fixedMb / 1024, 1)).ToString([cultureinfo]::InvariantCulture) + ' GB'
+            $commit = [double](Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).TotalVirtualMemorySize * 1KB
+            $ramBytes = [double]$scan.RamGB * 1GB
+            if ($ramBytes -gt 0 -and $commit -lt $ramBytes * 1.5) {
+                $checks.Add((New-Check 'Page file' 'Warn' "A fixed size of up to $size, so Windows can hand out $([math]::Round($commit / 1GB)) GB in all" 0 $pfSteps)) | Out-Null
+            }
+            else {
+                $checks.Add((New-Check 'Page file' 'Good' "A fixed size of up to $size" 0 '')) | Out-Null
+            }
+        }
+    }
+    catch { $checks.Add((New-Check 'Page file' 'Unknown' "Windows didn't say how the page file is set up" 0 '')) | Out-Null }
+
+    $resets = Get-SystemEventCount 'Display' @(4101)
+    if ($null -eq $resets) { $checks.Add((New-Check 'Graphics driver resets' 'Unknown' "Windows' event log couldn't be read" 0 '')) | Out-Null }
+    elseif ($resets -eq 0) { $checks.Add((New-Check 'Graphics driver resets' 'Good' 'None in the last 7 days' 0 '')) | Out-Null }
+    else {
+        $times = if ($resets -eq 1) { 'once' } else { "$resets times" }
+        $checks.Add((New-Check 'Graphics driver resets' 'Warn' "Windows restarted the graphics driver $times in the last 7 days" 0 'It does this when the graphics card stops answering, and the game may freeze or crash. Common causes: a GPU overclock or undervolt, heat, or an old driver. Try the card at its stock settings and update the driver. This script never changes overclock settings.')) | Out-Null
+    }
+
+    $wheaTip = 'Windows logged errors from the CPU, RAM or a PCIe device. They often come from an unstable overclock or memory profile (XMP or EXPO). To test, set those back to their defaults in your BIOS for a while. This script never touches the BIOS, overclocking, XMP or EXPO.'
+    $serious = Get-SystemEventCount 'Microsoft-Windows-WHEA-Logger' @(18)
+    $corrected = Get-SystemEventCount 'Microsoft-Windows-WHEA-Logger' @(17, 19)
+    if ($null -eq $serious -or $null -eq $corrected) { $checks.Add((New-Check 'Hardware errors' 'Unknown' "Windows' event log couldn't be read" 0 '')) | Out-Null }
+    elseif ($serious -eq 0 -and $corrected -eq 0) { $checks.Add((New-Check 'Hardware errors' 'Good' 'None in the last 7 days' 0 '')) | Out-Null }
+    elseif ($serious -eq 0) { $checks.Add((New-Check 'Hardware errors' 'Info' "$corrected corrected in the last 7 days" 0 $wheaTip)) | Out-Null }
+    else {
+        $what = if ($corrected -gt 0) { "$serious serious and $corrected corrected in the last 7 days" } else { "$serious serious in the last 7 days" }
+        $checks.Add((New-Check 'Hardware errors' 'Warn' $what 0 $wheaTip)) | Out-Null
+    }
+
+    # Secure Boot, with the firmware type Windows started in.
+    $uefi = switch ([string]$env:firmware_type) { 'UEFI' { $true } 'Legacy' { $false } default { $null } }
+    $secureBoot = $null
+    try { $secureBoot = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -Name UEFISecureBootEnabled -ErrorAction Stop).UEFISecureBootEnabled } catch { }
+    $sbOff = "Some games' anti-cheat needs Secure Boot (Battlefield 6 does). It's turned on in your PC's UEFI settings, so this script doesn't change it. If a game asks for it, follow your PC or motherboard maker's guide."
+    if ($uefi -eq $false) {
+        $checks.Add((New-Check 'Secure Boot' 'Info' 'Off: this PC starts in legacy BIOS mode' 0 "Some games' anti-cheat needs Secure Boot (Battlefield 6 does), and it needs UEFI mode. Moving a PC from legacy mode to UEFI can stop Windows starting unless its disk is converted first, so only do it with your PC or motherboard maker's guide. This script never changes this.")) | Out-Null
+    }
+    elseif ($secureBoot -eq 1) { $checks.Add((New-Check 'Secure Boot' 'Good' 'On (UEFI)' 0 '')) | Out-Null }
+    elseif ($null -ne $secureBoot -and $secureBoot -eq 0) {
+        $offText = if ($uefi -eq $true) { 'Off (UEFI)' } else { 'Off' }
+        $checks.Add((New-Check 'Secure Boot' 'Info' $offText 0 $sbOff)) | Out-Null
+    }
+    else { $checks.Add((New-Check 'Secure Boot' 'Unknown' "Windows didn't say whether Secure Boot is on" 0 '')) | Out-Null }
 
     # --- CPU cores (used for the low-end hint) ----------------------------
     $scan.Cores = [Environment]::ProcessorCount
@@ -2396,7 +2503,8 @@ $script:CheckAreas = @(
     'Background', 'Overlays and RGB apps', 'Disk space', 'Drive type', 'Temp files', 'Shader caches',
     'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
     'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime', 'Delivery Optimization', 'Accessibility shortcuts',
-    'Copilot', 'Recall', 'Other optimizers'
+    'Copilot', 'Recall', 'Other optimizers', 'RAM sticks', 'Page file', 'Graphics driver resets', 'Hardware errors',
+    'Secure Boot'
 )
 
 function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
