@@ -350,6 +350,7 @@ mod tests {
             selected: false,
             apps: None,
             tasks: None,
+            bytes: None,
             changes: Vec::new(),
             restart: None,
             trial: false,

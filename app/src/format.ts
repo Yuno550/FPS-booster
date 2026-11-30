@@ -104,6 +104,17 @@ const FIX_AREAS: Record<string, string> = {
 };
 
 /** The fixes to show and apply: none for a check the person ignored. */
+/** 840 MB, 2.4 GB: the same words as the Rust side's cleanup::size_words. */
+export function sizeWords(bytes: number): string {
+  const MB = 1_048_576;
+  const GB = 1_073_741_824;
+  if (bytes >= GB) {
+    const gb = Math.round((bytes / GB) * 10) / 10;
+    return `${Number.isInteger(gb) ? gb.toFixed(0) : gb.toFixed(1)} GB`;
+  }
+  return `${Math.max(1, Math.round(bytes / MB)).toLocaleString('en-US')} MB`;
+}
+
 export function shownFixes(s: AppState): Fix[] {
   const ignored = s.settings.ignoredChecks;
   if (ignored.length === 0) return s.fixes;

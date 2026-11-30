@@ -60,6 +60,13 @@ export function fixTitle(applied: number, failed: number): string {
 
 /** Fixes that should be gone after a fresh check but aren't. Startup apps
  * and temp files can come back on their own, so they're left out. */
+/** The Recycle Bin size the person said yes to, only while it's the size
+ *  the fix shows. Null otherwise: the bin is then never emptied. */
+export function recycleConfirmed(s: AppState): number | null {
+  const bin = s.fixes.find((f) => f.id === 'recycle-bin');
+  return bin?.bytes && s.recycleOk === bin.bytes ? bin.bytes : null;
+}
+
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
   // HAGS is left out: it only reads as changed after a restart.
   const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps', 'mouse', 'usb-suspend', 'fast-startup', 'delivery-opt', 'access-hotkeys', 'copilot-off', 'recall-off']);
@@ -581,6 +588,15 @@ export const actions: Record<string, (arg: string) => void> = {
     });
   },
 
+  /** The second box under "Empty the Recycle Bin": yes to this size. */
+  toggleRecycleOk() {
+    update((s) => {
+      const bin = s.fixes.find((f) => f.id === 'recycle-bin');
+      if (!bin?.bytes) return;
+      s.recycleOk = s.recycleOk === bin.bytes ? undefined : bin.bytes;
+    });
+  },
+
   /** Applies every fix that's switched on. Real app only. */
   applyFixes() {
     const s0 = getState();
@@ -588,9 +604,11 @@ export const actions: Record<string, (arg: string) => void> = {
     const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.id) ?? [];
     const tasks = s0.fixes.find((f) => f.id === 'sched-tasks')?.tasks?.filter((x) => x.selected).map((x) => x.id) ?? [];
     // "Startup apps" or "Scheduled tasks" with every item unticked has
-    // nothing to do, so leave it out. None for a check the person ignored:
-    // those aren't on the screen.
-    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0) && !(f.id === 'sched-tasks' && tasks.length === 0));
+    // nothing to do, so leave it out, and so does the Recycle Bin without
+    // the second box ticked for the size shown. None for a check the person
+    // ignored: those aren't on the screen.
+    const recycle = recycleConfirmed(s0);
+    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0) && !(f.id === 'sched-tasks' && tasks.length === 0) && !(f.id === 'recycle-bin' && recycle === null));
     if (picked.length === 0) return;
     const before = shownScore(s0);
 
@@ -602,7 +620,7 @@ export const actions: Record<string, (arg: string) => void> = {
       : Promise.resolve([]);
     restore
       .then(async (restoreNotes) => {
-        const r = await backend.apply(picked.map((f) => f.id), startup, picked.some((f) => f.id === 'sched-tasks') ? tasks : []);
+        const r = await backend.apply(picked.map((f) => f.id), startup, picked.some((f) => f.id === 'sched-tasks') ? tasks : [], picked.some((f) => f.id === 'recycle-bin') ? recycle : null);
         // The Windows side reads every change back, so "applied" only holds
         // fixes Windows really kept. Anything else is in "problems".
         const n = r.applied.length;

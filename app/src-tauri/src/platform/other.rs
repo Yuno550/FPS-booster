@@ -34,7 +34,7 @@ pub fn own_usage() -> Option<frameforge_core::footprint::Usage> {
     None
 }
 
-pub fn apply(_ids: &[String], _startup: &[String], _tasks: &[String]) -> Result<ApplyReport, String> {
+pub fn apply(_ids: &[String], _startup: &[String], _tasks: &[String], _recycle: Option<u64>) -> Result<ApplyReport, String> {
     Err(ONLY_WINDOWS.into())
 }
 

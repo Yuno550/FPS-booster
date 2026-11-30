@@ -532,6 +532,8 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .preview-arrow { color: var(--text-3); }
 .preview-new { color: var(--blue); font-weight: 600; }
 .tag-restart { color: var(--orange); background: rgba(252, 115, 77, 0.12); }
+/* The size on a Clean up row. */
+.tag-size { color: var(--blue); background: rgba(63, 184, 242, 0.12); margin-left: 6px; vertical-align: middle; }
 .btn .icon { width: 16px; height: 16px; }
 
 /* ---------- Notice (result of Apply, Undo, Game mode) ---------- */

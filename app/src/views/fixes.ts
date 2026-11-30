@@ -1,22 +1,29 @@
-// Fixes: four plain groups instead of a filter.
+// Fixes: plain groups instead of a filter.
 //   Recommended     = safe, and you can undo them. Picked for you.
 //   Optional        = read first. You decide.
+//   Clean up        = frees space by deleting files, with each one's size.
+//                     Never fps, never undoable, never picked for you.
 //   Try it and test = helps some PCs and hurts others. Never picked for you.
 //   Do it yourself  = the app explains, you make the change (BIOS, drivers).
 // Risky changes are never applied by the app.
 import { t } from '../i18n/index.js';
 import { isBusy } from '../busy.js';
-import { shownFixes, shownScore } from '../format.js';
+import { shownFixes, shownScore, sizeWords } from '../format.js';
 import { toggle } from '../components/controls.js';
 import { previewButton, previewList } from '../components/preview.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Fix } from '../types.js';
 
+/** The fixes on the Clean up card, in the order the Rust side lists them
+ *  (cleanup::CLEANUP_FIXES). */
+export const CLEANUP_FIXES = ['temp', 'shader-cache', 'crash-dumps', 'recycle-bin'];
+const isCleanup = (f: Fix): boolean => CLEANUP_FIXES.includes(f.id);
+
 function meta(f: Fix): SafeHtml {
   const bits: string[] = [];
   // Points only where a check took them off; disk cleanups free space; the
   // rest don't move the score, and we don't promise they will.
-  bits.push(f.gain === 1 ? t('fixes.gainOne') : f.gain > 0 ? t('fixes.gain', { n: f.gain }) : f.id === 'temp' || f.id === 'shader-cache' ? t('fixes.freesSpace') : t('fixes.noPoints'));
+  bits.push(f.gain === 1 ? t('fixes.gainOne') : f.gain > 0 ? t('fixes.gain', { n: f.gain }) : isCleanup(f) ? t('fixes.freesSpace') : t('fixes.noPoints'));
   bits.push(f.undoable ? t('fixes.canUndo') : t('fixes.cantUndo'));
   if (f.needsAdmin) bits.push(t('fixes.needsAdmin'));
   return html`<p class="row-meta">${bits.join(' · ')}${f.risk === 'risky' ? html` · <span class="text-orange">${t('fixes.risky')}</span>` : ''}${f.restart
@@ -57,6 +64,24 @@ function appList(s: AppState, f: Fix): SafeHtml {
     </ul>`;
 }
 
+/** Under "Empty the Recycle Bin", once it's on: the second box, which names
+ *  the size. Without it ticked for this size, Apply leaves the bin alone. */
+function recycleConfirm(s: AppState, f: Fix): SafeHtml {
+  if (f.id !== 'recycle-bin' || !f.selected || !f.bytes) return html``;
+  const ok = s.recycleOk === f.bytes;
+  const label = t('fixes.recycle.confirm', { size: sizeWords(f.bytes) });
+  return html`
+    <ul class="sublist" aria-label="${t('fixes.recycle.list')}">
+      <li>
+        <div class="row-text">
+          <p class="row-title">${label}</p>
+          <p class="row-sub">${ok ? t('fixes.recycle.ready') : t('fixes.recycle.waiting')}</p>
+        </div>
+        ${toggle({ on: ok, label, action: 'toggleRecycleOk', key: 'recycle-ok' })}
+      </li>
+    </ul>`;
+}
+
 /** The scheduled tasks under "Choose scheduled tasks to turn off", each with
  *  its own switch. None is on until the person turns it on. */
 function taskList(s: AppState, f: Fix): SafeHtml {
@@ -84,13 +109,14 @@ function fixRow(s: AppState, f: Fix): SafeHtml {
   return html`
     <li class="row row-top">
       <div class="row-text">
-        <p class="row-title">${f.title}</p>
+        <p class="row-title">${f.title}${f.bytes ? html` <span class="tag tag-size">${sizeWords(f.bytes)}</span>` : ''}</p>
         <p class="row-sub">${f.why}</p>
         ${f.howTo ? html`<p class="row-how"><strong>${t('fixes.how')}</strong> ${f.howTo}</p>` : ''}
         ${meta(f)}
         ${f.trial ? html`<p class="row-how">${trialNote(f)}</p>` : ''}
         ${appList(s, f)}
         ${taskList(s, f)}
+        ${recycleConfirm(s, f)}
         ${preview(s, f)}
       </div>
       ${f.infoOnly ? '' : toggle({ on: f.selected, label: f.title, action: 'toggleFix', arg: f.id, key: `fix-${f.id}` })}
@@ -121,17 +147,36 @@ function group(s: AppState, id: string, title: string, note: string, fixes: Fix[
 }
 
 /** Fixes FrameForge can apply that would change something. Same rule as
- *  applyFixes: "Startup apps" with no app ticked, or "Scheduled tasks" with
- *  no task ticked, does nothing, so it's left out. Home counts from this list too, so the two screens agree. */
-export function fixesThatDoSomething(fixes: Fix[]): Fix[] {
+ *  applyFixes: "Startup apps" with no app ticked, "Scheduled tasks" with no
+ *  task ticked, or the Recycle Bin without the second box ticked for the
+ *  size shown, does nothing, so it's left out. Home counts from this list
+ *  too, so the two screens agree. */
+export function fixesThatDoSomething(fixes: Fix[], recycleOk?: number): Fix[] {
   const noStartupApps = !fixes.find((f) => f.id === 'startup')?.apps?.some((a) => a.selected);
   const noTasks = !fixes.find((f) => f.id === 'sched-tasks')?.tasks?.some((task) => task.selected);
-  return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps) && !(f.id === 'sched-tasks' && noTasks));
+  const bin = fixes.find((f) => f.id === 'recycle-bin');
+  const noRecycleOk = !bin?.bytes || recycleOk !== bin.bytes;
+  return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps) && !(f.id === 'sched-tasks' && noTasks) && !(f.id === 'recycle-bin' && noRecycleOk));
+}
+
+/** The Clean up card: a row per cleanup with its size, and what the ticked
+ *  ones free in all. */
+function cleanupGroup(s: AppState, fixes: Fix[], picked: Fix[]): SafeHtml {
+  const rows = CLEANUP_FIXES.map((id) => fixes.find((f) => f.id === id)).filter((f): f is Fix => !!f && !f.infoOnly);
+  if (rows.length === 0) return html``;
+  const free = picked.filter(isCleanup).reduce((sum, f) => sum + (f.bytes ?? 0), 0);
+  return html`
+    <section class="group" aria-labelledby="g-clean">
+      <h2 class="group-title" id="g-clean">${t('fixes.group.clean')}</h2>
+      <p class="group-note">${t('fixes.group.cleanNote')}</p>
+      <p class="group-note"><strong>${free > 0 ? t('fixes.clean.free', { size: sizeWords(free) }) : t('fixes.clean.none')}</strong></p>
+      <ul class="list">${rows.map((f) => fixRow(s, f))}</ul>
+    </section>`;
 }
 
 export function renderFixes(s: AppState): SafeHtml {
   const fixes = shownFixes(s);
-  const picked = fixesThatDoSomething(fixes).filter((f) => f.selected);
+  const picked = fixesThatDoSomething(fixes, s.recycleOk).filter((f) => f.selected);
   // Capped the same way as Home, from the score the ring shows.
   const gain = Math.min(100 - shownScore(s), picked.reduce((sum, f) => sum + f.gain, 0));
   const applying = s.busy === 'apply';
@@ -158,8 +203,9 @@ export function renderFixes(s: AppState): SafeHtml {
 
     <div class="split">
       <div class="split-main">
-        ${group(s, 'g-rec', t('fixes.group.rec'), t('fixes.group.recNote'), fixes.filter((f) => f.risk === 'safe' && !f.infoOnly && !f.trial))}
-        ${group(s, 'g-opt', t('fixes.group.opt'), t('fixes.group.optNote'), fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly && !f.trial))}
+        ${group(s, 'g-rec', t('fixes.group.rec'), t('fixes.group.recNote'), fixes.filter((f) => f.risk === 'safe' && !f.infoOnly && !f.trial && !isCleanup(f)))}
+        ${group(s, 'g-opt', t('fixes.group.opt'), t('fixes.group.optNote'), fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly && !f.trial && !isCleanup(f)))}
+        ${cleanupGroup(s, fixes, picked)}
         ${group(s, 'g-try', t('fixes.group.try'), t('fixes.group.tryNote'), fixes.filter((f) => f.trial && !f.infoOnly))}
         ${group(s, 'g-diy', t('fixes.group.diy'), t('fixes.group.diyNote'), fixes.filter((f) => f.infoOnly))}
       </div>

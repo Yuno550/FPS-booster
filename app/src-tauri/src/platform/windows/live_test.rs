@@ -142,7 +142,7 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
         .iter()
         .map(|s| s.to_string())
         .collect();
-    let report = super::apply(&ids, &[frameforge_core::rules::startup_id(APPROVED_RUN, TEST_APP)], &[]).expect("apply runs");
+    let report = super::apply(&ids, &[frameforge_core::rules::startup_id(APPROVED_RUN, TEST_APP)], &[], None).expect("apply runs");
     println!("applied: {:?}\nproblems: {:?}\nnotes: {:?}", report.applied, report.problems, report.notes);
 
     for want in ["Power plan", "Game Mode", "Game Bar capture", "Visual effects", "Transparency", "Background apps", "Startup apps", "Temp files"] {
@@ -204,7 +204,7 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     }
 
     // A second run changes nothing new and keeps the first backup.
-    let again = super::apply(&["dvr".to_string()], &[], &[]).expect("second apply");
+    let again = super::apply(&["dvr".to_string()], &[], &[], None).expect("second apply");
     assert_eq!(again.applied, vec!["Game Bar capture".to_string()]);
 
     let undo = super::undo().expect("undo runs");
@@ -312,7 +312,7 @@ fn live_phase_two_fixes_apply_then_undo() {
     assert!(!files::backup_path().unwrap().exists(), "the preview only reads");
 
     let ids: Vec<String> = ["mouse", "usb-suspend", "hags", "shader-cache"].iter().map(|s| s.to_string()).collect();
-    let report = super::apply(&ids, &[], &[]).expect("apply runs");
+    let report = super::apply(&ids, &[], &[], None).expect("apply runs");
     println!("applied: {:?}\nproblems: {:?}\nnotes: {:?}", report.applied, report.problems, report.notes);
     assert!(report.applied.iter().any(|a| a == "Enhance pointer precision"));
     assert!(report.applied.iter().any(|a| a == "USB selective suspend"));
@@ -381,7 +381,7 @@ fn live_calm_windows_fixes_apply_then_undo() {
     assert!(!files::backup_path().unwrap().exists(), "the scan and preview only read");
 
     let ids: Vec<String> = ["widgets", "tips"].iter().map(|s| s.to_string()).collect();
-    let report = super::apply(&ids, &[], &[]).expect("apply runs");
+    let report = super::apply(&ids, &[], &[], None).expect("apply runs");
     println!("applied: {:?}\nproblems: {:?}\nnotes: {:?}", report.applied, report.problems, report.notes);
     assert!(report.problems.is_empty(), "{:?}", report.problems);
     for t in &targets {
@@ -1175,7 +1175,7 @@ fn live_revert_only_the_changes_between_tests() {
     reg::restore(GAMEBAR, "AutoGameModeEnabled", &RegData::Dword(0)).expect("seed Game Mode off");
     reg::restore(PERSONALIZE, "EnableTransparency", &RegData::Dword(1)).expect("seed transparency on");
     let ids: Vec<String> = ["gamemode", "transparency"].iter().map(|s| s.to_string()).collect();
-    let report = super::apply(&ids, &[], &[]).expect("apply runs");
+    let report = super::apply(&ids, &[], &[], None).expect("apply runs");
     assert!(report.problems.is_empty(), "{:?}", report.problems);
     assert_eq!(reg::read_u32(GAMEBAR, "AutoGameModeEnabled"), Some(1));
     assert_eq!(reg::read_u32(PERSONALIZE, "EnableTransparency"), Some(0));
@@ -1236,7 +1236,7 @@ fn live_drift_guard_finds_a_setting_that_went_back() {
     assert_eq!(reg::read_u32(GAMEBAR, "AutoGameModeEnabled"), Some(0), "the scan only read");
 
     // "Restore my setup" uses the normal fix: backup first, then read-back.
-    let applied = super::apply(&["gamemode".to_string()], &[], &[]).expect("apply runs");
+    let applied = super::apply(&["gamemode".to_string()], &[], &[], None).expect("apply runs");
     assert!(applied.problems.is_empty(), "{:?}", applied.problems);
     assert_eq!(reg::read_u32(GAMEBAR, "AutoGameModeEnabled"), Some(1));
     assert!(files::backup_path().unwrap().exists(), "the original was saved first");

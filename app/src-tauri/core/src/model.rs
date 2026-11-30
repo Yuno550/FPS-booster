@@ -132,6 +132,14 @@ pub struct StartupChoice {
     pub selected: bool,
 }
 
+/// The Recycle Bin on every drive, as Windows' SHQueryRecycleBin says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct RecycleBin {
+    pub bytes: u64,
+    pub items: u64,
+}
+
 /// One of another company's scheduled tasks the person can choose to turn
 /// off (see tasks.rs). Never picked for them.
 #[derive(Debug, Clone, PartialEq)]
@@ -174,6 +182,10 @@ pub struct Fix {
     /// Only the scheduled tasks fix has these: one switch per task.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub tasks: Option<Vec<TaskChoice>>,
+    /// Only the Clean up fixes have this: how much space it frees, from the
+    /// read-only scan, for the size on its row.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub bytes: Option<u64>,
     /// "What will this change?": each setting, as it is now and as it will be.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
     pub changes: Vec<FixChange>,
@@ -525,6 +537,13 @@ pub struct Readings {
     /// Bytes in DirectX, NVIDIA and AMD shader caches older than a day.
     /// None when no cache folder passed the safety check.
     pub shader_cache_bytes: Option<u64>,
+    /// Bytes of crash dumps older than a day in your own
+    /// `%LOCALAPPDATA%\CrashDumps`. None when the folder is missing or
+    /// didn't pass the safety check.
+    pub crash_dump_bytes: Option<u64>,
+    /// What's in the Recycle Bin on every drive, read only. None when
+    /// Windows didn't say.
+    pub recycle_bin: Option<RecycleBin>,
 
     /// Screens and their refresh rates.
     pub displays: Result<Vec<DisplayReading>, String>,
@@ -622,6 +641,8 @@ impl Readings {
             mouse_speed: None,
             usb_suspend_ac: None,
             shader_cache_bytes: None,
+            crash_dump_bytes: None,
+            recycle_bin: None,
             displays: Err("not read".into()),
             memory_integrity: None,
             device_guard: None,

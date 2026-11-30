@@ -228,6 +228,7 @@ mod tests {
             selected: true,
             apps: None,
             tasks: None,
+            bytes: None,
             changes: Vec::new(),
             restart: None,
             trial: false,
@@ -243,6 +244,10 @@ mod tests {
         assert_eq!(fix_area("sched-tasks"), None, "so do scheduled tasks");
         assert!(!REVERTABLE_FIXES.contains(&"sched-tasks"), "Restore my setup can't pick tasks for you");
         assert_eq!(fix_area("temp"), None, "cleaning isn't a setting to restore");
+        for id in ["crash-dumps", "recycle-bin"] {
+            assert_eq!(fix_area(id), None, "{id}: deleting isn't a setting to restore");
+            assert!(!REVERTABLE_FIXES.contains(&id));
+        }
         // The names match rows the scan really makes.
         let rules = include_str!("rules.rs");
         for id in REVERTABLE_FIXES {

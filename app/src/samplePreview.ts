@@ -3,6 +3,7 @@
 // reads each value from Windows. Here the "now" values are made up for the
 // sample PC. Keep the settings and places in step with preview.rs.
 import type { Fix, FixChange } from './types.js';
+import { sizeWords } from './format.js';
 
 const GAMEBAR = 'HKCU:\\Software\\Microsoft\\GameBar';
 const GAMEDVR = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR';
@@ -137,6 +138,10 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       return [{ setting: 'Temp files older than 1 day', place: 'Your own temp folder (%TEMP%)', now: `${mb(f.title)} MB`, new: "Deleted (can't be undone)" }];
     case 'shader-cache':
       return [{ setting: 'Shader cache files older than 1 day', place: 'AppData\\Local: D3DSCache, NVIDIA\\DXCache, NVIDIA\\GLCache, AMD\\DxCache', now: `${mb(f.title)} MB`, new: "Deleted (can't be undone)" }];
+    case 'crash-dumps':
+      return [{ setting: 'Crash dumps older than 1 day', place: 'AppData\\Local\\CrashDumps', now: sizeWords(f.bytes ?? 0), new: "Deleted (can't be undone)" }];
+    case 'recycle-bin':
+      return [{ setting: 'Recycle Bin', place: "Every drive's Recycle Bin", now: `${sizeWords(f.bytes ?? 0)} in 214 items`, new: "Emptied (can't be undone)" }];
     default:
       return [];
   }

@@ -48,13 +48,16 @@ const ORDER: &[&str] = &[
     "startup",
     "temp",
     "shader-cache",
+    "crash-dumps",
+    "recycle-bin",
 ];
 
 /// Runs the chosen fixes. `startup_ids` are the ids (see `rules::startup_id`)
 /// of the startup apps the person switched on under "Choose startup apps to
 /// disable", and `task_ids` the full names of the scheduled tasks they
-/// switched on under "Choose scheduled tasks to turn off".
-pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String]) -> Result<ApplyReport, String> {
+/// switched on under "Choose scheduled tasks to turn off". `recycle_ok` is
+/// the Recycle Bin size the person ticked a box to say yes to, if they did.
+pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycle_ok: Option<u64>) -> Result<ApplyReport, String> {
     // Held until every fix has saved, so an Undo can't run in between.
     let _lock = files::lock_backup()?;
     // A damaged backup file stops everything, like the script.
@@ -96,6 +99,8 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String]) -> Res
             "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
             "shader-cache" => fix_shader_cache(),
+            "crash-dumps" => fix_crash_dumps(),
+            "recycle-bin" => super::recycle::empty(recycle_ok).map(Some),
             _ => unreachable!("ORDER only holds known ids"),
         };
         match result {
@@ -142,6 +147,8 @@ fn title(id: &str) -> &'static str {
         "startup" => "Startup apps",
         "temp" => "Temp files",
         "shader-cache" => "Shader caches",
+        "crash-dumps" => "Crash dumps",
+        "recycle-bin" => "Recycle Bin",
         _ => "Fix",
     }
 }
@@ -715,6 +722,31 @@ fn fix_shader_cache() -> FixResult {
     if left > 0 {
         note.push_str(&format!(
             " {} {} couldn't be deleted (often because a game or launcher is open), so {} stayed.",
+            parse::thousands(left as u64),
+            if left == 1 { "file" } else { "files" },
+            if left == 1 { "it" } else { "they" }
+        ));
+    }
+    Ok(Some(note))
+}
+
+/// Your own crash dumps, files older than a day, the same way as temp
+/// files: the folder is checked again right before, and each file is deleted
+/// through an open file after checking where it really is.
+fn fix_crash_dumps() -> FixResult {
+    let root = crash_dumps_root().ok_or("the crash dumps folder didn't pass the safety check, so nothing was deleted")?;
+    let cutoff = temp::default_cutoff();
+    let (count, bytes) = temp_clean::clean(&root, cutoff);
+    let left = temp::old_files(&root, cutoff).len();
+    let mut note = format!(
+        "Deleted {} old crash {} and freed {}.",
+        parse::thousands(count),
+        if count == 1 { "dump" } else { "dumps" },
+        frameforge_core::cleanup::size_words(bytes)
+    );
+    if left > 0 {
+        note.push_str(&format!(
+            " {} {} couldn't be deleted, so {} stayed.",
             parse::thousands(left as u64),
             if left == 1 { "file" } else { "files" },
             if left == 1 { "it" } else { "they" }

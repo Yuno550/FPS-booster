@@ -34,7 +34,7 @@ globalThis.__TAURI__ = {
       if (cmd === 'app_mode') return 'windows';
       // Reading which games use the graphics card only reads: counted on its own.
       if (cmd === 'gpu_choices') { win.choiceReads = (win.choiceReads ?? 0) + 1; return []; }
-      if (cmd === 'apply_fixes') { win.startupArgs = args.startup; win.taskArgs = args.tasks; }
+      if (cmd === 'apply_fixes') { win.startupArgs = args.startup; win.taskArgs = args.tasks; win.recycleArgs = args.recycle; }
       win.calls.push(cmd === 'apply_fixes' ? `apply ${args.ids.join(',')}` : cmd);
       await new Promise((r) => setTimeout(r, 5));
       switch (cmd) {
@@ -301,6 +301,37 @@ await settle();
 assert.deepEqual(win.taskArgs, [], 'no tasks without the tasks fix');
 calls();
 update((s) => { s.fixes = s.fixes.filter((f) => f.id !== 'sched-tasks'); });
+
+// 8d. The Recycle Bin: nothing without the second box ticked for the size
+// shown; a new size asks again; the size goes to Windows with the fix.
+update((s) => {
+  s.busy = null;
+  s.recycleOk = undefined;
+  s.fixes = s.fixes.filter((f) => f.id !== 'recycle-bin');
+  s.fixes.forEach((f) => { f.selected = false; });
+  s.fixes.push({ id: 'recycle-bin', title: 'Empty the Recycle Bin (2.4 GB)', why: 'w', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: true, bytes: 2_576_980_378 });
+});
+actions.applyFixes('');
+await settle();
+assert.deepEqual(calls(), [], 'no second box, nothing happens');
+actions.toggleRecycleOk('');
+assert.equal(getState().recycleOk, 2_576_980_378);
+update((s) => { s.fixes.find((f) => f.id === 'recycle-bin').bytes = 3_000_000_000; });
+actions.applyFixes('');
+await settle();
+assert.deepEqual(calls(), [], 'a new size needs a new yes');
+actions.toggleRecycleOk('');
+win.applyResult = { applied: ['Recycle Bin'], problems: [], notes: [] };
+actions.applyFixes('');
+await settle();
+assert.equal(win.recycleArgs, 3_000_000_000, 'the size you said yes to goes along');
+calls();
+update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'dvr'; }); });
+actions.applyFixes('');
+await settle();
+assert.equal(win.recycleArgs, null, 'no size without the fix');
+calls();
+update((s) => { s.fixes = s.fixes.filter((f) => f.id !== 'recycle-bin'); s.recycleOk = undefined; });
 
 // 9. A failed check after a change adds a line, and keeps what the change did.
 win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: ['Restart to finish.'] };

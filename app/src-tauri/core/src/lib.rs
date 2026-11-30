@@ -40,6 +40,7 @@ pub mod autopsy;
 pub mod backup;
 pub mod busy;
 pub mod calm;
+pub mod cleanup;
 pub mod cpu_heat;
 pub mod device;
 pub mod drift;

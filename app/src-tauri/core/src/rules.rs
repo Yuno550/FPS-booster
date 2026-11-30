@@ -185,6 +185,10 @@ struct Facts {
     recall_fix: bool,
     /// Bytes in shader caches older than a day (0 = none or not checked).
     shader_bytes: u64,
+    /// Bytes of your own crash dumps older than a day (0 = none or not checked).
+    crash_bytes: u64,
+    /// The Recycle Bin, when Windows said what's in it.
+    recycle_bin: Option<crate::model::RecycleBin>,
 }
 
 /// "A", "A and B", "A, B and C".
@@ -1439,6 +1443,8 @@ pub fn build_report(r: &Readings) -> ScanReport {
         copilot_on,
         recall_fix,
         shader_bytes,
+        crash_bytes: r.crash_dump_bytes.unwrap_or(0),
+        recycle_bin: r.recycle_bin,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
 
@@ -1525,6 +1531,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         selected: risk == Risk::Safe,
         apps: None,
         tasks: None,
+        bytes: None,
         changes: vec![],
         restart: preview::restart_for(id).map(Into::into),
         trial: false,
@@ -1695,6 +1702,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             0,
         );
         t.undoable = false;
+        t.bytes = Some(f.temp_bytes);
         t.changes.push(preview::line(
             "Temp files older than 1 day",
             "Your own temp folder (%TEMP%)",
@@ -1713,6 +1721,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         );
         c.undoable = false;
         c.selected = false;
+        c.bytes = Some(f.shader_bytes);
         c.changes.push(preview::line(
             "Shader cache files older than 1 day",
             "AppData\\Local: D3DSCache, NVIDIA\\DXCache, NVIDIA\\GLCache, AMD\\DxCache",
@@ -1720,6 +1729,46 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Deleted (can't be undone)",
         ));
         fixes.push(c);
+    }
+    if f.crash_bytes > crate::cleanup::CRASH_DUMPS_MIN {
+        let size = crate::cleanup::size_words(f.crash_bytes);
+        let mut d = fix(
+            "crash-dumps",
+            format!("Delete {size} of old crash dumps"),
+            "Copies of an app's memory that Windows saved when one of your apps crashed, for its makers to debug. Only files older than 1 day in your own CrashDumps folder. Frees space, not fps, and this one can't be undone.",
+            Risk::Moderate,
+            0,
+        );
+        d.undoable = false;
+        d.selected = false;
+        d.bytes = Some(f.crash_bytes);
+        d.changes.push(preview::line(
+            "Crash dumps older than 1 day",
+            "AppData\\Local\\CrashDumps",
+            size,
+            "Deleted (can't be undone)",
+        ));
+        fixes.push(d);
+    }
+    if let Some(bin) = f.recycle_bin.filter(|b| b.bytes > crate::cleanup::RECYCLE_BIN_MIN) {
+        let size = crate::cleanup::size_words(bin.bytes);
+        let mut b = fix(
+            "recycle-bin",
+            format!("Empty the Recycle Bin ({size})"),
+            "Deletes everything in the Recycle Bin on every drive, for good. Look inside it first: you can't get these files back afterwards. You tick a second box with the size to say yes, and it's left as it is if more goes in before Apply. Frees space, not fps.",
+            Risk::Moderate,
+            0,
+        );
+        b.undoable = false;
+        b.selected = false;
+        b.bytes = Some(bin.bytes);
+        b.changes.push(preview::line(
+            "Recycle Bin",
+            "Every drive's Recycle Bin",
+            format!("{size} in {} {}", thousands(bin.items), if bin.items == 1 { "item" } else { "items" }),
+            "Emptied (can't be undone)",
+        ));
+        fixes.push(b);
     }
     if f.mouse_accel_on {
         let mut m = fix(
@@ -1867,6 +1916,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             selected: false,
             apps: None,
             tasks: None,
+            bytes: None,
             changes: vec![],
             restart: None,
             trial: false,
@@ -1885,6 +1935,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         selected: false,
         apps: None,
         tasks: None,
+        bytes: None,
         changes: vec![],
         restart: None,
         trial: false,
@@ -1998,6 +2049,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             selected: false,
             apps: None,
             tasks: None,
+            bytes: None,
             changes: vec![],
             restart: None,
             trial: false,
@@ -2020,6 +2072,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             selected: false,
             apps: None,
             tasks: None,
+            bytes: None,
             changes: vec![],
             restart: None,
             trial: false,
@@ -2152,6 +2205,39 @@ mod tests {
             q.shader_cache_bytes = None;
             q
         }).score, "mouse, USB and caches cost no points");
+    }
+
+    #[test]
+    fn clean_up_fixes_wait_for_your_pick_and_show_their_size() {
+        let mut r = gaming_pc();
+        r.crash_dump_bytes = Some(300 * 1_048_576);
+        r.recycle_bin = Some(crate::model::RecycleBin { bytes: 2_576_980_378, items: 41 });
+        r.shader_cache_bytes = Some(900 * 1_048_576);
+        let rep = build_report(&r);
+        for id in crate::cleanup::CLEANUP_FIXES {
+            if let Some(f) = find(&rep, id) {
+                assert!(!f.undoable && !f.selected && f.bytes.is_some() && f.gain == 0, "{id}");
+                assert!(!f.why.to_lowercase().contains("faster"), "{id} never claims fps");
+            }
+        }
+        let d = find(&rep, "crash-dumps").expect("crash dumps fix");
+        assert_eq!(d.title, "Delete 300 MB of old crash dumps");
+        assert!(!d.needs_admin && d.risk == Risk::Moderate);
+        assert_eq!(d.changes[0].now, "300 MB");
+        let b = find(&rep, "recycle-bin").expect("recycle bin fix");
+        assert_eq!(b.title, "Empty the Recycle Bin (2.4 GB)");
+        assert_eq!(b.bytes, Some(2_576_980_378));
+        assert_eq!(b.changes[0].now, "2.4 GB in 41 items");
+        assert!(b.why.contains("for good") && b.why.contains("second box"));
+        assert_eq!(find(&rep, "shader-cache").unwrap().bytes, Some(900 * 1_048_576));
+
+        // Small amounts get no fix, and a bin Windows didn't read gets none.
+        r.crash_dump_bytes = Some(5 * 1_048_576);
+        r.recycle_bin = Some(crate::model::RecycleBin { bytes: 50 * 1_048_576, items: 3 });
+        let rep = build_report(&r);
+        assert!(find(&rep, "crash-dumps").is_none() && find(&rep, "recycle-bin").is_none());
+        r.recycle_bin = None;
+        assert!(find(&build_report(&r), "recycle-bin").is_none());
     }
 
     #[test]

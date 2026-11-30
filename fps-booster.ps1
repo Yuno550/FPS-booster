@@ -29,6 +29,10 @@
     driver, backup and anti-cheat tasks are never offered. Nothing is
     deleted, and -Undo turns them back on.
 
+    Cleanup fixes free space, never fps, and can't be undone: old temp files,
+    old crash dumps in your own CrashDumps folder, and the Recycle Bin, which
+    asks a second time with its size and is left alone if it grew since.
+
     Each setting reads as On, Off or Couldn't verify, by the same rules as
     FrameForge's app. A setting that isn't set means Windows' own default,
     never Off. One Windows wouldn't let the script read shows as [ ?? ],
@@ -1502,17 +1506,22 @@ function Disable-ThirdPartyTask([string]$Path, [string]$Name) {
 #    never wander outside the temp folder.
 # ===========================================================================
 
-function Get-SafeTempRoot {
+function Get-SafeTempRoot { return Get-SafeLocalRoot 'Temp' }
+
+# One folder right under your app data folder (Temp, CrashDumps), after the
+# same checks as the app's temp::safe_local_root.
+function Get-SafeLocalRoot([string]$Sub) {
     # We use your app data folder's Temp (your normal user temp folder)
     # instead of %TEMP%, because %TEMP% is sometimes a short "NAME~1" path
     # that is hard to check safely. Both folders are asked of Windows itself,
     # not read from the LOCALAPPDATA and USERPROFILE settings, which any
     # program you run can change.
+    if ($Sub -notmatch '^[A-Za-z]+$') { return $null }
     $localDir = [Environment]::GetFolderPath('LocalApplicationData')
     $profileDir = [Environment]::GetFolderPath('UserProfile')
     if ([string]::IsNullOrEmpty($localDir) -or [string]::IsNullOrEmpty($profileDir)) { return $null }
     $localDir = $localDir.TrimEnd('\')
-    $temp = Join-Path $localDir 'Temp'
+    $temp = Join-Path $localDir $Sub
     if (-not (Test-Path -LiteralPath $temp -PathType Container)) { return $null }
     $localItem = Get-Item -LiteralPath $localDir -Force
     $item = Get-Item -LiteralPath $temp -Force
@@ -1523,8 +1532,8 @@ function Get-SafeTempRoot {
     $profileDir = $profileDir.TrimEnd('\')
     # Must be inside your user profile...
     if (-not $full.StartsWith($profileDir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $null }
-    # ...and be exactly %LOCALAPPDATA%\Temp, not any folder called Temp.
-    if (-not [string]::Equals($full, $localItem.FullName.TrimEnd('\') + '\Temp', [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    # ...and be exactly %LOCALAPPDATA%\<Sub>, not any folder by that name.
+    if (-not [string]::Equals($full, $localItem.FullName.TrimEnd('\') + '\' + $Sub, [StringComparison]::OrdinalIgnoreCase)) { return $null }
     return $full
 }
 
@@ -1596,6 +1605,50 @@ function Get-OldTempFiles([string]$Root) {
         }
     }
     return , $found.ToArray()
+}
+
+# Deletes the old files under a checked folder, each checked again right
+# before it goes. Returns @(deleted, freed bytes, left).
+function Remove-OldFilesUnder([string]$Root) {
+    $deleted = 0; $freed = 0; $left = 0
+    $cutoff = (Get-Date).AddDays(-1)
+    foreach ($f in Get-OldTempFiles $Root) {
+        $gone = $false
+        try { $gone = Remove-OldTempFile -Root $Root -Path $f.FullName -Cutoff $cutoff } catch { $gone = $false }
+        if ($gone) { $deleted++; $freed += $f.Length }
+        else { $left++ }   # in use, locked, or no longer safe: leave it alone
+    }
+    return @($deleted, $freed, $left)
+}
+
+# 840 MB, 2.4 GB: the same words as the app's cleanup::size_words.
+function Format-Size([double]$Bytes) {
+    if ($Bytes -ge 1GB) {
+        $gb = [math]::Round($Bytes / 1GB, 1, [MidpointRounding]::AwayFromZero)
+        if ($gb -eq [math]::Floor($gb)) { return ('{0:0} GB' -f $gb) }
+        return ('{0:0.0} GB' -f $gb).Replace(',', '.')
+    }
+    return ('{0:N0} MB' -f [math]::Max(1, [math]::Round($Bytes / 1MB, [MidpointRounding]::AwayFromZero)))
+}
+
+# What's in the Recycle Bin on every drive (Windows' SHQueryRecycleBin), or
+# $null if Windows wouldn't say. Read only.
+function Get-RecycleBin {
+    try {
+        if (-not ('FrameForge.NativeRecycle' -as [type])) {
+            $sig = @'
+[StructLayout(LayoutKind.Sequential, Pack = 8)] public struct Info { public uint Size; public long Bytes; public long Items; }
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHQueryRecycleBinW(string root, ref Info info);
+'@
+            Add-Type -Namespace FrameForge -Name NativeRecycle -MemberDefinition $sig -ErrorAction Stop
+        }
+        $info = New-Object 'FrameForge.NativeRecycle+Info'
+        $info.Size = [uint32][Runtime.InteropServices.Marshal]::SizeOf($info)
+        if ([FrameForge.NativeRecycle]::SHQueryRecycleBinW($null, [ref]$info) -lt 0) { return $null }
+        if ($info.Bytes -lt 0 -or $info.Items -lt 0) { return $null }
+        return [pscustomobject]@{ Bytes = [long]$info.Bytes; Items = [long]$info.Items }
+    }
+    catch { return $null }
 }
 
 # ===========================================================================
@@ -2027,6 +2080,18 @@ function Invoke-Scan {
     }
     catch { $checks.Add((New-Check 'Temp files' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
 
+    # --- Crash dumps and the Recycle Bin (for the cleanup fixes only) ----
+    $scan.CrashBytes = 0
+    try {
+        $crashRoot = Get-SafeLocalRoot 'CrashDumps'
+        if ($crashRoot) {
+            $sum = (Get-OldTempFiles $crashRoot | Measure-Object -Property Length -Sum).Sum
+            if ($null -ne $sum) { $scan.CrashBytes = $sum }
+        }
+    }
+    catch { $scan.CrashBytes = 0 }
+    $scan.RecycleBin = Get-RecycleBin
+
     # --- Visual effects, transparency, background apps --------------------
     $anim = Get-AnimationsState (Read-RegSetting 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' 'VisualFXSetting') (Read-RegSetting 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate' 'Text') (Read-RegSetting 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations')
     $scan.AnimOn = ($anim.State -eq 'On')
@@ -2246,6 +2311,12 @@ function Get-FixList($Scan) {
         $mb = [math]::Round($Scan.TempBytes / 1MB)
         [void]$fixes.Add([pscustomobject]@{ Id = 'temp'; Title = "Clean $mb MB of old files in your temp folder"; Why = 'Only files older than 1 day in your own temp folder. This one CAN''T be undone, but apps don''t need these files.'; Admin = $false; Undoable = $false })
     }
+    if ($Scan.CrashBytes -gt 32MB) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'crash-dumps'; Title = "Delete $(Format-Size $Scan.CrashBytes) of old crash dumps (optional)"; Why = "Copies of an app's memory that Windows saved when one of your apps crashed, for its makers to debug. Only files older than 1 day in your own CrashDumps folder. Frees space, not fps, and this one CAN'T be undone."; Admin = $false; Undoable = $false })
+    }
+    if ($Scan.RecycleBin -and $Scan.RecycleBin.Bytes -gt 100MB) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'recycle-bin'; Title = "Empty the Recycle Bin ($(Format-Size $Scan.RecycleBin.Bytes), optional)"; Why = "Deletes everything in the Recycle Bin on every drive, for good. Look inside it first: you can't get these files back afterwards. You're asked again with the size. Frees space, not fps."; Admin = $false; Undoable = $false })
+    }
     # No fix for a check you chose to ignore.
     $kept = @($fixes | Where-Object { $area = $script:FixArea[$_.Id]; -not ($area -and ($Ignore | Where-Object { $_ -ieq $area })) })
     return , $kept
@@ -2434,6 +2505,30 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             if (-not $IsAdmin) { throw 'needs this script running as administrator' }
             Set-RegValue $script:WindowsAiPolicyUser 'DisableAIDataAnalysis' 1 'DWord'
             Write-Host "    Recall stops saving snapshots after you sign out and back in, and Windows deletes the ones it saved. Undo puts the setting back, not the deleted snapshots." -ForegroundColor DarkGray
+        }
+        'crash-dumps' {
+            $root = Get-SafeLocalRoot 'CrashDumps'   # checked again right before deleting
+            if (-not $root) { throw 'the crash dumps folder did not pass the safety check, so nothing was deleted' }
+            $r = Remove-OldFilesUnder $root
+            Write-Host ("    Deleted {0} crash dump(s), freed {1}." -f $r[0], (Format-Size $r[1])) -ForegroundColor Green
+            if ($r[2] -gt 0) { Write-Host ("    {0} file(s) couldn't be deleted, so they stayed." -f $r[2]) -ForegroundColor DarkGray }
+        }
+        'recycle-bin' {
+            $before = Get-RecycleBin
+            if (-not $before) { throw "Windows didn't say what's in the Recycle Bin, so it was left as it is" }
+            if ($before.Bytes -le 0) { Write-Host '    The Recycle Bin is already empty.' -ForegroundColor DarkGray; return }
+            # The second yes, with the size, like the app's second box.
+            if (-not (Read-YesNo ("    Delete {0} in {1} item(s) in the Recycle Bin for good?" -f (Format-Size $before.Bytes), $before.Items))) {
+                Write-Host '    Left as it is.' -ForegroundColor DarkGray; return
+            }
+            # Something put in it while you answered wasn't part of your yes.
+            $now = Get-RecycleBin
+            if (-not $now -or $now.Bytes -gt $before.Bytes) { throw 'the Recycle Bin holds more now than when you said yes, so it was left as it is' }
+            Clear-RecycleBin -Force -ErrorAction Stop
+            $after = Get-RecycleBin
+            $left = if ($after) { $after.Bytes } else { 0 }
+            Write-Host ("    Emptied the Recycle Bin and freed {0}." -f (Format-Size ([math]::Max(0, $before.Bytes - $left)))) -ForegroundColor Green
+            if ($after -and $after.Bytes -gt 0) { Write-Host ("    {0} stayed (often a file an open app is still using)." -f (Format-Size $after.Bytes)) -ForegroundColor DarkGray }
         }
         'temp' {
             $root = Get-SafeTempRoot       # check the folder again right before deleting

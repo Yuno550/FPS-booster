@@ -80,6 +80,8 @@ export interface Fix {
   apps?: StartupApp[];
   /** Only the scheduled tasks fix has these: one switch per task. */
   tasks?: TaskChoice[];
+  /** Only the Clean up fixes have this: how much space it frees, from the scan. */
+  bytes?: number;
   /** "What will this change?": each setting, now and after. */
   changes?: FixChange[];
   /** What it takes to see it, like "Restart your PC". Missing = right away. */
@@ -622,6 +624,10 @@ export interface AppState {
   openGuide: string;
   /** Fixes and preset cards showing "What will this change?", by id. */
   openPreview: string[];
+  /** The Recycle Bin size the person ticked the second box for. It only
+   *  counts while it's the size the fix shows, so a new scan with another
+   *  size asks again. */
+  recycleOk?: number;
   /** The last run closed without turning Game mode off (a crash or power cut). */
   needsRecovery: boolean;
   /** Games Windows runs on the graphics card because FrameForge set it (program paths). */

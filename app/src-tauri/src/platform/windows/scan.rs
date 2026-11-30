@@ -168,6 +168,18 @@ fn shader_cache_bytes() -> Option<u64> {
     })
 }
 
+/// Your own crash dumps folder, only if it passes the same checks as the
+/// temp folder.
+pub fn crash_dumps_root() -> Option<PathBuf> {
+    safe_local_root(frameforge_core::cleanup::CRASH_DUMPS)
+}
+
+/// Bytes of crash dumps older than a day. None when the folder is missing
+/// or didn't pass the safety check.
+fn crash_dump_bytes() -> Option<u64> {
+    crash_dumps_root().map(|root| temp::old_files(&root, temp::default_cutoff()).iter().map(|(_, size)| size).sum())
+}
+
 /// One folder under your app data folder, after the safety checks in
 /// `temp::safe_local_root`. None if it's missing or fails any of them.
 fn safe_local_root(sub: &str) -> Option<PathBuf> {
@@ -412,6 +424,8 @@ pub fn read_all() -> Readings {
         unreadable,
         usb_suspend_ac,
         shader_cache_bytes: shader_cache_bytes(),
+        crash_dump_bytes: crash_dump_bytes(),
+        recycle_bin: super::recycle::read(),
         displays: display::read(),
         memory_integrity: reg::read_u32(MEMORY_INTEGRITY, "Enabled"),
         device_guard: wmi_reads::device_guard(),
