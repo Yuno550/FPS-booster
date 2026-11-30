@@ -9,6 +9,7 @@ use std::ffi::c_void;
 
 use frameforge_core::hw::{GpuBusReading, PcieLink};
 
+use super::registry;
 use super::devnode::{all_present_ids, id_of, locate, parent, property_u32, registry_text, DevInst, DevPropKey, Guid, CR_SUCCESS};
 
 /// The PCI device properties' group (DEVPKEY_PciDevice_*).
@@ -22,6 +23,8 @@ const CURRENT_LINK_SPEED: u32 = 9;
 const CURRENT_LINK_WIDTH: u32 = 10;
 const MAX_LINK_SPEED: u32 = 11;
 const MAX_LINK_WIDTH: u32 = 12;
+/// DEVPKEY_PciDevice_InterruptSupport: 1 line-based, 2 MSI, 4 MSI-X.
+const INTERRUPT_SUPPORT: u32 = 14;
 
 const CM_DRP_DEVICEDESC: u32 = 0x01;
 const CM_DRP_CLASS: u32 = 0x08;
@@ -145,6 +148,17 @@ fn window_size(res: usize) -> Option<u64> {
     (end > base).then(|| end - base + 1)
 }
 
+/// The card's Interrupt Management key under its device instance. None for
+/// an id that could climb out of the Enum key.
+fn msi_key(card_id: &str) -> Option<String> {
+    let ok = !card_id.is_empty()
+        && card_id.split('\\').all(|part| !part.is_empty() && part != "." && part != "..")
+        && card_id.chars().all(|c| c.is_ascii_graphic() && c != '/');
+    ok.then(|| {
+        format!(r"HKLM:\SYSTEM\CurrentControlSet\Enum\{card_id}\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties")
+    })
+}
+
 /// The graphics card's bus, found by the name in the GPU list. None when
 /// the card isn't on PCI (like built-in graphics on some laptops) or the
 /// name doesn't match any device.
@@ -167,9 +181,15 @@ pub fn read(gpu_name: &str) -> Option<GpuBusReading> {
     if link.width.is_none() {
         link = link_of(card);
     }
+    // Read only: the card's own MSI setting. FrameForge never writes under
+    // a device's key; a clean driver reinstall is the safe way to change it.
+    let msi_key = msi_key(&card_id);
     Some(GpuBusReading {
         gpu: gpu_name.to_string(),
         link,
         largest_bar: largest_window(card),
+        msi: msi_key.as_deref().and_then(|k| registry::read_u32(k, "MSISupported")),
+        msi_failed: msi_key.as_deref().and_then(|k| registry::read_error(k, "MSISupported")),
+        interrupt_support: property_u32(card, &key(INTERRUPT_SUPPORT)),
     })
 }

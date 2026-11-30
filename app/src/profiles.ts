@@ -111,10 +111,12 @@ export function gameModeSwitchedByHand(): void {
 /** GPU settings were changed by hand while a game runs (a preset, Undo, or
  *  a preset's setting in the driver panel): that choice stays when the game
  *  closes, so the profile forgets what it changed there. */
-/** Reads which games FrameForge set to use the graphics card. Only reads. */
+/** Reads which games FrameForge set to use the graphics card, and which it
+ *  added Compatibility flags to. Only reads. */
 export function refreshGpuChoices(): void {
   if (!getState().real) return;
   backend.gpuChoices().then((list) => update((s) => { s.gpuChoices = list; })).catch(() => { /* keep the last list */ });
+  backend.compatChoices().then((list) => update((s) => { s.compatChoices = list; })).catch(() => { /* keep the last list */ });
 }
 
 export function gpuChangedByHand(): void {
@@ -172,6 +174,20 @@ async function start(profile: GameProfile): Promise<void> {
       } catch (e) {
         ok = false;
         lines.push(t('profile.cardError', { error: errorText(e) }));
+      }
+    }
+    if (profile.fullscreenOff || profile.dpiOverride) {
+      // Its own try too. Windows' Compatibility tab, read from the game's
+      // next start. Only ever added here: Put back takes it off.
+      try {
+        const r = await backend.setCompatFlags(profile.exe, profile.fullscreenOff === true, profile.dpiOverride === true);
+        if (r.flags.length > 0) {
+          lines.push(t('profile.compatNextStart', { exe: profile.exe }));
+          refreshGpuChoices();
+        }
+      } catch (e) {
+        ok = false;
+        lines.push(t('profile.compatError', { error: errorText(e) }));
       }
     }
     if (profile.gameMode && !getState().gameMode && (s0.settings.gameModePowerPlan || s0.settings.gameModeCalmApps)) {

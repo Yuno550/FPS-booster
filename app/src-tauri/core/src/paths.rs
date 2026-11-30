@@ -30,6 +30,10 @@ pub const EXPLORER_POLICY: &str = r"HKCU:\Software\Policies\Microsoft\Windows\Ex
 /// DirectX's own settings, where Settings > Graphics keeps "Optimizations
 /// for windowed games" and each game's graphics card choice.
 pub const DIRECTX_USER: &str = r"HKCU:\Software\Microsoft\DirectX\UserGpuPreferences";
+/// Your own per-program compatibility flags, the same line Windows' own
+/// Properties > Compatibility tab writes. One value per program, named by
+/// its full path, holding words like "~ DISABLEDXMAXIMIZEDWINDOWEDMODE".
+pub const APPCOMPAT_LAYERS: &str = r"HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers";
 pub const DIRECTX_GLOBAL: &str = "DirectXUserGlobalSettings";
 /// Mouse settings, where "Enhance pointer precision" lives.
 pub const MOUSE: &str = r"HKCU:\Control Panel\Mouse";

@@ -341,6 +341,18 @@ pub struct GpuChoice {
     pub changed: bool,
 }
 
+/// One game's compatibility flags that FrameForge added (Compatibility tab:
+/// "Disable fullscreen optimizations", high DPI override "Application").
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct CompatChoice {
+    /// Where the game is installed, like "C:\Games\old-game.exe".
+    pub path: String,
+    /// The flags FrameForge added that are on it now, like
+    /// "DISABLEDXMAXIMIZEDWINDOWEDMODE". Empty when they've since come off.
+    pub flags: Vec<String>,
+}
+
 // ---------------------------------------------------------------------------
 // Readings (measured on Windows, judged by rules.rs)
 // ---------------------------------------------------------------------------

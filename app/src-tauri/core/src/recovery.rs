@@ -4,8 +4,8 @@
 //!
 //! - backup.json : a checked copy of your originals. Only entries that pass
 //!   Undo's own checks AND are a place FrameForge changes (one of the fixes,
-//!   a startup app's switch, a game's graphics choice, FrameForge's own
-//!   Start with Windows line) are copied. Anything else, such as an entry
+//!   a startup app's switch, a game's graphics choice or compatibility
+//!   flags, FrameForge's own Start with Windows line) are copied. Anything else, such as an entry
 //!   another program planted, is left out and counted.
 //! - fps-booster.ps1 : the script, as built into this copy of FrameForge.
 //! - Undo-FrameForge.cmd : a fixed file that starts the script's -Undo.
@@ -72,7 +72,7 @@ pub fn checked_backup(b: &Backup) -> (Backup, usize) {
         let ok = match &step {
             UndoStep::SetRegistry { id, path, name, data } => known(id, path, name) && crate::parse::undo_may_write_value(path, name, Some(data)),
             UndoStep::DeleteRegistry { id, path, name } => known(id, path, name) && crate::parse::undo_may_write_value(path, name, None),
-            UndoStep::PowerPlan { .. } | UndoStep::PowerSetting { .. } | UndoStep::EnableTask { .. } | UndoStep::Hibernate { .. } => true,
+            UndoStep::PowerPlan { .. } | UndoStep::PowerSetting { .. } | UndoStep::EnableTask { .. } | UndoStep::Hibernate { .. } | UndoStep::DeletePlanCopy { .. } => true,
             UndoStep::Broken { .. } => false,
         };
         // A second entry for the same setting is never guessed between.
@@ -94,6 +94,7 @@ fn known_place(path: &str, name: &str) -> bool {
     let under_windows = p.starts_with(r"hkcu:\software\microsoft\windows\currentversion") || p.starts_with(r"hklm:\software\microsoft\windows\currentversion");
     (under_windows && approved.iter().any(|a| p.ends_with(a)))
         || p == crate::paths::DIRECTX_USER.to_lowercase()
+        || p == crate::paths::APPCOMPAT_LAYERS.to_lowercase()
         || (p == crate::startup::RUN_KEY.to_lowercase() && name == crate::startup::RUN_NAME)
 }
 

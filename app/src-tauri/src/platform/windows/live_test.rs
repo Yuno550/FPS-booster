@@ -239,6 +239,50 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
 
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
+fn live_compatibility_flags_for_a_running_program() {
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let me = std::env::current_exe().expect("own path");
+    let exe = me.file_name().unwrap().to_string_lossy().to_string();
+    let path = me.to_string_lossy().to_string();
+    let before = reg::read(APPCOMPAT_LAYERS, &path);
+    // Something of the person's own on the line already: it has to stay.
+    reg::restore(APPCOMPAT_LAYERS, &path, &RegData::Str("~ RUNASINVOKER".into())).expect("plant a flag of the person's own");
+
+    let first = super::set_compat_flags(&exe, true, true).expect("set both flags");
+    println!("first: {first:?}");
+    assert!(first.path.eq_ignore_ascii_case(&path));
+    assert_eq!(first.flags.len(), 2);
+    assert_eq!(
+        reg::read_text(APPCOMPAT_LAYERS, &path).as_deref(),
+        Some("~ RUNASINVOKER DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE")
+    );
+    assert!(super::set_compat_flags(&exe, true, true).expect("again").flags.is_empty(), "already on");
+    assert!(super::set_compat_flags("svchost.exe", true, false).is_err(), "never for Windows' own programs");
+
+    let list = super::compat_choices().expect("list");
+    assert!(list.iter().any(|c| c.path.eq_ignore_ascii_case(&path) && c.flags.len() == 2), "listed: {list:?}");
+
+    // Put back takes off only FrameForge's two.
+    super::remove_compat_choice(&path).expect("put back");
+    assert_eq!(reg::read_text(APPCOMPAT_LAYERS, &path).as_deref(), Some("~ RUNASINVOKER"));
+    assert!(super::compat_choices().expect("list again").is_empty());
+
+    // Undo too, and with nothing else on the line the value goes.
+    reg::delete(APPCOMPAT_LAYERS, &path).expect("clear the line");
+    super::set_compat_flags(&exe, true, false).expect("set one flag");
+    let undo = super::undo().expect("undo runs");
+    assert!(undo.left.is_empty(), "nothing left: {:?}", undo.left);
+    assert_eq!(reg::read(APPCOMPAT_LAYERS, &path), None, "the line is gone");
+    assert!(!files::backup_path().unwrap().exists(), "backup retired");
+
+    match before {
+        Some(v) => reg::restore(APPCOMPAT_LAYERS, &path, &v).expect("put the runner's line back"),
+        None => reg::delete(APPCOMPAT_LAYERS, &path).expect("leave no line"),
+    }
+}
+
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
 fn live_use_graphics_card_for_a_running_program() {
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     // This test program is running and isn't part of Windows, like a game.

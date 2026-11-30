@@ -27,7 +27,7 @@ fn entry(kind: Kind, key: &str, name: &str, before: &str, after: &str, status: S
 fn now_text(step: &UndoStep) -> String {
     match step {
         UndoStep::SetRegistry { path, name, .. } | UndoStep::DeleteRegistry { path, name, .. } => preview::value_text(registry::read(path, name).as_ref()),
-        UndoStep::PowerPlan { .. } => match power::read() {
+        UndoStep::PowerPlan { .. } | UndoStep::DeletePlanCopy { .. } => match power::read() {
             Ok(r) => r
                 .plans
                 .iter()

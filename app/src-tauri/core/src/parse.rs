@@ -523,6 +523,74 @@ pub fn directx_undo(now: Option<&str>, saved: Option<&str>) -> Option<String> {
     }
 }
 
+/// "Disable fullscreen optimizations" on the Compatibility tab.
+pub const LAYER_FULLSCREEN_OFF: &str = "DISABLEDXMAXIMIZEDWINDOWEDMODE";
+/// "Override high DPI scaling behavior: Application" on the Compatibility tab.
+pub const LAYER_DPI_APP: &str = "HIGHDPIAWARE";
+/// The only compatibility flags FrameForge ever adds, or takes away on Undo.
+pub const LAYER_FLAGS_FRAMEFORGE_SETS: &[&str] = &[LAYER_FULLSCREEN_OFF, LAYER_DPI_APP];
+/// The other two answers to the high DPI question (System, System
+/// (Enhanced)). With one of them on the line, yours stays and FrameForge
+/// adds no DPI flag.
+const LAYER_DPI_OTHERS: &[&str] = &["DPIUNAWARE", "GDIDPISCALING"];
+
+/// The words on a compatibility line, as Windows wrote them.
+pub fn layer_words(line: Option<&str>) -> Vec<&str> {
+    line.unwrap_or("").split_whitespace().collect()
+}
+
+/// True when a word is a marker Windows puts in front ("~", "$"), not a flag.
+fn layer_marker(w: &str) -> bool {
+    w == "~" || w == "$"
+}
+
+/// A compatibility line with `want` added. Every word already there stays,
+/// in its place; a new line starts with "~" the way Windows writes your own
+/// ones. Returns the line and the flags that were really added. The DPI flag
+/// is never added when another DPI answer is already on the line.
+pub fn with_layer_flags(now: Option<&str>, want: &[&str]) -> (String, Vec<String>) {
+    let mut words: Vec<String> = layer_words(now).iter().map(|w| w.to_string()).collect();
+    let has = |words: &[String], f: &str| words.iter().any(|w| w.eq_ignore_ascii_case(f));
+    let mut added = Vec::new();
+    for f in LAYER_FLAGS_FRAMEFORGE_SETS.iter().filter(|f| want.iter().any(|w| w.eq_ignore_ascii_case(f))) {
+        if has(&words, f) || (*f == LAYER_DPI_APP && LAYER_DPI_OTHERS.iter().any(|o| has(&words, o))) {
+            continue;
+        }
+        if words.is_empty() {
+            words.push("~".into());
+        }
+        words.push((*f).to_string());
+        added.push((*f).to_string());
+    }
+    (words.join(" "), added)
+}
+
+/// The FrameForge flags on the line now that weren't on the saved one.
+pub fn layer_flags_added(now: Option<&str>, saved: Option<&str>) -> Vec<String> {
+    let before = layer_words(saved);
+    layer_words(now)
+        .into_iter()
+        .filter(|w| LAYER_FLAGS_FRAMEFORGE_SETS.iter().any(|f| f.eq_ignore_ascii_case(w)))
+        .filter(|w| !before.iter().any(|b| b.eq_ignore_ascii_case(w)))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Undo for one compatibility line. `now` is the line today and `saved` the
+/// one from before FrameForge. Only the flags FrameForge added come off,
+/// read against the line as it is now: whatever else is on it (yours, a
+/// game's installer's) stays, and the saved text itself is never written
+/// back. None means delete the value: no flag is left on it.
+pub fn layers_undo(now: Option<&str>, saved: Option<&str>) -> Option<String> {
+    let added = layer_flags_added(now, saved);
+    let left: Vec<&str> = layer_words(now).into_iter().filter(|w| !added.iter().any(|a| a.eq_ignore_ascii_case(w))).collect();
+    if left.iter().all(|w| layer_marker(w)) {
+        None
+    } else {
+        Some(left.join(" "))
+    }
+}
+
 /// "Optimizations for windowed games": Some(true) on, Some(false) off,
 /// None when Windows has no setting saved yet.
 pub fn windowed_optimizations(settings: Option<&str>) -> Option<bool> {
@@ -877,5 +945,34 @@ mod tests {
             with_directx_setting(Some("swapeffectupgradeenable=0;X=2;SwapEffectUpgradeEnable=0;"), "SwapEffectUpgradeEnable", "1"),
             "SwapEffectUpgradeEnable=1;X=2;"
         );
+    }
+
+    #[test]
+    fn compatibility_flags_add_only_ours_and_undo_takes_only_ours() {
+        // A new line gets Windows' own "~" in front.
+        assert_eq!(with_layer_flags(None, &[LAYER_FULLSCREEN_OFF]), ("~ DISABLEDXMAXIMIZEDWINDOWEDMODE".to_string(), vec![LAYER_FULLSCREEN_OFF.to_string()]));
+        // Other flags stay, in their place, and nothing is added twice.
+        let (line, added) = with_layer_flags(Some("~ RUNASADMIN WIN7RTM"), &[LAYER_FULLSCREEN_OFF, LAYER_DPI_APP]);
+        assert_eq!(line, "~ RUNASADMIN WIN7RTM DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE");
+        assert_eq!(added.len(), 2);
+        let (same, none) = with_layer_flags(Some("~ HIGHDPIAWARE"), &[LAYER_DPI_APP]);
+        assert_eq!(same, "~ HIGHDPIAWARE");
+        assert!(none.is_empty(), "already on");
+        // Your own DPI answer is kept.
+        let (kept, dpi) = with_layer_flags(Some("~ GDIDPISCALING DPIUNAWARE"), &[LAYER_DPI_APP]);
+        assert_eq!(kept, "~ GDIDPISCALING DPIUNAWARE");
+        assert!(dpi.is_empty());
+        // Only FrameForge's flags are ever added, whatever is asked.
+        assert!(with_layer_flags(None, &["RUNASADMIN"]).1.is_empty());
+
+        // Undo: ours come off, yours and ones added since stay.
+        assert_eq!(layers_undo(Some("~ RUNASADMIN DISABLEDXMAXIMIZEDWINDOWEDMODE WIN8RTM"), Some("~ RUNASADMIN")).as_deref(), Some("~ RUNASADMIN WIN8RTM"));
+        assert_eq!(layers_undo(Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE"), None), None, "nothing left: delete");
+        // A flag that was there before FrameForge stays.
+        assert_eq!(layers_undo(Some("~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE"), Some("~ HIGHDPIAWARE")).as_deref(), Some("~ HIGHDPIAWARE"));
+        // The saved text is never written back, whatever it says.
+        assert_eq!(layers_undo(Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE"), Some("~ RUNASADMIN")), None);
+        assert_eq!(layers_undo(None, Some("~ RUNASADMIN")), None);
+        assert_eq!(layer_flags_added(Some("~ X HIGHDPIAWARE"), Some("~ X")), vec!["HIGHDPIAWARE".to_string()]);
     }
 }

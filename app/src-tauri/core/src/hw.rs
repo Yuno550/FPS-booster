@@ -27,7 +27,18 @@ pub struct GpuBusReading {
     /// The biggest memory window Windows gave the card, in bytes. Without
     /// Resizable BAR that window is 256 MB; with it, about the card's VRAM.
     pub largest_bar: Option<u64>,
+    /// The card's MSISupported value under its device key's Interrupt
+    /// Management settings: 1 MSI on, 0 off, None not set.
+    pub msi: Option<u32>,
+    /// Why that value couldn't be read, when Windows said no.
+    pub msi_failed: Option<String>,
+    /// What the card says it can do (DEVPKEY_PciDevice_InterruptSupport):
+    /// 1 line-based, 2 MSI, 4 MSI-X, added together. None when not known.
+    pub interrupt_support: Option<u32>,
 }
+
+/// MSI or MSI-X in the card's own list of interrupt kinds.
+pub const INTERRUPT_MSI_BITS: u32 = 0x2 | 0x4;
 
 /// "PCIe 4.0" for generation 4. Generations 1 and 2 have a ".0" too.
 pub fn generation_label(generation: u32) -> String {

@@ -194,7 +194,7 @@ export function renderPresets(s: AppState): SafeHtml {
         <ul class="list">${shown.inGame.map(itemRow)}</ul>
       </section>` : ''}
 
-    ${p.canApply || !s.real || s.twoGpus || s.gpuChoices.length > 0 ? profilesGroup(s, p) : ''}
+    ${profilesGroup(s, p)}
 
     ${guidesGroup(s)}`;
 }
@@ -254,13 +254,47 @@ function gpuChoiceList(s: AppState): SafeHtml {
     </ul>`;
 }
 
+/** Games FrameForge added Compatibility flags to, each with Put back, which
+ *  takes off only what FrameForge added. */
+function compatChoiceList(s: AppState): SafeHtml {
+  if (s.compatChoices.length === 0) return html``;
+  const busy = isBusy(s);
+  const words = (flags: string[]): string => {
+    const parts = [
+      flags.includes('DISABLEDXMAXIMIZEDWINDOWEDMODE') ? t('presets.compat.fullscreen') : '',
+      flags.includes('HIGHDPIAWARE') ? t('presets.compat.dpi') : '',
+    ].filter(Boolean);
+    return parts.length === 0 ? t('presets.compat.none') : parts.join(', ');
+  };
+  return html`
+    <p class="group-note" id="compat-choices-title">${t('presets.compatChoices')}</p>
+    <ul class="list" aria-labelledby="compat-choices-title">${s.compatChoices.map((c) => html`
+      <li class="row">
+        ${icon('play', 'row-icon')}
+        <div class="row-text">
+          <p class="row-title">${fileName(c.path)}</p>
+          <p class="row-sub">${words(c.flags)}</p>
+          <p class="row-meta mono">${c.path}</p>
+        </div>
+        <button class="link" data-action="removeCompatChoice" data-arg="${c.path}" data-key="compat-rm-${c.path}" aria-label="${t('presets.putBackCompat', { name: fileName(c.path) })}"
+          ${busy ? html`aria-disabled="true"` : ''}>${t('presets.putBack')}</button>
+      </li>`)}
+    </ul>`;
+}
+
 function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
   const name = (id: string): string => p.presets.find((c) => c.id === id)?.name ?? id;
   // Driver presets can't be set on every card (Intel Arc, or no driver API),
   // but the graphics card switch is a Windows setting, so profiles still help.
   const presetsOn = p.canApply || !s.real;
   const what = (g: GameProfile): string => {
-    const parts = [presetsOn ? name(g.preset) : '', g.gameMode ? t('presets.profile.gameMode') : '', s.twoGpus && g.graphicsCard ? t('presets.profile.card') : ''].filter(Boolean);
+    const parts = [
+      presetsOn ? name(g.preset) : '',
+      g.gameMode ? t('presets.profile.gameMode') : '',
+      s.twoGpus && g.graphicsCard ? t('presets.profile.card') : '',
+      g.fullscreenOff ? t('presets.profile.fullscreen') : '',
+      g.dpiOverride ? t('presets.profile.dpi') : '',
+    ].filter(Boolean);
     return parts.length === 0 ? t('presets.profile.nothing') : parts.length === 1 ? parts[0] : t('presets.profile.and', { list: parts.slice(0, -1).join(', '), last: parts[parts.length - 1] });
   };
   return html`
@@ -270,6 +304,7 @@ function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
         ? t('presets.profilesNote')
         : t('presets.profilesNoteNoDriver')}</p>
       ${s.twoGpus ? html`<p class="group-note">${t('presets.twoGpus')}</p>` : ''}
+      <p class="group-note">${t('presets.compatNote')}</p>
       ${s.settings.profiles.length > 0 ? html`
         <ul class="list">${s.settings.profiles.map((g) => html`
           <li class="row">
@@ -280,10 +315,13 @@ function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
             </div>
             <span class="switch-cap"><span aria-hidden="true">${t('presets.capGameMode')}</span>${toggle({ on: g.gameMode, label: t('presets.profileGm', { exe: g.exe }), action: 'toggleProfileGameMode', arg: g.exe, key: `profile-gm-${g.exe}` })}</span>
             ${s.twoGpus ? html`<span class="switch-cap"><span aria-hidden="true">${t('presets.capGpu')}</span>${toggle({ on: g.graphicsCard === true, label: t('presets.profileGpu', { exe: g.exe }), action: 'toggleProfileGpu', arg: g.exe, key: `profile-gpu-${g.exe}` })}</span>` : ''}
+            <span class="switch-cap"><span aria-hidden="true">${t('presets.capFullscreen')}</span>${toggle({ on: g.fullscreenOff === true, label: t('presets.profileFullscreen', { exe: g.exe }), action: 'toggleProfileFullscreen', arg: g.exe, key: `profile-fso-${g.exe}` })}</span>
+            <span class="switch-cap"><span aria-hidden="true">${t('presets.capDpi')}</span>${toggle({ on: g.dpiOverride === true, label: t('presets.profileDpi', { exe: g.exe }), action: 'toggleProfileDpi', arg: g.exe, key: `profile-dpi-${g.exe}` })}</span>
             <button class="link" data-action="removeProfile" data-arg="${g.exe}" data-key="profile-rm-${g.exe}" aria-label="${t('presets.removeLabel', { exe: g.exe })}">${t('presets.remove')}</button>
           </li>`)}
         </ul>` : ''}
       ${gpuChoiceList(s)}
+      ${compatChoiceList(s)}
       ${presetsOn ? html`<div class="pills pills-gap" role="group" aria-label="${t('presets.newPreset')}">
         ${p.presets.map((c) => html`
           <button class="pill ${s.drafts.profilePreset === c.id ? 'is-active' : ''}" aria-pressed="${String(s.drafts.profilePreset === c.id)}"

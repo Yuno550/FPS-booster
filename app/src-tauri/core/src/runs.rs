@@ -379,9 +379,9 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 18] = [
+pub const REVERTABLE_FIXES: [&str; 19] = [
     "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend",
-    "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off",
+    "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan",
 ];
 
 /// Each fix FrameForge has applied and not undone, with the backup entries
@@ -436,6 +436,9 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
     }
     if backup.entries.iter().any(|e| e.id == crate::backup::HIBERNATE_ID) {
         out.push(("hibernate-off".into(), vec![crate::backup::HIBERNATE_ID.to_string()]));
+    }
+    if backup.entries.iter().any(|e| e.id == crate::backup::PLAN_COPY_ID) {
+        out.push(("ultimate-plan".into(), vec![crate::backup::PLAN_COPY_ID.to_string()]));
     }
     out
 }
@@ -729,6 +732,13 @@ mod tests {
         h.record_hibernate();
         assert_eq!(entries_to_revert(&h, &["hibernate-off".into()]), [crate::backup::HIBERNATE_ID]);
         assert_eq!(applied_fixes(&h), ["hibernate-off"]);
+        // Ultimate Performance has its own entry: reverting it leaves the
+        // power fix's saved plan alone.
+        let mut u = Backup::new("PC");
+        u.record_power(crate::parse::BALANCED_GUID, "Balanced");
+        u.record_plan_copy("aaaaaaaa-1111-2222-3333-444444444444", crate::parse::HIGH_PERF_GUID, "High performance");
+        assert_eq!(entries_to_revert(&u, &["ultimate-plan".into()]), [crate::backup::PLAN_COPY_ID]);
+        assert_eq!(applied_fixes(&u), ["power", "ultimate-plan"]);
     }
 
     #[test]

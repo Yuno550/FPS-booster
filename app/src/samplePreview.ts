@@ -55,6 +55,11 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
   switch (f.id) {
     case 'power':
       return [{ setting: 'Power plan in use', place: 'Power Options (powercfg /setactive)', now: 'Balanced (381b4222-f694-41f0-9685-ff5bb260df2e)', new: 'High performance (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c)' }];
+    case 'ultimate-plan':
+      return [
+        { setting: 'Power plans', place: 'Power Options (powercfg /duplicatescheme)', now: 'No Ultimate Performance plan', new: 'Ultimate Performance (added)' },
+        { setting: 'Power plan in use', place: 'Power Options (powercfg /setactive)', now: 'Balanced (381b4222-f694-41f0-9685-ff5bb260df2e)', new: 'Ultimate Performance (added)' },
+      ];
     case 'refresh':
       return [{ setting: 'Refresh rate', place: 'Main screen (Settings > Display > Advanced display)', now: '60 Hz', new: '144 Hz' }];
     case 'gamemode':

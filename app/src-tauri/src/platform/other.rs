@@ -3,7 +3,7 @@
 //! screens fall back to sample data.
 
 use frameforge_core::runs::TestRun;
-use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
+use frameforge_core::model::{ApplyReport, CompatChoice, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
 use serde::Serialize;
 
 pub use frameforge_core::startup::StartupStatus;
@@ -119,6 +119,18 @@ pub fn gpu_choices() -> Result<Vec<String>, String> {
 }
 
 pub fn remove_gpu_choice(_path: &str) -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn compat_choices() -> Result<Vec<CompatChoice>, String> {
+    Ok(vec![])
+}
+
+pub fn remove_compat_choice(_path: &str) -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn set_compat_flags(_exe: &str, _fullscreen_off: bool, _dpi: bool) -> Result<CompatChoice, String> {
     Err(ONLY_WINDOWS.into())
 }
 

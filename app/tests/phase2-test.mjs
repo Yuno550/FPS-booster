@@ -179,7 +179,7 @@ assert.equal(getState().notice.title, 'Everything Game mode changed is back');
 
 actions.removeGpuChoice('C:\\Games\\a.exe');
 await settle();
-assert.deepEqual(win.calls.splice(0), ['remove C:\\Games\\a.exe', 'gpu_choices']);
+assert.deepEqual(win.calls.splice(0), ['remove C:\\Games\\a.exe', 'gpu_choices', 'compat_choices'], 'both lists are read again');
 assert.deepEqual(getState().gpuChoices, ['C:\\Games\\b.exe']);
 assert.equal(getState().notice.title, "a.exe is back to Windows' choice");
 actions.removeGpuChoice('C:\\Games\\not-listed.exe');

@@ -34,6 +34,7 @@ globalThis.__TAURI__ = {
       if (cmd === 'app_mode') return 'windows';
       // Reading which games use the graphics card only reads: counted on its own.
       if (cmd === 'gpu_choices') { win.choiceReads = (win.choiceReads ?? 0) + 1; return []; }
+      if (cmd === 'compat_choices') { win.compatReads = (win.compatReads ?? 0) + 1; return []; }
       if (cmd === 'apply_fixes') { win.startupArgs = args.startup; win.taskArgs = args.tasks; win.recycleArgs = args.recycle; }
       win.calls.push(cmd === 'apply_fixes' ? `apply ${args.ids.join(',')}` : cmd);
       await new Promise((r) => setTimeout(r, 5));

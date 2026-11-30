@@ -212,6 +212,27 @@ async fn use_graphics_card(exe: String) -> Result<frameforge_core::model::GpuCho
     in_background(move || platform::use_graphics_card(&exe)).await
 }
 
+/// Fullscreen optimizations off and/or the high DPI override for a game
+/// profile's game, while it runs.
+#[tauri::command]
+async fn set_compat_flags(exe: String, fullscreen_off: bool, dpi: bool) -> Result<frameforge_core::model::CompatChoice, String> {
+    let _changing = CHANGING.enter();
+    in_background(move || platform::set_compat_flags(&exe, fullscreen_off, dpi)).await
+}
+
+/// The games FrameForge added compatibility flags to. Only reads.
+#[tauri::command]
+async fn compat_choices() -> Result<Vec<frameforge_core::model::CompatChoice>, String> {
+    in_background(platform::compat_choices).await
+}
+
+/// Takes FrameForge's compatibility flags off one game.
+#[tauri::command]
+async fn remove_compat_choice(path: String) -> Result<(), String> {
+    let _changing = CHANGING.enter();
+    in_background(move || platform::remove_compat_choice(&path)).await
+}
+
 /// Is PresentMon in the tools folder, and where is that folder?
 #[tauri::command]
 fn presentmon_status() -> Result<platform::PresentMonStatus, String> {
@@ -399,6 +420,9 @@ fn main() {
             fps_test,
             gpu_choices,
             remove_gpu_choice,
+            set_compat_flags,
+            compat_choices,
+            remove_compat_choice,
             startup_check,
             start_with_windows_status,
             set_start_with_windows,

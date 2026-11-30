@@ -46,7 +46,9 @@ assert.ok(out.includes('Game profiles') && out.includes('data-key="profile-gpu-c
 assert.ok(!out.includes('profile-preset-') && out.includes('Game mode and the graphics card'), 'no preset buttons or preset name');
 s.twoGpus = false;
 out = renderPresets(s).value;
-assert.ok(!out.includes('Game profiles'), 'one GPU and no driver presets: nothing a profile could do');
+// One GPU and no driver presets: a profile can still turn on Game mode and
+// the Compatibility settings, so the group stays, without the card switch.
+assert.ok(out.includes('Game profiles') && out.includes('data-key="profile-fso-cs2.exe"') && !out.includes('profile-gpu-'), 'profiles still show for Game mode and compatibility settings');
 s.presets.canApply = canApplyWas;
 s.real = false;
 out = renderSettings(s).value;

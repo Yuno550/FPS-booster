@@ -157,6 +157,17 @@ export interface GameProfile {
   gameMode: boolean;
   /** Make Windows run this game on the graphics card (PCs with two GPUs). */
   graphicsCard?: boolean;
+  /** Compatibility tab: "Disable fullscreen optimizations". */
+  fullscreenOff?: boolean;
+  /** Compatibility tab: high DPI override "Application". */
+  dpiOverride?: boolean;
+}
+
+/** One game's Compatibility flags FrameForge added (see core/src/model.rs). */
+export interface CompatChoice {
+  path: string;
+  /** The flags FrameForge added that are on it now. */
+  flags: string[];
 }
 
 /** What "use the graphics card" did for one game (see core/src/model.rs). */
@@ -689,6 +700,8 @@ export interface AppState {
   needsRecovery: boolean;
   /** Games Windows runs on the graphics card because FrameForge set it (program paths). */
   gpuChoices: string[];
+  /** Games FrameForge added Compatibility flags to, with Put back. */
+  compatChoices: CompatChoice[];
   /** Which part of Settings is showing ('general', 'safety', ...). */
   settingsArea: SettingsArea;
   /** Settings > History, newest first. null until it's opened. */

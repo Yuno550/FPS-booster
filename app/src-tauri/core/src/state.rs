@@ -187,6 +187,22 @@ pub fn hibernation(hibernate: Option<u32>, hibernate_default: Option<u32>, hiber
     }
 }
 
+/// The graphics card's interrupt mode, from its MSISupported value. Read
+/// only: FrameForge never changes device settings.
+pub fn gpu_msi(msi: Option<u32>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    match msi {
+        Some(1) => Verdict::on(MSI_SOURCE),
+        Some(0) => Verdict::off(MSI_SOURCE),
+        Some(n) => Verdict::unknown(format!("Couldn't verify: Windows reports an unexpected value ({n})"), MSI_SOURCE),
+        None => Verdict::unknown("Couldn't verify: the card's MSI setting isn't saved, so its driver decides", "Not set"),
+    }
+}
+
+const MSI_SOURCE: &str = "Read from the graphics card's device settings in Windows (MSISupported)";
+
 const NO_HIBER_FILE: &str = "Windows' power settings show no hibernation file";
 const HIBER_FILE_SEEN: &str = "Windows' power settings show a hibernation file";
 

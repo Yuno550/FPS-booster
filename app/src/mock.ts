@@ -50,6 +50,7 @@ const SAMPLE_SOURCES: Record<string, string> = {
   'Variable refresh': "Read from Windows' display settings",
   'PCIe lanes': "Read from the graphics card's driver",
   'Resizable BAR': "Read from the graphics card's driver",
+  'GPU MSI mode': "Read from the graphics card's device settings in Windows (MSISupported)",
   'Memory Integrity': "Read from Windows' security status",
   Connection: 'Read from your network adapters',
   'Cable speed': 'Read from your network adapters',
@@ -120,6 +121,7 @@ export const sampleChecks: Check[] = withSources([
   { area: 'Game drive space', status: 'good', detail: 'Room for updates: D: 640 GB free', penalty: 0 },
   { area: 'Memory Integrity', status: 'info', detail: 'On', penalty: 0, tip: 'A Windows security feature. FrameForge only shows it and never changes it' },
   { area: 'PCIe lanes', status: 'good', detail: 'x16, PCIe 1.0 now (up to 4.0, it slows down when idle)', penalty: 0 },
+  { area: 'GPU MSI mode', status: 'good', detail: 'On: the card uses MSI interrupts', penalty: 0, state: { kind: 'on' } },
   { area: 'Resizable BAR', status: 'info', detail: 'Off', penalty: 0, tip: "Your card supports it. It's a BIOS setting, and FrameForge never changes the BIOS (steps in Fixes)" },
   { area: 'Connection', status: 'info', detail: 'Online on Wi-Fi', penalty: 0, tip: 'An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router' },
   { area: 'Wi-Fi signal', status: 'good', detail: 'Strong enough (-58 dBm)', penalty: 0 },
@@ -146,6 +148,7 @@ export function scoreFrom(checks: Check[]): number {
 
 export const sampleFixes: Fix[] = withPreview([
   { id: 'power', title: 'Switch power plan to High performance', why: 'Keeps your CPU at full speed instead of slowing down mid-game.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 8, selected: true },
+  { id: 'ultimate-plan', title: 'Add and use the Ultimate Performance plan', why: 'Windows has a hidden power plan that keeps the CPU and other parts from napping between frames. It uses more power at idle and makes the PC run warmer. Undo switches back to your plan and removes the added one.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'refresh', title: 'Set your screen to 144 Hz', why: 'It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
   { id: 'gamemode', title: 'Turn on Game Mode', why: 'Windows gives your game priority and pauses update installs while you play.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
   { id: 'dvr', title: 'Turn off Xbox Game Bar capture', why: 'Stops background recording. Win+Alt+R recording stops working until you undo.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
@@ -344,6 +347,8 @@ export function initialState(): AppState {
     notOfferedOpen: false,
     needsRecovery: false,
     gpuChoices: [],
+    // An older game the sample set, so Presets shows the list with Put back.
+    compatChoices: [{ path: 'C:\\Games\\Older Game\\oldgame.exe', flags: ['DISABLEDXMAXIMIZEDWINDOWEDMODE'] }],
     settingsArea: 'general',
     changes: null,
     changesError: '',

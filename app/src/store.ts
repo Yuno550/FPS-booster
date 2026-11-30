@@ -74,9 +74,18 @@ function loadProfiles(profiles: unknown): GameProfile[] {
       (p): p is GameProfile =>
         typeof p === 'object' && p !== null && typeof p.exe === 'string' && normalizeExe(p.exe) === p.exe &&
         ['maxfps', 'balanced', 'quality'].includes(p.preset) && typeof p.gameMode === 'boolean' &&
-        (p.graphicsCard === undefined || typeof p.graphicsCard === 'boolean'),
+        (p.graphicsCard === undefined || typeof p.graphicsCard === 'boolean') &&
+        (p.fullscreenOff === undefined || typeof p.fullscreenOff === 'boolean') &&
+        (p.dpiOverride === undefined || typeof p.dpiOverride === 'boolean'),
     )
-    .map((p) => ({ exe: p.exe, preset: p.preset, gameMode: p.gameMode, ...(p.graphicsCard === undefined ? {} : { graphicsCard: p.graphicsCard }) }))
+    .map((p) => ({
+      exe: p.exe,
+      preset: p.preset,
+      gameMode: p.gameMode,
+      ...(p.graphicsCard === undefined ? {} : { graphicsCard: p.graphicsCard }),
+      ...(p.fullscreenOff === undefined ? {} : { fullscreenOff: p.fullscreenOff }),
+      ...(p.dpiOverride === undefined ? {} : { dpiOverride: p.dpiOverride }),
+    }))
     .slice(0, 30);
 }
 

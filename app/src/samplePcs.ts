@@ -127,6 +127,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "PC type", status: 'info', detail: "Desktop PC with NVIDIA GeForce RTX 4070 SUPER", penalty: 0 },
       { area: "PCIe lanes", status: 'warn', detail: "Your graphics card runs on 8 of its 16 lanes (x8, PCIe 1.0 now (up to 4.0, it slows down when idle))", penalty: 4, tip: "It may be in a smaller slot, or sharing lanes with an M.2 drive (steps in Fixes)" },
       { area: "Resizable BAR", status: 'good', detail: "On", penalty: 0 },
+      { area: "GPU MSI mode", status: 'warn', detail: "Off: the card uses older line-based interrupts", penalty: 0, state: { kind: 'off' }, tip: "Your card can use MSI, the newer way it tells the CPU it needs attention. Graphics drivers normally turn it on when they install, so a clean reinstall of your graphics driver usually sets it. FrameForge never changes device settings" },
       { area: "Connection", status: 'good', detail: "Online with a cable", penalty: 0 },
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 2, tip: "Matters most on weaker PCs (fix available)" },
       { area: "Windowed games", status: 'good', detail: "Optimizations for windowed games are on", penalty: 0 },

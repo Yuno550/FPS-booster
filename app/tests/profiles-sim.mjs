@@ -26,7 +26,16 @@ globalThis.__TAURI__ = {
       if (cmd === 'driver_panel') { win.panelReads += 1; return { app: 'NVIDIA Control Panel', rows: [] }; }
       // So is the list of games set to use the graphics card.
       if (cmd === 'gpu_choices') return win.gpuSet ? ['C:\\Games\\cs2.exe'] : [];
-      win.calls.push(cmd === 'apply_preset' ? `apply ${args.id}` : cmd === 'set_game_mode' ? `gameMode ${args.on}` : cmd === 'use_graphics_card' ? `gpu ${args.exe}` : cmd);
+      // And the games with Compatibility flags FrameForge added.
+      if (cmd === 'compat_choices') return win.compat ? [{ path: 'C:\\Games\\cs2.exe', flags: win.compat }] : [];
+      win.calls.push(cmd === 'apply_preset' ? `apply ${args.id}` : cmd === 'set_game_mode' ? `gameMode ${args.on}` : cmd === 'use_graphics_card' ? `gpu ${args.exe}` : cmd === 'set_compat_flags' ? `compat ${args.exe} ${args.fullscreenOff} ${args.dpi}` : cmd);
+      if (cmd === 'set_compat_flags') {
+        if (win.failCompat) throw new Error('not running');
+        const want = [args.fullscreenOff ? 'DISABLEDXMAXIMIZEDWINDOWEDMODE' : '', args.dpi ? 'HIGHDPIAWARE' : ''].filter(Boolean);
+        const added = want.filter((f) => !(win.compat ?? []).includes(f));
+        win.compat = [...(win.compat ?? []), ...added];
+        return { path: `C:\\Games\\${args.exe}`, flags: added };
+      }
       if (cmd === 'use_graphics_card') {
         if (win.failGpu) throw new Error('not running');
         const changed = !win.gpuSet;
@@ -332,4 +341,35 @@ assert.deepEqual(calls(), ['undo_preset'], 'put back when the game closes');
 assert.equal(getState().activeProfile, '');
 globalThis.localStorage = realStorage;
 
-console.log('game profile simulation passes (20 scenarios)');
+// 18. Compatibility settings: asked on start with the switches as set,
+// said once, listed with Put back, never undone when the game closes.
+update((s) => { s.settings.profiles = [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: false, fullscreenOff: true }]; delete s.presets.applied; s.notice = null; });
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps', 'compat cs2.exe true false']);
+assert.ok(getState().notice.lines.some((l) => l.includes('compatibility settings you picked')), 'says it from the next start');
+await tick();
+assert.deepEqual(getState().compatChoices, [{ path: 'C:\\Games\\cs2.exe', flags: ['DISABLEDXMAXIMIZEDWINDOWEDMODE'] }], 'the game shows in the list');
+win.running = [];
+await tick();
+assert.deepEqual(calls(), ['undo_preset'], 'the compatibility settings stay when it closes');
+// The high DPI switch turned on later: only it is new.
+update((s) => { s.settings.profiles[0].dpiOverride = true; });
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps', 'compat cs2.exe true true']);
+win.running = [];
+await tick();
+calls();
+// Windows won't say where the game is: the preset still goes on.
+win.failCompat = true;
+win.running = ['cs2.exe'];
+await tick();
+assert.deepEqual(calls(), ['apply maxfps', 'compat cs2.exe true true']);
+assert.equal(getState().notice.tone, 'bad');
+win.failCompat = false;
+win.running = [];
+await tick();
+calls();
+
+console.log('game profile simulation passes (21 scenarios)');

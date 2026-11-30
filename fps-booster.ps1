@@ -29,7 +29,11 @@
     1 to 0), saved first like every other fix, and -Undo puts it back.
     The script never turns hibernation off. The app's desktop-only
     Turn off Hibernation fix can, and -Undo (as administrator) turns it
-    back on through Windows' own powercfg tool.
+    back on through Windows' own powercfg tool. The app's desktop-only
+    Ultimate Performance fix adds a copy of that hidden plan; -Undo switches
+    back to the plan from before and deletes only that copy. The app's
+    per-game Compatibility flags (fullscreen optimizations off, high DPI
+    override) go back flag by flag: -Undo takes off only those two.
 
     Three more optional fixes, each saved first and put back by -Undo: the
     Sticky, Filter and Toggle Keys shortcuts (only the shortcut bit, never a
@@ -1174,6 +1178,27 @@ function Merge-DirectXUndo([AllowNull()][string]$Now, [AllowNull()][string]$Save
     return $text
 }
 
+# A game's Compatibility tab flags, like "~ RUNASADMIN HIGHDPIAWARE". The
+# app only ever adds fullscreen optimizations off and the high DPI override,
+# so Undo takes off only those two that weren't on the saved line, read
+# against the line as it is now. The saved text is never written back.
+# Returns the line to write, or $null to delete the value. Same as the app.
+$script:AppCompatLayers = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+$script:LayerFlagsFrameForgeSets = @('DISABLEDXMAXIMIZEDWINDOWEDMODE', 'HIGHDPIAWARE')
+function Merge-LayersUndo([AllowNull()][string]$Now, [AllowNull()][string]$Saved) {
+    $before = @("$Saved" -split '\s+' | Where-Object { $_ })
+    $left = New-Object System.Collections.ArrayList
+    foreach ($w in @("$Now" -split '\s+' | Where-Object { $_ })) {
+        $ours = $script:LayerFlagsFrameForgeSets -contains $w
+        $wasThere = $before -contains $w
+        if ($ours -and -not $wasThere) { continue }
+        [void]$left.Add($w)
+    }
+    $flags = @($left | Where-Object { $_ -ne '~' -and $_ -ne '$' })
+    if ($flags.Count -eq 0) { return $null }
+    return ($left -join ' ')
+}
+
 function Test-WholeNumber($n) { return ($n -is [int] -or $n -is [long]) }
 
 # Turns a value saved in the backup file back into what the registry needs,
@@ -1397,6 +1422,15 @@ function Invoke-Undo {
                     if ($null -eq $merged) { Remove-RegValueChecked -Path $path -Name ([string]$e.Name) }
                     else { Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $merged -Kind 'String' }
                 }
+                elseif ($path -eq $script:AppCompatLayers) {
+                    if ($e.Existed -and [string]$e.Kind -ne 'String') { throw "the saved compatibility flags aren't text" }
+                    $saved = $null
+                    if ($e.Existed) { $saved = ConvertFrom-BackupValue -Kind 'String' -Value $e.Value }
+                    $now = Get-RegValue -Path $path -Name ([string]$e.Name)
+                    $merged = Merge-LayersUndo -Now ([string]$now) -Saved $saved
+                    if ($null -eq $merged) { Remove-RegValueChecked -Path $path -Name ([string]$e.Name) }
+                    else { Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $merged -Kind 'String' }
+                }
                 elseif ($e.Existed) {
                     $value = ConvertFrom-BackupValue -Kind ([string]$e.Kind) -Value $e.Value
                     Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $value -Kind ([string]$e.Kind)
@@ -1493,6 +1527,41 @@ function Invoke-Undo {
                 $now = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
                 if ($now -ne 1) { throw 'Windows still shows hibernation off' }
                 Write-Host '  [ OK ] Hibernation is back on (Windows makes hiberfil.sys again)' -ForegroundColor Green
+            }
+            elseif ($e.Type -eq 'PowerPlanCopy') {
+                # Saved by the app's desktop-only Ultimate Performance fix: the
+                # copy it added and the plan from before. Undo switches back
+                # if the copy is in use, then deletes only that copy.
+                $copy = ([string]$e.Guid).ToLower()
+                $back = ([string]$e.Value).ToLower()
+                $exact = "^$($script:GuidRx)$"
+                $builtIn = @('a1841308-3541-4fab-bc81-f71556f20b4a', $script:BalancedGuid, '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'e9a42b02-d5df-448d-aa00-03f14749eb61')
+                if ([string]$e.Id -cne 'ultimate-copy' -or $copy -notmatch $exact -or $back -notmatch $exact -or $copy -eq $back -or $builtIn -contains $copy) {
+                    Write-Host "  [SKIP] $($e.Id) is not a power plan FrameForge added, so Undo left it alone." -ForegroundColor Yellow
+                    continue
+                }
+                $plans = Get-PowerPlanList
+                if ($null -eq $plans) { throw "Windows didn't list the power plans" }
+                if (-not ($plans | Where-Object { $_.Guid -eq $copy })) {
+                    Write-Host "  [NOTE] The Ultimate Performance plan FrameForge added isn't on this PC any more, so there was nothing to remove." -ForegroundColor Yellow
+                    continue
+                }
+                $to = $plans | Where-Object { $_.Guid -eq $back } | Select-Object -First 1
+                if ($null -eq $to) { $to = $plans | Where-Object { $_.Guid -eq $script:BalancedGuid } | Select-Object -First 1 }
+                if ((Get-ActivePowerGuid) -eq $copy) {
+                    if ($null -eq $to) { throw 'neither your plan from before nor Balanced is on this PC, so the added plan was kept' }
+                    Switch-PowerPlanChecked $to.Guid
+                }
+                if ($null -ne $to -and (Test-Path -LiteralPath $script:GameModePath)) {
+                    $gm = $null
+                    try { $gm = Read-JsonFile $script:GameModePath } catch { $gm = $null }
+                    if ($null -ne $gm -and ([string]$gm.guid).ToLower() -eq $copy) { Update-GameModePlan -Guid $to.Guid -Name $to.Name }
+                }
+                & $script:PowerCfg /delete $copy | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'powercfg could not delete the added plan' }
+                $after = Get-PowerPlanList
+                if ($null -ne $after -and ($after | Where-Object { $_.Guid -eq $copy })) { throw 'Windows still lists the added plan' }
+                Write-Host '  [ OK ] The added Ultimate Performance plan is removed' -ForegroundColor Green
             }
             else { throw 'unknown kind of entry' }
         }

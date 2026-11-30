@@ -38,7 +38,7 @@ mod wlan;
 mod wmi_reads;
 
 use frameforge_core::runs::TestRun;
-use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
+use frameforge_core::model::{ApplyReport, CompatChoice, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
 
 pub use fps_test::PresentMonStatus;
 pub use frameforge_core::startup::StartupStatus;
@@ -202,6 +202,23 @@ pub fn gpu_choices() -> Result<Vec<String>, String> {
 pub fn remove_gpu_choice(path: &str) -> Result<(), String> {
     let _lock = files::lock_backup()?;
     fixes::remove_gpu_choice(path)
+}
+
+/// The games FrameForge added compatibility flags to. Only reads.
+pub fn compat_choices() -> Result<Vec<CompatChoice>, String> {
+    fixes::compat_choices()
+}
+
+/// Takes FrameForge's compatibility flags off one game.
+pub fn remove_compat_choice(path: &str) -> Result<(), String> {
+    let _lock = files::lock_backup()?;
+    fixes::remove_compat_choice(path)
+}
+
+/// Adds fullscreen optimizations off and/or the high DPI override to a
+/// running game, from its next start.
+pub fn set_compat_flags(exe: &str, fullscreen_off: bool, dpi: bool) -> Result<CompatChoice, String> {
+    fixes::set_compat_flags(exe, fullscreen_off, dpi)
 }
 
 /// Once, when the window opens: true when the last run ended without

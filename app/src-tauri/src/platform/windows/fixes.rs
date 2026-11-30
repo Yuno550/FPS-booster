@@ -15,7 +15,7 @@
 //! "problems" with what didn't take. Undo checks the same way.
 
 use frameforge_core::backup::{Backup, RegData, UndoStep};
-use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, PowerPlan, PowerReading, UndoReport};
+use frameforge_core::model::{ApplyReport, GameModeReport, CompatChoice, GpuChoice, PowerPlan, PowerReading, UndoReport};
 use frameforge_core::parse::{self, split_reg_path, Hive};
 use frameforge_core::{preview, rules, temp};
 
@@ -27,6 +27,7 @@ use super::{apply_now, calm, files, power, presets, processes, registry as reg, 
 /// that's in use once the power fix has run.
 const ORDER: &[&str] = &[
     "power",
+    "ultimate-plan",
     "refresh",
     "gamemode",
     "dvr",
@@ -81,6 +82,7 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
     for id in ORDER.iter().filter(|id| ids.iter().any(|x| x == *id)) {
         let result = match *id {
             "power" => fix_power(&mut backup),
+            "ultimate-plan" => fix_ultimate_plan(&mut backup),
             "refresh" => presets::fix_refresh(),
             "gamemode" => fix_game_mode(&mut backup),
             "dvr" => fix_dvr(&mut backup),
@@ -137,6 +139,7 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
 pub(super) fn title(id: &str) -> &'static str {
     match id {
         "power" => "Power plan",
+        "ultimate-plan" => "Ultimate Performance plan",
         "refresh" => "Refresh rate",
         "gamemode" => "Game Mode",
         "dvr" => "Game Bar capture",
@@ -212,6 +215,74 @@ fn fix_power(backup: &mut Backup) -> FixResult {
         files::save_backup(backup)?;
     }
     power::set_active(&target)?;
+    Ok(None)
+}
+
+/// Optional, desktop only: adds a copy of Windows' hidden Ultimate
+/// Performance plan and turns it on. Windows is read again first with the
+/// scan's rule (a case that says desktop, no battery, not a dual-CCD X3D
+/// chip, no Ultimate plan yet). The copy is saved in the backup before it's
+/// switched on, and Windows is read back. Undo switches to the plan from
+/// before and deletes only that copy.
+fn fix_ultimate_plan(backup: &mut Backup) -> FixResult {
+    if is_x3d() {
+        return unchanged(X3D_KEPT);
+    }
+    let wmi = super::wmi_reads::connect(None).ok();
+    let reading = frameforge_core::device::DeviceReading {
+        chassis_types: wmi.as_ref().map(super::wmi_reads::chassis_types).unwrap_or_default(),
+        has_battery: wmi.as_ref().map(super::wmi_reads::has_battery).unwrap_or(true),
+        power: None,
+    };
+    if reading.has_battery || !frameforge_core::device::is_known_desktop(&reading) {
+        return Err("Windows doesn't say this PC is a desktop, so no plan was added".into());
+    }
+    if backup.has(frameforge_core::backup::PLAN_COPY_ID) {
+        return unchanged("FrameForge already added an Ultimate Performance plan. Undo removes it.");
+    }
+    let now = power::read()?;
+    let has_ultimate = now.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(parse::ULTIMATE_GUID) || p.name.to_lowercase().contains("ultimate"));
+    if has_ultimate {
+        return unchanged("This PC already has an Ultimate Performance plan, so none was added.");
+    }
+    // While Game mode is on, the plan it goes back to is the one Undo returns to.
+    let back_to = files::read_game_mode_plan()?.unwrap_or_else(|| rules::active_plan(&now));
+    let copy = power::duplicate_ultimate()?;
+    if !backup.record_plan_copy(&copy.guid, &back_to.guid, &back_to.name) || files::save_backup(backup).is_err() {
+        // Not in the backup, so Undo couldn't find it: take it away now.
+        let _ = power::delete_plan(&copy.guid);
+        return Err("the added plan couldn't be saved in the backup, so it was removed again".into());
+    }
+    if files::game_mode_saved() {
+        files::replace_game_mode_plan(&copy)?;
+    }
+    power::set_active(&copy)?;
+    Ok(Some(format!("{} is added and in use. Undo switches back to {} and removes it.", copy.name, back_to.name)))
+}
+
+/// Undo for the added Ultimate copy: back to the saved plan if the copy is
+/// in use (Balanced if that plan is gone), then the copy is deleted and the
+/// list read back. Ok(Some) is a note: the copy was already gone.
+fn undo_plan_copy(guid: &str, back_to: &str, back_label: &str) -> Result<Option<String>, String> {
+    let now = power::read()?;
+    if !now.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(guid)) {
+        return Ok(Some("The Ultimate Performance plan FrameForge added isn't on this PC any more, so there was nothing to remove.".into()));
+    }
+    let back = now
+        .plans
+        .iter()
+        .find(|p| p.guid.eq_ignore_ascii_case(back_to))
+        .or_else(|| now.plans.iter().find(|p| p.guid.eq_ignore_ascii_case(BALANCED)))
+        .cloned()
+        .unwrap_or(PowerPlan { guid: back_to.to_string(), name: back_label.to_string() });
+    if now.active_guid.eq_ignore_ascii_case(guid) {
+        power::set_active(&back)?;
+    }
+    // Game mode would otherwise switch back to a plan that's gone.
+    if files::read_game_mode_plan()?.is_some_and(|p| p.guid.eq_ignore_ascii_case(guid)) {
+        files::replace_game_mode_plan(&back)?;
+    }
+    power::delete_plan(guid)?;
     Ok(None)
 }
 
@@ -978,7 +1049,8 @@ pub fn gpu_choices() -> Result<Vec<String>, String> {
     Ok(frameforge_core::backup::gpu_choice_paths(&files::load_backup()?))
 }
 
-/// A DirectX settings text goes back entry by entry: only what FrameForge
+/// A DirectX settings text goes back entry by entry (and a compatibility
+/// line flag by flag): only what FrameForge
 /// set, read against the value as it is now, so a setting changed since
 /// (Auto HDR, say) isn't undone with it.
 fn with_directx_merged(step: UndoStep) -> UndoStep {
@@ -988,9 +1060,20 @@ fn with_directx_merged(step: UndoStep) -> UndoStep {
         }
         _ => None,
     };
-    let Some((path, name)) = target else { return step };
+    if let Some((path, name)) = target {
+        let now = reg::read_text(&path, &name);
+        return frameforge_core::backup::merge_directx(step, now.as_deref());
+    }
+    // Compatibility lines go back flag by flag the same way.
+    let layers = match &step {
+        UndoStep::SetRegistry { path, name, .. } | UndoStep::DeleteRegistry { path, name, .. } if path.eq_ignore_ascii_case(APPCOMPAT_LAYERS) => {
+            Some((path.clone(), name.clone()))
+        }
+        _ => None,
+    };
+    let Some((path, name)) = layers else { return step };
     let now = reg::read_text(&path, &name);
-    frameforge_core::backup::merge_directx(step, now.as_deref())
+    frameforge_core::backup::merge_layers(step, now.as_deref())
 }
 
 /// Puts one program's graphics choice back to how it was before FrameForge,
@@ -1005,6 +1088,88 @@ pub fn remove_gpu_choice(exe_path: &str) -> Result<(), String> {
     match backup.undo_step_for(DIRECTX_USER, &name).map(with_directx_merged) {
         Some(UndoStep::SetRegistry { path, name, data, .. }) => reg::restore(&path, &name, &data)?,
         Some(UndoStep::DeleteRegistry { path, name, .. }) => reg::delete(&path, &name)?,
+        Some(UndoStep::Broken { reason, .. }) => return Err(reason),
+        _ => return Err("its saved value can't be read, so it was left alone".into()),
+    }
+    backup.remove(&id);
+    if backup.entries.is_empty() {
+        files::retire_backup()
+    } else {
+        files::save_backup(&mut backup)
+    }
+}
+
+/// The Compatibility tab for one game: "Disable fullscreen optimizations"
+/// and the high DPI override "Application". Like the graphics card choice,
+/// the game has to be running so Windows can say where it's installed. Only
+/// FrameForge's two flags are ever added; every word already on the line
+/// stays. Backed up first, read back after, and Put back removes only what
+/// FrameForge added.
+pub fn set_compat_flags(exe: &str, fullscreen_off: bool, dpi: bool) -> Result<CompatChoice, String> {
+    let want: Vec<&str> = [(fullscreen_off, parse::LAYER_FULLSCREEN_OFF), (dpi, parse::LAYER_DPI_APP)]
+        .into_iter()
+        .filter_map(|(on, f)| on.then_some(f))
+        .collect();
+    if want.is_empty() {
+        return Err("no compatibility switch is on for that game".into());
+    }
+    let exe = frameforge_core::profiles::normalize_exe(exe).ok_or("that isn't a program name like game.exe")?;
+    let path = processes::full_path(&exe).ok_or_else(|| format!("{exe} isn't running, or Windows won't say where it's installed"))?;
+    let windows_dir = super::sys::windows_folder().to_string_lossy().trim_end_matches('\\').to_lowercase();
+    if path.to_lowercase().starts_with(&format!("{windows_dir}\\")) {
+        return Err(format!("{exe} is part of Windows, so FrameForge leaves it alone"));
+    }
+    let _lock = files::lock_backup()?;
+    let now = match reg::read(APPCOMPAT_LAYERS, &path) {
+        None => None,
+        Some(RegData::Str(s)) => Some(s),
+        Some(_) => return Err(format!("{exe}'s compatibility settings aren't plain text, so FrameForge leaves them alone")),
+    };
+    let (line, added) = parse::with_layer_flags(now.as_deref(), &want);
+    if added.is_empty() {
+        return Ok(CompatChoice { path, flags: vec![] });
+    }
+    let mut backup = files::load_backup()?;
+    reg::set_with_backup(&mut backup, APPCOMPAT_LAYERS, &path, RegData::Str(line))?;
+    // Read back: every flag we added has to be on the line Windows kept.
+    let kept = reg::read_text(APPCOMPAT_LAYERS, &path).unwrap_or_default();
+    let words = parse::layer_words(Some(&kept));
+    if !added.iter().all(|a| words.iter().any(|w| w.eq_ignore_ascii_case(a))) {
+        return Err(format!("Windows didn't keep {exe}'s compatibility settings, so nothing changed"));
+    }
+    Ok(CompatChoice { path, flags: added })
+}
+
+/// The games FrameForge added compatibility flags to, with the flags that
+/// are on them now. Only reads.
+pub fn compat_choices() -> Result<Vec<CompatChoice>, String> {
+    let backup = files::load_backup()?;
+    Ok(frameforge_core::backup::compat_choice_paths(&backup)
+        .into_iter()
+        .map(|path| {
+            let now = reg::read_text(APPCOMPAT_LAYERS, &path);
+            let flags = frameforge_core::backup::compat_flags_added(&backup, &path, now.as_deref());
+            CompatChoice { path, flags }
+        })
+        .collect())
+}
+
+/// Takes FrameForge's flags off one game's compatibility line, leaves every
+/// other word, and drops it from the backup. Only for a game FrameForge set.
+pub fn remove_compat_choice(exe_path: &str) -> Result<(), String> {
+    let _lock = files::lock_backup()?;
+    let mut backup = files::load_backup()?;
+    let Some(name) = frameforge_core::backup::compat_choice_paths(&backup).into_iter().find(|p| p.eq_ignore_ascii_case(exe_path)) else {
+        return Err("FrameForge didn't set that game, so it was left alone".into());
+    };
+    let id = frameforge_core::backup::registry_id(APPCOMPAT_LAYERS, &name);
+    match backup.undo_step_for(APPCOMPAT_LAYERS, &name).map(with_directx_merged) {
+        Some(UndoStep::SetRegistry { path, name, data, .. }) => reg::restore(&path, &name, &data)?,
+        Some(UndoStep::DeleteRegistry { path, name, .. }) => {
+            if reg::read(&path, &name).is_some() {
+                reg::delete(&path, &name)?;
+            }
+        }
         Some(UndoStep::Broken { reason, .. }) => return Err(reason),
         _ => return Err("its saved value can't be read, so it was left alone".into()),
     }
@@ -1134,6 +1299,14 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
             },
             UndoStep::Hibernate { .. } if !admin => Err("needs FrameForge running as administrator".into()),
             UndoStep::Hibernate { .. } => hibernation_on(),
+            UndoStep::DeletePlanCopy { guid, back_to, back_label, .. } => match undo_plan_copy(guid, back_to, back_label) {
+                Ok(None) => Ok(()),
+                Ok(Some(note)) => {
+                    report.notes.push(note);
+                    continue;
+                }
+                Err(e) => Err(e),
+            },
             UndoStep::Broken { reason, .. } => Err(reason.clone()),
         };
         match result {
@@ -1299,6 +1472,7 @@ fn describe(step: &UndoStep) -> String {
         UndoStep::PowerSetting { label, .. } => label.clone(),
         UndoStep::EnableTask { path, name, .. } => format!("Scheduled task {path}{name}"),
         UndoStep::Hibernate { .. } => "Hibernation".into(),
+        UndoStep::DeletePlanCopy { .. } => "Ultimate Performance plan".into(),
         UndoStep::Broken { id, .. } => id.clone(),
     }
 }

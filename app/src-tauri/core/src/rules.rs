@@ -196,6 +196,9 @@ struct Facts {
     /// The desktop-only hibernation fix: hiberfil.sys's size, where it is,
     /// and whether Fast Startup is on now (it goes off with hibernation).
     hiber_offer: Option<(u64, String, bool)>,
+    /// The desktop-only Ultimate Performance offer: the plan in use now,
+    /// when this PC has no Ultimate plan yet.
+    ultimate_offer: Option<PowerPlan>,
 }
 
 /// "A", "A and B", "A, B and C".
@@ -999,6 +1002,27 @@ pub fn build_report(r: &Readings) -> ScanReport {
             hw::LinkVerdict::Unknown => {}
         }
     }
+    // --- Graphics card's interrupt mode, MSI (read only, explain only) -----
+    // FrameForge never edits a device's settings: an Off here gets a tip.
+    if let Some(b) = bus {
+        let v = state::gpu_msi(b.msi, b.msi_failed.as_deref());
+        let msi_capable = b.interrupt_support.map(|s| s & hw::INTERRUPT_MSI_BITS != 0);
+        if v.is_on() {
+            checks.push(Check::new("GPU MSI mode", Status::Good, "On: the card uses MSI interrupts", 0, "").with(&v));
+        } else if v.is_off() && msi_capable == Some(false) {
+            checks.push(Check::new("GPU MSI mode", Status::Info, "Off: this card only uses line-based interrupts", 0, "").with(&v));
+        } else if v.is_off() {
+            let tip = if msi_capable == Some(true) {
+                "Your card can use MSI, the newer way it tells the CPU it needs attention. Graphics drivers normally turn it on when they install, so a clean reinstall of your graphics driver usually sets it. FrameForge never changes device settings"
+            } else {
+                "MSI is the newer way a card tells the CPU it needs attention. Graphics drivers normally turn it on when they install, so a clean reinstall of your graphics driver usually sets it. FrameForge never changes device settings"
+            };
+            checks.push(Check::new("GPU MSI mode", Status::Warn, "Off: the card uses older line-based interrupts", 0, tip).with(&v));
+        } else {
+            checks.push(Check::unknown("GPU MSI mode", &v));
+        }
+    }
+
     let mut rebar_off = None;
     if let Some(b) = bus {
         let card = hw::rebar_card(&b.gpu);
@@ -1280,6 +1304,17 @@ pub fn build_report(r: &Readings) -> ScanReport {
     } else {
         checks.push(Check::unknown("Fast Startup", &fast));
     }
+    // --- Ultimate Performance (desktop only, optional) ------------------
+    // Windows hides this plan on most PCs. Never on a laptop or a PC with a
+    // battery (it keeps everything awake), never on a dual-CCD X3D chip
+    // (AMD's driver needs Balanced), and only when there's no copy yet.
+    let ultimate_offer = match &r.power {
+        Ok(power) if !is_laptop && !r.device.has_battery && device::is_known_desktop(&r.device) && !x3d => {
+            let has_ultimate = power.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(ULTIMATE_GUID) || p.name.to_lowercase().contains("ultimate"));
+            (!has_ultimate).then(|| active_plan(power))
+        }
+        _ => None,
+    };
     // --- Hibernation (read only; the fix is desktop-only and optional) -----
     // Laptops use it to save your work when the battery runs low, so they
     // never get the fix. Only a case that says desktop counts.
@@ -1517,6 +1552,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         windows_temp_bytes: r.windows_temp_bytes.unwrap_or(0),
         launcher_caches: r.launcher_caches.clone(),
         hiber_offer,
+        ultimate_offer,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
 
@@ -1971,6 +2007,23 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             preview::line("Fast Startup", "Needs the hibernation file", if *fast_on { "On" } else { "Off" }, "Off"),
         ];
         fixes.push(h);
+    }
+    if let Some(now) = &f.ultimate_offer {
+        // Optional. Adds Windows' own hidden plan and turns it on. No points
+        // and no fps claim: on most desktops it runs like High performance.
+        let mut u = fix(
+            "ultimate-plan",
+            "Add and use the Ultimate Performance plan".into(),
+            "Windows has a hidden power plan that keeps the CPU and other parts from napping between frames. It uses more power at idle and makes the PC run warmer. Undo switches back to your plan and removes the added one.",
+            Risk::Moderate,
+            0,
+        );
+        u.selected = false;
+        u.changes = vec![
+            preview::line("Power plans", "Power Options (powercfg /duplicatescheme)", "No Ultimate Performance plan", "Ultimate Performance (added)"),
+            preview::line("Power plan in use", "Power Options (powercfg /setactive)", plan_text(now), "Ultimate Performance (added)"),
+        ];
+        fixes.push(u);
     }
     if f.delivery_sharing_on {
         // Optional: stops uploads to other PCs. Never Windows Update itself,
@@ -2917,8 +2970,8 @@ mod tests {
     fn every_area_the_rules_can_emit_has_a_source() {
         // Rows built from a setting's verdict carry their own source with
         // `.with`; every other row needs an entry in `state::source_for`.
-        const FROM_A_VERDICT: [&str; 15] = [
-            "Accessibility shortcuts", "Background apps", "Copilot", "Delivery Optimization", "Fast Startup", "GPU scheduling", "Hibernation",
+        const FROM_A_VERDICT: [&str; 16] = [
+            "Accessibility shortcuts", "Background apps", "Copilot", "Delivery Optimization", "Fast Startup", "GPU scheduling", "GPU MSI mode", "Hibernation",
             "Game Bar capture", "Game Mode", "Mouse", "Recall", "Transparency", "USB power saving", "Visual effects", "Windowed games",
         ];
         let mut found = 0;
@@ -3537,6 +3590,48 @@ mod tests {
         assert_eq!(check(&rep, "GPU driver").status, Status::Bad);
     }
 
+    #[test]
+    fn ultimate_plan_is_desktop_only_and_optional() {
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        r.device.has_battery = false;
+        let rep = build_report(&r);
+        let f = find(&rep, "ultimate-plan").expect("offered on a known desktop");
+        assert_eq!((f.risk, f.selected, f.gain, f.undoable, f.tier), (Risk::Moderate, false, 0, true, Tier::Optional));
+        assert!(!f.why.to_lowercase().contains("fps") && f.why.contains("Undo switches back"));
+        let places: Vec<&str> = f.changes.iter().map(|l| l.place.as_str()).collect();
+        assert_eq!(places, ["Power Options (powercfg /duplicatescheme)", "Power Options (powercfg /setactive)"]);
+        assert!(f.changes[1].now.contains(BALANCED_GUID), "names the plan you use now: {}", f.changes[1].now);
+        let mut no_offer = r.clone();
+        no_offer.device.chassis_types = vec![];
+        assert_eq!(rep.score, build_report(&no_offer).score, "the offer never costs points");
+
+        // Never on a laptop, a PC with a battery, a case type FrameForge
+        // can't tell, or a dual-CCD X3D chip.
+        for (what, change) in [
+            ("laptop", (|r: &mut Readings| r.device.chassis_types = vec![10]) as fn(&mut Readings)),
+            ("battery", |r: &mut Readings| r.device.has_battery = true),
+            ("unknown case", |r: &mut Readings| r.device.chassis_types = vec![]),
+            ("x3d", |r: &mut Readings| r.cpu_name = "AMD Ryzen 9 7950X3D 16-Core Processor".into()),
+            ("power unread", |r: &mut Readings| r.power = Err("powercfg failed".into())),
+        ] {
+            let mut x = r.clone();
+            change(&mut x);
+            assert!(find(&build_report(&x), "ultimate-plan").is_none(), "{what}");
+        }
+        // Already there, by its own id or as a copy with a new one.
+        for plan in [
+            PowerPlan { guid: ULTIMATE_GUID.into(), name: "Ultimate Performance".into() },
+            PowerPlan { guid: "11111111-2222-3333-4444-555555555555".into(), name: "Ultimate Performance".into() },
+        ] {
+            let mut x = r.clone();
+            if let Ok(p) = &mut x.power {
+                p.plans.push(plan);
+            }
+            assert!(find(&build_report(&x), "ultimate-plan").is_none());
+        }
+    }
+
     fn has(rep: &ScanReport, area: &str) -> bool {
         rep.checks.iter().any(|c| c.area == area)
     }
@@ -3635,6 +3730,7 @@ mod tests {
                 max_generation: Some(4),
             },
             largest_bar: bar,
+            ..Default::default()
         }
     }
 
@@ -3668,6 +3764,45 @@ mod tests {
         // Built-in graphics has no slot to check.
         r.gpu_bus = Some(bus("Intel(R) UHD Graphics 770", 1, 16, None));
         assert!(!has(&build_report(&r), "PCIe lanes"));
+    }
+
+    #[test]
+    fn gpu_msi_mode_is_read_only_with_a_tip() {
+        let mut r = gaming_pc();
+        let card = |msi: Option<u32>, support: Option<u32>, failed: Option<&str>| {
+            let mut b = bus("NVIDIA GeForce RTX 3060", 16, 16, None);
+            b.msi = msi;
+            b.interrupt_support = support;
+            b.msi_failed = failed.map(str::to_string);
+            b
+        };
+        r.gpu_bus = Some(card(Some(1), Some(7), None));
+        let rep = build_report(&r);
+        let c = check(&rep, "GPU MSI mode");
+        assert_eq!((c.status, c.penalty), (Status::Good, 0));
+        assert_eq!(c.state, Some(SettingState::On));
+
+        r.gpu_bus = Some(card(Some(0), Some(7), None));
+        let rep = build_report(&r);
+        let c = check(&rep, "GPU MSI mode");
+        assert_eq!((c.status, c.penalty), (Status::Warn, 0), "no points: no fps claim");
+        let tip = c.tip.clone().unwrap_or_default();
+        assert!(tip.contains("clean reinstall of your graphics driver") && tip.contains("never changes device settings"), "{tip}");
+        assert!(!rep.fixes.iter().any(|f| f.id.contains("msi")), "explain only, never a fix");
+
+        r.gpu_bus = Some(card(Some(0), Some(1), None));
+        assert_eq!(check(&build_report(&r), "GPU MSI mode").status, Status::Info, "a card without MSI");
+        r.gpu_bus = Some(card(None, Some(7), None));
+        assert_eq!(check(&build_report(&r), "GPU MSI mode").status, Status::Unknown);
+        r.gpu_bus = Some(card(Some(1), None, Some("access denied")));
+        assert_eq!(check(&build_report(&r), "GPU MSI mode").status, Status::Unknown);
+        // Built-in graphics: no row.
+        r.gpu_bus = Some({
+            let mut b = card(Some(0), None, None);
+            b.gpu = "Intel(R) UHD Graphics 770".into();
+            b
+        });
+        assert!(!has(&build_report(&r), "GPU MSI mode"));
     }
 
     #[test]

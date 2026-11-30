@@ -234,6 +234,28 @@ pub fn gpu_choice_paths(backup: &Backup) -> Vec<String> {
         .collect()
 }
 
+/// The programs FrameForge added compatibility flags to (fullscreen
+/// optimizations off, high DPI override), by their full path, from the backup.
+pub fn compat_choice_paths(backup: &Backup) -> Vec<String> {
+    backup
+        .entries
+        .iter()
+        .filter(|e| e.kind_of_entry == "Registry" && e.path.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(crate::paths::APPCOMPAT_LAYERS)))
+        .filter_map(|e| e.name.clone())
+        .collect()
+}
+
+/// The flags FrameForge added to one program's compatibility line that are
+/// on it now (`now` is the line as Windows has it today). Empty when the
+/// backup has no readable entry for it.
+pub fn compat_flags_added(backup: &Backup, exe_path: &str, now: Option<&str>) -> Vec<String> {
+    match backup.undo_step_for(crate::paths::APPCOMPAT_LAYERS, exe_path) {
+        Some(UndoStep::SetRegistry { data: RegData::Str(saved), .. }) => crate::parse::layer_flags_added(now, Some(&saved)),
+        Some(UndoStep::DeleteRegistry { .. }) => crate::parse::layer_flags_added(now, None),
+        _ => vec![],
+    }
+}
+
 /// One step Undo will take, worked out from the backup.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UndoStep {
@@ -278,6 +300,15 @@ pub enum UndoStep {
     Hibernate {
         id: String,
     },
+    /// The Ultimate Performance plan FrameForge added: switch to `back_to`
+    /// if the copy is the active plan, then delete that copy. Only ever a
+    /// plan named Ultimate Performance that isn't Windows' own hidden one.
+    DeletePlanCopy {
+        id: String,
+        guid: String,
+        back_to: String,
+        back_label: String,
+    },
     /// The entry can't be used (a damaged file). Kept, never guessed at.
     Broken {
         id: String,
@@ -294,6 +325,7 @@ impl UndoStep {
             | UndoStep::PowerSetting { id, .. }
             | UndoStep::EnableTask { id, .. }
             | UndoStep::Hibernate { id }
+            | UndoStep::DeletePlanCopy { id, .. }
             | UndoStep::Broken { id, .. } => id,
         }
     }
@@ -304,6 +336,15 @@ pub const POWER_ID: &str = "powerplan";
 /// The hibernation entry's id. There's only ever one: it says hibernation
 /// was on before FrameForge turned it off.
 pub const HIBERNATE_ID: &str = "hibernate";
+
+/// The Ultimate Performance copy's entry id. Only ever one.
+pub const PLAN_COPY_ID: &str = "ultimate-copy";
+
+/// Exactly a GUID, like 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c, lower case.
+fn exact_guid(text: &str) -> Option<String> {
+    let t = text.trim();
+    (t.len() == 36 && crate::parse::find_guid(t).as_deref() == Some(t)).then(|| t.to_lowercase())
+}
 
 pub fn registry_id(path: &str, name: &str) -> String {
     format!("reg|{path}|{name}")
@@ -427,6 +468,23 @@ impl Backup {
             kind: Some("On".into()),
             value: Some(BackupValue::Number(1)),
             label: Some("Hibernation".into()),
+            ..Entry::default()
+        });
+        true
+    }
+
+    /// Remembers the Ultimate Performance copy FrameForge made, and the plan
+    /// that was on just before, so Undo can switch back and delete the copy.
+    pub fn record_plan_copy(&mut self, copy: &str, back_to: &str, back_label: &str) -> bool {
+        if self.has(PLAN_COPY_ID) {
+            return false;
+        }
+        self.entries.push(Entry {
+            id: PLAN_COPY_ID.into(),
+            kind_of_entry: "PowerPlanCopy".into(),
+            guid: Some(copy.to_lowercase()),
+            value: Some(BackupValue::Text(back_to.to_lowercase())),
+            label: Some(back_label.into()),
             ..Entry::default()
         });
         true
@@ -585,6 +643,22 @@ fn step_for(e: &Entry) -> UndoStep {
             }
             UndoStep::Hibernate { id }
         }
+        "PowerPlanCopy" => {
+            let back = match &e.value {
+                Some(BackupValue::Text(t)) => exact_guid(t),
+                _ => None,
+            };
+            match (e.id == PLAN_COPY_ID, e.guid.as_deref().and_then(exact_guid), back) {
+                // Never Windows' own hidden Ultimate plan, never "back to itself".
+                (true, Some(guid), Some(back_to)) if guid != crate::parse::ULTIMATE_GUID && guid != back_to => UndoStep::DeletePlanCopy {
+                    id,
+                    guid,
+                    back_to,
+                    back_label: e.label.clone().unwrap_or_default(),
+                },
+                _ => broken("the saved power plan copy doesn't look right"),
+            }
+        }
         _ => broken("unknown kind of entry"),
     }
 }
@@ -602,6 +676,27 @@ pub fn merge_directx(step: UndoStep, now: Option<&str>) -> UndoStep {
         return step;
     }
     match crate::parse::directx_undo(now, saved.as_deref()) {
+        Some(text) => UndoStep::SetRegistry { id, path, name, data: RegData::Str(text) },
+        None => UndoStep::DeleteRegistry { id, path, name },
+    }
+}
+
+/// Turns a step that would write back a whole compatibility line into one
+/// that takes off only FrameForge's flags (see parse::layers_undo).
+pub fn merge_layers(step: UndoStep, now: Option<&str>) -> UndoStep {
+    let (id, path, name, saved) = match &step {
+        UndoStep::SetRegistry { id, path, name, data: RegData::Str(s) } => (id.clone(), path.clone(), name.clone(), Some(s.clone())),
+        UndoStep::DeleteRegistry { id, path, name } => (id.clone(), path.clone(), name.clone(), None),
+        // Not a text: never written back on this key.
+        UndoStep::SetRegistry { id, path, .. } if path.eq_ignore_ascii_case(crate::paths::APPCOMPAT_LAYERS) => {
+            return UndoStep::Broken { id: id.clone(), reason: "the saved compatibility flags aren't text".into() };
+        }
+        _ => return step,
+    };
+    if !path.eq_ignore_ascii_case(crate::paths::APPCOMPAT_LAYERS) {
+        return step;
+    }
+    match crate::parse::layers_undo(now, saved.as_deref()) {
         Some(text) => UndoStep::SetRegistry { id, path, name, data: RegData::Str(text) },
         None => UndoStep::DeleteRegistry { id, path, name },
     }
@@ -985,5 +1080,61 @@ mod tests {
         ] {
             assert!(matches!(step_for(&e), UndoStep::Broken { .. }), "{e:?}");
         }
+    }
+
+    #[test]
+    fn the_ultimate_copy_comes_back_only_as_a_checked_delete() {
+        let mut b = Backup::new("");
+        assert!(b.record_plan_copy("AAAAAAAA-1111-2222-3333-444444444444", crate::parse::BALANCED_GUID, "Balanced"));
+        assert!(!b.record_plan_copy("bbbbbbbb-1111-2222-3333-444444444444", crate::parse::BALANCED_GUID, "Balanced"), "first one wins");
+        match &b.undo_steps()[0] {
+            UndoStep::DeletePlanCopy { guid, back_to, back_label, .. } => {
+                assert_eq!(guid, "aaaaaaaa-1111-2222-3333-444444444444");
+                assert_eq!(back_to, crate::parse::BALANCED_GUID);
+                assert_eq!(back_label, "Balanced");
+            }
+            other => panic!("{other:?}"),
+        }
+        // Windows' own hidden plan, a plan that's its own way back, or a
+        // planted entry under another id are never deleted.
+        for (id, guid, back) in [
+            (PLAN_COPY_ID, crate::parse::ULTIMATE_GUID, crate::parse::BALANCED_GUID),
+            (PLAN_COPY_ID, crate::parse::BALANCED_GUID, crate::parse::BALANCED_GUID),
+            ("other", "aaaaaaaa-1111-2222-3333-444444444444", crate::parse::BALANCED_GUID),
+            (PLAN_COPY_ID, "aaaaaaaa-1111-2222-3333-444444444444 extra", crate::parse::BALANCED_GUID),
+            (PLAN_COPY_ID, "aaaaaaaa-1111-2222-3333-444444444444", "not a guid"),
+        ] {
+            let e = Entry {
+                id: id.into(),
+                kind_of_entry: "PowerPlanCopy".into(),
+                guid: Some(guid.into()),
+                value: Some(BackupValue::Text(back.into())),
+                ..Entry::default()
+            };
+            assert!(matches!(step_for(&e), UndoStep::Broken { .. }), "{id} {guid} {back}");
+        }
+    }
+
+    #[test]
+    fn compatibility_lines_go_back_flag_by_flag() {
+        let layers = crate::paths::APPCOMPAT_LAYERS;
+        let mut b = Backup::new("");
+        b.record_registry(layers, r"C:\Games\old.exe", Some(&RegData::Str("~ RUNASADMIN".into())));
+        b.record_registry(layers, r"C:\Games\new.exe", None);
+        assert_eq!(compat_choice_paths(&b), vec![r"C:\Games\old.exe".to_string(), r"C:\Games\new.exe".to_string()]);
+        let steps = b.undo_steps();
+        match merge_layers(steps[0].clone(), Some("~ RUNASADMIN DISABLEDXMAXIMIZEDWINDOWEDMODE")) {
+            UndoStep::SetRegistry { data: RegData::Str(t), .. } => assert_eq!(t, "~ RUNASADMIN"),
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(merge_layers(steps[1].clone(), Some("~ HIGHDPIAWARE")), UndoStep::DeleteRegistry { .. }));
+        // A planted saved text is never written: only ours come off "now".
+        let planted = UndoStep::SetRegistry { id: "x".into(), path: layers.into(), name: "a.exe".into(), data: RegData::Str("~ RUNASADMIN".into()) };
+        assert!(matches!(merge_layers(planted, Some("~ HIGHDPIAWARE")), UndoStep::DeleteRegistry { .. }));
+        let number = UndoStep::SetRegistry { id: "x".into(), path: layers.into(), name: "a.exe".into(), data: RegData::Dword(1) };
+        assert!(matches!(merge_layers(number, None), UndoStep::Broken { .. }));
+        // Other keys pass through as they are.
+        let other = UndoStep::DeleteRegistry { id: "y".into(), path: GAMEBAR.into(), name: "X".into() };
+        assert_eq!(merge_layers(other.clone(), None), other);
     }
 }

@@ -392,6 +392,24 @@ export const actions: Record<string, (arg: string) => void> = {
     saveSettings();
   },
 
+  /** Compatibility tab: fullscreen optimizations off, from the next start. */
+  toggleProfileFullscreen(exe) {
+    update((s) => {
+      const p = s.settings.profiles.find((x) => x.exe === exe);
+      if (p) p.fullscreenOff = !p.fullscreenOff;
+    });
+    saveSettings();
+  },
+
+  /** Compatibility tab: high DPI override "Application", from the next start. */
+  toggleProfileDpi(exe) {
+    update((s) => {
+      const p = s.settings.profiles.find((x) => x.exe === exe);
+      if (p) p.dpiOverride = !p.dpiOverride;
+    });
+    saveSettings();
+  },
+
   toggleProfileGameMode(exe) {
     update((s) => {
       const p = s.settings.profiles.find((x) => x.exe === exe);
@@ -517,6 +535,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.twoGpus = pc.twoGpus;
         // A game the app set to use the graphics card, so the list shows.
         s.gpuChoices = pc.twoGpus ? ['C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe'] : [];
+        s.compatChoices = base.compatChoices.map((c) => ({ ...c, flags: [...c.flags] }));
         s.pc = { ...base.pc, name: pc.device === 'desktop' ? 'DESKTOP-SAMPLE' : 'LAPTOP-SAMPLE', kind: pc.kind, cpu: pc.cpu, gpu: pc.gpu, ram: pc.ram, storage: '512 GB NVMe SSD' };
       } else {
         s.scan = base.scan;
@@ -525,6 +544,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.driver = base.driver;
         s.twoGpus = base.twoGpus;
         s.gpuChoices = base.gpuChoices;
+        s.compatChoices = base.compatChoices;
         s.pc = base.pc;
       }
       s.lastScan = { date: new Date().toISOString(), score: scoreFrom(s.scan.found) };
@@ -1123,6 +1143,29 @@ export const actions: Record<string, (arg: string) => void> = {
         s.notice = { tone: 'good', title: t('notice.gpuChoiceBack', { name }), lines: [t('notice.gpuChoiceNextStart')] };
       }))
       .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.gpuChoiceNotBack', { name }), lines: [errorText(e)] }; }))
+      .finally(() => {
+        update((s) => { s.busy = null; });
+        refreshGpuChoices();
+      });
+  },
+
+  /** Takes FrameForge's Compatibility flags off one game, nothing else. */
+  removeCompatChoice(path) {
+    const s0 = getState();
+    if (!s0.compatChoices.some((c) => c.path === path) || isBusy(s0)) return;
+    const name = path.split(/[\\/]/).pop() || path;
+    if (!s0.real) {
+      update((s) => { s.compatChoices = s.compatChoices.filter((c) => c.path !== path); s.notice = { tone: 'good', title: t('notice.compatBackPreview', { name }), lines: [] }; });
+      return;
+    }
+    update((s) => { s.busy = 'profile'; });
+    backend
+      .removeCompatChoice(path)
+      .then(() => update((s) => {
+        s.compatChoices = s.compatChoices.filter((c) => c.path !== path);
+        s.notice = { tone: 'good', title: t('notice.compatBack', { name }), lines: [t('notice.gpuChoiceNextStart')] };
+      }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.compatNotBack', { name }), lines: [errorText(e)] }; }))
       .finally(() => {
         update((s) => { s.busy = null; });
         refreshGpuChoices();
