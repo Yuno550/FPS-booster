@@ -120,11 +120,6 @@ fn one(path: &str, name: &str, action: &str) -> Result<Option<String>, String> {
     }
 }
 
-/// The task's state now, without changing it.
-pub fn state_of(path: &str, name: &str) -> Result<Option<String>, String> {
-    one(path, name, "read")
-}
-
 /// Turns the task off, then reads it back: Ok only when Task Scheduler
 /// shows it Disabled.
 pub fn turn_off(path: &str, name: &str) -> Result<(), String> {
