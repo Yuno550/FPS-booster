@@ -1,4 +1,4 @@
-//! One FrameForge at a time. With "Start with Windows" it may already be
+//! One TweakHawk at a time. With "Start with Windows" it may already be
 //! running in the tray, so opening it again brings that window forward
 //! instead of starting a second copy (two copies would both watch game
 //! profiles and both try to turn Game mode on and off).
@@ -10,7 +10,7 @@ use frameforge_core::startup::{instance_verdict, Instance};
 use super::{processes, sys};
 
 /// Per sign-in session, so two people signed in to one PC each get their own.
-const NAME: &str = r"Local\FrameForge.App";
+const NAME: &str = r"Local\TweakHawk.App";
 const SW_SHOW: i32 = 5;
 const SW_RESTORE: i32 = 9;
 
@@ -28,7 +28,7 @@ pub fn claim() -> bool {
     // administrator and one that isn't still see each other.
     let (handle, error) = sys::open_shared_mutex(NAME);
     match instance_verdict(!handle.is_null(), error) {
-        // Kept open until FrameForge exits; Windows closes it then.
+        // Kept open until TweakHawk exits; Windows closes it then.
         Instance::First => true,
         // Can't tell: better two copies than none.
         Instance::CantTell => true,
@@ -43,14 +43,14 @@ pub fn claim() -> bool {
     }
 }
 
-/// Shows the window titled "FrameForge" that belongs to a program with this
+/// Shows the window titled "TweakHawk" that belongs to a program with this
 /// program's file name. A folder window with the same title is left alone.
 fn bring_forward() {
     let me = std::env::current_exe()
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
     let Some(me) = me else { return };
-    let title = sys::wide("FrameForge");
+    let title = sys::wide("TweakHawk");
     let mut after: *mut c_void = std::ptr::null_mut();
     loop {
         // Safety: a 0-ended title; Windows returns the next top-level window or null.

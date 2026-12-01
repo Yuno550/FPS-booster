@@ -3,12 +3,17 @@
 // reads each value from Windows. Here the "now" values are made up for the
 // sample PC. Keep the settings and places in step with preview.rs.
 import type { Fix, FixChange } from './types.js';
+import { sizeWords } from './format.js';
 
 const GAMEBAR = 'HKCU:\\Software\\Microsoft\\GameBar';
 const GAMEDVR = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR';
 const GAMECONFIG = 'HKCU:\\System\\GameConfigStore';
 const GRAPHICS = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers';
 const SESSION_POWER = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power';
+const DO_CONFIG = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Config';
+const ACCESS = 'HKCU:\\Control Panel\\Accessibility';
+const COPILOT_USER = 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot';
+const WINDOWS_AI_USER = 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsAI';
 const VISUAL_FX = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects';
 const WINDOW_METRICS = 'HKCU:\\Control Panel\\Desktop\\WindowMetrics';
 const EXPLORER_ADVANCED = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced';
@@ -22,6 +27,8 @@ const PRIVACY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Privacy';
 const DIRECTX_USER = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
 const MOUSE = 'HKCU:\\Control Panel\\Mouse';
 const USB_SUBGROUP = '2a737441-1930-4402-8d77-b2bebba308a3';
+const WIFI_SUBGROUP = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1';
+const WIFI_POWER_SAVING = '12bbebe6-58d6-4636-95bb-3217ef867c1a';
 const USB_SELECTIVE_SUSPEND = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226';
 
 const NOT_SET = 'Not set (Windows default)';
@@ -38,6 +45,9 @@ export function sampleRestart(id: string): string | undefined {
     startup: 'Next time Windows starts',
     hags: 'Restart your PC',
     'fast-startup': 'Next time you shut down',
+    'delivery-opt': 'Restart your PC',
+    'copilot-off': 'Sign out and back in',
+    'recall-off': 'Sign out and back in',
   } as Record<string, string>)[id];
 }
 
@@ -47,6 +57,11 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
   switch (f.id) {
     case 'power':
       return [{ setting: 'Power plan in use', place: 'Power Options (powercfg /setactive)', now: 'Balanced (381b4222-f694-41f0-9685-ff5bb260df2e)', new: 'High performance (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c)' }];
+    case 'ultimate-plan':
+      return [
+        { setting: 'Power plans', place: 'Power Options (powercfg /duplicatescheme)', now: 'No Ultimate Performance plan', new: 'Ultimate Performance (added)' },
+        { setting: 'Power plan in use', place: 'Power Options (powercfg /setactive)', now: 'Balanced (381b4222-f694-41f0-9685-ff5bb260df2e)', new: 'Ultimate Performance (added)' },
+      ];
     case 'refresh':
       return [{ setting: 'Refresh rate', place: 'Main screen (Settings > Display > Advanced display)', now: '60 Hz', new: '144 Hz' }];
     case 'gamemode':
@@ -104,16 +119,51 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       ];
     case 'usb-suspend':
       return [{ setting: 'USB selective suspend (plugged in)', place: `Power plan in use > USB settings (${USB_SUBGROUP} / ${USB_SELECTIVE_SUSPEND})`, now: 'On (1)', new: 'Off (0)' }];
+    case 'wifi-power':
+      return [{ setting: 'Wi-Fi power saving (plugged in)', place: `Power plan in use > Wireless Adapter Settings (${WIFI_SUBGROUP} / ${WIFI_POWER_SAVING})`, now: 'Medium Power Saving (2)', new: 'Maximum Performance (0)' }];
     case 'hags':
       return [reg('Hardware-accelerated GPU scheduling', GRAPHICS, 'HwSchMode', '1', '2')];
     case 'fast-startup':
       return [reg('Fast Startup', SESSION_POWER, 'HiberbootEnabled', '1', '0')];
+    case 'delivery-opt':
+      // Settings' copy isn't kept on the sample PC, so only this one shows.
+      return [reg('Share updates with other PCs', DO_CONFIG, 'DODownloadMode', NOT_SET, '0')];
+    case 'access-hotkeys':
+      // Windows' usual saved switches: only the shortcut bit (4) goes.
+      return [
+        reg('Sticky Keys shortcut (press Shift five times)', `${ACCESS}\\StickyKeys`, 'Flags', '"510"', '"506"'),
+        reg('Filter Keys shortcut (hold right Shift)', `${ACCESS}\\Keyboard Response`, 'Flags', '"126"', '"122"'),
+        reg('Toggle Keys shortcut (hold Num Lock)', `${ACCESS}\\ToggleKeys`, 'Flags', '"62"', '"58"'),
+      ];
+    case 'copilot-off':
+      return [reg('Older Copilot sidebar (your policy, as administrator)', COPILOT_USER, 'TurnOffWindowsCopilot', NOT_SET, '1')];
+    case 'recall-off':
+      return [reg('Recall snapshots (your policy, as administrator)', WINDOWS_AI_USER, 'DisableAIDataAnalysis', NOT_SET, '1')];
+    case 'sched-tasks':
+      return [{ setting: 'Each task you tick', place: 'Task Scheduler (its Enabled switch)', now: 'On', new: 'Off (nothing is deleted)' }];
     case 'startup':
       return [{ setting: 'Each app you tick', place: "Settings > Apps > Startup (Windows' StartupApproved list)", now: 'Starts with Windows', new: "Doesn't start with Windows" }];
     case 'temp':
       return [{ setting: 'Temp files older than 1 day', place: 'Your own temp folder (%TEMP%)', now: `${mb(f.title)} MB`, new: "Deleted (can't be undone)" }];
+    case 'windows-temp':
+      return [{ setting: 'Windows temp files older than 7 days', place: 'Windows\\Temp', now: sizeWords(f.bytes ?? 0), new: "Deleted (can't be undone)" }];
+    case 'launcher-cache':
+      return [
+        { setting: 'Steam web cache, files older than 1 day', place: 'AppData\\Local\\Steam\\htmlcache', now: '540 MB', new: "Deleted (can't be undone)" },
+        { setting: 'Epic Games web cache, files older than 1 day', place: 'AppData\\Local\\EpicGamesLauncher\\Saved\\webcache', now: '220 MB', new: "Deleted (can't be undone)" },
+      ];
+    case 'hibernate-off':
+      return [
+        { setting: 'Hibernation', place: 'powercfg /hibernate', now: 'On', new: 'Off' },
+        { setting: 'Hibernation file', place: 'C:\\hiberfil.sys', now: '13 GB', new: 'Deleted by Windows (Undo makes it again)' },
+        { setting: 'Fast Startup', place: 'Needs the hibernation file', now: 'On', new: 'Off' },
+      ];
     case 'shader-cache':
       return [{ setting: 'Shader cache files older than 1 day', place: 'AppData\\Local: D3DSCache, NVIDIA\\DXCache, NVIDIA\\GLCache, AMD\\DxCache', now: `${mb(f.title)} MB`, new: "Deleted (can't be undone)" }];
+    case 'crash-dumps':
+      return [{ setting: 'Crash dumps older than 1 day', place: 'AppData\\Local\\CrashDumps', now: sizeWords(f.bytes ?? 0), new: "Deleted (can't be undone)" }];
+    case 'recycle-bin':
+      return [{ setting: 'Recycle Bin', place: "Every drive's Recycle Bin", now: `${sizeWords(f.bytes ?? 0)} in 214 items`, new: "Emptied (can't be undone)" }];
     default:
       return [];
   }

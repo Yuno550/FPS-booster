@@ -111,6 +111,20 @@ pub enum Risk {
     Risky,
 }
 
+/// How carefully to read a fix first, shown as a tag on its row.
+/// - Safe: you can undo it, and it suits most PCs.
+/// - Optional: read it first. It has a catch, or it can't be undone.
+/// - Advanced: helps some PCs and hurts others, or only you can make it.
+///   Collapsed by default with a warning, and never picked for you.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
+pub enum Tier {
+    #[default]
+    Safe,
+    Optional,
+    Advanced,
+}
+
 /// One startup app the person can choose to turn off.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
@@ -129,6 +143,45 @@ pub struct StartupChoice {
     /// chat, RGB suites). See `noise::is_noisy_startup`.
     pub noisy: bool,
     /// Picked for you only when it's usually safe.
+    pub selected: bool,
+}
+
+/// One launcher's web cache, measured by the scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LauncherCache {
+    /// "Steam", "Discord" or "Epic Games".
+    pub name: String,
+    /// Bytes of files older than a day in its cache folders.
+    pub bytes: u64,
+    /// The launcher is open now, so its caches are skipped.
+    pub running: bool,
+}
+
+/// The Recycle Bin on every drive, as Windows' SHQueryRecycleBin says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct RecycleBin {
+    pub bytes: u64,
+    pub items: u64,
+}
+
+/// One of another company's scheduled tasks the person can choose to turn
+/// off (see tasks.rs). Never picked for them.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct TaskChoice {
+    /// Its full name in Task Scheduler: folder, then name.
+    pub id: String,
+    pub name: String,
+    /// Its Task Scheduler folder, like "\" or "\GoogleSystem\".
+    pub folder: String,
+    /// The program it starts. Shown small, so people can tell tasks apart.
+    pub program: String,
+    /// What starts it, in words ("When you sign in, Every day").
+    pub when: String,
+    /// The updater's name, when it's one TweakHawk knows.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub updater: Option<String>,
     pub selected: bool,
 }
 
@@ -151,6 +204,13 @@ pub struct Fix {
     /// Only the startup fix has these: one switch per app.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub apps: Option<Vec<StartupChoice>>,
+    /// Only the scheduled tasks fix has these: one switch per task.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub tasks: Option<Vec<TaskChoice>>,
+    /// Only the Clean up fixes have this: how much space it frees, from the
+    /// read-only scan, for the size on its row.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub bytes: Option<u64>,
     /// "What will this change?": each setting, as it is now and as it will be.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
     pub changes: Vec<FixChange>,
@@ -161,6 +221,21 @@ pub struct Fix {
     /// with the fps test before and after.
     #[cfg_attr(feature = "serde", serde(default))]
     pub trial: bool,
+    /// Safe, Optional or Advanced (see `Tier` and `tier_for`).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tier: Tier,
+}
+
+/// A fix's tier from its risk: a trial or a risky one is Advanced, a
+/// moderate one or one that can't be undone is Optional, the rest Safe.
+pub fn tier_for(f: &Fix) -> Tier {
+    if f.trial || f.risk == Risk::Risky {
+        Tier::Advanced
+    } else if f.risk == Risk::Moderate || !f.undoable {
+        Tier::Optional
+    } else {
+        Tier::Safe
+    }
 }
 
 /// One line of "What will this change?".
@@ -224,7 +299,7 @@ pub struct ScanReport {
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct BackgroundNoise {
-    /// Programs running besides Windows' own and FrameForge, each counted
+    /// Programs running besides Windows' own and TweakHawk, each counted
     /// once however many processes it has. None when the list couldn't be read.
     pub count: Option<u32>,
     /// The biggest ones, by RAM, then CPU. At most `noise::TOP`.
@@ -252,7 +327,7 @@ pub struct NoiseSource {
     /// The programs behind it that are running now, like "OneDrive".
     pub apps: Vec<String>,
     /// The fix that turns it down, when there is one. None = shown for
-    /// information only: FrameForge never closes these.
+    /// information only: TweakHawk never closes these.
     pub fix: Option<String>,
 }
 
@@ -264,6 +339,18 @@ pub struct GpuChoice {
     pub path: String,
     /// False when Windows was already set to use the graphics card for it.
     pub changed: bool,
+}
+
+/// One game's compatibility flags that TweakHawk added (Compatibility tab:
+/// "Disable fullscreen optimizations", high DPI override "Application").
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct CompatChoice {
+    /// Where the game is installed, like "C:\Games\old-game.exe".
+    pub path: String,
+    /// The flags TweakHawk added that are on it now, like
+    /// "DISABLEDXMAXIMIZEDWINDOWEDMODE". Empty when they've since come off.
+    pub flags: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -302,6 +389,8 @@ pub struct RamStick {
     pub configured: Option<u32>,
     /// 26 = DDR4, 34 = DDR5.
     pub smbios_type: u32,
+    /// The slot's name on the board, like "DIMM1" (DeviceLocator). Can be empty.
+    pub slot: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -378,7 +467,7 @@ pub struct DisplayReading {
 }
 
 /// Windows' Virtualization-based security and Memory Integrity, from
-/// Win32_DeviceGuard. Read only: FrameForge never changes either.
+/// Win32_DeviceGuard. Read only: TweakHawk never changes either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DeviceGuardReading {
     pub vbs_running: bool,
@@ -428,6 +517,34 @@ pub struct Readings {
     /// The "Require use of fast startup" policy (HiberbootEnabled under
     /// Policies): 1 = required, whatever the local switch says.
     pub hiberboot_policy: Option<u32>,
+    /// Delivery Optimization's download mode: the policy (DODownloadMode),
+    /// the Settings copy (DownloadMode) and the machine-wide one
+    /// (DODownloadMode). 0, 99, 100 = no sharing; 1, 2, 3 = sharing.
+    pub do_policy: Option<u32>,
+    pub do_settings: Option<u32>,
+    pub do_config: Option<u32>,
+    /// The Accessibility shortcuts' switches as Windows runs them now
+    /// (SystemParametersInfo dwFlags) for Sticky, Filter and Toggle Keys.
+    /// None = Windows wouldn't say.
+    pub access_live: [Option<u32>; 3],
+    /// The same switches as saved in the registry (Flags, text), for the
+    /// preview and the backup.
+    pub access_saved: [Option<String>; 3],
+    /// TurnOffWindowsCopilot: the PC's policy and your own (1 = off).
+    pub copilot_policy_machine: Option<u32>,
+    pub copilot_policy_user: Option<u32>,
+    /// DisableAIDataAnalysis: the PC's policy and your own (1 = no Recall
+    /// snapshots). AllowRecallEnablement: the PC's (0 = Recall removed).
+    pub recall_policy_machine: Option<u32>,
+    pub recall_policy_user: Option<u32>,
+    pub recall_allow_machine: Option<u32>,
+    /// Recall's optional feature, InstallState from Win32_OptionalFeature:
+    /// 1 = enabled, 2 = disabled, 3 = absent. None = not on this PC.
+    pub recall_feature: Option<u32>,
+    /// Windows' update revision (UBR, the number after the build's dot) and
+    /// edition (EditionID, "Core" on Home). None = not read.
+    pub windows_ubr: Option<u32>,
+    pub edition_id: Option<String>,
     /// Hibernation's switch, HibernateEnabled: 0 = hibernation is off.
     pub hibernate_enabled: Option<u32>,
     /// Windows' own default for it, HibernateEnabledDefault.
@@ -471,9 +588,45 @@ pub struct Readings {
     pub mouse_speed: Option<String>,
     /// USB selective suspend on the active power plan, plugged in: 1 = on.
     pub usb_suspend_ac: Option<u32>,
+    /// Wi-Fi Power Saving Mode on the active power plan, plugged in:
+    /// 0 = Maximum Performance up to 3 = Maximum Power Saving.
+    pub wifi_power_ac: Option<u32>,
     /// Bytes in DirectX, NVIDIA and AMD shader caches older than a day.
     /// None when no cache folder passed the safety check.
     pub shader_cache_bytes: Option<u64>,
+    /// Bytes of crash dumps older than a day in your own
+    /// `%LOCALAPPDATA%\CrashDumps`. None when the folder is missing or
+    /// didn't pass the safety check.
+    pub crash_dump_bytes: Option<u64>,
+    /// Bytes of files older than a week in Windows' own Temp folder
+    /// (`C:\Windows\Temp`). None when it's missing, didn't pass the safety
+    /// check, or Windows wouldn't let TweakHawk look inside.
+    pub windows_temp_bytes: Option<u64>,
+    /// The launchers' web caches (see `cleanup::LAUNCHER_CACHES`), one per
+    /// launcher that has any folder that passed the safety check.
+    pub launcher_caches: Vec<LauncherCache>,
+    /// The size of `hiberfil.sys` at the top of the Windows drive, in bytes.
+    /// None = not there or not read. Only read, never opened.
+    pub hiber_bytes: Option<u64>,
+    /// What's in the Recycle Bin on every drive, read only. None when
+    /// Windows didn't say.
+    pub recycle_bin: Option<RecycleBin>,
+    /// Names from Windows' installed apps list (the Uninstall keys), for
+    /// "Other optimizers". None when it couldn't be read.
+    pub installed_apps: Option<Vec<String>>,
+    /// Memory Management's PagingFiles lines, like `C:\pagefile.sys 0 0`.
+    /// None when it couldn't be read. See stability.rs.
+    pub page_files: Option<Vec<String>>,
+    /// The commit limit (RAM plus every page file) in bytes.
+    pub commit_limit: Option<u64>,
+    /// Graphics driver resets (Display event 4101) in the last 7 days.
+    pub driver_resets: Option<u32>,
+    /// WHEA-Logger events in the last 7 days: (serious, corrected).
+    pub whea_errors: Option<(u32, u32)>,
+    /// UEFISecureBootEnabled: 1 on, 0 off. None when it couldn't be read.
+    pub secure_boot: Option<u32>,
+    /// Some(true) when the PC starts in UEFI mode, Some(false) for legacy BIOS.
+    pub uefi: Option<bool>,
 
     /// Screens and their refresh rates.
     pub displays: Result<Vec<DisplayReading>, String>,
@@ -532,6 +685,19 @@ impl Readings {
             uptime_ms: None,
             hiberboot: None,
             hiberboot_policy: None,
+            do_policy: None,
+            do_settings: None,
+            do_config: None,
+            access_live: [None, None, None],
+            access_saved: [None, None, None],
+            copilot_policy_machine: None,
+            copilot_policy_user: None,
+            recall_policy_machine: None,
+            recall_policy_user: None,
+            recall_allow_machine: None,
+            recall_feature: None,
+            windows_ubr: None,
+            edition_id: None,
             hibernate_enabled: None,
             hibernate_default: None,
             hiber_file: None,
@@ -557,7 +723,20 @@ impl Readings {
             directx_settings: None,
             mouse_speed: None,
             usb_suspend_ac: None,
+            wifi_power_ac: None,
             shader_cache_bytes: None,
+            crash_dump_bytes: None,
+            windows_temp_bytes: None,
+            launcher_caches: Vec::new(),
+            hiber_bytes: None,
+            recycle_bin: None,
+            installed_apps: None,
+            page_files: None,
+            commit_limit: None,
+            driver_resets: None,
+            whea_errors: None,
+            secure_boot: None,
+            uefi: None,
             displays: Err("not read".into()),
             memory_integrity: None,
             device_guard: None,
@@ -598,6 +777,14 @@ pub struct ApplyReport {
     /// Only for a GPU preset: whether it's now marked as on.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub marked_on: Option<bool>,
+    /// The same three results by fix id, for the chips on each fix row
+    /// ("Applied Nov 30", "Didn't work"). Only Apply fills these.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub applied_ids: Vec<String>,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub unchanged_ids: Vec<String>,
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Vec::is_empty"))]
+    pub failed_ids: Vec<String>,
 }
 
 /// The result of "Undo all changes".
@@ -613,7 +800,7 @@ pub struct UndoReport {
     pub notes: Vec<String>,
 }
 
-/// The result of switching FrameForge's Game mode on or off.
+/// The result of switching TweakHawk's Game mode on or off.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct GameModeReport {
@@ -642,7 +829,7 @@ pub struct LiveStats {
     pub gpu_temp: Option<f64>,
     /// CPU heat in degrees Celsius, only while a monitor app that reads it
     /// (HWiNFO, LibreHardwareMonitor) is open. Windows itself has no safe
-    /// source, and FrameForge installs no drivers. See cpu_heat.rs.
+    /// source, and TweakHawk installs no drivers. See cpu_heat.rs.
     pub cpu_temp: Option<f64>,
     /// The app the CPU heat came from, like "HWiNFO".
     pub cpu_temp_from: Option<String>,

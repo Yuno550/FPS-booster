@@ -1,13 +1,15 @@
-//! Scheduled updaters: other companies' updaters that Task Scheduler starts
-//! by itself (when you sign in, every hour, every day). One that starts in
-//! the middle of a game can cause a hitch while it checks and downloads.
+//! Other companies' scheduled tasks: updaters and helpers that Task
+//! Scheduler starts by itself (when you sign in, every hour, every day). One
+//! that starts in the middle of a game can cause a hitch.
 //!
-//! Only listed, never changed: an updater keeps its app safe, and pausing it
-//! is the app's own choice. Windows' own tasks (under \Microsoft\) are left
-//! out on the Windows side, and only updaters FrameForge knows by name are
-//! listed, so no security product or driver task ever shows here.
+//! The "Scheduled updaters" row only lists the updaters TweakHawk knows by
+//! name. The "sched-tasks" fix lets the person turn off tasks they pick, one
+//! by one, and none is picked for them. Windows' own tasks (under
+//! \Microsoft\), security, driver, backup and anti-cheat tasks, and tasks
+//! that run a Windows program are never offered. Undo only ever turns a task
+//! back on: TweakHawk never deletes, creates, runs or stops a task.
 
-use crate::model::{Check, Status};
+use crate::model::{Check, Status, TaskChoice};
 
 /// The biggest list read, in bytes, and the most lines read.
 pub const MAX_LIST_BYTES: usize = 512 * 1024;
@@ -72,7 +74,7 @@ const BY_FILE: &[(&str, &str)] = &[
 /// folder it's in.
 const BY_FOLDER: [(&str, &str, &str); 1] = [(r"\google\googleupdater\", "updater", "Google Update")];
 
-/// The updater's name, when the task starts one FrameForge knows.
+/// The updater's name, when the task starts one TweakHawk knows.
 pub fn updater_name(exe: &str) -> Option<&'static str> {
     let lower = exe.to_lowercase().replace('/', "\\");
     let file = lower.rsplit('\\').next().unwrap_or(&lower);
@@ -124,8 +126,148 @@ pub fn checks(tasks: &[ScheduledTask]) -> Vec<Check> {
         Status::Info,
         format!("{lead}: {}", names.join(", ")),
         0,
-        "Each one can start while you play and cause a hitch while it checks or downloads. FrameForge only lists them. If one keeps lining up with hitches in an fps test, its app's own settings are the place to change it",
+        "Each one can start while you play and cause a hitch while it checks or downloads. If one keeps lining up with hitches in an fps test, you can turn its task off in Fixes (optional), and Undo turns it back on. That app may then only update when you open it",
     )]
+}
+
+/// The most tasks the fix offers, so the list stays short enough to read.
+pub const MAX_OFFER: usize = 40;
+
+/// Never offered, on top of the startup list's security, audio, graphics
+/// and touchpad words: a task with one of these anywhere in its folder,
+/// name or program keeps something safe or working.
+const PROTECTED_TASK: &[&str] = &[
+    "Antivirus",
+    "Security",
+    "Firewall",
+    "Backup",
+    "Driver",
+    "Firmware",
+    "Recovery",
+    "Restore",
+    "BitLocker",
+    "AntiCheat",
+    "BattlEye",
+    "BEService",
+    "Vanguard",
+    "FACEIT",
+    "PunkBuster",
+];
+
+/// Short ones, matched only at the start of a word so "EAC" doesn't hit
+/// "Research".
+const PROTECTED_TASK_WORDS: &[&str] = &["BIOS", "TPM", "VPN", "EAC", "vgc", "AV"];
+
+/// A task's full name, the way Task Scheduler shows it: its folder (which
+/// always ends in "\") and its name. This is also the fix's id for it.
+pub fn task_id(t: &ScheduledTask) -> String {
+    format!("{}{}", t.path, t.name)
+}
+
+/// Splits a full task name into its folder and name, when it's one
+/// TweakHawk may turn off or back on: a folder that starts and ends with
+/// "\", not Windows' own, and a plain name with no wildcard, quote, control
+/// character or "\". Anything else is None, so a damaged backup or a
+/// planted id can't aim at another task.
+pub fn split_task_id(id: &str) -> Option<(&str, &str)> {
+    if id.is_empty() || id.chars().count() > 512 {
+        return None;
+    }
+    let cut = id.rfind('\\')?;
+    let (path, name) = (&id[..=cut], &id[cut + 1..]);
+    let bad = |c: char| c.is_control() || matches!(c, '*' | '?' | '[' | ']' | '"' | '`' | '$');
+    if !path.starts_with('\\') || path.contains("\\\\") || path.chars().any(bad) {
+        return None;
+    }
+    if name.trim().is_empty() || name != name.trim() || name.chars().any(bad) {
+        return None;
+    }
+    if path.to_lowercase().starts_with(r"\microsoft\") {
+        return None;
+    }
+    Some((path, name))
+}
+
+/// True when the task's program is one of Windows' own (cmd, rundll32,
+/// PowerShell...) or has no folder, so TweakHawk can't tell what it does.
+fn runs_a_windows_program(exe: &str) -> bool {
+    let lower = exe.trim().to_lowercase().replace('/', "\\");
+    if !lower.contains('\\') {
+        return true;
+    }
+    let windows_dir = lower
+        .strip_prefix("%windir%\\")
+        .or_else(|| lower.strip_prefix("%systemroot%\\"))
+        .is_some()
+        || lower.get(1..).is_some_and(|rest| rest.starts_with(":\\windows\\"));
+    windows_dir
+}
+
+/// True when TweakHawk never offers this task.
+fn is_protected_task(t: &ScheduledTask) -> bool {
+    let text = format!("{} {} {}", t.path, t.name, t.exe);
+    crate::parse::is_protected_startup(&t.name, &format!("{} {}", t.path, t.exe))
+        || PROTECTED_TASK.iter().any(|w| crate::parse::contains_word(&text, w, false))
+        || PROTECTED_TASK_WORDS.iter().any(|w| crate::parse::contains_word(&text, w, true))
+}
+
+/// The tasks the fix offers: on now (Ready or Running), not Windows' own,
+/// not protected, running a program outside Windows' folder, with a name
+/// TweakHawk can turn off and back on exactly. At most `MAX_OFFER`, in the
+/// order Task Scheduler listed them.
+pub fn task_offer(tasks: &[ScheduledTask]) -> Vec<&ScheduledTask> {
+    tasks
+        .iter()
+        .filter(|t| t.state.eq_ignore_ascii_case("ready") || t.state.eq_ignore_ascii_case("running"))
+        .filter(|t| !t.exe.trim().is_empty() && !runs_a_windows_program(&t.exe))
+        .filter(|t| !is_protected_task(t))
+        .filter(|t| split_task_id(&task_id(t)) == Some((t.path.as_str(), t.name.as_str())))
+        .take(MAX_OFFER)
+        .collect()
+}
+
+/// What starts the task, in words, from Task Scheduler's trigger names.
+pub fn when_words(triggers: &[String]) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for t in triggers {
+        let w = match t.to_lowercase().as_str() {
+            "logon" => "When you sign in",
+            "boot" => "When Windows starts",
+            "daily" => "Every day",
+            "weekly" => "Every week",
+            "monthly" | "monthlydow" => "Every month",
+            "time" => "At set times",
+            "idle" => "When the PC is idle",
+            "sessionstatechange" => "When you lock or unlock",
+            "event" => "When Windows logs an event",
+            "registration" => "When it's set up",
+            _ => "Another way",
+        };
+        if !out.contains(&w) {
+            out.push(w);
+        }
+    }
+    if out.is_empty() {
+        "Only when something starts it".into()
+    } else {
+        out.join(", ")
+    }
+}
+
+/// The fix's list: one switch per offered task, none switched on for you.
+pub fn task_choices(tasks: &[ScheduledTask]) -> Vec<TaskChoice> {
+    task_offer(tasks)
+        .into_iter()
+        .map(|t| TaskChoice {
+            id: task_id(t),
+            name: t.name.clone(),
+            folder: t.path.clone(),
+            program: t.exe.clone(),
+            when: when_words(&t.triggers),
+            updater: updater_name(&t.exe).map(str::to_string),
+            selected: false,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -199,5 +341,64 @@ mod tests {
         assert!(checks(&[]).is_empty());
         let one = parse("\\\tx\tReady\tC:\\a\\BraveUpdate.exe\tLogon");
         assert_eq!(checks(&one)[0].detail, "1 updater runs on a schedule: Brave Update");
+    }
+
+    #[test]
+    fn the_offer_leaves_out_what_it_must() {
+        let list = "\\\tGoogleUpdateTaskMachineUA\tReady\tC:\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe\tTime\n\
+\\Vendor\\\tHelper\tRunning\tC:\\Program Files\\Vendor\\helper.exe\tLogon\n\
+\\Vendor\\\tOff already\tDisabled\tC:\\Program Files\\Vendor\\helper.exe\tLogon\n\
+\\Vendor\\\tShell task\tReady\tC:\\Windows\\System32\\rundll32.exe\tDaily\n\
+\\Vendor\\\tBare\tReady\tcmd.exe\tDaily\n\
+\\Vendor\\\tSysRoot\tReady\t%SystemRoot%\\system32\\cmd.exe\tDaily\n\
+\\\tNvTmRep\tReady\tC:\\Program Files\\NVIDIA Corporation\\nvtm.exe\tDaily\n\
+\\\tAcme Backup\tReady\tC:\\Program Files\\Acme\\job.exe\tDaily\n\
+\\\tVendor Security Scan\tReady\tC:\\Program Files\\Acme\\scan.exe\tDaily\n\
+\\\tAnticheat\tReady\tC:\\Program Files\\EasyAntiCheat\\EasyAntiCheat.exe\tBoot\n\
+\\\tWeird*\tReady\tC:\\Program Files\\Acme\\a.exe\tDaily\n\
+\\\tCOM handler\tReady\t\tLogon\n\
+\\Microsoft\\Office\\\tOffice Feature Updates\tReady\tC:\\Program Files\\Microsoft Office\\sdxhelper.exe\tLogon\n";
+        let offer: Vec<String> = task_offer(&parse(list)).iter().map(|t| task_id(t)).collect();
+        assert_eq!(offer, vec![r"\GoogleUpdateTaskMachineUA".to_string(), r"\Vendor\Helper".to_string()]);
+        let many: String = (0..60).map(|i| format!("\\\tt{i}\tReady\tC:\\A\\a.exe\tDaily\n")).collect();
+        assert_eq!(task_offer(&parse(&many)).len(), MAX_OFFER);
+    }
+
+    #[test]
+    fn only_exact_third_party_names_split() {
+        assert_eq!(split_task_id(r"\Vendor\Helper"), Some((r"\Vendor\", "Helper")));
+        assert_eq!(split_task_id(r"\Helper"), Some((r"\", "Helper")));
+        for bad in [
+            "",
+            "Helper",
+            r"\Microsoft\Windows\Defrag\ScheduledDefrag",
+            r"\MICROSOFT\x",
+            r"\Vendor\",
+            r"\Vendor\*",
+            r"\Vendor\a?b",
+            "\\Vendor\\a\u{7}",
+            r"\Vendor\\a",
+            r"\Vendor\ padded",
+            r"\Vendor\$x",
+        ] {
+            assert_eq!(split_task_id(bad), None, "{bad:?}");
+        }
+        assert_eq!(split_task_id(&format!("\\{}", "a".repeat(600))), None);
+    }
+
+    #[test]
+    fn choices_are_never_picked_for_you() {
+        let c = task_choices(&parse(LIST));
+        assert!(!c.is_empty());
+        assert!(c.iter().all(|t| !t.selected));
+        let g = c.iter().find(|t| t.name == "GoogleUpdaterTaskSystem").unwrap();
+        assert_eq!(g.folder, r"\GoogleSystem\GoogleUpdater\");
+        assert_eq!(g.id, r"\GoogleSystem\GoogleUpdater\GoogleUpdaterTaskSystem");
+        assert_eq!(g.when, "When you sign in, Every day");
+        assert_eq!(g.updater.as_deref(), Some("Google Update"));
+        assert!(!c.iter().any(|t| t.name == "SomeAntivirusUpdate"), "antivirus is protected");
+        assert!(!c.iter().any(|t| t.name.contains("Adobe")), "already off");
+        assert_eq!(when_words(&[]), "Only when something starts it");
+        assert_eq!(when_words(&["Odd".into(), "Odd2".into()]), "Another way");
     }
 }

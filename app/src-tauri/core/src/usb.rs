@@ -195,7 +195,7 @@ pub struct Device {
     /// What to do, if anything.
     pub tip: Option<String>,
     /// A heads-up for a 4000 or 8000 Hz mouse on a CPU with few threads.
-    /// Advice only: FrameForge can't change the mouse's rate.
+    /// Advice only: TweakHawk can't change the mouse's rate.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub fast_poll_note: Option<String>,
 }
@@ -775,7 +775,7 @@ fn judge(d: &mut Device, path: &HubPath, maker: &Maker, busy: &[String], has_mai
         }
         let chip = match maker {
             Maker::Extra(n) => format!("an extra {n} chip"),
-            _ => "a controller FrameForge doesn't know".into(),
+            _ => "a controller TweakHawk doesn't know".into(),
         };
         reasons.push(format!("That port is run by {chip}, not your Intel or AMD controller."));
         tip.get_or_insert_with(|| format!("Most PCs have both kinds of port on the back. Try {what} in another one and press Refresh to see if it's on the main controller."));

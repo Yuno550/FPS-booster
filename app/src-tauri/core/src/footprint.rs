@@ -1,4 +1,4 @@
-//! FrameForge's own footprint: the RAM and CPU the app itself uses, for the
+//! TweakHawk's own footprint: the RAM and CPU the app itself uses, for the
 //! status bar and the tray tooltip. Its window is drawn by WebView2, which
 //! runs in child processes (msedgewebview2.exe), so those count too.
 //!
@@ -8,11 +8,11 @@
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-/// What FrameForge uses right now.
+/// What TweakHawk uses right now.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct Usage {
-    /// Private memory of FrameForge and its WebView2 processes, in MB.
+    /// Private memory of TweakHawk and its WebView2 processes, in MB.
     pub ram_mb: u32,
     /// Percent of the whole CPU since the last reading. None on the first
     /// reading, which has nothing to compare with.
@@ -24,12 +24,12 @@ pub struct Usage {
 /// Most processes counted, so a strange process list can't run away.
 pub const MAX_FAMILY: usize = 64;
 
-/// The names a child of FrameForge may have and still count. A process id
-/// can be reused, so a stranger whose old parent had FrameForge's id now
+/// The names a child of TweakHawk may have and still count. A process id
+/// can be reused, so a stranger whose old parent had TweakHawk's id now
 /// would otherwise be counted.
 const CHILD_NAMES: [&str; 1] = ["msedgewebview2.exe"];
 
-/// FrameForge's own id, then every WebView2 process started from it at any
+/// TweakHawk's own id, then every WebView2 process started from it at any
 /// depth. `list` is (process id, parent id, name) for every running process.
 pub fn family(root: u32, list: &[(u32, u32, String)]) -> Vec<u32> {
     let mut out = vec![root];
@@ -68,10 +68,10 @@ pub fn cpu_percent(before_100ns: u64, now_100ns: u64, elapsed_ms: u64, cores: u3
 /// The tray icon's tooltip.
 pub fn tooltip(u: Option<&Usage>) -> String {
     match u {
-        None => "FrameForge".into(),
+        None => "TweakHawk".into(),
         Some(u) => match u.cpu {
-            Some(cpu) => format!("FrameForge: {} MB RAM, {cpu:.1}% CPU", u.ram_mb),
-            None => format!("FrameForge: {} MB RAM", u.ram_mb),
+            Some(cpu) => format!("TweakHawk: {} MB RAM, {cpu:.1}% CPU", u.ram_mb),
+            None => format!("TweakHawk: {} MB RAM", u.ram_mb),
         },
     }
 }
@@ -121,8 +121,8 @@ mod tests {
 
     #[test]
     fn the_tooltip_says_what_it_knows() {
-        assert_eq!(tooltip(None), "FrameForge");
-        assert_eq!(tooltip(Some(&Usage { ram_mb: 142, cpu: Some(0.4), processes: 5 })), "FrameForge: 142 MB RAM, 0.4% CPU");
-        assert_eq!(tooltip(Some(&Usage { ram_mb: 142, cpu: None, processes: 5 })), "FrameForge: 142 MB RAM");
+        assert_eq!(tooltip(None), "TweakHawk");
+        assert_eq!(tooltip(Some(&Usage { ram_mb: 142, cpu: Some(0.4), processes: 5 })), "TweakHawk: 142 MB RAM, 0.4% CPU");
+        assert_eq!(tooltip(Some(&Usage { ram_mb: 142, cpu: None, processes: 5 })), "TweakHawk: 142 MB RAM");
     }
 }

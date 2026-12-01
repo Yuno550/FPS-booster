@@ -48,7 +48,7 @@ pub(super) struct Amd {
 }
 
 pub(super) fn open_nvidia() -> Result<Nvidia, String> {
-    let lib = Library::system32(NVAPI_DLL).ok_or("FrameForge couldn't find the NVIDIA driver")?;
+    let lib = Library::system32(NVAPI_DLL).ok_or("TweakHawk couldn't find the NVIDIA driver")?;
     let f = lib.function("nvapi_QueryInterface").ok_or("this NVIDIA driver is too old")?;
     // Safety: nvapi_QueryInterface is documented as `void* __cdecl (unsigned int)`.
     let query: nvapi::QueryInterface = unsafe { std::mem::transmute::<*mut c_void, nvapi::QueryInterface>(f) };
@@ -64,7 +64,7 @@ pub(super) struct NvidiaPerf {
 
 /// Opens NVAPI only to read why the card slows down (fps test). Changes nothing.
 pub(super) fn open_nvidia_perf() -> Result<NvidiaPerf, String> {
-    let lib = Library::system32(NVAPI_DLL).ok_or("FrameForge couldn't find the NVIDIA driver")?;
+    let lib = Library::system32(NVAPI_DLL).ok_or("TweakHawk couldn't find the NVIDIA driver")?;
     let f = lib.function("nvapi_QueryInterface").ok_or("this NVIDIA driver is too old")?;
     // Safety: nvapi_QueryInterface is documented as `void* __cdecl (unsigned int)`.
     let query: nvapi::QueryInterface = unsafe { std::mem::transmute::<*mut c_void, nvapi::QueryInterface>(f) };
@@ -73,7 +73,7 @@ pub(super) fn open_nvidia_perf() -> Result<NvidiaPerf, String> {
 }
 
 pub(super) fn open_amd() -> Result<Amd, String> {
-    let lib = Library::system32(ADLX_DLL).ok_or("FrameForge couldn't find AMD Software")?;
+    let lib = Library::system32(ADLX_DLL).ok_or("TweakHawk couldn't find AMD Software")?;
     let init = lib.function("ADLXInitialize").ok_or("this AMD driver is too old")?;
     let term = lib.function("ADLXTerminate").ok_or("this AMD driver is too old")?;
     let query = lib.function("ADLXQueryFullVersion");
@@ -120,7 +120,7 @@ fn fresh_plan(preset: Preset) -> Result<Plan, String> {
 /// Applies one preset. Switching presets first puts back what the old one
 /// changed and the new one doesn't touch.
 pub fn apply(id: &str) -> Result<ApplyReport, String> {
-    let preset = Preset::from_id(id).ok_or_else(|| format!("\"{id}\" isn't a preset FrameForge knows."))?;
+    let preset = Preset::from_id(id).ok_or_else(|| format!("\"{id}\" isn't a preset TweakHawk knows."))?;
     let plan = fresh_plan(preset)?;
     let mut backup = files::load_gpu_backup()?;
     let mut report = ApplyReport::default();
@@ -146,7 +146,7 @@ pub fn apply(id: &str) -> Result<ApplyReport, String> {
     } else {
         report
             .notes
-            .push("FrameForge can't change this GPU's driver settings, so only the screen and in-game tips apply.".into());
+            .push("TweakHawk can't change this GPU's driver settings, so only the screen and in-game tips apply.".into());
     }
     // The preset set these, so they're no longer "changed by hand".
     backup.taken_by_preset(&kept);
@@ -397,7 +397,7 @@ pub fn fix_refresh() -> Result<Option<String>, String> {
     result.map(|_| None)
 }
 
-/// Puts back every driver setting and refresh rate FrameForge changed.
+/// Puts back every driver setting and refresh rate TweakHawk changed.
 pub fn undo() -> Result<UndoReport, String> {
     undo_steps(false)
 }
@@ -421,7 +421,7 @@ fn undo_steps(keep_by_hand: bool) -> Result<UndoReport, String> {
     let dropped = backup.drop_unknown();
     if dropped > 0 {
         report.notes.push(format!(
-            "{dropped} saved {} in the GPU backup FrameForge never changes, so Undo left {} alone.",
+            "{dropped} saved {} in the GPU backup TweakHawk never changes, so Undo left {} alone.",
             if dropped == 1 { "entry was for a setting" } else { "entries were for settings" },
             if dropped == 1 { "it" } else { "them" },
         ));

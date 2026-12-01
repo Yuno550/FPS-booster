@@ -2,7 +2,7 @@
 //! Resizable BAR, and the Ryzen X3D chips that need Windows' Balanced plan.
 //!
 //! The Windows side measures (see `platform/windows/pcie.rs`); these rules
-//! say what the numbers mean. None of it is ever changed by FrameForge:
+//! say what the numbers mean. None of it is ever changed by TweakHawk:
 //! lanes, BAR and the BIOS are explained only.
 
 /// The graphics card's PCIe link, as Windows' device properties report it.
@@ -27,7 +27,18 @@ pub struct GpuBusReading {
     /// The biggest memory window Windows gave the card, in bytes. Without
     /// Resizable BAR that window is 256 MB; with it, about the card's VRAM.
     pub largest_bar: Option<u64>,
+    /// The card's MSISupported value under its device key's Interrupt
+    /// Management settings: 1 MSI on, 0 off, None not set.
+    pub msi: Option<u32>,
+    /// Why that value couldn't be read, when Windows said no.
+    pub msi_failed: Option<String>,
+    /// What the card says it can do (DEVPKEY_PciDevice_InterruptSupport):
+    /// 1 line-based, 2 MSI, 4 MSI-X, added together. None when not known.
+    pub interrupt_support: Option<u32>,
 }
+
+/// MSI or MSI-X in the card's own list of interrupt kinds.
+pub const INTERRUPT_MSI_BITS: u32 = 0x2 | 0x4;
 
 /// "PCIe 4.0" for generation 4. Generations 1 and 2 have a ".0" too.
 pub fn generation_label(generation: u32) -> String {
@@ -130,7 +141,7 @@ pub fn rebar_card(name: &str) -> RebarCard {
 /// Ryzen chips with 3D V-Cache on only one of their two core groups (CCDs).
 /// AMD's driver parks the other group in games, but only with Windows'
 /// Balanced plan and Game Bar knowing a game is running. High performance
-/// stops the parking, so FrameForge doesn't push it on these.
+/// stops the parking, so TweakHawk doesn't push it on these.
 const DUAL_CCD_X3D: [&str; 6] = ["7900X3D", "7950X3D", "9900X3D", "9950X3D", "7945HX3D", "9955HX3D"];
 
 pub fn is_dual_ccd_x3d(cpu_name: &str) -> bool {

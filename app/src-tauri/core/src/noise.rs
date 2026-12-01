@@ -4,7 +4,7 @@
 //! closes, pauses or changes a program.
 //!
 //! Overlays and RGB suites are only ever listed. Overlays draw inside the
-//! game, so FrameForge never slows or closes them.
+//! game, so TweakHawk never slows or closes them.
 
 use crate::model::{BackgroundNoise, NoiseSource, NoisyApp, ProcessSample, RegReading};
 use crate::parse::contains_word;
@@ -76,6 +76,8 @@ pub const WINDOWS_OWN: &[&str] = &[
     "musnotification",
     "trustedinstaller",
     "tiworker",
+    // This app, under its name since the rename and before it.
+    "tweakhawk",
     "frameforge",
 ];
 
@@ -315,7 +317,7 @@ mod tests {
             p("chrome.exe", 2.0, 200.0),
             p("svchost.exe", 9.0, 900.0),
             p("System", 1.0, 1.0),
-            p("FrameForge.exe", 3.0, 80.0),
+            p("TweakHawk.exe", 3.0, 80.0),
             p("Discord.exe", 0.5, 250.0),
             p("OneDrive.exe", 0.1, 90.0),
         ];

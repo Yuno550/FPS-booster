@@ -5,7 +5,7 @@
 //!    out the maker, the generation and which features it has (Reflex, DLSS,
 //!    Frame Generation, Anti-Lag...).
 //! 2. `plan` turns a preset plus that GPU into two lists: driver settings
-//!    FrameForge changes for you, and settings you change inside each game
+//!    TweakHawk changes for you, and settings you change inside each game
 //!    (no app can reach those).
 //! 3. `recommend` picks the preset the scan suggests.
 //!
@@ -308,7 +308,7 @@ pub fn panel_key(change: &Change) -> Option<&'static str> {
     }
 }
 
-/// Fills `key` and `place` on each line FrameForge sets, from its step.
+/// Fills `key` and `place` on each line TweakHawk sets, from its step.
 fn mark(p: &mut Plan) {
     let (Some(it), Some(ch)) = (p.auto.last_mut(), p.changes.last()) else { return };
     it.key = panel_key(ch).map(Into::into);
@@ -365,7 +365,7 @@ pub mod nv {
         matches!(id, POWER_MODE | LOW_LATENCY | TEXTURE_QUALITY | VSYNC | FRAME_CAP | REFRESH)
     }
 
-    /// True for every setting FrameForge ever changes, presets and driver
+    /// True for every setting TweakHawk ever changes, presets and driver
     /// panel both. Undo writes nothing else, whatever gpu-backup.json says.
     pub fn frameforge_changes(id: u32) -> bool {
         preset_managed(id) || matches!(id, SHADER_CACHE_SIZE | THREADED)
@@ -431,7 +431,7 @@ pub mod amd_vsync {
     pub const ALWAYS_ON: i32 = 3;
 }
 
-/// One change FrameForge makes. The Windows side turns each into a driver call.
+/// One change TweakHawk makes. The Windows side turns each into a driver call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
     Nvidia {
@@ -455,7 +455,7 @@ pub enum Change {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
     pub preset: Preset,
-    /// What FrameForge sets, as shown to the person.
+    /// What TweakHawk sets, as shown to the person.
     pub auto: Vec<PlanItem>,
     /// What only the game can set.
     pub in_game: Vec<PlanItem>,
@@ -932,7 +932,7 @@ pub struct PresetsInfo {
     /// Refresh rate of the main screen right now, 0 if unknown.
     pub refresh_hz: u32,
     pub max_refresh_hz: u32,
-    /// True when FrameForge can change this GPU's driver settings itself.
+    /// True when TweakHawk can change this GPU's driver settings itself.
     pub can_apply: bool,
     /// Built-in graphics, no separate card (Intel UHD or Iris, AMD Radeon Graphics).
     pub built_in: bool,
@@ -940,10 +940,10 @@ pub struct PresetsInfo {
     pub cannot_apply: String,
     pub recommended: String,
     pub reason: String,
-    /// The preset FrameForge applied last, if Undo hasn't run since.
+    /// The preset TweakHawk applied last, if Undo hasn't run since.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub applied: Option<String>,
-    /// FrameForge changed driver settings and Undo can put them back, even
+    /// TweakHawk changed driver settings and Undo can put them back, even
     /// when no preset is fully on (one that only partly took, or the panel).
     pub has_backup: bool,
     pub presets: Vec<PresetCard>,
@@ -986,11 +986,11 @@ pub fn presets_info(r: &Readings, gpu_name: &str, low_end: bool) -> PresetsInfo 
 
     let cannot_apply = match caps.vendor {
         Vendor::Nvidia | Vendor::Amd if r.gpu_api_found => String::new(),
-        Vendor::Nvidia => "FrameForge couldn't reach the NVIDIA driver. Update or reinstall it, then check again.".into(),
-        Vendor::Amd => "FrameForge couldn't reach AMD Software. Update or reinstall the AMD driver, then check again.".into(),
-        Vendor::Intel if caps.integrated => "Intel's built-in graphics has no driver settings that add fps, so FrameForge doesn't change any. Most of the fps comes from the game settings below and the fixes on the Fixes screen.".into(),
-        Vendor::Intel => "FrameForge can't change Intel Arc settings yet. The game settings below still help.".into(),
-        Vendor::Other => "FrameForge didn't find a graphics card it can set up. The game settings below still help.".into(),
+        Vendor::Nvidia => "TweakHawk couldn't reach the NVIDIA driver. Update or reinstall it, then check again.".into(),
+        Vendor::Amd => "TweakHawk couldn't reach AMD Software. Update or reinstall the AMD driver, then check again.".into(),
+        Vendor::Intel if caps.integrated => "Intel's built-in graphics has no driver settings that add fps, so TweakHawk doesn't change any. Most of the fps comes from the game settings below and the fixes on the Fixes screen.".into(),
+        Vendor::Intel => "TweakHawk can't change Intel Arc settings yet. The game settings below still help.".into(),
+        Vendor::Other => "TweakHawk didn't find a graphics card it can set up. The game settings below still help.".into(),
     };
     let built_in = caps.integrated && caps.vendor != Vendor::Other;
 

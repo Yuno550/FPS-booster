@@ -22,9 +22,17 @@ const FIX_KEYS: Record<string, TextKey> = {
   bgapps: 'name.fix.bgapps',
   mouse: 'name.fix.mouse',
   'usb-suspend': 'name.fix.usbSuspend',
+  'wifi-power': 'name.fix.wifiPower',
   widgets: 'name.fix.widgets',
   tips: 'name.fix.tips',
   'fast-startup': 'name.fix.fastStartup',
+  'hibernate-off': 'name.fix.hibernateOff',
+  'ultimate-plan': 'name.fix.ultimatePlan',
+  'delivery-opt': 'name.fix.deliveryOpt',
+  'access-hotkeys': 'name.fix.accessHotkeys',
+  'copilot-off': 'name.fix.copilotOff',
+  'recall-off': 'name.fix.recallOff',
+  'sched-tasks': 'name.fix.schedTasks',
 };
 
 /** Changes smaller than this (percent) are within normal run-to-run noise. */

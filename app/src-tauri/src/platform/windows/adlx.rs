@@ -72,7 +72,7 @@ fn check(code: i32, what: &str) -> Result<(), String> {
     if ok(code) {
         Ok(())
     } else if code == BAD_VER {
-        Err("your AMD driver is too old for FrameForge's presets. Update AMD Software, then try again".into())
+        Err("your AMD driver is too old for TweakHawk's presets. Update AMD Software, then try again".into())
     } else {
         Err(format!("AMD Software said no to {what} (code {code})"))
     }
@@ -104,7 +104,7 @@ impl Drop for Owned {
     }
 }
 
-/// The settings FrameForge's AMD presets and driver panel touch.
+/// The settings TweakHawk's AMD presets and driver panel touch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Feature {
     AntiLag,

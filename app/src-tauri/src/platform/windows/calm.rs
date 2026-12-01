@@ -6,7 +6,7 @@
 //! A program is only ever touched while it is the same program: its id AND
 //! its start time must match, so one that closed and had its id reused is
 //! left alone. Values someone changed by hand while Game mode was on are
-//! kept: only the ones still set the way FrameForge set them go back.
+//! kept: only the ones still set the way TweakHawk set them go back.
 
 use std::ffi::c_void;
 
@@ -132,7 +132,7 @@ pub fn stop() -> Result<usize, String> {
             Found::Gone => {}
             Found::Same(h) if h.put_back(p) => restored += 1,
             // Couldn't change it back, or couldn't even open it (it may run as
-            // administrator while FrameForge doesn't): keep it for next time.
+            // administrator while TweakHawk doesn't): keep it for next time.
             Found::Same(_) | Found::Unknown => {
                 problems.push(p.exe.clone());
                 left.push(p.clone());
@@ -145,7 +145,7 @@ pub fn stop() -> Result<usize, String> {
     } else {
         files::save_calm(&CalmState { processes: left })?;
         Err(format!(
-            "couldn't put these background apps back to normal: {}. Open FrameForge as administrator and try again, or close and reopen them to reset them.",
+            "couldn't put these background apps back to normal: {}. Open TweakHawk as administrator and try again, or close and reopen them to reset them.",
             problems.join(", ")
         ))
     }
@@ -189,7 +189,7 @@ enum Found {
     Same(Handle),
     /// Closed, or its id now belongs to another program.
     Gone,
-    /// Still there (or Windows won't say), but FrameForge can't open it.
+    /// Still there (or Windows won't say), but TweakHawk can't open it.
     Unknown,
 }
 
@@ -359,8 +359,8 @@ impl Handle {
             && (!throttle || self.throttle().is_some_and(|(c, s)| c & s & speed != 0))
     }
 
-    /// Puts back each value that is still the way FrameForge set it, then
-    /// reads them back. True when nothing FrameForge set is left.
+    /// Puts back each value that is still the way TweakHawk set it, then
+    /// reads them back. True when nothing TweakHawk set is left.
     fn put_back(&self, p: &CalmedProcess) -> bool {
         if self.priority() == Some(sys::BELOW_NORMAL_PRIORITY_CLASS) {
             self.set_priority(frameforge_core::calm::priority_to_put_back(p.priority));

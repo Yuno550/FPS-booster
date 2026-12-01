@@ -3,7 +3,8 @@
 //! The rules, same as the script:
 //! - Only fixes the person switched on, one by one.
 //! - The original value is saved to the backup file BEFORE each change.
-//! - Never BIOS, Defender, Windows Update, services, or downloads.
+//! - Never BIOS, Defender, services, or downloads, and never turns off Windows
+//!   Update. Its one Windows Update setting is the optional `delivery-opt` fix.
 //! - "Do it yourself" fixes (driver, XMP) are never applied here.
 //!
 //! Each fix reads the PC again right before changing it, instead of trusting
@@ -14,7 +15,7 @@
 //! "problems" with what didn't take. Undo checks the same way.
 
 use frameforge_core::backup::{Backup, RegData, UndoStep};
-use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, PowerPlan, PowerReading, UndoReport};
+use frameforge_core::model::{ApplyReport, GameModeReport, CompatChoice, GpuChoice, PowerPlan, PowerReading, UndoReport};
 use frameforge_core::parse::{self, split_reg_path, Hive};
 use frameforge_core::{preview, rules, temp};
 
@@ -26,6 +27,7 @@ use super::{apply_now, calm, files, power, presets, processes, registry as reg, 
 /// that's in use once the power fix has run.
 const ORDER: &[&str] = &[
     "power",
+    "ultimate-plan",
     "refresh",
     "gamemode",
     "dvr",
@@ -37,17 +39,30 @@ const ORDER: &[&str] = &[
     "tips",
     "mouse",
     "usb-suspend",
+    "wifi-power",
     "hags",
     "fast-startup",
+    "hibernate-off",
+    "delivery-opt",
+    "access-hotkeys",
+    "copilot-off",
+    "recall-off",
+    "sched-tasks",
     "startup",
     "temp",
+    "windows-temp",
     "shader-cache",
+    "launcher-cache",
+    "crash-dumps",
+    "recycle-bin",
 ];
 
 /// Runs the chosen fixes. `startup_ids` are the ids (see `rules::startup_id`)
 /// of the startup apps the person switched on under "Choose startup apps to
-/// disable".
-pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, String> {
+/// disable", and `task_ids` the full names of the scheduled tasks they
+/// switched on under "Choose scheduled tasks to turn off". `recycle_ok` is
+/// the Recycle Bin size the person ticked a box to say yes to, if they did.
+pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycle_ok: Option<u64>) -> Result<ApplyReport, String> {
     // Held until every fix has saved, so an Undo can't run in between.
     let _lock = files::lock_backup()?;
     // A damaged backup file stops everything, like the script.
@@ -58,8 +73,8 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
     for id in ids {
         if !ORDER.contains(&id.as_str()) {
             let why = match id.as_str() {
-                "driver" | "xmp" | "vbs" => "is one you do yourself, so FrameForge didn't touch it",
-                _ => "isn't a fix FrameForge knows",
+                "driver" | "xmp" | "vbs" => "is one you do yourself, so TweakHawk didn't touch it",
+                _ => "isn't a fix TweakHawk knows",
             };
             report.problems.push(format!("\"{id}\" {why}."));
         }
@@ -68,6 +83,7 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
     for id in ORDER.iter().filter(|id| ids.iter().any(|x| x == *id)) {
         let result = match *id {
             "power" => fix_power(&mut backup),
+            "ultimate-plan" => fix_ultimate_plan(&mut backup),
             "refresh" => presets::fix_refresh(),
             "gamemode" => fix_game_mode(&mut backup),
             "dvr" => fix_dvr(&mut backup),
@@ -79,25 +95,41 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
             "tips" => fix_tips(&mut backup),
             "mouse" => fix_mouse(&mut backup),
             "usb-suspend" => fix_usb_suspend(&mut backup),
+            "wifi-power" => fix_wifi_power(&mut backup),
             "hags" => fix_hags(&mut backup, admin),
             "fast-startup" => fix_fast_startup(&mut backup, admin),
+            "hibernate-off" => fix_hibernate_off(&mut backup, admin),
+            "delivery-opt" => fix_delivery_sharing(&mut backup, admin),
+            "access-hotkeys" => fix_access_hotkeys(&mut backup),
+            "copilot-off" => fix_copilot(&mut backup, admin),
+            "recall-off" => fix_recall(&mut backup, admin),
+            "sched-tasks" => fix_sched_tasks(&mut backup, task_ids, admin, &mut report),
             "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
+            "windows-temp" => fix_windows_temp(admin),
             "shader-cache" => fix_shader_cache(),
+            "launcher-cache" => fix_launcher_cache(),
+            "crash-dumps" => fix_crash_dumps(),
+            "recycle-bin" => super::recycle::empty(recycle_ok).map(Some),
             _ => unreachable!("ORDER only holds known ids"),
         };
         match result {
             Ok(Some(note)) if note.starts_with(UNCHANGED) => {
                 report.unchanged.push(title(id).to_string());
+                report.unchanged_ids.push(id.to_string());
                 report.notes.push(note[UNCHANGED.len()..].to_string());
             }
             Ok(note) => {
                 report.applied.push(title(id).to_string());
+                report.applied_ids.push(id.to_string());
                 if let Some(note) = note {
                     report.notes.push(note);
                 }
             }
-            Err(e) => report.problems.push(format!("{}: {e}", title(id))),
+            Err(e) => {
+                report.problems.push(format!("{}: {e}", title(id)));
+                report.failed_ids.push(id.to_string());
+            }
         }
     }
     if !report.applied.is_empty() {
@@ -106,9 +138,10 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
     Ok(report)
 }
 
-fn title(id: &str) -> &'static str {
+pub(super) fn title(id: &str) -> &'static str {
     match id {
         "power" => "Power plan",
+        "ultimate-plan" => "Ultimate Performance plan",
         "refresh" => "Refresh rate",
         "gamemode" => "Game Mode",
         "dvr" => "Game Bar capture",
@@ -120,11 +153,22 @@ fn title(id: &str) -> &'static str {
         "tips" => "Windows tips, suggestions and ads",
         "mouse" => "Enhance pointer precision",
         "usb-suspend" => "USB selective suspend",
+        "wifi-power" => "Wi-Fi power saving",
         "hags" => "GPU scheduling",
         "fast-startup" => "Fast Startup",
+        "hibernate-off" => "Hibernation",
+        "delivery-opt" => "Delivery Optimization sharing",
+        "access-hotkeys" => "Accessibility shortcuts",
+        "copilot-off" => "Older Copilot sidebar",
+        "recall-off" => "Recall snapshots",
+        "sched-tasks" => "Scheduled tasks",
         "startup" => "Startup apps",
         "temp" => "Temp files",
+        "windows-temp" => "Windows temp files",
         "shader-cache" => "Shader caches",
+        "launcher-cache" => "Launcher web caches",
+        "crash-dumps" => "Crash dumps",
+        "recycle-bin" => "Recycle Bin",
         _ => "Fix",
     }
 }
@@ -177,11 +221,84 @@ fn fix_power(backup: &mut Backup) -> FixResult {
     Ok(None)
 }
 
+/// Optional, desktop only: adds a copy of Windows' hidden Ultimate
+/// Performance plan and turns it on. Windows is read again first with the
+/// scan's rule (a case that says desktop, no battery, not a dual-CCD X3D
+/// chip, no Ultimate plan yet). The copy is saved in the backup before it's
+/// switched on, and Windows is read back. Undo switches to the plan from
+/// before and deletes only that copy.
+fn fix_ultimate_plan(backup: &mut Backup) -> FixResult {
+    if is_x3d() {
+        return unchanged(X3D_KEPT);
+    }
+    let wmi = super::wmi_reads::connect(None).ok();
+    let reading = frameforge_core::device::DeviceReading {
+        chassis_types: wmi.as_ref().map(super::wmi_reads::chassis_types).unwrap_or_default(),
+        has_battery: wmi.as_ref().map(super::wmi_reads::has_battery).unwrap_or(true),
+        power: None,
+    };
+    if reading.has_battery || !frameforge_core::device::is_known_desktop(&reading) {
+        return Err("Windows doesn't say this PC is a desktop, so no plan was added".into());
+    }
+    if backup.has(frameforge_core::backup::PLAN_COPY_ID) {
+        return unchanged("TweakHawk already added an Ultimate Performance plan. Undo removes it.");
+    }
+    let now = power::read()?;
+    let has_ultimate = now.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(parse::ULTIMATE_GUID) || p.name.to_lowercase().contains("ultimate"));
+    if has_ultimate {
+        return unchanged("This PC already has an Ultimate Performance plan, so none was added.");
+    }
+    // While Game mode is on, the plan it goes back to is the one Undo returns to.
+    let back_to = files::read_game_mode_plan()?.unwrap_or_else(|| rules::active_plan(&now));
+    let copy = power::duplicate_ultimate()?;
+    if !backup.record_plan_copy(&copy.guid, &back_to.guid, &back_to.name) || files::save_backup(backup).is_err() {
+        // Not in the backup, so Undo couldn't find it: take it away now.
+        let _ = power::delete_plan(&copy.guid);
+        return Err("the added plan couldn't be saved in the backup, so it was removed again".into());
+    }
+    if files::game_mode_saved() {
+        files::replace_game_mode_plan(&copy)?;
+    }
+    power::set_active(&copy)?;
+    Ok(Some(format!("{} is added and in use. Undo switches back to {} and removes it.", copy.name, back_to.name)))
+}
+
+/// Undo for the added Ultimate copy: back to the saved plan if the copy is
+/// in use (Balanced if that plan is gone), then the copy is deleted and the
+/// list read back. Ok(Some) is a note: the copy was already gone.
+fn undo_plan_copy(guid: &str, back_to: &str, back_label: &str) -> Result<Option<String>, String> {
+    let now = power::read()?;
+    if !now.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(guid)) {
+        return Ok(Some("The Ultimate Performance plan TweakHawk added isn't on this PC any more, so there was nothing to remove.".into()));
+    }
+    let back = now
+        .plans
+        .iter()
+        .find(|p| p.guid.eq_ignore_ascii_case(back_to))
+        .or_else(|| now.plans.iter().find(|p| p.guid.eq_ignore_ascii_case(BALANCED)))
+        .cloned()
+        .unwrap_or(PowerPlan { guid: back_to.to_string(), name: back_label.to_string() });
+    if now.active_guid.eq_ignore_ascii_case(guid) {
+        power::set_active(&back)?;
+    }
+    // Game mode would otherwise switch back to a plan that's gone.
+    if files::read_game_mode_plan()?.is_some_and(|p| p.guid.eq_ignore_ascii_case(guid)) {
+        files::replace_game_mode_plan(&back)?;
+    }
+    power::delete_plan(guid)?;
+    Ok(None)
+}
+
 /// Sets the registry values a fix changes, from `preview::registry_targets`:
 /// the same list "What will this change?" shows, so the two can't drift
 /// apart. Each one is backed up first and read back.
 fn set_targets(backup: &mut Backup, id: &str) -> Result<(), String> {
     for t in preview::targets_for(id, is_x3d(), reg::read_u32(GRAPHICS, "HwSchMode"), is_admin()) {
+        // A value set only where Windows already keeps it is skipped when
+        // it isn't there, the same as the preview shows.
+        if !preview::applies(&t, reg::read(t.path, t.name).as_ref()) {
+            continue;
+        }
         reg::set_with_backup(backup, t.path, t.name, t.new)?;
     }
     Ok(())
@@ -271,7 +388,7 @@ fn fix_widgets(backup: &mut Backup, admin: bool) -> FixResult {
     }
     let mut note = String::from("Web results in Start search are off. Start search still finds your apps, files and settings.");
     if blocked {
-        note.push_str(" Windows wouldn't let FrameForge change the Widgets button on this PC, so it was left as it was. You can turn it off in Settings > Personalization > Taskbar.");
+        note.push_str(" Windows wouldn't let TweakHawk change the Widgets button on this PC, so it was left as it was. You can turn it off in Settings > Personalization > Taskbar.");
     } else {
         note.push_str(" Widgets are off the taskbar.");
     }
@@ -331,6 +448,28 @@ fn fix_usb_suspend(backup: &mut Backup) -> FixResult {
     Ok(None)
 }
 
+/// Wi-Fi Power Saving Mode to Maximum Performance, plugged in, on the power
+/// plan in use. Only that one plan setting changes: the battery value is
+/// left alone, so on battery Windows still saves power. `write_ac` reads it
+/// back, and Undo puts the old mode back.
+fn fix_wifi_power(backup: &mut Backup) -> FixResult {
+    let scheme = power::read()?.active_guid;
+    let Some(now) = power::read_ac(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING) else {
+        return Err("Windows wouldn't say how Wi-Fi power saving is set on this power plan".into());
+    };
+    if now == 0 {
+        return unchanged("Wi-Fi was already set to Maximum Performance when plugged in.");
+    }
+    if now > WIFI_POWER_SAVING_MAX {
+        return Err(format!("Windows shows a Wi-Fi power saving value it doesn't list ({now}), so nothing was changed"));
+    }
+    if backup.record_power_setting(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING, "Wi-Fi power saving", now) {
+        files::save_backup(backup)?;
+    }
+    power::write_ac(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING, 0)?;
+    Ok(None)
+}
+
 /// The opt-in trial: hardware-accelerated GPU scheduling on. It's one value
 /// for the whole PC, so it needs administrator, and Windows only starts
 /// using it after a restart. Only switched on here, never off: Undo puts
@@ -342,7 +481,7 @@ fn fix_hags(backup: &mut Backup, admin: bool) -> FixResult {
         _ => return Err("your graphics card or its driver doesn't offer GPU scheduling, so nothing changed".into()),
     }
     if !admin {
-        return Err("needs FrameForge running as administrator".into());
+        return Err("needs TweakHawk running as administrator".into());
     }
     reg::set_with_backup(backup, GRAPHICS, "HwSchMode", RegData::Dword(preview::HAGS_ON))?;
     Ok(Some(
@@ -375,7 +514,7 @@ fn fix_fast_startup(backup: &mut Backup, admin: bool) -> FixResult {
         failed.as_deref(),
     );
     if frameforge_core::state::fast_startup_required(&now) {
-        return Err("a policy on this PC requires Fast Startup, so FrameForge left it alone".into());
+        return Err("a policy on this PC requires Fast Startup, so TweakHawk left it alone".into());
     }
     if now.is_off() {
         return unchanged("Fast Startup was already off.");
@@ -384,11 +523,266 @@ fn fix_fast_startup(backup: &mut Backup, admin: bool) -> FixResult {
         return Err("Windows wouldn't say whether Fast Startup is on, so nothing changed".into());
     }
     if !admin {
-        return Err("needs FrameForge running as administrator".into());
+        return Err("needs TweakHawk running as administrator".into());
     }
     // Backed up first, then written and read back from Windows.
     set_targets(backup, "fast-startup")?;
     Ok(Some("Fast Startup is off. Your next Shut down fully restarts Windows and your drivers.".into()))
+}
+
+/// Optional and desktop-only: hibernation off (`powercfg /hibernate off`),
+/// which makes Windows delete hiberfil.sys. Fast Startup needs that file,
+/// so it goes off too; its own switch is left as it is, so Undo brings it
+/// back with hibernation. Windows is read again first: the case type must
+/// say desktop, hibernation must be on, and a policy that requires Fast
+/// Startup is left alone. The backup is saved before powercfg runs, and
+/// Windows is read back after, so a change that didn't take is never
+/// reported as done.
+fn fix_hibernate_off(backup: &mut Backup, admin: bool) -> FixResult {
+    // Read again here, not taken from the scan: the case must say desktop
+    // and no battery may show, the same rule the check used to offer it.
+    let wmi = super::wmi_reads::connect(None).ok();
+    let reading = frameforge_core::device::DeviceReading {
+        chassis_types: wmi.as_ref().map(super::wmi_reads::chassis_types).unwrap_or_default(),
+        has_battery: wmi.as_ref().map(super::wmi_reads::has_battery).unwrap_or(true),
+        power: None,
+    };
+    if reading.has_battery || !frameforge_core::device::is_known_desktop(&reading) {
+        return Err("Windows doesn't say this PC is a desktop, so hibernation was left on. Laptops use it to save your work when the battery runs low".into());
+    }
+    if reg::read_u32(SYSTEM_POLICY, "HiberbootEnabled") == Some(1) {
+        return Err("a policy on this PC requires Fast Startup, which needs hibernation, so TweakHawk left it alone".into());
+    }
+    match hibernation_now() {
+        Some(false) => return unchanged("Hibernation was already off."),
+        None => return Err("Windows wouldn't say whether hibernation is on, so nothing changed".into()),
+        Some(true) => {}
+    }
+    if !admin {
+        return Err("needs TweakHawk running as administrator".into());
+    }
+    if backup.record_hibernate() {
+        files::save_backup(backup)?;
+    }
+    power::set_hibernate(false)?;
+    // Read back from Windows: its own switch and power capabilities.
+    match hibernation_now() {
+        Some(false) => Ok(Some(
+            "Hibernation is off and Windows deleted hiberfil.sys. Fast Startup is off too, so Shut down fully restarts Windows. Undo turns hibernation back on.".into(),
+        )),
+        Some(true) => Err("Windows still shows hibernation on. Undo all can put it back as it was".into()),
+        None => Err("Windows wouldn't say whether hibernation went off. Undo all can put it back as it was".into()),
+    }
+}
+
+/// Undo for hibernation: on again, read back from Windows.
+fn hibernation_on() -> Result<(), String> {
+    power::set_hibernate(true)?;
+    match hibernation_now() {
+        Some(true) => Ok(()),
+        Some(false) => Err("Windows still shows hibernation off".into()),
+        None => Err("Windows wouldn't say whether hibernation is back on".into()),
+    }
+}
+
+/// Optional: stops Delivery Optimization sharing updates with other PCs
+/// (download mode 0, HTTP only). Windows Update keeps working and no service
+/// is touched. Machine-wide, so it needs administrator and never asks for it.
+/// Windows is read again first with the scan's rule; a policy that decides
+/// this is left alone and never written.
+fn fix_delivery_sharing(backup: &mut Backup, admin: bool) -> FixResult {
+    let failed = [(DO_POLICY, "DODownloadMode"), (DO_SETTINGS, "DownloadMode"), (DO_CONFIG, "DODownloadMode")]
+        .iter()
+        .find_map(|(path, name)| reg::read_error(path, name));
+    let now = frameforge_core::state::delivery_sharing(
+        reg::read_u32(DO_POLICY, "DODownloadMode"),
+        reg::read_u32(DO_SETTINGS, "DownloadMode"),
+        reg::read_u32(DO_CONFIG, "DODownloadMode"),
+        failed.as_deref(),
+    );
+    if frameforge_core::state::delivery_policy_managed(&now) {
+        return Err("a policy on this PC decides update sharing, so TweakHawk left it alone".into());
+    }
+    if now.is_off() {
+        return unchanged("Update sharing was already off.");
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say whether update sharing is on, so nothing changed".into());
+    }
+    if !admin {
+        return Err("needs TweakHawk running as administrator".into());
+    }
+    // Backed up first, then written and read back from Windows.
+    set_targets(backup, "delivery-opt")?;
+    Ok(Some("Update sharing is off after you restart your PC. Windows Update keeps working and downloads straight from Microsoft.".into()))
+}
+
+/// Optional: turns off only the Sticky, Filter and Toggle Keys shortcuts
+/// (bit 0x4), each one that can pop up mid-game. Every other bit stays as
+/// it was, and a feature you have running is left alone. Your own account,
+/// so no administrator. Windows is read again first, then each saved value
+/// is backed up, written, read back, and switched live with the same call
+/// Settings uses, then asked again.
+fn fix_access_hotkeys(backup: &mut Backup) -> FixResult {
+    use frameforge_core::state;
+    let live = apply_now::access_flags();
+    let saved = [ACCESS_STICKY, ACCESS_FILTER, ACCESS_TOGGLE].map(|p| reg::read_text(p, "Flags"));
+    let (flags, all_live) = state::access_flags(&live, &saved);
+    let now = state::access_hotkeys(flags, all_live, None);
+    if now.is_off() {
+        return unchanged("The Accessibility shortcuts were already off.");
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say how its Accessibility shortcuts are set, so nothing changed".into());
+    }
+    let mut later = false;
+    for t in preview::hotkey_targets(flags) {
+        let Some(i) = preview::ACCESS_SHORTCUTS.iter().position(|(_, p)| *p == t.path) else { continue };
+        let RegData::Str(text) = &t.new else { continue };
+        let Ok(new) = text.parse::<u32>() else { continue };
+        reg::set_with_backup(backup, t.path, t.name, t.new.clone())?;
+        if live[i].is_none() {
+            // Windows wouldn't answer live: the saved value applies at sign-in.
+            later = true;
+            continue;
+        }
+        apply_now::set_access_flags(i, new);
+        if apply_now::access_flags()[i] != Some(new) {
+            return Err(format!("{} is saved, but Windows still runs the old switch", t.setting));
+        }
+    }
+    let mut note = String::from("The Sticky, Filter and Toggle Keys shortcuts are off. The features stay in Settings > Accessibility > Keyboard.");
+    if later {
+        note.push_str(" Part of it shows after you sign out and back in.");
+    }
+    Ok(Some(note))
+}
+
+/// Optional, Windows 11: sets your own "Turn off Windows Copilot" policy.
+/// Policy keys take administrator. The PC's policy is never written; when
+/// it decides, this leaves it alone. The new Copilot app ignores it.
+fn fix_copilot(backup: &mut Backup, admin: bool) -> FixResult {
+    use frameforge_core::state;
+    if windows_build() < state::WIN11 {
+        return Err("this setting is only on Windows 11".into());
+    }
+    let failed = [(COPILOT_POLICY_MACHINE, "TurnOffWindowsCopilot"), (COPILOT_POLICY_USER, "TurnOffWindowsCopilot")]
+        .iter()
+        .find_map(|(path, name)| reg::read_error(path, name));
+    let now = state::copilot(
+        reg::read_u32(COPILOT_POLICY_MACHINE, "TurnOffWindowsCopilot"),
+        reg::read_u32(COPILOT_POLICY_USER, "TurnOffWindowsCopilot"),
+        failed.as_deref(),
+    );
+    if now.source == state::COPILOT_FROM_POLICY {
+        return Err("a policy on this PC decides Copilot, so TweakHawk left it alone".into());
+    }
+    if now.is_off() {
+        return unchanged("The older Copilot sidebar was already off.");
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say how the Copilot policy is set, so nothing changed".into());
+    }
+    if !admin {
+        return Err("needs TweakHawk running as administrator".into());
+    }
+    set_targets(backup, "copilot-off")?;
+    Ok(Some("The older Copilot sidebar is off after you sign out and back in. The new Copilot app ignores this setting; you can remove it in Settings > Apps > Installed apps.".into()))
+}
+
+/// Optional: sets your own policy so Recall stops saving snapshots. Only
+/// where Recall is switched on, the policy works (24H2 26100.3915+, not
+/// Home) and no PC policy decides it. Windows also deletes the snapshots it
+/// has; Undo puts the setting back but can't bring those back.
+fn fix_recall(backup: &mut Backup, admin: bool) -> FixResult {
+    use frameforge_core::state;
+    let build = windows_build();
+    if !state::recall_policy_supported(build, reg::read_u32(WINDOWS_VERSION, "UBR"), reg::read_text(WINDOWS_VERSION, "EditionID").as_deref()) {
+        return Err("this needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education".into());
+    }
+    let feature = super::wmi_reads::connect(None).and_then(|c| super::wmi_reads::recall_feature(&c));
+    let (feature, wmi_failed) = match feature {
+        Ok(v) => (v, None),
+        Err(e) => (None, Some(e)),
+    };
+    let failed = wmi_failed.or_else(|| {
+        [
+            (WINDOWS_AI_POLICY_MACHINE, "AllowRecallEnablement"),
+            (WINDOWS_AI_POLICY_MACHINE, "DisableAIDataAnalysis"),
+            (WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis"),
+        ]
+        .iter()
+        .find_map(|(path, name)| reg::read_error(path, name))
+    });
+    let now = state::recall_snapshots(
+        feature,
+        reg::read_u32(WINDOWS_AI_POLICY_MACHINE, "AllowRecallEnablement"),
+        reg::read_u32(WINDOWS_AI_POLICY_MACHINE, "DisableAIDataAnalysis"),
+        reg::read_u32(WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis"),
+        failed.as_deref(),
+    );
+    let Some(now) = now else {
+        return unchanged("Recall isn't switched on in Windows here, so there was nothing to change.");
+    };
+    if now.source == state::RECALL_FROM_POLICY {
+        return Err("a policy on this PC decides Recall, so TweakHawk left it alone".into());
+    }
+    if now.is_off() {
+        return unchanged("Recall was already set not to save snapshots.");
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say how Recall is set, so nothing changed".into());
+    }
+    if !admin {
+        return Err("needs TweakHawk running as administrator".into());
+    }
+    set_targets(backup, "recall-off")?;
+    Ok(Some("Recall stops saving snapshots after you sign out and back in, and Windows deletes the ones it saved. Undo puts the setting back, not the deleted snapshots.".into()))
+}
+
+/// Turns off only the scheduled tasks the person picked. Each is matched by
+/// its full name against what the check offers now (read again here), so a
+/// task that's already off, Windows' own, protected or new since the scan is
+/// left alone even if its name is sent. Each one is saved to the backup
+/// first, then turned off, then read back. Nothing is deleted.
+fn fix_sched_tasks(backup: &mut Backup, ids: &[String], admin: bool, report: &mut ApplyReport) -> FixResult {
+    use frameforge_core::tasks;
+    if ids.is_empty() {
+        return Err("no tasks were picked".into());
+    }
+    if !admin {
+        return Err("needs TweakHawk running as administrator".into());
+    }
+    let now = super::sched::read()?;
+    let offer = tasks::task_offer(&now);
+    let mut done = 0;
+    for id in ids {
+        let Some(task) = offer.iter().find(|t| tasks::task_id(t) == *id) else {
+            report.problems.push(format!("{id}: not found, already off, or one TweakHawk leaves alone, so it was left alone."));
+            continue;
+        };
+        let (path, name) = (task.path.as_str(), task.name.as_str());
+        // Saved before the change, like every other fix.
+        if backup.record_task(path, name) {
+            if let Err(e) = files::save_backup(backup) {
+                report.problems.push(format!("{id}: the backup couldn't be saved ({e}), so it was left on."));
+                continue;
+            }
+        }
+        // One task Windows refuses doesn't stop the others.
+        match super::sched::turn_off(path, name) {
+            Ok(()) => done += 1,
+            Err(e) => report.problems.push(format!("{id}: {e}")),
+        }
+    }
+    if done == 0 {
+        return Err("none of the picked tasks could be turned off".into());
+    }
+    Ok(Some(format!(
+        "Turned off {done} scheduled task{}. Undo turns {} back on, and so does Task Scheduler.",
+        if done == 1 { "" } else { "s" },
+        if done == 1 { "it" } else { "them" }
+    )))
 }
 
 /// Turns off only the startup apps the person picked, the same way Task
@@ -419,7 +813,7 @@ fn fix_startup(backup: &mut Backup, ids: &[String], admin: bool, report: &mut Ap
         let name = &item.name;
         if item.machine && !admin {
             report.problems.push(format!(
-                "{name}: installed for all users, so it needs FrameForge running as administrator."
+                "{name}: installed for all users, so it needs TweakHawk running as administrator."
             ));
             continue;
         }
@@ -469,6 +863,86 @@ fn fix_temp() -> FixResult {
     Ok(Some(note))
 }
 
+/// Windows' own Temp folder, files older than a week. Needs administrator.
+/// The same checked deleter as your own temp folder: the folder is checked
+/// again right before, and each file is deleted through an open file after
+/// checking where it really is, so no link can send a delete elsewhere.
+fn fix_windows_temp(admin: bool) -> FixResult {
+    if !admin {
+        return Err("needs TweakHawk running as administrator".into());
+    }
+    let root = windows_temp_root().ok_or("Windows' Temp folder didn't pass the safety check, so nothing was deleted")?;
+    let cutoff = temp::cutoff_days(frameforge_core::cleanup::WINDOWS_TEMP_DAYS);
+    let (count, bytes) = temp_clean::clean(&root, cutoff);
+    let left = temp::old_files(&root, cutoff).len();
+    let mut note = format!(
+        "Deleted {} old Windows temp files and freed {}.",
+        parse::thousands(count),
+        frameforge_core::cleanup::size_words(bytes)
+    );
+    if left > 0 {
+        note.push_str(&format!(
+            " {} {} couldn't be deleted (often because Windows or an installer is using {}), so {} stayed.",
+            parse::thousands(left as u64),
+            if left == 1 { "file" } else { "files" },
+            if left == 1 { "it" } else { "them" },
+            if left == 1 { "it" } else { "they" }
+        ));
+    }
+    Ok(Some(note))
+}
+
+/// The launchers' web caches, files older than a day. Each launcher is
+/// checked again right before: one that's open now is skipped. Then the
+/// same checked deleter as temp files, folder by folder.
+fn fix_launcher_cache() -> FixResult {
+    let running = processes::running();
+    let cutoff = temp::default_cutoff();
+    let (mut count, mut bytes, mut left) = (0u64, 0u64, 0usize);
+    let (mut cleared, mut skipped): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+    for spot in &frameforge_core::cleanup::LAUNCHER_CACHES {
+        let roots = launcher_cache_roots(spot);
+        if roots.is_empty() {
+            continue;
+        }
+        if frameforge_core::cleanup::launcher_open(spot, &running) {
+            skipped.push(spot.name);
+            continue;
+        }
+        for root in &roots {
+            let (c, b) = temp_clean::clean(root, cutoff);
+            count += c;
+            bytes += b;
+            left += temp::old_files(root, cutoff).len();
+        }
+        cleared.push(spot.name);
+    }
+    if cleared.is_empty() {
+        return Err(if skipped.is_empty() {
+            "no launcher cache folder passed the safety check, so nothing was deleted".into()
+        } else {
+            format!("{} is open, so its cache was left alone. Close it and try again", skipped.join(" and "))
+        });
+    }
+    let mut note = format!(
+        "Deleted {} old launcher cache files and freed {}.",
+        parse::thousands(count),
+        frameforge_core::cleanup::size_words(bytes)
+    );
+    if !skipped.is_empty() {
+        note.push_str(&format!(" {} was open, so its cache was skipped.", skipped.join(" and ")));
+    }
+    if left > 0 {
+        note.push_str(&format!(
+            " {} {} couldn't be deleted, so {} stayed.",
+            parse::thousands(left as u64),
+            if left == 1 { "file" } else { "files" },
+            if left == 1 { "it" } else { "they" }
+        ));
+    }
+    Ok(Some(note))
+}
+
 /// GPU shader caches, files older than a day. Like temp files: each folder
 /// is checked again right before, and each file is deleted through an open
 /// file after checking where it really is. Games rebuild these.
@@ -493,6 +967,31 @@ fn fix_shader_cache() -> FixResult {
     if left > 0 {
         note.push_str(&format!(
             " {} {} couldn't be deleted (often because a game or launcher is open), so {} stayed.",
+            parse::thousands(left as u64),
+            if left == 1 { "file" } else { "files" },
+            if left == 1 { "it" } else { "they" }
+        ));
+    }
+    Ok(Some(note))
+}
+
+/// Your own crash dumps, files older than a day, the same way as temp
+/// files: the folder is checked again right before, and each file is deleted
+/// through an open file after checking where it really is.
+fn fix_crash_dumps() -> FixResult {
+    let root = crash_dumps_root().ok_or("the crash dumps folder didn't pass the safety check, so nothing was deleted")?;
+    let cutoff = temp::default_cutoff();
+    let (count, bytes) = temp_clean::clean(&root, cutoff);
+    let left = temp::old_files(&root, cutoff).len();
+    let mut note = format!(
+        "Deleted {} old crash {} and freed {}.",
+        parse::thousands(count),
+        if count == 1 { "dump" } else { "dumps" },
+        frameforge_core::cleanup::size_words(bytes)
+    );
+    if left > 0 {
+        note.push_str(&format!(
+            " {} {} couldn't be deleted, so {} stayed.",
             parse::thousands(left as u64),
             if left == 1 { "file" } else { "files" },
             if left == 1 { "it" } else { "they" }
@@ -557,7 +1056,7 @@ pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
     let path = processes::full_path(&exe).ok_or_else(|| format!("{exe} isn't running, or Windows won't say where it's installed"))?;
     let windows_dir = super::sys::windows_folder().to_string_lossy().trim_end_matches('\\').to_lowercase();
     if path.to_lowercase().starts_with(&format!("{windows_dir}\\")) {
-        return Err(format!("{exe} is part of Windows, so FrameForge leaves it alone"));
+        return Err(format!("{exe} is part of Windows, so TweakHawk leaves it alone"));
     }
     let now = reg::read_text(DIRECTX_USER, &path);
     if parse::directx_setting(now.as_deref(), "GpuPreference") == Some("2") {
@@ -570,12 +1069,13 @@ pub fn use_graphics_card(exe: &str) -> Result<GpuChoice, String> {
     Ok(GpuChoice { path, changed: true })
 }
 
-/// The programs FrameForge set to the graphics card, by full path. Only reads.
+/// The programs TweakHawk set to the graphics card, by full path. Only reads.
 pub fn gpu_choices() -> Result<Vec<String>, String> {
     Ok(frameforge_core::backup::gpu_choice_paths(&files::load_backup()?))
 }
 
-/// A DirectX settings text goes back entry by entry: only what FrameForge
+/// A DirectX settings text goes back entry by entry (and a compatibility
+/// line flag by flag): only what TweakHawk
 /// set, read against the value as it is now, so a setting changed since
 /// (Auto HDR, say) isn't undone with it.
 fn with_directx_merged(step: UndoStep) -> UndoStep {
@@ -585,23 +1085,116 @@ fn with_directx_merged(step: UndoStep) -> UndoStep {
         }
         _ => None,
     };
-    let Some((path, name)) = target else { return step };
+    if let Some((path, name)) = target {
+        let now = reg::read_text(&path, &name);
+        return frameforge_core::backup::merge_directx(step, now.as_deref());
+    }
+    // Compatibility lines go back flag by flag the same way.
+    let layers = match &step {
+        UndoStep::SetRegistry { path, name, .. } | UndoStep::DeleteRegistry { path, name, .. } if path.eq_ignore_ascii_case(APPCOMPAT_LAYERS) => {
+            Some((path.clone(), name.clone()))
+        }
+        _ => None,
+    };
+    let Some((path, name)) = layers else { return step };
     let now = reg::read_text(&path, &name);
-    frameforge_core::backup::merge_directx(step, now.as_deref())
+    frameforge_core::backup::merge_layers(step, now.as_deref())
 }
 
-/// Puts one program's graphics choice back to how it was before FrameForge,
-/// and drops it from the backup. Only for a program FrameForge set.
+/// Puts one program's graphics choice back to how it was before TweakHawk,
+/// and drops it from the backup. Only for a program TweakHawk set.
 pub fn remove_gpu_choice(exe_path: &str) -> Result<(), String> {
     let _lock = files::lock_backup()?;
     let mut backup = files::load_backup()?;
     let Some(name) = frameforge_core::backup::gpu_choice_paths(&backup).into_iter().find(|p| p.eq_ignore_ascii_case(exe_path)) else {
-        return Err("FrameForge didn't set that program, so it was left alone".into());
+        return Err("TweakHawk didn't set that program, so it was left alone".into());
     };
     let id = frameforge_core::backup::registry_id(DIRECTX_USER, &name);
     match backup.undo_step_for(DIRECTX_USER, &name).map(with_directx_merged) {
         Some(UndoStep::SetRegistry { path, name, data, .. }) => reg::restore(&path, &name, &data)?,
         Some(UndoStep::DeleteRegistry { path, name, .. }) => reg::delete(&path, &name)?,
+        Some(UndoStep::Broken { reason, .. }) => return Err(reason),
+        _ => return Err("its saved value can't be read, so it was left alone".into()),
+    }
+    backup.remove(&id);
+    if backup.entries.is_empty() {
+        files::retire_backup()
+    } else {
+        files::save_backup(&mut backup)
+    }
+}
+
+/// The Compatibility tab for one game: "Disable fullscreen optimizations"
+/// and the high DPI override "Application". Like the graphics card choice,
+/// the game has to be running so Windows can say where it's installed. Only
+/// TweakHawk's two flags are ever added; every word already on the line
+/// stays. Backed up first, read back after, and Put back removes only what
+/// TweakHawk added.
+pub fn set_compat_flags(exe: &str, fullscreen_off: bool, dpi: bool) -> Result<CompatChoice, String> {
+    let want: Vec<&str> = [(fullscreen_off, parse::LAYER_FULLSCREEN_OFF), (dpi, parse::LAYER_DPI_APP)]
+        .into_iter()
+        .filter_map(|(on, f)| on.then_some(f))
+        .collect();
+    if want.is_empty() {
+        return Err("no compatibility switch is on for that game".into());
+    }
+    let exe = frameforge_core::profiles::normalize_exe(exe).ok_or("that isn't a program name like game.exe")?;
+    let path = processes::full_path(&exe).ok_or_else(|| format!("{exe} isn't running, or Windows won't say where it's installed"))?;
+    let windows_dir = super::sys::windows_folder().to_string_lossy().trim_end_matches('\\').to_lowercase();
+    if path.to_lowercase().starts_with(&format!("{windows_dir}\\")) {
+        return Err(format!("{exe} is part of Windows, so TweakHawk leaves it alone"));
+    }
+    let _lock = files::lock_backup()?;
+    let now = match reg::read(APPCOMPAT_LAYERS, &path) {
+        None => None,
+        Some(RegData::Str(s)) => Some(s),
+        Some(_) => return Err(format!("{exe}'s compatibility settings aren't plain text, so TweakHawk leaves them alone")),
+    };
+    let (line, added) = parse::with_layer_flags(now.as_deref(), &want);
+    if added.is_empty() {
+        return Ok(CompatChoice { path, flags: vec![] });
+    }
+    let mut backup = files::load_backup()?;
+    reg::set_with_backup(&mut backup, APPCOMPAT_LAYERS, &path, RegData::Str(line))?;
+    // Read back: every flag we added has to be on the line Windows kept.
+    let kept = reg::read_text(APPCOMPAT_LAYERS, &path).unwrap_or_default();
+    let words = parse::layer_words(Some(&kept));
+    if !added.iter().all(|a| words.iter().any(|w| w.eq_ignore_ascii_case(a))) {
+        return Err(format!("Windows didn't keep {exe}'s compatibility settings, so nothing changed"));
+    }
+    Ok(CompatChoice { path, flags: added })
+}
+
+/// The games TweakHawk added compatibility flags to, with the flags that
+/// are on them now. Only reads.
+pub fn compat_choices() -> Result<Vec<CompatChoice>, String> {
+    let backup = files::load_backup()?;
+    Ok(frameforge_core::backup::compat_choice_paths(&backup)
+        .into_iter()
+        .map(|path| {
+            let now = reg::read_text(APPCOMPAT_LAYERS, &path);
+            let flags = frameforge_core::backup::compat_flags_added(&backup, &path, now.as_deref());
+            CompatChoice { path, flags }
+        })
+        .collect())
+}
+
+/// Takes TweakHawk's flags off one game's compatibility line, leaves every
+/// other word, and drops it from the backup. Only for a game TweakHawk set.
+pub fn remove_compat_choice(exe_path: &str) -> Result<(), String> {
+    let _lock = files::lock_backup()?;
+    let mut backup = files::load_backup()?;
+    let Some(name) = frameforge_core::backup::compat_choice_paths(&backup).into_iter().find(|p| p.eq_ignore_ascii_case(exe_path)) else {
+        return Err("TweakHawk didn't set that game, so it was left alone".into());
+    };
+    let id = frameforge_core::backup::registry_id(APPCOMPAT_LAYERS, &name);
+    match backup.undo_step_for(APPCOMPAT_LAYERS, &name).map(with_directx_merged) {
+        Some(UndoStep::SetRegistry { path, name, data, .. }) => reg::restore(&path, &name, &data)?,
+        Some(UndoStep::DeleteRegistry { path, name, .. }) => {
+            if reg::read(&path, &name).is_some() {
+                reg::delete(&path, &name)?;
+            }
+        }
         Some(UndoStep::Broken { reason, .. }) => return Err(reason),
         _ => return Err("its saved value can't be read, so it was left alone".into()),
     }
@@ -665,6 +1258,18 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
     let admin = is_admin();
     let mut report = UndoReport::default();
     let mut keep: Vec<String> = Vec::new();
+    let mut restored_ids: Vec<String> = Vec::new();
+    // Plans TweakHawk added itself (like its Ultimate Performance copy). A
+    // USB or Wi-Fi setting changed on one of them has nothing to put back
+    // once Undo removes the plan, so that needs no note.
+    let own_plans: Vec<String> = backup
+        .undo_steps()
+        .iter()
+        .filter_map(|s| match s {
+            UndoStep::DeletePlanCopy { guid, .. } => Some(guid.to_lowercase()),
+            _ => None,
+        })
+        .collect();
     let chosen = only.map(|fixes| frameforge_core::runs::entries_to_revert(&backup, fixes));
     if let Some(ids) = &chosen {
         if ids.is_empty() {
@@ -697,13 +1302,13 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
                 }
             }
             UndoStep::SetRegistry { path, name, data, .. } if !parse::undo_may_write_value(path, name, Some(data)) => {
-                report.left.push(format!("{}: not a setting FrameForge changes, so Undo skipped it", describe(&step)));
+                report.left.push(format!("{}: not a setting TweakHawk changes, so Undo skipped it", describe(&step)));
                 continue;
             }
             UndoStep::DeleteRegistry { path, name, .. } if !parse::undo_may_write_value(path, name, None) => {
-                // Not a key FrameForge changes, so someone else put it in the
+                // Not a key TweakHawk changes, so someone else put it in the
                 // file. Skip it and drop it from the backup.
-                report.left.push(format!("{}: not a setting FrameForge changes, so Undo skipped it", describe(&step)));
+                report.left.push(format!("{}: not a setting TweakHawk changes, so Undo skipped it", describe(&step)));
                 continue;
             }
             UndoStep::SetRegistry { path, name, data, .. } => needs_admin_check(path, admin).and_then(|_| reg::restore(path, name, data)),
@@ -713,15 +1318,40 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
                 // and trying on every Undo would never finish the backup.
                 let gone = power::read().is_ok_and(|now| !now.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(scheme)));
                 if gone {
-                    report.notes.push(format!("{label}: that power plan isn't on this PC any more, so there was nothing to put back."));
+                    if !own_plans.contains(&scheme.to_lowercase()) {
+                        report.notes.push(format!("{label}: that power plan isn't on this PC any more, so there was nothing to put back."));
+                    }
                     continue;
                 }
                 power::write_ac(scheme, subgroup, setting, *value)
             }
+            UndoStep::EnableTask { .. } if !admin => Err("needs TweakHawk running as administrator".into()),
+            UndoStep::EnableTask { path, name, .. } => match super::sched::turn_on(path, name) {
+                Ok(true) => Ok(()),
+                // Its app was removed since: nothing to put back.
+                Ok(false) => {
+                    report.notes.push(format!("{path}{name}: that scheduled task isn't on this PC any more, so there was nothing to turn back on."));
+                    continue;
+                }
+                Err(e) => Err(e),
+            },
+            UndoStep::Hibernate { .. } if !admin => Err("needs TweakHawk running as administrator".into()),
+            UndoStep::Hibernate { .. } => hibernation_on(),
+            UndoStep::DeletePlanCopy { guid, back_to, back_label, .. } => match undo_plan_copy(guid, back_to, back_label) {
+                Ok(None) => Ok(()),
+                Ok(Some(note)) => {
+                    report.notes.push(note);
+                    continue;
+                }
+                Err(e) => Err(e),
+            },
             UndoStep::Broken { reason, .. } => Err(reason.clone()),
         };
         match result {
-            Ok(()) => report.restored += 1,
+            Ok(()) => {
+                report.restored += 1;
+                restored_ids.push(step.id().to_string());
+            }
             Err(e) => {
                 report.left.push(format!("{}: {e}", describe(&step)));
                 keep.push(step.id().to_string());
@@ -747,6 +1377,11 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
         if let Err(e) = sync_mouse() {
             report.notes.push(format!("Enhance pointer precision: {e}. It's back after you sign out."));
         }
+    }
+
+    // The Accessibility shortcuts change now too, for each one put back.
+    if let Err(e) = sync_access_shortcuts(&restored_ids) {
+        report.notes.push(format!("Accessibility shortcuts: {e}. They're back after you sign out."));
     }
 
     if keep.is_empty() {
@@ -822,9 +1457,48 @@ fn sync_live_settings() -> Result<(), String> {
     }
 }
 
+/// After Undo, makes each Accessibility shortcut Windows runs match the
+/// value just put back, for the ones in `restored` only. Only the shortcut
+/// bit changes live: a feature you switched on or off since stays as it is.
+/// A missing value is Windows' default, shortcut on. An error means Windows
+/// answered and still runs the other way.
+fn sync_access_shortcuts(restored: &[String]) -> Result<(), String> {
+    use frameforge_core::parse::{parse_flags, ACCESS_HOTKEY};
+    let live = apply_now::access_flags();
+    let mut wrong: Vec<&str> = Vec::new();
+    for (i, (path, name)) in preview::hotkey_places().iter().enumerate() {
+        let id = frameforge_core::backup::registry_id(path, name);
+        if !restored.iter().any(|r| r.eq_ignore_ascii_case(&id)) {
+            continue;
+        }
+        // Windows won't say: the saved value applies at the next sign-in.
+        let Some(now) = live[i] else { continue };
+        let want_shortcut = match reg::read_text(path, name) {
+            None => true,
+            Some(text) => match parse_flags(Some(&text)) {
+                Some(f) => f & ACCESS_HOTKEY != 0,
+                None => continue,
+            },
+        };
+        let want = if want_shortcut { now | ACCESS_HOTKEY } else { now & !ACCESS_HOTKEY };
+        if want == now {
+            continue;
+        }
+        apply_now::set_access_flags(i, want);
+        if apply_now::access_flags()[i] != Some(want) {
+            wrong.push(preview::ACCESS_SHORTCUTS[i].0);
+        }
+    }
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("the setting is back, but Windows still runs the old switch for {}", wrong.join(", ")))
+    }
+}
+
 fn needs_admin_check(path: &str, admin: bool) -> Result<(), String> {
     match split_reg_path(path) {
-        Some((Hive::LocalMachine, _)) if !admin => Err("needs FrameForge running as administrator".into()),
+        Some((Hive::LocalMachine, _)) if !admin => Err("needs TweakHawk running as administrator".into()),
         _ => Ok(()),
     }
 }
@@ -834,11 +1508,14 @@ fn describe(step: &UndoStep) -> String {
         UndoStep::PowerPlan { label, .. } => format!("Power plan ({label})"),
         UndoStep::SetRegistry { path, name, .. } | UndoStep::DeleteRegistry { path, name, .. } => format!("{path}\\{name}"),
         UndoStep::PowerSetting { label, .. } => label.clone(),
+        UndoStep::EnableTask { path, name, .. } => format!("Scheduled task {path}{name}"),
+        UndoStep::Hibernate { .. } => "Hibernation".into(),
+        UndoStep::DeletePlanCopy { .. } => "Ultimate Performance plan".into(),
         UndoStep::Broken { id, .. } => id.clone(),
     }
 }
 
-/// FrameForge's own Game mode (not the Windows setting of the same name):
+/// TweakHawk's own Game mode (not the Windows setting of the same name):
 /// on = switch to the fastest power plan (`power_plan`) and run background
 /// apps in efficiency mode (`calm_apps`, see calm.rs); off = put both back.
 /// `game` is a game profile's program, never calmed.

@@ -1,5 +1,5 @@
 // Game profiles: "when cs2.exe starts, turn on Most fps. When it closes, put
-// things back." Every few seconds, while FrameForge is open, we ask Windows
+// things back." Every few seconds, while TweakHawk is open, we ask Windows
 // which of the listed games are running.
 import { reloadDriverIfShown } from './actions.js';
 import { backend, errorText } from './backend.js';
@@ -83,7 +83,7 @@ function saveActive(a: ActiveProfile | null): void {
     if (a) localStorage.setItem(ACTIVE_KEY, JSON.stringify(a));
     else localStorage.removeItem(ACTIVE_KEY);
   } catch {
-    /* not fatal: the copy above still works while FrameForge stays open */
+    /* not fatal: the copy above still works while TweakHawk stays open */
   }
 }
 
@@ -92,7 +92,7 @@ let checking = false;
 /**
  * Whether the Rust side marked the preset as on after Apply. It marks it only
  * when every driver setting took (see presets.rs). When some didn't, it says
- * so in a note and leaves no preset marked, so FrameForge mustn't show one.
+ * so in a note and leaves no preset marked, so TweakHawk mustn't show one.
  */
 export function presetMarkedOn(r: ApplyReport): boolean {
   if (r.markedOn !== undefined) return r.markedOn;
@@ -111,10 +111,12 @@ export function gameModeSwitchedByHand(): void {
 /** GPU settings were changed by hand while a game runs (a preset, Undo, or
  *  a preset's setting in the driver panel): that choice stays when the game
  *  closes, so the profile forgets what it changed there. */
-/** Reads which games FrameForge set to use the graphics card. Only reads. */
+/** Reads which games TweakHawk set to use the graphics card, and which it
+ *  added Compatibility flags to. Only reads. */
 export function refreshGpuChoices(): void {
   if (!getState().real) return;
   backend.gpuChoices().then((list) => update((s) => { s.gpuChoices = list; })).catch(() => { /* keep the last list */ });
+  backend.compatChoices().then((list) => update((s) => { s.compatChoices = list; })).catch(() => { /* keep the last list */ });
 }
 
 export function gpuChangedByHand(): void {
@@ -172,6 +174,20 @@ async function start(profile: GameProfile): Promise<void> {
       } catch (e) {
         ok = false;
         lines.push(t('profile.cardError', { error: errorText(e) }));
+      }
+    }
+    if (profile.fullscreenOff || profile.dpiOverride) {
+      // Its own try too. Windows' Compatibility tab, read from the game's
+      // next start. Only ever added here: Put back takes it off.
+      try {
+        const r = await backend.setCompatFlags(profile.exe, profile.fullscreenOff === true, profile.dpiOverride === true);
+        if (r.flags.length > 0) {
+          lines.push(t('profile.compatNextStart', { exe: profile.exe }));
+          refreshGpuChoices();
+        }
+      } catch (e) {
+        ok = false;
+        lines.push(t('profile.compatError', { error: errorText(e) }));
       }
     }
     if (profile.gameMode && !getState().gameMode && (s0.settings.gameModePowerPlan || s0.settings.gameModeCalmApps)) {

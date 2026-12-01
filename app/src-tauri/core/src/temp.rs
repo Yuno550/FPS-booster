@@ -36,7 +36,7 @@ pub fn safe_temp_root(local_app_data: &str, user_profile: &str, resolved: &str, 
     safe_local_root(local_app_data, user_profile, resolved, root_is_link, "Temp")
 }
 
-/// The GPU shader cache folders FrameForge may clear, under `%LOCALAPPDATA%`.
+/// The GPU shader cache folders TweakHawk may clear, under `%LOCALAPPDATA%`.
 /// Games and drivers rebuild them.
 pub const SHADER_CACHES: [&str; 4] = [r"D3DSCache", r"NVIDIA\DXCache", r"NVIDIA\GLCache", r"AMD\DxCache"];
 
@@ -121,6 +121,27 @@ pub fn old_files(root: &Path, cutoff: SystemTime) -> Vec<(PathBuf, u64)> {
         }
     }
     found
+}
+
+/// `days` ago: for Windows' own Temp folder, a week, like Disk Cleanup.
+pub fn cutoff_days(days: u64) -> SystemTime {
+    SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60)
+}
+
+/// Checks Windows' own Temp folder before anything in it is touched.
+/// `windows` is the real full path of the Windows folder, from Windows
+/// itself, and `resolved` the real full path of its `Temp` on disk. Only
+/// exactly `<Windows>\Temp`, never a link or junction in its place.
+pub fn safe_windows_temp_root(windows: &str, resolved: &str, root_is_link: bool) -> Option<String> {
+    if root_is_link || windows.trim().is_empty() {
+        return None;
+    }
+    let full = plain(resolved);
+    let win = plain(windows);
+    if full.split('\\').any(|p| p == "..") || win.split('\\').any(|p| p == "..") || win.len() < 3 {
+        return None;
+    }
+    (full.to_lowercase() == format!("{}\\temp", win.to_lowercase())).then(|| full.to_string())
 }
 
 /// One day ago: anything newer might still be in use.
@@ -247,6 +268,17 @@ fn remove_read_only(root: &Path, path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn windows_temp_must_be_exactly_windows_temp() {
+        assert_eq!(super::safe_windows_temp_root(r"C:\Windows", r"\\?\C:\Windows\Temp", false).as_deref(), Some(r"C:\Windows\Temp"));
+        assert_eq!(super::safe_windows_temp_root(r"C:\Windows\", r"C:\Windows\TEMP\", false).as_deref(), Some(r"C:\Windows\TEMP"));
+        assert!(super::safe_windows_temp_root(r"C:\Windows", r"C:\Windows\Temp", true).is_none(), "a junction in its place");
+        assert!(super::safe_windows_temp_root(r"C:\Windows", r"C:\Windows\System32", false).is_none());
+        assert!(super::safe_windows_temp_root(r"C:\Windows", r"C:\Windows\Temp\..\System32", false).is_none());
+        assert!(super::safe_windows_temp_root(r"C:\Windows", r"D:\Temp", false).is_none());
+        assert!(super::safe_windows_temp_root("", r"\Temp", false).is_none());
+    }
+
     use super::*;
 
     #[test]

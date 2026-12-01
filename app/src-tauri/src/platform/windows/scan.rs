@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use frameforge_core::backup::RegData;
 use frameforge_core::model::{MediaType, Readings, RegReading, StartupItem};
 use frameforge_core::temp;
 
@@ -46,6 +47,47 @@ fn noted_text(id: &str, path: &str, name: &str, unreadable: &mut Vec<(String, St
     v
 }
 
+/// Windows' installed apps lists: for every user, for 32-bit apps, and your own.
+const UNINSTALL: [&str; 3] = [
+    r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+    r"HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+    r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall",
+];
+
+/// The names in Windows' installed apps lists, for "Other optimizers". Read
+/// only. None when none of the lists could be opened.
+fn installed_apps() -> Option<Vec<String>> {
+    let mut names = Vec::new();
+    let mut opened = false;
+    for list in UNINSTALL {
+        let Some(keys) = reg::subkey_names(list) else { continue };
+        opened = true;
+        // A PC has a few hundred; this stops a broken list running long.
+        for key in keys.iter().take(2_000) {
+            if let Some(name) = reg::read_text(&format!("{list}\\{key}"), "DisplayName") {
+                let name = name.trim();
+                if !name.is_empty() && name.len() <= 256 {
+                    names.push(name.to_string());
+                }
+            }
+        }
+    }
+    opened.then_some(names)
+}
+
+/// Where Windows keeps the page file setting and the Secure Boot state.
+const MEMORY_MANAGEMENT: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
+const SECURE_BOOT: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State";
+
+/// The PagingFiles lines, read only. An empty list means no page file.
+fn page_files() -> Option<Vec<String>> {
+    match reg::read(MEMORY_MANAGEMENT, "PagingFiles")? {
+        RegData::Multi(lines) => Some(lines.into_iter().take(26).collect()),
+        RegData::Str(line) => Some(vec![line]),
+        _ => None,
+    }
+}
+
 /// Whether the Xbox Game Bar app is installed. Read only.
 pub fn game_bar_installed() -> Option<bool> {
     let names = reg::subkey_names(APP_PACKAGES)?;
@@ -66,7 +108,7 @@ pub fn is_admin() -> bool {
 }
 
 pub fn windows_build() -> u32 {
-    reg::read_text(r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber")
+    reg::read_text(WINDOWS_VERSION, "CurrentBuildNumber")
         .and_then(|b| b.trim().parse().ok())
         .unwrap_or(0)
 }
@@ -168,13 +210,127 @@ fn shader_cache_bytes() -> Option<u64> {
     })
 }
 
+/// Your own crash dumps folder, only if it passes the same checks as the
+/// temp folder.
+pub fn crash_dumps_root() -> Option<PathBuf> {
+    safe_local_root(frameforge_core::cleanup::CRASH_DUMPS)
+}
+
+/// Windows' own Temp folder (`<Windows>\Temp`, the Windows folder asked of
+/// Windows itself), only if it passes `temp::safe_windows_temp_root`.
+pub fn windows_temp_root() -> Option<PathBuf> {
+    let win = super::sys::windows_folder();
+    let folder = win.join("Temp");
+    let root_is_link = std::fs::symlink_metadata(&folder).map(|m| temp::is_link(&m)).unwrap_or(true);
+    let win_resolved = std::fs::canonicalize(&win).ok()?;
+    let resolved = std::fs::canonicalize(&folder).ok()?;
+    temp::safe_windows_temp_root(&win_resolved.to_string_lossy(), &resolved.to_string_lossy(), root_is_link).map(PathBuf::from)
+}
+
+/// Bytes of files older than a week in Windows' own Temp folder. Without
+/// administrator Windows usually won't list it, which counts as nothing
+/// found, so no fix is offered then.
+fn windows_temp_bytes() -> Option<u64> {
+    let root = windows_temp_root()?;
+    let cutoff = temp::cutoff_days(frameforge_core::cleanup::WINDOWS_TEMP_DAYS);
+    Some(temp::old_files(&root, cutoff).iter().map(|(_, size)| size).sum())
+}
+
+/// One launcher's cache folders that exist and pass the safety checks.
+/// Epic's numbered `webcache_NNNN` folders are found by listing their
+/// parent, and each one is checked on its own like the fixed ones.
+pub fn launcher_cache_roots(spot: &frameforge_core::cleanup::LauncherCacheSpot) -> Vec<PathBuf> {
+    use frameforge_core::cleanup::Base;
+    let base = match spot.base {
+        Base::Local => &super::sys::FOLDERID_LOCAL_APP_DATA,
+        Base::Roaming => &super::sys::FOLDERID_ROAMING_APP_DATA,
+    };
+    let mut roots: Vec<PathBuf> = spot.folders.iter().filter_map(|f| safe_root(base, f)).collect();
+    if let Some(parent) = spot.numbered_in {
+        if let Some(dir) = safe_root(base, parent) {
+            let names: Vec<String> = std::fs::read_dir(&dir)
+                .map(|it| {
+                    it.flatten()
+                        .take(64)
+                        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()))
+                        .map(|e| e.file_name().to_string_lossy().into_owned())
+                        .filter(|n| frameforge_core::cleanup::numbered_cache_name(n))
+                        .collect()
+                })
+                .unwrap_or_default();
+            roots.extend(names.iter().filter_map(|n| safe_root(base, &format!("{parent}\\{n}"))));
+        }
+    }
+    roots
+}
+
+/// The launchers' web caches: bytes older than a day, and whether each
+/// launcher is open now (then the fix skips it).
+fn launcher_caches() -> Vec<frameforge_core::model::LauncherCache> {
+    let running = super::processes::running();
+    let cutoff = temp::default_cutoff();
+    frameforge_core::cleanup::LAUNCHER_CACHES
+        .iter()
+        .filter_map(|spot| {
+            let roots = launcher_cache_roots(spot);
+            (!roots.is_empty()).then(|| frameforge_core::model::LauncherCache {
+                name: spot.name.into(),
+                bytes: roots.iter().flat_map(|r| temp::old_files(r, cutoff)).map(|(_, size)| size).sum(),
+                running: frameforge_core::cleanup::launcher_open(spot, &running),
+            })
+        })
+        .collect()
+}
+
+/// The size of hiberfil.sys at the top of the Windows drive. Only its size
+/// is asked: the file is never opened or read.
+fn hiber_bytes() -> Option<u64> {
+    let win = super::sys::windows_folder().to_string_lossy().into_owned();
+    let drive = win.get(..2).filter(|d| d.ends_with(':') && d.as_bytes()[0].is_ascii_alphabetic())?.to_string();
+    let meta = std::fs::symlink_metadata(format!("{drive}\\hiberfil.sys")).ok()?;
+    (meta.is_file() && !temp::is_link(&meta)).then_some(meta.len())
+}
+
+/// Whether hibernation is on now, by the scan's own rule. None when
+/// Windows won't say.
+pub fn hibernation_now() -> Option<bool> {
+    let failed = [(POWER_CONTROL, "HibernateEnabled"), (POWER_CONTROL, "HibernateEnabledDefault")]
+        .iter()
+        .find_map(|(path, name)| reg::read_error(path, name));
+    let v = frameforge_core::state::hibernation(
+        reg::read_u32(POWER_CONTROL, "HibernateEnabled"),
+        reg::read_u32(POWER_CONTROL, "HibernateEnabledDefault"),
+        power::hiber_file(),
+        failed.as_deref(),
+    );
+    if v.is_on() {
+        Some(true)
+    } else if v.is_off() {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Bytes of crash dumps older than a day. None when the folder is missing
+/// or didn't pass the safety check.
+fn crash_dump_bytes() -> Option<u64> {
+    crash_dumps_root().map(|root| temp::old_files(&root, temp::default_cutoff()).iter().map(|(_, size)| size).sum())
+}
+
 /// One folder under your app data folder, after the safety checks in
 /// `temp::safe_local_root`. None if it's missing or fails any of them.
 fn safe_local_root(sub: &str) -> Option<PathBuf> {
+    safe_root(&super::sys::FOLDERID_LOCAL_APP_DATA, sub)
+}
+
+/// The same checks for a folder under one of your own app data folders
+/// (Local or Roaming), asked of Windows by its id.
+fn safe_root(base: &super::sys::Guid, sub: &str) -> Option<PathBuf> {
     // Both asked of Windows itself, not read from the LOCALAPPDATA and
     // USERPROFILE settings, which any program you run can change for you.
     // Your profile folder comes from the PC's own list of profiles.
-    let local = super::sys::known_folder(&super::sys::FOLDERID_LOCAL_APP_DATA)?;
+    let local = super::sys::known_folder(base)?;
     let profile = super::sys::known_folder(&super::sys::FOLDERID_PROFILE)?;
     let folder = local.join(sub);
     // canonicalize follows a junction to wherever it points, so first look
@@ -270,6 +426,11 @@ pub fn read_all() -> Readings {
         .as_ref()
         .ok()
         .and_then(|p| power::read_ac(&p.active_guid, USB_SUBGROUP, USB_SELECTIVE_SUSPEND));
+    // Read only. The rules show it only when the PC is online over Wi-Fi.
+    let wifi_power_ac = power_now
+        .as_ref()
+        .ok()
+        .and_then(|p| power::read_ac(&p.active_guid, WIFI_SUBGROUP, WIFI_POWER_SAVING));
 
     // Phase A: tell a missing value (Windows' default) apart from one
     // Windows wouldn't let us read.
@@ -286,6 +447,46 @@ pub fn read_all() -> Readings {
     let hiberboot_policy = noted_u32("fastStartup", SYSTEM_POLICY, "HiberbootEnabled", &mut unreadable);
     let hibernate_enabled = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabled", &mut unreadable);
     let hibernate_default = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabledDefault", &mut unreadable);
+    // Delivery Optimization's download mode, read only: the policy, Settings'
+    // copy and the machine-wide value. Any of them blocked makes it Unknown.
+    let do_policy = noted_u32("deliveryOptimization", DO_POLICY, "DODownloadMode", &mut unreadable);
+    let do_settings = noted_u32("deliveryOptimization", DO_SETTINGS, "DownloadMode", &mut unreadable);
+    let do_config = noted_u32("deliveryOptimization", DO_CONFIG, "DODownloadMode", &mut unreadable);
+    // Accessibility shortcuts: Windows' live switches, and the saved texts
+    // for the preview. A blocked saved value only matters where Windows
+    // wouldn't answer live either.
+    let access_live = apply_now::access_flags();
+    let access_saved = [ACCESS_STICKY, ACCESS_FILTER, ACCESS_TOGGLE].map(|path| {
+        let mut notes = Vec::new();
+        let v = noted_text("accessHotkeys", path, "Flags", &mut notes);
+        (v, notes)
+    });
+    for (i, (_, notes)) in access_saved.iter().enumerate() {
+        if access_live[i].is_none() {
+            unreadable.extend(notes.iter().cloned());
+        }
+    }
+    let access_saved = access_saved.map(|(v, _)| v);
+    // Copilot and Recall policies, read only. The PC's ones win.
+    let copilot_policy_machine = noted_u32("copilot", COPILOT_POLICY_MACHINE, "TurnOffWindowsCopilot", &mut unreadable);
+    let copilot_policy_user = noted_u32("copilot", COPILOT_POLICY_USER, "TurnOffWindowsCopilot", &mut unreadable);
+    let recall_policy_machine = noted_u32("recall", WINDOWS_AI_POLICY_MACHINE, "DisableAIDataAnalysis", &mut unreadable);
+    let recall_policy_user = noted_u32("recall", WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis", &mut unreadable);
+    let recall_allow_machine = noted_u32("recall", WINDOWS_AI_POLICY_MACHINE, "AllowRecallEnablement", &mut unreadable);
+    // Recall's feature, only asked on Windows 11 24H2 and later, where it can exist.
+    let recall_feature = if windows_build() >= frameforge_core::state::WIN11_24H2 {
+        match with_wmi(&wmi, wmi_reads::recall_feature) {
+            Ok(v) => v,
+            Err(e) => {
+                unreadable.push(("recall".into(), e));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let windows_ubr = reg::read_u32(WINDOWS_VERSION, "UBR");
+    let edition_id = reg::read_text(WINDOWS_VERSION, "EditionID");
     let visual_fx = noted_u32("visualFx", VISUAL_FX, "VisualFXSetting", &mut unreadable);
     let min_animate = noted_text("visualFx", WINDOW_METRICS, "MinAnimate", &mut unreadable);
     let taskbar_animations = noted_u32("visualFx", EXPLORER_ADVANCED, "TaskbarAnimations", &mut unreadable);
@@ -324,6 +525,19 @@ pub fn read_all() -> Readings {
         uptime_ms: power::uptime_ms(),
         hiberboot,
         hiberboot_policy,
+        do_policy,
+        do_settings,
+        do_config,
+        access_live,
+        access_saved,
+        copilot_policy_machine,
+        copilot_policy_user,
+        recall_policy_machine,
+        recall_policy_user,
+        recall_allow_machine,
+        recall_feature,
+        windows_ubr,
+        edition_id,
         hibernate_enabled,
         hibernate_default,
         hiber_file: power::hiber_file(),
@@ -358,7 +572,14 @@ pub fn read_all() -> Readings {
         game_dvr_policy,
         unreadable,
         usb_suspend_ac,
+        wifi_power_ac,
         shader_cache_bytes: shader_cache_bytes(),
+        crash_dump_bytes: crash_dump_bytes(),
+        windows_temp_bytes: windows_temp_bytes(),
+        launcher_caches: launcher_caches(),
+        hiber_bytes: hiber_bytes(),
+        recycle_bin: super::recycle::read(),
+        installed_apps: installed_apps(),
         displays: display::read(),
         memory_integrity: reg::read_u32(MEMORY_INTEGRITY, "Enabled"),
         device_guard: wmi_reads::device_guard(),
@@ -371,6 +592,12 @@ pub fn read_all() -> Readings {
         wifi,
         game_drives: Ok(games::read(&wmi)),
         cpu_limit_events: events::cpu_limit_events(),
+        page_files: page_files(),
+        commit_limit: super::live::commit_limit(),
+        driver_resets: events::driver_resets(),
+        whea_errors: events::whea_errors(),
+        secure_boot: reg::read_u32(SECURE_BOOT, "UEFISecureBootEnabled"),
+        uefi: super::sys::uefi(),
         scheduled_tasks: tasks.join().unwrap_or_else(|_| Err("Task Scheduler's list couldn't be read".into())),
         gpu_api_found: presets::driver_found(&gpu_name),
         preset_applied: files::applied_preset(),

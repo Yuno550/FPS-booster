@@ -13,6 +13,7 @@ mod fixes;
 mod footprint;
 mod fps_test;
 mod games;
+mod history;
 mod instance;
 mod live;
 #[cfg(test)]
@@ -23,6 +24,8 @@ mod pcie;
 mod power;
 mod presets;
 mod processes;
+mod recovery;
+mod recycle;
 mod registry;
 mod restore;
 mod scan;
@@ -35,7 +38,7 @@ mod wlan;
 mod wmi_reads;
 
 use frameforge_core::runs::TestRun;
-use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
+use frameforge_core::model::{ApplyReport, CompatChoice, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
 
 pub use fps_test::PresentMonStatus;
 pub use frameforge_core::startup::StartupStatus;
@@ -59,7 +62,7 @@ pub fn scan() -> Result<ScanReport, String> {
 }
 
 /// Saves what a fresh scan finds as "My Known-Good Setup". Changes nothing
-/// in Windows: the scan only reads, and the copy is FrameForge's own file.
+/// in Windows: the scan only reads, and the copy is TweakHawk's own file.
 pub fn save_known_good() -> Result<frameforge_core::drift::KnownGoodInfo, String> {
     let _lock = files::lock_backup()?;
     let r = scan::read_all();
@@ -74,19 +77,22 @@ pub fn forget_known_good() -> Result<(), String> {
     files::clear_known_good()
 }
 
-/// FrameForge's own RAM and CPU, with its WebView2 processes. Only reads.
+/// TweakHawk's own RAM and CPU, with its WebView2 processes. Only reads.
 pub fn own_usage() -> Option<frameforge_core::footprint::Usage> {
     footprint::usage()
 }
 
-// Every action below that saves one of FrameForge's files holds the files
+// Every action below that saves one of TweakHawk's files holds the files
 // lock for the whole action, from the first load to the last save, so
 // another copy of the app or the script can't change a file in between.
 // The scan and the other reads don't take it.
 
-pub fn apply(ids: &[String], startup: &[String]) -> Result<ApplyReport, String> {
+pub fn apply(ids: &[String], startup: &[String], tasks: &[String], recycle: Option<u64>) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
-    fixes::apply(ids, startup)
+    let before = files::backup_or_empty();
+    let mut report = fixes::apply(ids, startup, tasks, recycle)?;
+    history::after_fixes(&before, &mut report);
+    Ok(report)
 }
 
 /// A Windows restore point, made before fixes when the setting is on.
@@ -96,7 +102,9 @@ pub fn restore_point() -> Result<String, String> {
 
 pub fn undo() -> Result<UndoReport, String> {
     let _lock = files::lock_backup()?;
-    fixes::undo_all()
+    let mut report = fixes::undo_all()?;
+    history::after_undo_all(&mut report);
+    Ok(report)
 }
 
 pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>) -> Result<GameModeReport, String> {
@@ -123,20 +131,29 @@ pub fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
 /// Applies Most fps, Balanced or Best looks ("maxfps", "balanced", "quality").
 pub fn apply_preset(id: &str) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
-    presets::apply(id)
+    let was = files::applied_preset();
+    let mut report = presets::apply(id)?;
+    history::after_preset(id, was, &mut report);
+    Ok(report)
 }
 
 /// Keep or Revert: undoes only the fixes (and the preset) changed between
 /// two fps tests.
 pub fn revert_changes(fixes: &[String], preset: bool) -> Result<UndoReport, String> {
     let _lock = files::lock_backup()?;
-    fixes::revert_fixes(fixes, preset)
+    let was = history::before_revert(fixes, preset);
+    let mut report = fixes::revert_fixes(fixes, preset)?;
+    history::after_revert(was, &mut report);
+    Ok(report)
 }
 
 /// Puts back the GPU settings and refresh rate from before any preset.
 pub fn undo_preset() -> Result<UndoReport, String> {
     let _lock = files::lock_backup()?;
-    presets::undo_preset()
+    let was = files::applied_preset();
+    let mut report = presets::undo_preset()?;
+    history::after_undo_preset(was, &mut report);
+    Ok(report)
 }
 
 /// The driver panel: each NVIDIA or AMD setting and its value now. Only reads.
@@ -147,16 +164,36 @@ pub fn driver_panel(laptop: bool, low_end: bool) -> Result<frameforge_core::driv
 /// Changes one driver panel setting, after saving the old value.
 pub fn driver_set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
-    panel::set(key, choice, laptop, low_end)
+    let was = history::driver_now(key, laptop, low_end);
+    let mut report = panel::set(key, choice, laptop, low_end)?;
+    history::after_driver(key, was, false, laptop, low_end, &mut report);
+    Ok(report)
 }
 
-/// Puts one driver panel setting back to how it was before FrameForge.
+/// Puts one driver panel setting back to how it was before TweakHawk.
 pub fn driver_put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
-    panel::put_back(key, laptop, low_end)
+    let was = history::driver_now(key, laptop, low_end);
+    let mut report = panel::put_back(key, laptop, low_end)?;
+    history::after_driver(key, was, true, laptop, low_end, &mut report);
+    Ok(report)
 }
 
-/// The games FrameForge set to run on the graphics card. Only reads.
+/// Settings > Safety > Export recovery kit. Changes nothing in Windows.
+pub fn export_recovery() -> Result<frameforge_core::recovery::RecoveryReport, String> {
+    recovery::export()
+}
+
+/// Settings > History: every change applied or put back, newest first.
+/// Only reads TweakHawk's own files.
+pub fn change_history() -> Vec<frameforge_core::history::HistoryRow> {
+    // Under the lock when it can be had, so a damaged file is only set aside
+    // while nothing else writes it. If a change is running, it still reads.
+    let _lock = files::lock_backup().ok();
+    history::rows()
+}
+
+/// The games TweakHawk set to run on the graphics card. Only reads.
 pub fn gpu_choices() -> Result<Vec<String>, String> {
     fixes::gpu_choices()
 }
@@ -165,6 +202,23 @@ pub fn gpu_choices() -> Result<Vec<String>, String> {
 pub fn remove_gpu_choice(path: &str) -> Result<(), String> {
     let _lock = files::lock_backup()?;
     fixes::remove_gpu_choice(path)
+}
+
+/// The games TweakHawk added compatibility flags to. Only reads.
+pub fn compat_choices() -> Result<Vec<CompatChoice>, String> {
+    fixes::compat_choices()
+}
+
+/// Takes TweakHawk's compatibility flags off one game.
+pub fn remove_compat_choice(path: &str) -> Result<(), String> {
+    let _lock = files::lock_backup()?;
+    fixes::remove_compat_choice(path)
+}
+
+/// Adds fullscreen optimizations off and/or the high DPI override to a
+/// running game, from its next start.
+pub fn set_compat_flags(exe: &str, fullscreen_off: bool, dpi: bool) -> Result<CompatChoice, String> {
+    fixes::set_compat_flags(exe, fullscreen_off, dpi)
 }
 
 /// Once, when the window opens: true when the last run ended without
@@ -190,7 +244,7 @@ pub fn startup_check() -> bool {
     crashed
 }
 
-/// FrameForge is closing normally.
+/// TweakHawk is closing normally.
 pub fn clean_exit() {
     files::clear_running_mark();
 }
@@ -233,7 +287,7 @@ pub fn safe_dll_search() {
     sys::safe_dll_search();
 }
 
-/// True when no other FrameForge runs. Otherwise shows that one's window.
+/// True when no other TweakHawk runs. Otherwise shows that one's window.
 pub fn claim_single_instance() -> bool {
     instance::claim()
 }

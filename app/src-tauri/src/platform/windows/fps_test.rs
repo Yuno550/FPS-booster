@@ -1,6 +1,6 @@
 //! The real fps test, using Intel's free PresentMon tool (MIT license).
-//! FrameForge doesn't download it: the person gets it from Intel's GitHub page
-//! and puts it in FrameForge's tools folder. We run it for a set time on the
+//! TweakHawk doesn't download it: the person gets it from Intel's GitHub page
+//! and puts it in TweakHawk's tools folder. We run it for a set time on the
 //! game they name, then read the CSV it writes.
 
 use std::ffi::c_void;
@@ -67,7 +67,7 @@ pub(super) fn check_signed(exe: &Path) -> Result<(), String> {
     if fps::signed_by_intel(&signature(exe)?) {
         Ok(())
     } else {
-        Err("This PresentMon file isn't signed by Intel, so FrameForge won't start it. Get PresentMon from Intel's GitHub page and put it in the tools folder again.".into())
+        Err("This PresentMon file isn't signed by Intel, so TweakHawk won't start it. Get PresentMon from Intel's GitHub page and put it in the tools folder again.".into())
     }
 }
 
@@ -179,11 +179,11 @@ const ADMINS_ONLY: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;
 ///
 /// Why a copy: the tools folder is in your own profile, so any program you
 /// run could swap the file between the signature check and the start, or
-/// put a DLL next to it for PresentMon to load. When FrameForge runs as
+/// put a DLL next to it for PresentMon to load. When TweakHawk runs as
 /// administrator the run folder goes in Windows' own Temp folder with only
 /// SYSTEM and Administrators allowed to write, so nothing that isn't
 /// administrator can change the checked copy or add files beside it. When
-/// FrameForge isn't administrator, PresentMon runs with the same rights as
+/// TweakHawk isn't administrator, PresentMon runs with the same rights as
 /// everything else you run, so a plain new folder is used: there is no
 /// higher right to protect, and the folder still holds nothing but PresentMon.
 struct RunFolder(PathBuf);
@@ -211,7 +211,7 @@ impl RunFolder {
     }
 }
 
-/// Deletes test folders that an earlier FrameForge left behind (closed in
+/// Deletes test folders that an earlier TweakHawk left behind (closed in
 /// the middle of a test). Only folders with our exact name pattern that are
 /// over an hour old; anything else in `parent` is left alone.
 fn remove_stale_runs(parent: &Path, now_nanos: u128) {
@@ -265,7 +265,7 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     let game = normalize_exe(game).ok_or("Type the game's program name, like cs2.exe.")?;
     let seconds = seconds.clamp(10, 300);
     let (_, exe) = find()?;
-    let exe = exe.ok_or("PresentMon isn't in FrameForge's tools folder yet. Use Open tools folder, then put PresentMon's .exe file there.")?;
+    let exe = exe.ok_or("PresentMon isn't in TweakHawk's tools folder yet. Use Open tools folder, then put PresentMon's .exe file there.")?;
     if !super::processes::running().iter().any(|r| r.eq_ignore_ascii_case(&game)) {
         return Err(format!("{game} isn't running. Start the game, get into a match or level, then run the test."));
     }
@@ -283,7 +283,7 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     let secs = seconds.to_string();
     // Only Windows' own folders on the DLL path, so a DLL left in a folder
     // on your PATH can't be picked up. Started inside the run folder, so
-    // FrameForge's own current folder isn't searched either.
+    // TweakHawk's own current folder isn't searched either.
     let dll_path = format!("{};{}", super::sys::system32().display(), super::sys::windows_folder().display());
     // What the PC is set to, read before recording, so the saved test shows
     // the settings it was recorded with.
@@ -309,7 +309,7 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
             "--timed", &secs,
             "--terminate_after_timed",
             "--stop_existing_session",
-            "--session_name", "FrameForge",
+            "--session_name", "TweakHawk",
             "--no_console_stats",
         ])
         .current_dir(&run_dir.0)
@@ -342,7 +342,7 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
         if status.success() {
             "PresentMon didn't save any frames. Keep the game in front while the test runs.".to_string()
         } else {
-            "PresentMon couldn't record. Run FrameForge as administrator, or add your account to the Performance Log Users group.".to_string()
+            "PresentMon couldn't record. Run TweakHawk as administrator, or add your account to the Performance Log Users group.".to_string()
         }
     })?;
     // The run folder, with the copy and the CSV, is deleted when `run_dir` drops.

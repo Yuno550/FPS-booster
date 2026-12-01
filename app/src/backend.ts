@@ -7,7 +7,7 @@
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
 import { t } from './i18n/index.js';
-import type { ApplyReport, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, ScanReport, StartupStatus, UndoReport, UsbReport } from './types.js';
+import type { ApplyReport, ChangeRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
@@ -57,7 +57,7 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 // a command name by hand.
 export const backend = {
   scan: () => call<ScanReport>('run_scan'),
-  apply: (ids: string[], startup: string[]) => call<ApplyReport>('apply_fixes', { ids, startup }),
+  apply: (ids: string[], startup: string[], tasks: string[] = [], recycle: number | null = null) => call<ApplyReport>('apply_fixes', { ids, startup, tasks, recycle }),
   restorePoint: () => call<string>('make_restore_point'),
   undo: () => call<UndoReport>('undo_all'),
   gameMode: (on: boolean, opts: GameModeOptions) =>
@@ -80,20 +80,30 @@ export const backend = {
   presentMonStatus: () => call<PresentMonStatus>('presentmon_status'),
   openToolsFolder: () => call<void>('open_tools_folder'),
   fpsTest: (game: string, seconds: number) => call<FpsTestResult>('fps_test', { game, seconds }),
-  /** Games FrameForge set to use the graphics card (program paths). Only reads. */
+  /** Games TweakHawk set to use the graphics card (program paths). Only reads. */
   gpuChoices: () => call<string[]>('gpu_choices'),
   /** Puts one game's graphics choice back to how it was. */
   removeGpuChoice: (path: string) => call<void>('remove_gpu_choice', { path }),
+  /** Fullscreen optimizations off and/or the high DPI override for a running game. */
+  setCompatFlags: (exe: string, fullscreenOff: boolean, dpi: boolean) => call<CompatChoice>('set_compat_flags', { exe, fullscreenOff, dpi }),
+  /** Games TweakHawk added Compatibility flags to. Only reads. */
+  compatChoices: () => call<CompatChoice[]>('compat_choices'),
+  /** Takes TweakHawk's Compatibility flags off one game. */
+  removeCompatChoice: (path: string) => call<void>('remove_compat_choice', { path }),
   /** True once per start when the last run closed while Game mode was on. */
   startupCheck: () => call<boolean>('startup_check'),
   /** "Start with Windows" as Windows has it. Only reads. */
   startWithWindowsStatus: () => call<StartupStatus>('start_with_windows_status'),
-  /** Adds FrameForge to Windows' startup list (backed up first) or takes it off, then reads it back. */
+  /** Adds TweakHawk to Windows' startup list (backed up first) or takes it off, then reads it back. */
   setStartWithWindows: (on: boolean) => call<StartupStatus>('set_start_with_windows', { on }),
   /** Closing the window hides it in the tray instead of quitting. */
   setCloseToTray: (on: boolean) => call<void>('set_close_to_tray', { on }),
-  /** True when Windows started FrameForge hidden in the tray. */
+  /** True when Windows started TweakHawk hidden in the tray. */
   startedInTray: () => call<boolean>('started_in_tray'),
+  /** Settings > History, newest first. Only reads. */
+  changeHistory: () => call<ChangeRow[]>('change_history'),
+  /** Writes the recovery kit to Documents\\TweakHawk recovery and opens it. Changes nothing in Windows. */
+  exportRecovery: () => call<RecoveryReport>('export_recovery'),
 };
 
 /** Runs `handler` each time the Rust side sends `event`. Does nothing in the preview. */

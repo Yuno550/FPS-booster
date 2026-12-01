@@ -26,7 +26,7 @@ export function exportProfiles(profiles: GameProfile[]): string {
     gameMode: p.gameMode,
     ...(p.graphicsCard === undefined ? {} : { graphicsCard: p.graphicsCard }),
   }));
-  return JSON.stringify({ frameforge: SHARE_KIND, version: SHARE_VERSION, profiles: out }, null, 2);
+  return JSON.stringify({ tweakhawk: SHARE_KIND, version: SHARE_VERSION, profiles: out }, null, 2);
 }
 
 /** Reads pasted text. Returns what it would add and what it left out, or a
@@ -44,7 +44,9 @@ export function readSharedProfiles(text: string): SharePreview | { error: string
   }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return notShared;
   const d = data as Record<string, unknown>;
-  if (d.frameforge !== SHARE_KIND || !Array.isArray(d.profiles)) return notShared;
+  // "frameforge" is the key from before the rename to TweakHawk, so profiles
+  // shared then still paste in.
+  if ((d.tweakhawk !== SHARE_KIND && d.frameforge !== SHARE_KIND) || !Array.isArray(d.profiles)) return notShared;
   if (d.version !== SHARE_VERSION) return { error: t('share.newer') };
 
   const profiles: GameProfile[] = [];

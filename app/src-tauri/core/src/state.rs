@@ -51,7 +51,7 @@ pub fn failed<'a>(unreadable: &'a [(String, String)], id: &str) -> Option<&'a st
 }
 
 pub fn blocked(why: &str) -> Verdict {
-    Verdict::unknown(format!("Couldn't verify: {why}"), "Windows wouldn't let FrameForge read this")
+    Verdict::unknown(format!("Couldn't verify: {why}"), "Windows wouldn't let TweakHawk read this")
 }
 
 const REGISTRY: &str = "Read from Windows' settings";
@@ -168,6 +168,194 @@ pub fn fast_startup(
     }
 }
 
+/// Hibernation itself, for its own row and the optional desktop fix (see
+/// `fast_startup` for the same switches). Its own switch first, then
+/// Windows' default for it; no hibernation file means Off. Any other value
+/// or a blocked read is Unknown, so no fix is offered.
+pub fn hibernation(hibernate: Option<u32>, hibernate_default: Option<u32>, hiber_file: Option<bool>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    let switch = hibernate.or(hibernate_default);
+    match (switch, hiber_file) {
+        (Some(0), _) => Verdict::off(REGISTRY),
+        (_, Some(false)) => Verdict::off(NO_HIBER_FILE),
+        (Some(1), _) => Verdict::on(REGISTRY),
+        (Some(n), _) => Verdict::unknown(format!("Couldn't verify: Windows reports an unexpected value ({n})"), REGISTRY),
+        (None, Some(true)) => Verdict::on(HIBER_FILE_SEEN),
+        (None, None) => Verdict::unknown("Couldn't verify: hibernation's switch isn't set", "Not set"),
+    }
+}
+
+/// The graphics card's interrupt mode, from its MSISupported value. Read
+/// only: TweakHawk never changes device settings.
+pub fn gpu_msi(msi: Option<u32>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    match msi {
+        Some(1) => Verdict::on(MSI_SOURCE),
+        Some(0) => Verdict::off(MSI_SOURCE),
+        Some(n) => Verdict::unknown(format!("Couldn't verify: Windows reports an unexpected value ({n})"), MSI_SOURCE),
+        None => Verdict::unknown("Couldn't verify: the card's MSI setting isn't saved, so its driver decides", "Not set"),
+    }
+}
+
+const MSI_SOURCE: &str = "Read from the graphics card's device settings in Windows (MSISupported)";
+
+const NO_HIBER_FILE: &str = "Windows' power settings show no hibernation file";
+const HIBER_FILE_SEEN: &str = "Windows' power settings show a hibernation file";
+
+/// Where a Delivery Optimization row says it came from when a policy sets it.
+pub const DO_FROM_POLICY: &str = "Set by a policy on this PC (Delivery Optimization download mode)";
+
+/// The download mode that counts, from the first place that has one: the
+/// policy, then Settings' copy, then the machine-wide value. None = not set
+/// anywhere.
+pub fn delivery_mode(policy: Option<u32>, settings: Option<u32>, config: Option<u32>) -> Option<u32> {
+    policy.or(settings).or(config)
+}
+
+/// True when a policy decides Delivery Optimization's sharing, so TweakHawk
+/// leaves it alone.
+pub fn delivery_policy_managed(v: &Verdict) -> bool {
+    v.source == DO_FROM_POLICY
+}
+
+/// Delivery Optimization's sharing with other PCs (On = sharing). Microsoft's
+/// download modes: 0 HTTP only, 99 simple, 100 bypass (deprecated in
+/// Windows 11) share nothing; 1 local network, 2 group, 3 internet share.
+/// Not set anywhere is Windows' default, local network sharing ("Default is
+/// configured to LAN(1)"). Any other value or a blocked read is Unknown.
+/// Sharing off never stops Windows Update: updates still come from Microsoft.
+pub fn delivery_sharing(policy: Option<u32>, settings: Option<u32>, config: Option<u32>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    let source = if policy.is_some() { DO_FROM_POLICY } else { REGISTRY };
+    match delivery_mode(policy, settings, config) {
+        Some(0 | 99 | 100) => Verdict::off(source),
+        Some(1..=3) => Verdict::on(source),
+        Some(n) => Verdict::unknown(format!("Couldn't verify: Windows reports an unexpected download mode ({n})"), source),
+        None => Verdict::on("Windows default: sharing with PCs on your local network (not set)"),
+    }
+}
+
+/// Windows 11's first build.
+pub const WIN11: u32 = 22000;
+/// Recall's DisableAIDataAnalysis policy works from Windows 11 24H2 build
+/// 26100.3915 (KB5055627) on, on Pro, Enterprise and Education.
+pub const RECALL_POLICY_FROM: (u32, u32) = (26100, 3915);
+
+/// Where the Accessibility shortcuts row says it came from.
+pub const ACCESS_LIVE: &str = "Read live from Windows (SystemParametersInfo)";
+pub const ACCESS_SAVED: &str = "Read from Windows' saved Accessibility settings";
+
+/// Each shortcut's switches: Windows' live answer, or the saved text when
+/// Windows wouldn't say. The bool is true when all three came live.
+pub fn access_flags(live: &[Option<u32>; 3], saved: &[Option<String>; 3]) -> ([Option<u32>; 3], bool) {
+    let mut out = [None; 3];
+    let mut all_live = true;
+    for i in 0..3 {
+        out[i] = match live[i] {
+            Some(v) => Some(v),
+            None => {
+                all_live = false;
+                crate::parse::parse_flags(saved[i].as_deref())
+            }
+        };
+    }
+    (out, all_live)
+}
+
+/// The Sticky, Filter and Toggle Keys shortcuts (On = at least one can pop
+/// up mid-game: its shortcut is on while the feature itself is off). A
+/// feature you have running counts as in use and is never changed. If none
+/// is armed and one can't be read, it's Unknown, never Off.
+pub fn access_hotkeys(flags: [Option<u32>; 3], all_live: bool, failed: Option<&str>) -> Verdict {
+    let source = if all_live { ACCESS_LIVE } else { ACCESS_SAVED };
+    if flags.iter().flatten().any(|f| crate::parse::hotkey_armed(*f)) {
+        return Verdict::on(source);
+    }
+    if flags.iter().any(Option::is_none) {
+        return match failed {
+            Some(why) => blocked(why),
+            None => Verdict::unknown("Couldn't verify: Windows wouldn't say how its Accessibility shortcuts are set", source),
+        };
+    }
+    Verdict::off(source)
+}
+
+/// Where the Copilot row says it came from when the PC's policy sets it.
+pub const COPILOT_FROM_POLICY: &str = "Set by a policy on this PC (Turn off Windows Copilot)";
+
+/// The older Copilot sidebar's policy (On = allowed, Off = turned off).
+/// The PC's policy wins over your own; not set is Windows' default, allowed.
+/// Only 0 and 1 are known values; anything else is Unknown.
+pub fn copilot(machine: Option<u32>, user: Option<u32>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    let read = |v: u32, source: &'static str| match v {
+        1 => Verdict::off(source),
+        0 => Verdict::on(source),
+        n => Verdict::unknown(format!("Couldn't verify: the Copilot policy has an unexpected value ({n})"), source),
+    };
+    match (machine, user) {
+        (Some(v), _) => read(v, COPILOT_FROM_POLICY),
+        (None, Some(v)) => read(v, REGISTRY),
+        (None, None) => Verdict::on("Windows default: allowed (no policy set)"),
+    }
+}
+
+/// Where the Recall row says it came from when the PC's policy sets it.
+pub const RECALL_FROM_POLICY: &str = "Set by a policy on this PC (Recall)";
+
+/// Whether Recall is allowed to save snapshots (On = allowed; it still only
+/// saves them if you turned it on in Settings). None = Recall isn't
+/// switched on as a Windows feature here, so there's no row. The PC's
+/// policies win: AllowRecallEnablement 0 removes Recall, and its
+/// DisableAIDataAnalysis wins over your own.
+pub fn recall_snapshots(
+    feature: Option<u32>,
+    allow_machine: Option<u32>,
+    machine: Option<u32>,
+    user: Option<u32>,
+    failed: Option<&str>,
+) -> Option<Verdict> {
+    if let Some(why) = failed {
+        return Some(blocked(why));
+    }
+    if feature != Some(1) {
+        return None;
+    }
+    let odd = |n: u32, source: &'static str| Verdict::unknown(format!("Couldn't verify: a Recall policy has an unexpected value ({n})"), source);
+    match allow_machine {
+        Some(0) => return Some(Verdict::off(RECALL_FROM_POLICY)),
+        None | Some(1) => {}
+        Some(n) => return Some(odd(n, RECALL_FROM_POLICY)),
+    }
+    let read = |v: u32, source: &'static str| match v {
+        1 => Verdict::off(source),
+        0 => Verdict::on(source),
+        n => odd(n, source),
+    };
+    Some(match (machine, user) {
+        (Some(v), _) => read(v, RECALL_FROM_POLICY),
+        (None, Some(v)) => read(v, REGISTRY),
+        (None, None) => Verdict::on("Windows default: allowed (no policy set)"),
+    })
+}
+
+/// True when the Recall policy can work here: Windows 11 24H2 26100.3915 or
+/// later, and not Home (EditionID "Core..."). An unread edition is a no.
+pub fn recall_policy_supported(build: u32, ubr: Option<u32>, edition: Option<&str>) -> bool {
+    let (b, rev) = RECALL_POLICY_FROM;
+    let new_enough = build > b || (build == b && ubr.is_some_and(|u| u >= rev));
+    let not_home = edition.is_some_and(|e| !e.trim().is_empty() && !e.trim().to_ascii_lowercase().starts_with("core"));
+    new_enough && not_home
+}
+
 /// Days of uptime from which the Uptime row suggests a clean restart.
 pub const LONG_UPTIME_DAYS: u64 = 7;
 
@@ -238,6 +426,20 @@ pub fn usb_suspend(ac: Option<u32>, failed: Option<&str>) -> Verdict {
     }
 }
 
+/// Wi-Fi power saving while plugged in, from the plan in use. On means any
+/// Power Saving Mode other than Maximum Performance (0). A value Windows
+/// doesn't have is Unknown, never a guess.
+pub fn wifi_power_saving(ac: Option<u32>, failed: Option<&str>) -> Verdict {
+    const SOURCE: &str = "Read from your active power plan: Wireless Adapter Settings > Power Saving Mode, plugged in";
+    match (ac, failed) {
+        (Some(0), _) => Verdict::off(SOURCE),
+        (Some(v), _) if v <= crate::paths::WIFI_POWER_SAVING_MAX => Verdict::on(SOURCE),
+        (Some(_), _) => Verdict::unknown("Couldn't verify: the power plan gave a value Windows doesn't list", SOURCE),
+        (None, Some(why)) => blocked(why),
+        (None, None) => Verdict::unknown("Couldn't verify: the power plan didn't answer", SOURCE),
+    }
+}
+
 /// Animations and shadows. "Let Windows choose" (not set) means on.
 pub fn animations(vfx: Option<u32>, min_animate: Option<&str>, taskbar: Option<u32>, failed: Option<&str>) -> Verdict {
     if let Some(why) = failed {
@@ -282,8 +484,14 @@ pub fn source_for(area: &str) -> Option<&'static str> {
         "Connection" | "Cable speed" => "Read from your network adapters",
         "Wi-Fi signal" | "Wi-Fi band" => "Read from Windows' Wi-Fi list",
         "Game drives" | "Game drive space" => "Read from Steam, Epic and Xbox app libraries and your drives",
+        "SSD headroom" => "Read from your drives and your Steam, Epic and Xbox app libraries",
         "CPU slowdowns" => "Read from Windows' event log, last 7 days",
         "Scheduled updaters" => "Read from Task Scheduler",
+        "Other optimizers" => "Read from your installed apps and the apps running now",
+        "Page file" => "Read from Windows' memory settings",
+        "Graphics driver resets" | "Hardware errors" => "Read from Windows' event log",
+        "Secure Boot" => "Read from Windows' boot settings",
+        "RAM sticks" => "Read from Windows' hardware list",
         "Uptime" => "Read live from Windows' uptime counter",
         "Widgets" | "Tips and ads" => REGISTRY,
         "X3D driver" | "Xbox Game Bar" => "Read from your installed drivers and apps",
@@ -331,6 +539,7 @@ mod tests {
             variable_refresh(None, why),
             mouse_accel(None, None, why),
             usb_suspend(None, why),
+            wifi_power_saving(None, why),
             animations(None, None, None, why),
             switch_default_on(None, 0, why),
             fast_startup(Some(1), None, Some(1), None, Some(true), why),
@@ -379,6 +588,119 @@ mod tests {
     }
 
     #[test]
+    fn accessibility_shortcuts_use_the_live_answer_and_never_guess() {
+        let none: [Option<String>; 3] = [None, None, None];
+        // Windows' usual values: all three armed.
+        let (f, live) = access_flags(&[Some(510), Some(126), Some(62)], &none);
+        assert!(live);
+        let v = access_hotkeys(f, live, None);
+        assert!(v.is_on() && v.source == ACCESS_LIVE);
+        // All three shortcuts off: Off.
+        assert!(access_hotkeys([Some(506), Some(122), Some(58)], true, None).is_off());
+        // A feature you have running isn't armed (you use it).
+        assert!(access_hotkeys([Some(511), Some(122), Some(58)], true, None).is_off());
+        // One still armed is enough for On, even if another can't be read.
+        assert!(access_hotkeys([Some(506), None, Some(62)], false, None).is_on());
+        // None armed and one unread: Unknown, never Off.
+        assert!(access_hotkeys([Some(506), None, Some(58)], false, None).is_unknown());
+        assert!(access_hotkeys([Some(506), None, Some(58)], false, Some("access denied")).is_unknown());
+        // The saved text fills in where Windows won't say live.
+        let saved = [Some("510".to_string()), Some("junk".to_string()), None];
+        let (f, live) = access_flags(&[None, None, Some(58)], &saved);
+        assert_eq!((f, live), ([Some(510), None, Some(58)], false));
+        assert_eq!(access_hotkeys(f, live, None).source, ACCESS_SAVED);
+        // Live wins over saved.
+        let (f, _) = access_flags(&[Some(506), Some(122), Some(58)], &[Some("510".into()), Some("126".into()), Some("62".into())]);
+        assert!(access_hotkeys(f, true, None).is_off());
+    }
+
+    #[test]
+    fn copilot_policy_reads_the_pc_first_then_yours() {
+        assert!(copilot(None, None, None).is_on());
+        assert!(copilot(None, Some(1), None).is_off());
+        assert!(copilot(None, Some(0), None).is_on());
+        assert!(copilot(None, Some(7), None).is_unknown());
+        // The PC's policy wins either way, and is marked as a policy.
+        let p = copilot(Some(1), Some(0), None);
+        assert!(p.is_off() && p.source == COPILOT_FROM_POLICY);
+        let p0 = copilot(Some(0), Some(1), None);
+        assert!(p0.is_on() && p0.source == COPILOT_FROM_POLICY);
+        assert!(copilot(Some(2), None, None).is_unknown());
+        assert!(copilot(None, Some(1), Some("access denied")).is_unknown());
+    }
+
+    #[test]
+    fn recall_row_only_where_recall_is_on_and_the_pc_policy_wins() {
+        // Not switched on as a feature (or absent): no row at all.
+        for feature in [None, Some(2), Some(3)] {
+            assert_eq!(recall_snapshots(feature, None, None, None, None), None);
+        }
+        // A read Windows refused is Unknown, shown as a row.
+        assert!(recall_snapshots(None, None, None, None, Some("WMI said no")).unwrap().is_unknown());
+        let on = Some(1);
+        assert!(recall_snapshots(on, None, None, None, None).unwrap().is_on());
+        assert!(recall_snapshots(on, None, None, Some(1), None).unwrap().is_off());
+        assert!(recall_snapshots(on, None, None, Some(0), None).unwrap().is_on());
+        assert!(recall_snapshots(on, None, None, Some(5), None).unwrap().is_unknown());
+        // The PC's policies win.
+        let r = recall_snapshots(on, Some(0), None, Some(0), None).unwrap();
+        assert!(r.is_off() && r.source == RECALL_FROM_POLICY);
+        let m = recall_snapshots(on, None, Some(1), Some(0), None).unwrap();
+        assert!(m.is_off() && m.source == RECALL_FROM_POLICY);
+        let m0 = recall_snapshots(on, Some(1), Some(0), Some(1), None).unwrap();
+        assert!(m0.is_on() && m0.source == RECALL_FROM_POLICY);
+        assert!(recall_snapshots(on, Some(9), None, None, None).unwrap().is_unknown());
+    }
+
+    #[test]
+    fn recall_policy_needs_24h2_3915_and_not_home() {
+        assert!(recall_policy_supported(26100, Some(3915), Some("Professional")));
+        assert!(recall_policy_supported(26100, Some(4000), Some("Enterprise")));
+        assert!(recall_policy_supported(26200, None, Some("Education")));
+        assert!(!recall_policy_supported(26100, Some(3914), Some("Professional")));
+        assert!(!recall_policy_supported(26100, None, Some("Professional")), "unknown revision: no");
+        assert!(!recall_policy_supported(22631, Some(9999), Some("Professional")));
+        for home in ["Core", "CoreN", "CoreSingleLanguage", "coreCountrySpecific"] {
+            assert!(!recall_policy_supported(26200, Some(1), Some(home)), "{home}");
+        }
+        assert!(!recall_policy_supported(26200, Some(1), None), "unknown edition: no");
+        assert!(!recall_policy_supported(26200, Some(1), Some(" ")));
+    }
+
+    #[test]
+    fn delivery_optimization_reads_every_mode_and_never_guesses() {
+        // Every documented mode, wherever it's saved.
+        for (mode, on) in [(0, false), (1, true), (2, true), (3, true), (99, false), (100, false)] {
+            for v in [
+                delivery_sharing(None, None, Some(mode), None),
+                delivery_sharing(None, Some(mode), None, None),
+                delivery_sharing(Some(mode), None, None, None),
+            ] {
+                assert_eq!(v.is_on(), on, "mode {mode}");
+                assert_eq!(v.is_off(), !on, "mode {mode}");
+            }
+        }
+        // Not set anywhere: Windows' default, local network sharing.
+        let d = delivery_sharing(None, None, None, None);
+        assert!(d.is_on() && d.source.contains("Windows default") && !delivery_policy_managed(&d));
+        // Odd values and blocked reads are Unknown, never Off.
+        for odd in [4, 63, 64, 101] {
+            assert!(delivery_sharing(None, None, Some(odd), None).is_unknown(), "{odd}");
+        }
+        assert!(delivery_sharing(None, None, None, Some("access denied")).is_unknown());
+        assert!(delivery_sharing(None, None, Some(0), Some("access denied")).is_unknown());
+        // Order: policy, then Settings, then Config.
+        assert_eq!(delivery_mode(Some(1), Some(0), Some(0)), Some(1));
+        assert_eq!(delivery_mode(None, Some(3), Some(0)), Some(3));
+        assert_eq!(delivery_mode(None, None, Some(0)), Some(0));
+        let p = delivery_sharing(Some(1), Some(0), Some(0), None);
+        assert!(p.is_on() && delivery_policy_managed(&p));
+        let p0 = delivery_sharing(Some(0), Some(3), None, None);
+        assert!(p0.is_off() && delivery_policy_managed(&p0), "a policy is managed whether it shares or not");
+        assert!(!delivery_policy_managed(&delivery_sharing(None, Some(3), Some(0), None)));
+    }
+
+    #[test]
     fn a_policy_that_requires_fast_startup_wins_over_the_local_switch() {
         // Policy 1: on, even with the local switch at 0 or not set.
         for local in [Some(0), Some(1), None] {
@@ -418,5 +740,21 @@ mod tests {
         assert!(variable_refresh(None, None).is_unknown());
         assert!(variable_refresh(Some(true), None).is_on());
         assert!(usb_suspend(Some(1), None).is_on() && usb_suspend(Some(0), None).is_off());
+        assert!(wifi_power_saving(Some(0), None).is_off());
+        assert!(wifi_power_saving(Some(1), None).is_on() && wifi_power_saving(Some(3), None).is_on());
+        assert!(wifi_power_saving(Some(4), None).is_unknown(), "a value Windows doesn't have");
+        assert!(wifi_power_saving(None, None).is_unknown());
     }
+    #[test]
+    fn hibernation_reads_its_switch_then_the_file() {
+        assert!(hibernation(Some(1), None, Some(true), None).is_on());
+        assert!(hibernation(None, Some(1), None, None).is_on(), "Windows' default counts when the switch isn't set");
+        assert!(hibernation(Some(0), Some(1), Some(true), None).is_off());
+        assert!(hibernation(Some(1), None, Some(false), None).is_off(), "no file, no hibernation");
+        assert!(hibernation(None, None, Some(true), None).is_on());
+        assert!(hibernation(Some(7), None, Some(true), None).is_unknown());
+        assert!(hibernation(None, None, None, None).is_unknown());
+        assert!(hibernation(Some(1), None, Some(true), Some("access denied")).is_unknown());
+    }
+
 }

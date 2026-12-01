@@ -97,7 +97,7 @@ const run = (over) => ({
   assert.equal(o.lines[3].verdict, 'none');
   assert.equal(o.lines[3].a, 'not counted');
   assert.deepEqual(o.settings, []);
-  assert.ok(o.warnings.some((w) => w.includes('older FrameForge')));
+  assert.ok(o.warnings.some((w) => w.includes('older TweakHawk')));
   // The same test twice.
   assert.equal(compareRuns(old, old).summary, 'Pick two different tests.');
 }

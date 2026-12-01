@@ -49,7 +49,7 @@ const SAVED = Date.UTC(2026, 10, 20, 12) / 1000;
   let o = renderHome(s).value;
   assert.ok(o.includes('3 things changed since your good setup from Nov 20'));
   assert.ok(o.includes('<strong>Game Mode:</strong> was On, now Off (after a Windows update)'));
-  assert.ok(o.includes('FrameForge doesn&#39;t change 1 of these itself.'), 'the driver row is explain-only');
+  assert.ok(o.includes('TweakHawk doesn&#39;t change 1 of these itself.'), 'the driver row is explain-only');
   assert.ok(o.includes('role="region" aria-labelledby="drift-title"'));
   assert.ok(o.includes('data-action="toggleDriftRestore"') && o.includes('Restore my setup'));
   assert.ok(o.includes('Some things changed since: see the top of this screen.'));
@@ -60,11 +60,11 @@ const SAVED = Date.UTC(2026, 10, 20, 12) / 1000;
   assert.ok(!o.includes('<img src=x') && o.includes('&lt;img src=x onerror=alert(1)&gt;'));
   assert.ok(o.includes('1 thing changed since'));
 
-  // Only fixes FrameForge makes and can undo are restored.
+  // Only fixes TweakHawk makes and can undo are restored.
   s.drift = { ...sampleDrift(SAVED), fixes: ['gamemode', 'startup', 'temp', 'driver', 'not-offered'] };
   assert.deepEqual(restorableFixes(s).map((f) => f.id), ['gamemode']);
 
-  // Nothing FrameForge can put back: the banner shows, with no button.
+  // Nothing TweakHawk can put back: the banner shows, with no button.
   s.drift = { savedAt: SAVED, items: [{ area: 'GPU driver', was: 'A', now: 'B' }], fixes: [], explainOnly: 1 };
   o = renderHome(s).value;
   assert.ok(o.includes('1 thing changed since') && !o.includes('Restore my setup'));
@@ -92,7 +92,7 @@ const SAVED = Date.UTC(2026, 10, 20, 12) / 1000;
   assert.ok(o.includes('Turn on Game Mode') && o.includes('Turn off Xbox Game Bar capture'));
   assert.ok(o.includes('AutoGameModeEnabled'), "the fix's own What will this change? list");
   assert.ok(o.includes('Each change saves the old value first, is read back from Windows, and Undo puts it back.'));
-  assert.ok(o.includes('data-action="restoreSetup"') && o.includes('Restore now'));
+  assert.ok(o.includes('data-action="askApply" data-arg="restore"') && o.includes('Restore now'));
   assert.ok(!o.includes('data-key="drift-open"'), 'the open button gives way to the preview');
 
   update((s) => { s.busy = 'apply'; });

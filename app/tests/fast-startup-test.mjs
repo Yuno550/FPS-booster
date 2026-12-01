@@ -91,7 +91,7 @@ const { t } = await import(`${dist}/js/i18n/index.js`);
 
 // --- 3. The script has the same check, fix and Undo rule --------------------------
 {
-  const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
+  const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(/function Get-FastStartupState/.test(ps), 'same rule in the script');
   assert.ok(/GetTickCount64/.test(ps) && /GetPwrCapabilities/.test(ps), 'uptime and hibernation file read live');
   assert.ok(/Name = 'HiberbootEnabled'; Allowed = @\(0, 1\)/.test(ps), 'Undo may put back only 0 or 1');
@@ -102,13 +102,13 @@ const { t } = await import(`${dist}/js/i18n/index.js`);
   for (const line of ['Fast Startup is on', 'Off, because hibernation is off', "Couldn't verify: Fast Startup's switch isn't set"]) {
     assert.ok(ps.includes(line), `script says: ${line}`);
   }
-  const core = readFileSync(resolve('src-tauri', 'core', 'src', 'state.rs'), 'utf8');
+  const core = readFileSync(resolve('src-tauri', 'core', 'src', 'state.rs'), 'utf8').replace(/\r\n/g, '\n');
   for (const line of ["Hibernation is off in Windows' settings, so Fast Startup can't run", "Windows' power settings show no hibernation file, so Fast Startup can't run"]) {
     assert.ok(ps.includes(line) && core.includes(line), `script and app say the same: ${line}`);
   }
   // A policy that requires Fast Startup: both read it, neither writes it,
   // both show the same row and neither offers or runs the fix.
-  const rules = readFileSync(resolve('src-tauri', 'core', 'src', 'rules.rs'), 'utf8');
+  const rules = readFileSync(resolve('src-tauri', 'core', 'src', 'rules.rs'), 'utf8').replace(/\r\n/g, '\n');
   const required = 'Required by a policy on this PC (Require use of fast startup)';
   assert.ok(ps.includes(required) && core.includes(required), 'same how: line for the policy');
   assert.ok(ps.includes('On, required by a policy on this PC') && rules.includes('On, required by a policy on this PC'), 'same row');

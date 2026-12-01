@@ -90,9 +90,13 @@ assert.ok(!recommended.includes('pointer precision'), 'mouse is not under Recomm
 
 s.fixes = structuredClone(samplePcs.gaming.fixes);
 out = renderFixes(s).value;
+// Advanced (was "Try it and test") starts closed.
+assert.ok(out.includes('id="g-try"') && out.includes('data-action="toggleAdvanced"') && !out.includes('fps test before and after'), 'Advanced is closed');
+s.advancedOpen = true;
+out = renderFixes(s).value;
 const trial = out.slice(out.indexOf('id="g-try"'), out.indexOf('id="g-diy"'));
 assert.ok(trial.includes('Try hardware-accelerated GPU scheduling') && trial.includes('Needs reboot') && trial.includes('fps test before and after'));
-assert.ok(!out.slice(out.indexOf('id="g-opt"'), out.indexOf('id="g-try"')).includes('GPU scheduling'), 'HAGS only under Try it and test');
+assert.ok(!out.slice(out.indexOf('id="g-opt"'), out.indexOf('id="g-try"')).includes('GPU scheduling'), 'HAGS only under Advanced');
 assert.equal(restartBadge('Restart your PC'), 'Needs reboot');
 assert.equal(restartBadge('Next time Windows starts'), 'Next start');
 
@@ -175,7 +179,7 @@ assert.equal(getState().notice.title, 'Everything Game mode changed is back');
 
 actions.removeGpuChoice('C:\\Games\\a.exe');
 await settle();
-assert.deepEqual(win.calls.splice(0), ['remove C:\\Games\\a.exe', 'gpu_choices']);
+assert.deepEqual(win.calls.splice(0), ['remove C:\\Games\\a.exe', 'gpu_choices', 'compat_choices'], 'both lists are read again');
 assert.deepEqual(getState().gpuChoices, ['C:\\Games\\b.exe']);
 assert.equal(getState().notice.title, "a.exe is back to Windows' choice");
 actions.removeGpuChoice('C:\\Games\\not-listed.exe');

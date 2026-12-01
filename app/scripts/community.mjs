@@ -1,5 +1,5 @@
 // Checks every community game guide in presets/community/ and writes them
-// into src/communityGuides.ts, so they ship inside the app (FrameForge
+// into src/communityGuides.ts, so they ship inside the app (TweakHawk
 // downloads nothing). Stops the build with a clear message if a guide is off.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

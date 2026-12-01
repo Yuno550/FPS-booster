@@ -1,4 +1,4 @@
-# The "brain" of FrameForge: every rule from fps-booster.ps1, written in plain
+# The "brain" of TweakHawk: every rule from fps-booster.ps1, written in plain
 # Rust with no outside crates. It never touches Windows itself. The app
 # (src-tauri/src) reads the PC, hands the numbers to this crate, and gets
 # back checks, a score and a list of fixes.
@@ -10,7 +10,7 @@ name = "frameforge-core"
 version = "0.1.0"
 license = "MIT"
 edition = "2021"
-description = "Scan rules, scoring, fix list and backup logic for FrameForge"
+description = "Scan rules, scoring, fix list and backup logic for TweakHawk"
 
 [dependencies]
 # Only used to turn results into JSON for the UI and the backup file.

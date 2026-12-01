@@ -53,6 +53,55 @@ pub fn set_active(plan: &PowerPlan) -> Result<(), String> {
     }
 }
 
+/// Turns hibernation on or off with `powercfg /hibernate on|off` (needs
+/// administrator). Off makes Windows delete hiberfil.sys; on makes it again
+/// with the file type and size settings Windows kept. The caller reads it
+/// back from Windows; powercfg's own text is never trusted for that.
+pub fn set_hibernate(on: bool) -> Result<(), String> {
+    powercfg(&["/hibernate", if on { "on" } else { "off" }]).map(|_| ())
+}
+
+/// Windows' own plans, which TweakHawk never deletes (Power saver,
+/// Balanced, High performance and the Ultimate Performance template).
+const BUILT_IN_PLANS: [&str; 4] = [
+    "a1841308-3541-4fab-bc81-f71556f20b4a",
+    parse::BALANCED_GUID,
+    parse::HIGH_PERF_GUID,
+    parse::ULTIMATE_GUID,
+];
+
+/// Adds a copy of Windows' hidden Ultimate Performance plan with
+/// `powercfg /duplicatescheme` and gives back the new plan. The new id is
+/// the one that wasn't in the list before and is in it after, so powercfg's
+/// own text is never the only word on it.
+pub fn duplicate_ultimate() -> Result<PowerPlan, String> {
+    let before = read()?.plans;
+    let out = powercfg(&["/duplicatescheme", parse::ULTIMATE_GUID])
+        .map_err(|_| "Windows doesn't offer the Ultimate Performance plan on this PC".to_string())?;
+    let after = read()?.plans;
+    let new = parse::find_guid(&out).ok_or("Windows didn't say which plan it added")?;
+    let is_new = !before.iter().any(|p| p.guid.eq_ignore_ascii_case(&new));
+    let plan = after.into_iter().find(|p| p.guid.eq_ignore_ascii_case(&new)).filter(|_| is_new);
+    plan.ok_or_else(|| "Windows didn't list the added plan".to_string())
+}
+
+/// Deletes one plan TweakHawk added, then reads the list back. Never one of
+/// Windows' own plans, and never the plan in use (Windows refuses that too).
+pub fn delete_plan(guid: &str) -> Result<(), String> {
+    let guid = parse::find_guid(guid).ok_or("not a power plan id")?;
+    if BUILT_IN_PLANS.iter().any(|b| b.eq_ignore_ascii_case(&guid)) {
+        return Err("that's one of Windows' own power plans, so TweakHawk leaves it".into());
+    }
+    if read()?.active_guid.eq_ignore_ascii_case(&guid) {
+        return Err("that power plan is in use, so it wasn't deleted".into());
+    }
+    powercfg(&["/delete", &guid])?;
+    if read()?.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(&guid)) {
+        return Err("Windows still lists the added power plan".into());
+    }
+    Ok(())
+}
+
 // --- One setting inside a plan (USB selective suspend) ----------------------
 // Windows' own power API, so nothing depends on powercfg's translated text.
 
@@ -118,7 +167,7 @@ pub fn write_ac(scheme: &str, sub: &str, setting: &str, value: u32) -> Result<()
     };
     match unsafe { PowerWriteACValueIndex(std::ptr::null_mut(), &s, &g, &t, value) } {
         0 => {}
-        5 => return Err("Windows said no to changing the power plan. Try running FrameForge as administrator.".into()),
+        5 => return Err("Windows said no to changing the power plan. Try running TweakHawk as administrator.".into()),
         n => return Err(format!("Windows refused the power plan change (error {n})")),
     }
     // A plan's new values are only used once the plan is switched on again.

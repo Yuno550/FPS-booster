@@ -268,7 +268,7 @@ pub fn split_reg_path(path: &str) -> Option<(Hive, &str)> {
     Some((hive, rest))
 }
 
-/// The only machine-wide (HKLM) keys FrameForge or the script ever change:
+/// The only machine-wide (HKLM) keys TweakHawk or the script ever change:
 /// the on/off switches for startup apps.
 const UNDO_MACHINE_KEYS: [&str; 3] = [
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
@@ -315,16 +315,54 @@ fn user_policy_key(rest: &str) -> bool {
 
 /// Machine-wide values Undo may write, one by one, with the values each may
 /// take. Hardware-accelerated GPU scheduling: 1 = off, 2 = on. Fast
-/// Startup: 0 = off, 1 = on.
-const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 2] = [
+/// Startup: 0 = off, 1 = on. Delivery Optimization: Microsoft's download
+/// modes only (0, 1, 2, 3, 99, 100), never its policy.
+const DO_MODES: &[u32] = &[0, 1, 2, 3, 99, 100];
+const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 4] = [
     (r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2]),
     (r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", &[0, 1]),
+    (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config", "DODownloadMode", DO_MODES),
+    (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings", "DownloadMode", DO_MODES),
 ];
 
-/// The policy values in your own account that FrameForge sets (as
+/// The policy values in your own account that TweakHawk sets (as
 /// administrator only), with the values each may take: web suggestions in
-/// Start search, 0 = shown, 1 = hidden.
-const UNDO_USER_POLICY_VALUES: [(&str, &str, &[u32]); 1] = [(r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", &[0, 1])];
+/// Start search, 0 = shown, 1 = hidden; the older Copilot sidebar, 0 = on,
+/// 1 = off; Recall snapshots, 0 = allowed, 1 = not saved.
+const UNDO_USER_POLICY_VALUES: [(&str, &str, &[u32]); 3] = [
+    (r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", &[0, 1]),
+    (r"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", &[0, 1]),
+    (r"Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis", &[0, 1]),
+];
+
+/// The Accessibility shortcut switches (dwFlags of STICKYKEYS, FILTERKEYS
+/// and TOGGLEKEYS). ON = the feature is running. HOTKEY = its keyboard
+/// shortcut can switch it on. Every other bit is left as it is.
+pub const ACCESS_ON: u32 = 0x1;
+pub const ACCESS_HOTKEY: u32 = 0x4;
+
+/// The Flags text Windows saves ("510"), as a number. Only plain decimal
+/// that fits; anything else is None, so an odd value is never guessed at.
+pub fn parse_flags(text: Option<&str>) -> Option<u32> {
+    let t = text?.trim();
+    if t.is_empty() || t.len() > 10 || !t.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    t.parse::<u32>().ok()
+}
+
+/// True when the shortcut can switch the feature on while it's off: the
+/// case that pops up a box mid-game.
+pub fn hotkey_armed(flags: u32) -> bool {
+    flags & ACCESS_HOTKEY != 0 && flags & ACCESS_ON == 0
+}
+
+/// The switches with only the shortcut turned off. None when there's
+/// nothing to do: the shortcut is already off, or the feature is running
+/// (you use it, so TweakHawk leaves it alone).
+pub fn hotkey_cleared(flags: u32) -> Option<u32> {
+    hotkey_armed(flags).then_some(flags & !ACCESS_HOTKEY)
+}
 
 fn listed_value(list: &[(&str, &str, &[u32])], rest: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
     let rest = rest.trim_end_matches('\\');
@@ -340,10 +378,10 @@ fn listed_value(list: &[(&str, &str, &[u32])], rest: &str, name: &str, data: Opt
 }
 
 /// Whether Undo may put this value back (`data`) or delete it (None).
-/// Your own keys: yes, but in your policy keys only the values FrameForge
-/// sets. Machine-wide: a startup switch only back to "on" (FrameForge only
+/// Your own keys: yes, but in your policy keys only the values TweakHawk
+/// sets. Machine-wide: a startup switch only back to "on" (TweakHawk only
 /// ever turns apps off, so Undo never needs to turn one off), and single
-/// values FrameForge changes, only with a value they normally hold.
+/// values TweakHawk changes, only with a value they normally hold.
 pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
     match split_reg_path(path) {
         Some((Hive::CurrentUser, rest)) if plain_key(rest) => {
@@ -463,12 +501,12 @@ pub fn without_directx_setting(settings: &str, key: &str) -> String {
         .collect()
 }
 
-/// The entries FrameForge itself sets in DirectX's settings texts.
+/// The entries TweakHawk itself sets in DirectX's settings texts.
 pub const DIRECTX_KEYS_FRAMEFORGE_SETS: &[&str] = &["SwapEffectUpgradeEnable", "GpuPreference"];
 
 /// Undo for one of DirectX's settings texts. `now` is the text today and
-/// `saved` the one from before FrameForge (None: there was no value). Only
-/// FrameForge's own entries go back to how they were; anything Windows or
+/// `saved` the one from before TweakHawk (None: there was no value). Only
+/// TweakHawk's own entries go back to how they were; anything Windows or
 /// you changed since (Auto HDR, say) stays. None means delete the value.
 pub fn directx_undo(now: Option<&str>, saved: Option<&str>) -> Option<String> {
     let mut out = now.unwrap_or("").to_string();
@@ -485,6 +523,74 @@ pub fn directx_undo(now: Option<&str>, saved: Option<&str>) -> Option<String> {
     }
 }
 
+/// "Disable fullscreen optimizations" on the Compatibility tab.
+pub const LAYER_FULLSCREEN_OFF: &str = "DISABLEDXMAXIMIZEDWINDOWEDMODE";
+/// "Override high DPI scaling behavior: Application" on the Compatibility tab.
+pub const LAYER_DPI_APP: &str = "HIGHDPIAWARE";
+/// The only compatibility flags TweakHawk ever adds, or takes away on Undo.
+pub const LAYER_FLAGS_FRAMEFORGE_SETS: &[&str] = &[LAYER_FULLSCREEN_OFF, LAYER_DPI_APP];
+/// The other two answers to the high DPI question (System, System
+/// (Enhanced)). With one of them on the line, yours stays and TweakHawk
+/// adds no DPI flag.
+const LAYER_DPI_OTHERS: &[&str] = &["DPIUNAWARE", "GDIDPISCALING"];
+
+/// The words on a compatibility line, as Windows wrote them.
+pub fn layer_words(line: Option<&str>) -> Vec<&str> {
+    line.unwrap_or("").split_whitespace().collect()
+}
+
+/// True when a word is a marker Windows puts in front ("~", "$"), not a flag.
+fn layer_marker(w: &str) -> bool {
+    w == "~" || w == "$"
+}
+
+/// A compatibility line with `want` added. Every word already there stays,
+/// in its place; a new line starts with "~" the way Windows writes your own
+/// ones. Returns the line and the flags that were really added. The DPI flag
+/// is never added when another DPI answer is already on the line.
+pub fn with_layer_flags(now: Option<&str>, want: &[&str]) -> (String, Vec<String>) {
+    let mut words: Vec<String> = layer_words(now).iter().map(|w| w.to_string()).collect();
+    let has = |words: &[String], f: &str| words.iter().any(|w| w.eq_ignore_ascii_case(f));
+    let mut added = Vec::new();
+    for f in LAYER_FLAGS_FRAMEFORGE_SETS.iter().filter(|f| want.iter().any(|w| w.eq_ignore_ascii_case(f))) {
+        if has(&words, f) || (*f == LAYER_DPI_APP && LAYER_DPI_OTHERS.iter().any(|o| has(&words, o))) {
+            continue;
+        }
+        if words.is_empty() {
+            words.push("~".into());
+        }
+        words.push((*f).to_string());
+        added.push((*f).to_string());
+    }
+    (words.join(" "), added)
+}
+
+/// The TweakHawk flags on the line now that weren't on the saved one.
+pub fn layer_flags_added(now: Option<&str>, saved: Option<&str>) -> Vec<String> {
+    let before = layer_words(saved);
+    layer_words(now)
+        .into_iter()
+        .filter(|w| LAYER_FLAGS_FRAMEFORGE_SETS.iter().any(|f| f.eq_ignore_ascii_case(w)))
+        .filter(|w| !before.iter().any(|b| b.eq_ignore_ascii_case(w)))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Undo for one compatibility line. `now` is the line today and `saved` the
+/// one from before TweakHawk. Only the flags TweakHawk added come off,
+/// read against the line as it is now: whatever else is on it (yours, a
+/// game's installer's) stays, and the saved text itself is never written
+/// back. None means delete the value: no flag is left on it.
+pub fn layers_undo(now: Option<&str>, saved: Option<&str>) -> Option<String> {
+    let added = layer_flags_added(now, saved);
+    let left: Vec<&str> = layer_words(now).into_iter().filter(|w| !added.iter().any(|a| a.eq_ignore_ascii_case(w))).collect();
+    if left.iter().all(|w| layer_marker(w)) {
+        None
+    } else {
+        Some(left.join(" "))
+    }
+}
+
 /// "Optimizations for windowed games": Some(true) on, Some(false) off,
 /// None when Windows has no setting saved yet.
 pub fn windowed_optimizations(settings: Option<&str>) -> Option<bool> {
@@ -497,7 +603,7 @@ pub fn variable_refresh(settings: Option<&str>) -> Option<bool> {
     directx_setting(settings, "VRROptimizeEnable").map(|v| v == "1")
 }
 
-/// How one of FrameForge's files is named in a message, without the
+/// How one of TweakHawk's files is named in a message, without the
 /// user's own folder (and so their Windows user name) in it.
 pub fn app_file_shown(name: &str) -> String {
     format!(r"%LOCALAPPDATA%\FpsBooster\{name}")
@@ -510,8 +616,8 @@ pub fn capped(list: Vec<String>, items: usize, len: usize) -> Vec<String> {
     list.into_iter().filter(|s| s.chars().count() <= len).take(items).collect()
 }
 
-/// The settings a program FrameForge starts as administrator (Windows
-/// PowerShell, powercfg) keeps from FrameForge's own. Everything else is
+/// The settings a program TweakHawk starts as administrator (Windows
+/// PowerShell, powercfg) keeps from TweakHawk's own. Everything else is
 /// left out: COR_PROFILER, DOTNET_* and the like make .NET load a DLL of
 /// someone else's choosing into it. PATH, SystemRoot and windir are set
 /// from Windows' own folders instead.
@@ -525,7 +631,7 @@ pub fn child_env_keep(name: &str) -> bool {
     KEEP.iter().any(|k| k.eq_ignore_ascii_case(name))
 }
 
-/// FILE_ATTRIBUTE_REPARSE_POINT: a link or junction. FrameForge's own
+/// FILE_ATTRIBUTE_REPARSE_POINT: a link or junction. TweakHawk's own
 /// folder and files must never be one (see files::folder).
 pub fn is_reparse_point(attributes: u32) -> bool {
     attributes & 0x400 != 0
@@ -541,7 +647,7 @@ mod tests {
             directx_undo(Some("SwapEffectUpgradeEnable=1;AutoHDREnable=1;"), Some("SwapEffectUpgradeEnable=0;")).as_deref(),
             Some("SwapEffectUpgradeEnable=0;AutoHDREnable=1;")
         );
-        // No value before: FrameForge's entry goes, the rest stays.
+        // No value before: TweakHawk's entry goes, the rest stays.
         assert_eq!(directx_undo(Some("GpuPreference=2;AutoHDREnable=1;"), None).as_deref(), Some("AutoHDREnable=1;"));
         // No value before and nothing else since: the value is deleted.
         assert_eq!(directx_undo(Some("GpuPreference=2;"), None), None);
@@ -658,6 +764,87 @@ mod tests {
         assert!(!undo_may_write_value(hib, "HibernateEnabled", Some(&RegData::Dword(0))), "hibernation is never written");
         assert!(!undo_may_write_value(hib, "HiberbootEnabled", Some(&RegData::Dword(0))), "only under Session Manager");
         assert!(undo_may_write_value(r"HKCU:\Control Panel\Mouse", "MouseSpeed", Some(&RegData::Str("1".into()))));
+        // Delivery Optimization: only Microsoft's download modes, only these
+        // two values, and never its policy.
+        for (key, name) in [
+            (r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config", "DODownloadMode"),
+            (r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings", "DownloadMode"),
+        ] {
+            assert!(!undo_may_write(key), "the key as a whole stays off limits");
+            for mode in [0, 1, 2, 3, 99, 100] {
+                assert!(undo_may_write_value(key, name, Some(&RegData::Dword(mode))), "{name} {mode}");
+            }
+            assert!(undo_may_write_value(key, name, None));
+            for bad in [4, 63, 64, 101] {
+                assert!(!undo_may_write_value(key, name, Some(&RegData::Dword(bad))), "{name} {bad}");
+            }
+            assert!(!undo_may_write_value(key, name, Some(&RegData::Str("0".into()))));
+            assert!(!undo_may_write_value(key, "DOMaxUploadBandwidth", Some(&RegData::Dword(0))));
+        }
+        let dop = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
+        assert!(!undo_may_write_value(dop, "DODownloadMode", Some(&RegData::Dword(0))), "the policy is never written");
+        assert!(!undo_may_write_value(dop, "DODownloadMode", None));
+    }
+
+    #[test]
+    fn accessibility_shortcut_bits_change_only_the_shortcut() {
+        // Windows' usual saved texts: Sticky 510, Filter 126, Toggle 62.
+        assert_eq!(parse_flags(Some("510")), Some(510));
+        assert_eq!(parse_flags(Some(" 126 ")), Some(126));
+        for odd in [None, Some(""), Some("-1"), Some("0x1FE"), Some("5 10"), Some("99999999999"), Some("1e3")] {
+            assert_eq!(parse_flags(odd), None, "{odd:?}");
+        }
+        // Only bit 0x4 goes; every other bit stays exactly as it was.
+        for (flags, want) in [(510, 506), (126, 122), (62, 58), (0x4, 0), (0xFFFF_FFFE, 0xFFFF_FFFA)] {
+            assert_eq!(hotkey_cleared(flags), Some(want), "{flags}");
+            assert_eq!(hotkey_cleared(flags).unwrap() ^ flags, ACCESS_HOTKEY);
+        }
+        // Already off: nothing to do.
+        for flags in [506, 122, 58, 0, 2] {
+            assert_eq!(hotkey_cleared(flags), None, "{flags}");
+            assert!(!hotkey_armed(flags));
+        }
+        // The feature is running: left alone, shortcut and all.
+        for flags in [511, 127, 63, 0x5, 0x1] {
+            assert_eq!(hotkey_cleared(flags), None, "{flags}");
+            assert!(!hotkey_armed(flags));
+        }
+        assert!(hotkey_armed(510) && hotkey_armed(126) && hotkey_armed(62));
+    }
+
+    #[test]
+    fn undo_may_put_back_the_copilot_and_recall_policies_only_as_on_or_off() {
+        use crate::backup::RegData;
+        for (key, name) in [
+            (r"HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot"),
+            (r"HKCU:\Software\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis"),
+        ] {
+            assert!(!undo_may_write(key), "the policy key as a whole stays off limits");
+            assert!(undo_may_write_value(key, name, Some(&RegData::Dword(0))));
+            assert!(undo_may_write_value(key, name, Some(&RegData::Dword(1))));
+            assert!(undo_may_write_value(key, name, None));
+            assert!(!undo_may_write_value(key, name, Some(&RegData::Dword(2))));
+            assert!(!undo_may_write_value(key, name, Some(&RegData::Str("1".into()))));
+            assert!(!undo_may_write_value(key, "SomethingElse", Some(&RegData::Dword(1))));
+        }
+        // The PC's policies are never written, nor Recall's removal switch.
+        for (key, name) in [
+            (r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot"),
+            (r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis"),
+            (r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement"),
+            (r"HKCU:\Software\Policies\Microsoft\Windows\WindowsAI", "AllowRecallEnablement"),
+        ] {
+            assert!(!undo_may_write_value(key, name, Some(&RegData::Dword(0))), "{key} {name}");
+            assert!(!undo_may_write_value(key, name, None), "{key} {name}");
+        }
+        // The Accessibility switches are plain settings in your own account.
+        for key in [
+            r"HKCU:\Control Panel\Accessibility\StickyKeys",
+            r"HKCU:\Control Panel\Accessibility\Keyboard Response",
+            r"HKCU:\Control Panel\Accessibility\ToggleKeys",
+        ] {
+            assert!(undo_may_write_value(key, "Flags", Some(&RegData::Str("510".into()))));
+        }
     }
 
     use super::*;
@@ -758,5 +945,34 @@ mod tests {
             with_directx_setting(Some("swapeffectupgradeenable=0;X=2;SwapEffectUpgradeEnable=0;"), "SwapEffectUpgradeEnable", "1"),
             "SwapEffectUpgradeEnable=1;X=2;"
         );
+    }
+
+    #[test]
+    fn compatibility_flags_add_only_ours_and_undo_takes_only_ours() {
+        // A new line gets Windows' own "~" in front.
+        assert_eq!(with_layer_flags(None, &[LAYER_FULLSCREEN_OFF]), ("~ DISABLEDXMAXIMIZEDWINDOWEDMODE".to_string(), vec![LAYER_FULLSCREEN_OFF.to_string()]));
+        // Other flags stay, in their place, and nothing is added twice.
+        let (line, added) = with_layer_flags(Some("~ RUNASADMIN WIN7RTM"), &[LAYER_FULLSCREEN_OFF, LAYER_DPI_APP]);
+        assert_eq!(line, "~ RUNASADMIN WIN7RTM DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE");
+        assert_eq!(added.len(), 2);
+        let (same, none) = with_layer_flags(Some("~ HIGHDPIAWARE"), &[LAYER_DPI_APP]);
+        assert_eq!(same, "~ HIGHDPIAWARE");
+        assert!(none.is_empty(), "already on");
+        // Your own DPI answer is kept.
+        let (kept, dpi) = with_layer_flags(Some("~ GDIDPISCALING DPIUNAWARE"), &[LAYER_DPI_APP]);
+        assert_eq!(kept, "~ GDIDPISCALING DPIUNAWARE");
+        assert!(dpi.is_empty());
+        // Only TweakHawk's flags are ever added, whatever is asked.
+        assert!(with_layer_flags(None, &["RUNASADMIN"]).1.is_empty());
+
+        // Undo: ours come off, yours and ones added since stay.
+        assert_eq!(layers_undo(Some("~ RUNASADMIN DISABLEDXMAXIMIZEDWINDOWEDMODE WIN8RTM"), Some("~ RUNASADMIN")).as_deref(), Some("~ RUNASADMIN WIN8RTM"));
+        assert_eq!(layers_undo(Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE"), None), None, "nothing left: delete");
+        // A flag that was there before TweakHawk stays.
+        assert_eq!(layers_undo(Some("~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE"), Some("~ HIGHDPIAWARE")).as_deref(), Some("~ HIGHDPIAWARE"));
+        // The saved text is never written back, whatever it says.
+        assert_eq!(layers_undo(Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE"), Some("~ RUNASADMIN")), None);
+        assert_eq!(layers_undo(None, Some("~ RUNASADMIN")), None);
+        assert_eq!(layer_flags_added(Some("~ X HIGHDPIAWARE"), Some("~ X")), vec!["HIGHDPIAWARE".to_string()]);
     }
 }

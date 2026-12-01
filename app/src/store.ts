@@ -4,12 +4,13 @@
 // easier to find than having little copies spread around the page.
 import { normalizeExe } from './exe.js';
 import { initialState } from './mock.js';
-import type { AppState, AutopsyFinding, Diagnosis, FpsRun, GameProfile, HistoryEntry, Settings } from './types.js';
+import type { AppState, AutopsyFinding, Diagnosis, FixResult, FpsRun, GameProfile, HistoryEntry, Settings } from './types.js';
 
 const SETTINGS_KEY = 'frameforge.settings';
 const WELCOME_KEY = 'frameforge.welcomed';
 const HISTORY_KEY = 'frameforge.history';
 const FPS_KEY = 'frameforge.fpsRuns';
+const FIX_RESULTS_KEY = 'frameforge.fixResults';
 const state: AppState = initialState();
 loadSettings();
 try {
@@ -73,9 +74,18 @@ function loadProfiles(profiles: unknown): GameProfile[] {
       (p): p is GameProfile =>
         typeof p === 'object' && p !== null && typeof p.exe === 'string' && normalizeExe(p.exe) === p.exe &&
         ['maxfps', 'balanced', 'quality'].includes(p.preset) && typeof p.gameMode === 'boolean' &&
-        (p.graphicsCard === undefined || typeof p.graphicsCard === 'boolean'),
+        (p.graphicsCard === undefined || typeof p.graphicsCard === 'boolean') &&
+        (p.fullscreenOff === undefined || typeof p.fullscreenOff === 'boolean') &&
+        (p.dpiOverride === undefined || typeof p.dpiOverride === 'boolean'),
     )
-    .map((p) => ({ exe: p.exe, preset: p.preset, gameMode: p.gameMode, ...(p.graphicsCard === undefined ? {} : { graphicsCard: p.graphicsCard }) }))
+    .map((p) => ({
+      exe: p.exe,
+      preset: p.preset,
+      gameMode: p.gameMode,
+      ...(p.graphicsCard === undefined ? {} : { graphicsCard: p.graphicsCard }),
+      ...(p.fullscreenOff === undefined ? {} : { fullscreenOff: p.fullscreenOff }),
+      ...(p.dpiOverride === undefined ? {} : { dpiOverride: p.dpiOverride }),
+    }))
     .slice(0, 30);
 }
 
@@ -212,4 +222,35 @@ function cleanRun(raw: unknown, index: number): FpsRun | null {
     };
   }
   return run;
+}
+
+// Each fix's last Apply, for its chip. Real results only: the sample chips
+// are never saved.
+export function saveFixResults(): void {
+  if (!state.real) return;
+  try {
+    localStorage.setItem(FIX_RESULTS_KEY, JSON.stringify(state.fixResults));
+  } catch {
+    /* not fatal: the chips just won't show after a restart */
+  }
+}
+
+/** Keeps only entries with a short fix id, a known result and a real time,
+ *  in case the file was edited. */
+export function loadFixResults(): Record<string, FixResult> {
+  const out: Record<string, FixResult> = {};
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(FIX_RESULTS_KEY) ?? 'null');
+    if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return out;
+    for (const [id, r] of Object.entries(saved as Record<string, unknown>).slice(0, 60)) {
+      if (!/^[a-z0-9-]{1,40}$/.test(id) || typeof r !== 'object' || r === null) continue;
+      const { result, at } = r as Record<string, unknown>;
+      if ((result === 'applied' || result === 'unchanged' || result === 'failed') && typeof at === 'number' && Number.isFinite(at) && at > 0) {
+        out[id] = { result, at };
+      }
+    }
+  } catch {
+    /* start with no chips */
+  }
+  return out;
 }

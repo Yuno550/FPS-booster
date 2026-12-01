@@ -1,4 +1,4 @@
-//! The few Windows functions FrameForge calls directly, written out by hand
+//! The few Windows functions TweakHawk calls directly, written out by hand
 //! from Microsoft's docs (wingdi.h, winuser.h, libloaderapi.h). The structs
 //! are tested for size on any computer; the functions only exist on Windows.
 
@@ -123,7 +123,7 @@ impl ProcessEntry {
     }
 }
 
-/// PROCESS_MEMORY_COUNTERS_EX, for FrameForge's own memory in the status bar.
+/// PROCESS_MEMORY_COUNTERS_EX, for TweakHawk's own memory in the status bar.
 #[repr(C)]
 pub struct MemoryCounters {
     pub cb: u32,
@@ -203,6 +203,7 @@ extern "system" {
     pub fn SetProcessInformation(process: *mut c_void, class: i32, info: *const c_void, size: u32) -> i32;
     pub fn K32EmptyWorkingSet(process: *mut c_void) -> i32;
     pub fn K32GetProcessMemoryInfo(process: *mut c_void, counters: *mut MemoryCounters, size: u32) -> i32;
+    pub fn GetFirmwareType(kind: *mut u32) -> i32;
 }
 
 #[cfg(windows)]
@@ -333,7 +334,7 @@ extern "system" {
     ) -> i32;
 }
 
-/// Who may wait for FrameForge's lock: anyone signed in (the lock is in this
+/// Who may wait for TweakHawk's lock: anyone signed in (the lock is in this
 /// sign-in's own "Local" space, so that means your own programs), only to
 /// wait for it and let it go. Set on purpose so a copy running as
 /// administrator and one that isn't can both open it, whichever made it.
@@ -432,6 +433,15 @@ pub const FOLDERID_LOCAL_APP_DATA: Guid = Guid {
     data4: [0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91],
 };
 
+/// FOLDERID_RoamingAppData, {3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}: your
+/// AppData\Roaming, where Discord keeps its cache.
+pub const FOLDERID_ROAMING_APP_DATA: Guid = Guid {
+    data1: 0x3EB6_85DB,
+    data2: 0x65F9,
+    data3: 0x4CF6,
+    data4: [0xA0, 0x3A, 0xE3, 0xEF, 0x65, 0x72, 0x9F, 0x3D],
+};
+
 /// FOLDERID_Profile, {5E6C858F-0E22-4760-9AFE-EA3317B67173}: your profile
 /// folder, like C:\Users\Sam.
 pub const FOLDERID_PROFILE: Guid = Guid {
@@ -439,6 +449,15 @@ pub const FOLDERID_PROFILE: Guid = Guid {
     data2: 0x0E22,
     data3: 0x4760,
     data4: [0x9A, 0xFE, 0xEA, 0x33, 0x17, 0xB6, 0x71, 0x73],
+};
+
+/// FOLDERID_Documents, {FDD39AD0-238F-46AF-ADB4-6C85480369C7}: your
+/// Documents folder, wherever OneDrive or you moved it.
+pub const FOLDERID_DOCUMENTS: Guid = Guid {
+    data1: 0xFDD3_9AD0,
+    data2: 0x238F,
+    data3: 0x46AF,
+    data4: [0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7],
 };
 
 #[cfg(windows)]
@@ -455,7 +474,7 @@ extern "system" {
 
 /// A folder by its Windows id, asked of Windows itself instead of read from
 /// settings like LOCALAPPDATA or USERPROFILE, which whatever started
-/// FrameForge could have changed. None if Windows won't say.
+/// TweakHawk could have changed. None if Windows won't say.
 #[cfg(windows)]
 pub fn known_folder(id: &Guid) -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
@@ -488,7 +507,7 @@ extern "system" {
 /// added on purpose. Not the current folder and not PATH.
 const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x1000;
 
-/// From now on, DLLs loaded later (by FrameForge, Tauri or WebView2) come
+/// From now on, DLLs loaded later (by TweakHawk, Tauri or WebView2) come
 /// only from the app's folder and System32. Best effort: on failure Windows
 /// keeps its usual search, as before.
 #[cfg(windows)]
@@ -501,7 +520,7 @@ pub fn safe_dll_search() {
 
 /// Starts `cmd` with only the plain Windows settings (see
 /// parse::child_env_keep), and PATH, SystemRoot and windir from Windows'
-/// own folders, so nothing set by whatever started FrameForge loads into a
+/// own folders, so nothing set by whatever started TweakHawk loads into a
 /// program it runs as administrator.
 #[cfg(windows)]
 pub fn plain_env(cmd: &mut std::process::Command) -> &mut std::process::Command {
@@ -537,7 +556,7 @@ extern "system" {
 }
 
 /// The real System32 folder, from Windows itself and not the SystemRoot
-/// setting, which whatever started FrameForge could have changed. Windows'
+/// setting, which whatever started TweakHawk could have changed. Windows'
 /// own programs (powercfg, PowerShell, fsutil) run from here by full path.
 pub fn system32() -> PathBuf {
     ask_folder(GetSystemDirectoryW, r"C:\Windows\System32")
@@ -546,6 +565,21 @@ pub fn system32() -> PathBuf {
 /// The real Windows folder, asked the same way.
 pub fn windows_folder() -> PathBuf {
     ask_folder(GetSystemWindowsDirectoryW, r"C:\Windows")
+}
+
+/// Some(true) when Windows started in UEFI mode, Some(false) for legacy
+/// BIOS, None when Windows doesn't say (FIRMWARE_TYPE: 1 BIOS, 2 UEFI).
+/// Only reads; no admin needed.
+#[cfg(windows)]
+pub fn uefi() -> Option<bool> {
+    let mut kind = 0u32;
+    // Safety: Windows writes one number into `kind`.
+    let ok = unsafe { GetFirmwareType(&mut kind) } != 0;
+    match (ok, kind) {
+        (true, 1) => Some(false),
+        (true, 2) => Some(true),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

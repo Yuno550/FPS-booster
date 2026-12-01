@@ -13,7 +13,8 @@ use crate::device::{self, DeviceKind};
 use crate::model::*;
 use crate::hw;
 use crate::noise;
-use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP};
+use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP, WIFI_POWER_SAVING, WIFI_SUBGROUP};
+use crate::backup::RegData;
 use crate::preview;
 use crate::state;
 use crate::parse::{self, gb, mb, thousands, BALANCED_GUID, HIGH_PERF_GUID, ULTIMATE_GUID};
@@ -38,7 +39,7 @@ pub fn power_target(power: &PowerReading) -> Option<PowerPlan> {
     ultimate.or(high).cloned()
 }
 
-/// The plan FrameForge would switch to on this CPU. None on a dual-CCD
+/// The plan TweakHawk would switch to on this CPU. None on a dual-CCD
 /// Ryzen X3D chip: AMD's driver parks its cores without 3D V-Cache in games
 /// only with Balanced, so the power fix and Game mode leave the plan alone.
 pub fn plan_target(power: &PowerReading, cpu_name: &str) -> Option<PowerPlan> {
@@ -88,7 +89,7 @@ pub fn startup_offer(items: &[StartupItem]) -> Vec<&StartupItem> {
         .iter()
         .filter(|i| parse::startup_enabled(i.approved_bytes.as_deref()))
         .filter(|i| !parse::is_protected_startup(&i.name, &i.command))
-        // FrameForge's own line: its switch is in Settings.
+        // TweakHawk's own line: its switch is in Settings.
         .filter(|i| !crate::startup::is_frameforge(i))
         .collect()
 }
@@ -137,6 +138,8 @@ struct Facts {
     windowed_off: Option<bool>,
     is_win11: bool,
     startup: Vec<StartupChoice>,
+    /// Other companies' scheduled tasks the person may turn off.
+    sched_tasks: Vec<crate::model::TaskChoice>,
     temp_bytes: u64,
     low_end: bool,
     /// Penalties by area, so a fix can say how many points it should add.
@@ -163,13 +166,51 @@ struct Facts {
     mouse_accel_on: bool,
     /// USB selective suspend is on for the plan in use, plugged in.
     usb_suspend_on: bool,
+    /// Wi-Fi Power Saving Mode, plugged in, when it isn't Maximum
+    /// Performance and the PC is online over Wi-Fi.
+    wifi_power_now: Option<u32>,
     /// HwSchMode as read: 1 = supported but off, 2 = on.
     hags_now: Option<u32>,
     /// Fast Startup is on (HiberbootEnabled = 1, hibernation not off) and no
     /// policy requires it, so the local switch is what counts.
     fast_startup_on: bool,
+    /// Delivery Optimization shares updates with other PCs and no policy
+    /// decides it, so the optional fix can turn sharing off.
+    delivery_sharing_on: bool,
+    /// The Accessibility shortcuts' switches, when at least one can pop up
+    /// mid-game, and the saved texts for the preview.
+    access_flags: Option<[Option<u32>; 3]>,
+    access_saved: [Option<String>; 3],
+    /// The older Copilot sidebar is allowed and no PC policy decides it.
+    copilot_on: bool,
+    /// Recall may save snapshots, no PC policy decides it, and the policy
+    /// works on this Windows (24H2 26100.3915+, not Home).
+    recall_fix: bool,
     /// Bytes in shader caches older than a day (0 = none or not checked).
     shader_bytes: u64,
+    /// Bytes of your own crash dumps older than a day (0 = none or not checked).
+    crash_bytes: u64,
+    /// The Recycle Bin, when Windows said what's in it.
+    recycle_bin: Option<crate::model::RecycleBin>,
+    /// Bytes of files older than a week in Windows' own Temp folder.
+    windows_temp_bytes: u64,
+    /// The launchers' web caches, open ones included (they're skipped).
+    launcher_caches: Vec<crate::model::LauncherCache>,
+    /// The desktop-only hibernation fix: hiberfil.sys's size, where it is,
+    /// and whether Fast Startup is on now (it goes off with hibernation).
+    hiber_offer: Option<(u64, String, bool)>,
+    /// The desktop-only Ultimate Performance offer: the plan in use now,
+    /// when this PC has no Ultimate plan yet.
+    ultimate_offer: Option<PowerPlan>,
+}
+
+/// "A", "A and B", "A, B and C".
+fn join_and(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 impl Facts {
@@ -180,6 +221,17 @@ impl Facts {
 
 /// Shader caches under this size aren't worth a fix.
 const SHADER_CACHE_MIN: u64 = 256 * 1_048_576;
+
+/// Windows' own names for the Wi-Fi Power Saving Mode values.
+fn wifi_power_label(v: u32) -> &'static str {
+    match v {
+        0 => "Maximum Performance",
+        1 => "Low Power Saving",
+        2 => "Medium Power Saving",
+        3 => "Maximum Power Saving",
+        _ => "an unknown mode",
+    }
+}
 
 fn plan_text(p: &PowerPlan) -> String {
     format!("{} ({})", p.name, p.guid)
@@ -295,7 +347,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Status::Warn,
             "Game Bar isn't installed",
             4,
-            "AMD's X3D driver uses Game Bar to spot games. Install Xbox Game Bar from the Microsoft Store yourself. FrameForge's capture fix leaves it on",
+            "AMD's X3D driver uses Game Bar to spot games. Install Xbox Game Bar from the Microsoft Store yourself. TweakHawk's capture fix leaves it on",
         ));
     }
     let x3d_driver_missing = x3d && r.x3d_driver == Some(false);
@@ -387,7 +439,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                         Status::Bad,
                         detail,
                         15,
-                        format!("Update from {place} (FrameForge does not download anything)"),
+                        format!("Update from {place} (TweakHawk does not download anything)"),
                     ));
                     driver_old_days = Some(age);
                 } else if age > 180 {
@@ -464,7 +516,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                 checks.push(Check::new("RAM size", Status::Good, format!("{total} GB installed"), 0, ""));
             }
 
-            let xmp = "Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. FrameForge never touches the BIOS.";
+            let xmp = "Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. TweakHawk never touches the BIOS.";
             if let Some(actual) = actual {
                 let below_rated = rated.is_some_and(|rated| (actual as f64) < rated as f64 * 0.9);
                 // JEDEC's standard speeds, which RAM runs at until XMP or
@@ -546,6 +598,21 @@ pub fn build_report(r: &Readings) -> ScanReport {
         }
         Err(e) => checks.push(could_not_read("RAM", e)),
     }
+
+    // --- Stability and This PC (read only, no fixes, no points) ------------
+    let ram_bytes = r.ram.as_ref().map(|ram| {
+        let sum: u64 = ram.sticks.iter().map(|s| s.capacity_bytes).sum();
+        if sum == 0 { ram.total_bytes_fallback } else { sum }
+    }).unwrap_or(0);
+    if let Ok(ram) = &r.ram {
+        if let Some(c) = crate::stability::ram_sticks_check(&ram.sticks) {
+            checks.push(c);
+        }
+    }
+    checks.push(crate::stability::page_file_check(r.page_files.as_deref(), ram_bytes, r.commit_limit));
+    checks.push(crate::stability::driver_resets_check(r.driver_resets));
+    checks.push(crate::stability::hardware_errors_check(r.whea_errors));
+    checks.push(crate::stability::secure_boot_check(r.secure_boot, r.uefi));
 
     // --- Startup apps ----------------------------------------------------
     let mut startup = Vec::new();
@@ -701,9 +768,30 @@ pub fn build_report(r: &Readings) -> ScanReport {
     match &r.game_drives {
         Ok(drives) => {
             let windows_drive = r.disk.as_ref().map(|d| d.drive.clone()).unwrap_or_else(|_| "C:".into());
-            checks.extend(crate::library::checks(drives, &windows_drive));
+            let mut rows = crate::library::checks(drives, &windows_drive);
+            // DirectStorage rides on the Game drives row as one line: info
+            // only, no points.
+            if let Some(line) = crate::library::directstorage_line(drives, is_win11) {
+                if let Some(row) = rows.iter_mut().find(|c| c.area == "Game drives") {
+                    row.tip = Some(match row.tip.take().filter(|t| !t.is_empty()) {
+                        Some(t) => format!("{}. {line}", t.trim_end_matches('.')),
+                        None => line,
+                    });
+                }
+            }
+            checks.extend(rows);
         }
         Err(e) => checks.push(could_not_read("Game drives", e)),
+    }
+
+    // --- SSD headroom: SSDs with Windows or games on them ------------------
+    let windows_ssd = match (&r.disk, r.drive_media) {
+        (Ok(d), MediaType::Ssd) if d.size_bytes > 0 => Some((d.drive.as_str(), d.free_bytes, d.size_bytes)),
+        _ => None,
+    };
+    let game_drives: &[crate::library::LibraryDrive] = r.game_drives.as_deref().unwrap_or(&[]);
+    if let Some(c) = crate::library::ssd_headroom(windows_ssd, game_drives) {
+        checks.push(c);
     }
 
     // --- Temp files --------------------------------------------------------
@@ -824,7 +912,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Status::Info,
             state,
             0,
-            "A Windows security feature. FrameForge only shows it and never changes it",
+            "A Windows security feature. TweakHawk only shows it and never changes it",
         ));
     }
 
@@ -939,6 +1027,27 @@ pub fn build_report(r: &Readings) -> ScanReport {
             hw::LinkVerdict::Unknown => {}
         }
     }
+    // --- Graphics card's interrupt mode, MSI (read only, explain only) -----
+    // TweakHawk never edits a device's settings: an Off here gets a tip.
+    if let Some(b) = bus {
+        let v = state::gpu_msi(b.msi, b.msi_failed.as_deref());
+        let msi_capable = b.interrupt_support.map(|s| s & hw::INTERRUPT_MSI_BITS != 0);
+        if v.is_on() {
+            checks.push(Check::new("GPU MSI mode", Status::Good, "On: the card uses MSI interrupts", 0, "").with(&v));
+        } else if v.is_off() && msi_capable == Some(false) {
+            checks.push(Check::new("GPU MSI mode", Status::Info, "Off: this card only uses line-based interrupts", 0, "").with(&v));
+        } else if v.is_off() {
+            let tip = if msi_capable == Some(true) {
+                "Your card can use MSI, the newer way it tells the CPU it needs attention. Graphics drivers normally turn it on when they install, so a clean reinstall of your graphics driver usually sets it. TweakHawk never changes device settings"
+            } else {
+                "MSI is the newer way a card tells the CPU it needs attention. Graphics drivers normally turn it on when they install, so a clean reinstall of your graphics driver usually sets it. TweakHawk never changes device settings"
+            };
+            checks.push(Check::new("GPU MSI mode", Status::Warn, "Off: the card uses older line-based interrupts", 0, tip).with(&v));
+        } else {
+            checks.push(Check::unknown("GPU MSI mode", &v));
+        }
+    }
+
     let mut rebar_off = None;
     if let Some(b) = bus {
         let card = hw::rebar_card(&b.gpu);
@@ -952,7 +1061,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     Status::Warn,
                     "Off",
                     8,
-                    "Intel says Arc cards need it. It's a BIOS setting, and FrameForge never changes the BIOS (steps in Fixes)",
+                    "Intel says Arc cards need it. It's a BIOS setting, and TweakHawk never changes the BIOS (steps in Fixes)",
                 ));
             }
             (hw::RebarState::Off, hw::RebarCard::Supported) => {
@@ -962,7 +1071,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     Status::Info,
                     "Off",
                     0,
-                    "Your card supports it. It's a BIOS setting, and FrameForge never changes the BIOS (steps in Fixes)",
+                    "Your card supports it. It's a BIOS setting, and TweakHawk never changes the BIOS (steps in Fixes)",
                 ));
             }
         }
@@ -1104,13 +1213,19 @@ pub fn build_report(r: &Readings) -> ScanReport {
         .filter(|x| x.id == "overlays" || x.id == "rgb")
         .flat_map(|x| x.apps.iter().cloned())
         .collect();
+    // Other optimizers: read only, never changed, closed or removed.
+    let running: Vec<String> = r.processes.as_deref().map(|p| p.iter().map(|x| x.name.clone()).collect()).unwrap_or_default();
+    let others = crate::optimizers::found(r.installed_apps.as_deref().unwrap_or_default(), &running);
+    if !others.is_empty() {
+        checks.push(Check::new("Other optimizers", Status::Info, format!("Found: {}", others.join(", ")), 0, crate::optimizers::TIP));
+    }
     if !listed.is_empty() {
         checks.push(Check::new(
             "Overlays and RGB apps",
             Status::Info,
             format!("Running: {}", listed.join(", ")),
             0,
-            "FrameForge never closes these. Turn off any overlay you don't use in its own settings.",
+            "TweakHawk never closes these. Turn off any overlay you don't use in its own settings.",
         ));
     }
 
@@ -1178,6 +1293,46 @@ pub fn build_report(r: &Readings) -> ScanReport {
         checks.push(Check::unknown("USB power saving", &usb));
     }
 
+    // --- Wi-Fi power saving (plugged in), only when online over Wi-Fi ------
+    // The adapter can doze between packets to save power, which can make
+    // ping jumpy. Only the plugged-in value is read or changed: on battery
+    // Windows still saves power.
+    let mut wifi_power_now = None;
+    if r.network == NetworkKind::WiFi && r.power.is_ok() {
+        let wifi = state::wifi_power_saving(r.wifi_power_ac, state::failed(&r.unreadable, "wifiPower"));
+        if wifi.is_on() {
+            wifi_power_now = r.wifi_power_ac;
+            checks.push(Check::new(
+                "Wi-Fi power saving",
+                Status::Info,
+                format!("Wi-Fi power saving is on while plugged in ({})", wifi_power_label(r.wifi_power_ac.unwrap_or(0))),
+                0,
+                "Your Wi-Fi adapter can doze between packets to save power, which can make ping jumpy in online games. It doesn't change fps (fix available).",
+            ).with(&wifi));
+        } else if wifi.is_off() {
+            checks.push(Check::new("Wi-Fi power saving", Status::Good, "Maximum Performance while plugged in", 0, "").with(&wifi));
+        } else {
+            checks.push(Check::unknown("Wi-Fi power saving", &wifi));
+        }
+    }
+
+    // --- Do Not Disturb while gaming (Windows 11 22H2 and later) ----------
+    // Microsoft doesn't document where Windows keeps this switch, so we never
+    // guess: the row says so and gives the steps.
+    if r.windows_build >= state::WIN11_22H2 {
+        let dnd = state::Verdict::unknown(
+            "Couldn't verify: Windows doesn't say where it keeps this switch",
+            "Not read: Microsoft doesn't document where this setting is stored, so TweakHawk doesn't guess",
+        );
+        checks.push(Check::new(
+            "Do Not Disturb",
+            Status::Unknown,
+            "Couldn't verify: Windows doesn't say where it keeps this switch",
+            0,
+            "To stop pop-ups while you play: Settings > System > Notifications > Turn on do not disturb automatically > When playing a game.",
+        ).with(&dnd));
+    }
+
     // --- Fast Startup and uptime (read only; the fix is optional) ----------
     let fast = state::fast_startup(
         r.hiberboot,
@@ -1197,7 +1352,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Status::Info,
             "On, required by a policy on this PC",
             0,
-            "A policy on this PC (Require use of fast startup) keeps Fast Startup on, so FrameForge leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start.",
+            "A policy on this PC (Require use of fast startup) keeps Fast Startup on, so TweakHawk leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start.",
         ).with(&fast));
     } else if fast_startup_on {
         checks.push(Check::new(
@@ -1214,6 +1369,48 @@ pub fn build_report(r: &Readings) -> ScanReport {
     } else {
         checks.push(Check::unknown("Fast Startup", &fast));
     }
+    // --- Ultimate Performance (desktop only, optional) ------------------
+    // Windows hides this plan on most PCs. Never on a laptop or a PC with a
+    // battery (it keeps everything awake), never on a dual-CCD X3D chip
+    // (AMD's driver needs Balanced), and only when there's no copy yet.
+    let ultimate_offer = match &r.power {
+        Ok(power) if !is_laptop && !r.device.has_battery && device::is_known_desktop(&r.device) && !x3d => {
+            let has_ultimate = power.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(ULTIMATE_GUID) || p.name.to_lowercase().contains("ultimate"));
+            (!has_ultimate).then(|| active_plan(power))
+        }
+        _ => None,
+    };
+    // --- Hibernation (read only; the fix is desktop-only and optional) -----
+    // Laptops use it to save your work when the battery runs low, so they
+    // never get the fix. Only a case that says desktop counts.
+    let hib = state::hibernation(r.hibernate_enabled, r.hibernate_default, r.hiber_file, state::failed(&r.unreadable, "fastStartup"));
+    let known_desktop = !is_laptop && device::is_known_desktop(&r.device);
+    let hiber_size = r.hiber_bytes.filter(|b| *b > 0);
+    let windows_drive = r.disk.as_ref().map(|d| d.drive.clone()).unwrap_or_else(|_| "C:".into());
+    let hiber_place = format!("{windows_drive}\\hiberfil.sys");
+    let mut hiber_offer = None;
+    if hib.is_on() {
+        let detail = match hiber_size {
+            Some(b) => format!("On. Its file, hiberfil.sys, takes {}", crate::cleanup::size_words(b)),
+            None => "Hibernation is on".to_string(),
+        };
+        let tip = if is_laptop {
+            "Laptops use hibernation to save your work when the battery runs low, so TweakHawk leaves it on."
+        } else if known_desktop && hiber_size.is_some() && !fast_required {
+            "Hibernation saves what's open to disk so the PC can power off and pick up where it was. Fast Startup uses the same file. If you never hibernate this desktop, turning it off frees that space (fix available, optional)."
+        } else {
+            "Hibernation saves what's open to disk so the PC can power off and pick up where it was. Fast Startup uses the same file."
+        };
+        checks.push(Check::new("Hibernation", Status::Info, detail, 0, tip).with(&hib));
+        if known_desktop && !fast_required {
+            hiber_offer = hiber_size.map(|b| (b, hiber_place.clone(), fast_startup_on));
+        }
+    } else if hib.is_off() {
+        checks.push(Check::new("Hibernation", Status::Info, "Hibernation is off", 0, "").with(&hib));
+    } else {
+        checks.push(Check::unknown("Hibernation", &hib));
+    }
+
     if let Some(ms) = r.uptime_ms {
         let long = ms / 86_400_000 >= state::LONG_UPTIME_DAYS;
         let tip = match (long, fast_startup_on) {
@@ -1227,6 +1424,138 @@ pub fn build_report(r: &Readings) -> ScanReport {
             _ => "",
         };
         checks.push(Check::new("Uptime", Status::Info, format!("Running for {}, as Windows counts it", state::uptime_text(ms)), 0, tip));
+    }
+
+    // --- Delivery Optimization: sharing updates with other PCs -------------
+    // Read only. Turning sharing off never stops Windows Update: updates
+    // still come straight from Microsoft. A policy that decides it is left alone.
+    let dlv = state::delivery_sharing(r.do_policy, r.do_settings, r.do_config, state::failed(&r.unreadable, "deliveryOptimization"));
+    let dlv_managed = state::delivery_policy_managed(&dlv);
+    let delivery_sharing_on = dlv.is_on() && !dlv_managed;
+    if dlv.is_unknown() {
+        checks.push(Check::unknown("Delivery Optimization", &dlv));
+    } else if dlv_managed {
+        let detail = if dlv.is_on() { "Sharing updates with other PCs, set by a policy" } else { "Not sharing updates with other PCs, set by a policy" };
+        checks.push(Check::new(
+            "Delivery Optimization",
+            Status::Info,
+            detail,
+            0,
+            "A policy on this PC decides how Windows shares updates, so TweakHawk leaves it alone. Whoever manages this PC can change it.",
+        ).with(&dlv));
+    } else if dlv.is_on() {
+        let detail = match state::delivery_mode(r.do_policy, r.do_settings, r.do_config) {
+            Some(2) => "Sharing updates with a group of PCs",
+            Some(3) => "Sharing updates with PCs on your network and the internet",
+            Some(_) => "Sharing updates with PCs on your local network",
+            None => "Sharing updates with PCs on your local network (Windows' default)",
+        };
+        checks.push(Check::new(
+            "Delivery Optimization",
+            Status::Info,
+            detail,
+            0,
+            "Windows can upload parts of updates and Store apps it downloaded to other PCs. Turning sharing off stops those uploads, and Windows Update keeps working, downloading straight from Microsoft. You can turn it off in Fixes (optional).",
+        ).with(&dlv));
+    } else {
+        checks.push(Check::new("Delivery Optimization", Status::Info, "Not sharing updates with other PCs", 0, "").with(&dlv));
+    }
+
+    // --- Accessibility shortcuts: Sticky, Filter and Toggle Keys -----------
+    // Read only. Only the shortcut can be turned off; a feature you have
+    // running is left alone, shortcut and all.
+    let (acc_flags, acc_live) = state::access_flags(&r.access_live, &r.access_saved);
+    let acc = state::access_hotkeys(acc_flags, acc_live, state::failed(&r.unreadable, "accessHotkeys"));
+    if acc.is_unknown() {
+        checks.push(Check::unknown("Accessibility shortcuts", &acc));
+    } else if acc.is_on() {
+        let names: Vec<&str> = ["Sticky Keys", "Filter Keys", "Toggle Keys"]
+            .iter()
+            .zip(acc_flags)
+            .filter(|(_, f)| f.is_some_and(crate::parse::hotkey_armed))
+            .map(|(n, _)| *n)
+            .collect();
+        checks.push(Check::new(
+            "Accessibility shortcuts",
+            Status::Info,
+            format!("{} can switch on from the keyboard mid-game", join_and(&names)),
+            0,
+            "Pressing Shift five times, or holding right Shift or Num Lock, can open an Accessibility box mid-game. You can turn off just the shortcuts in Fixes (optional). The features stay in Settings > Accessibility > Keyboard.",
+        ).with(&acc));
+    } else {
+        checks.push(Check::new("Accessibility shortcuts", Status::Info, "No Accessibility shortcut can pop up mid-game", 0, "").with(&acc));
+    }
+    let access_armed = acc.is_on().then_some(acc_flags);
+
+    // --- Copilot: the older sidebar's policy (Windows 11 only) -------------
+    // Read only. The PC's policy wins and is left alone. The new Copilot
+    // app ignores this policy, so the row says how to remove that app.
+    let mut copilot_on = false;
+    if r.windows_build >= state::WIN11 {
+        let cop = state::copilot(r.copilot_policy_machine, r.copilot_policy_user, state::failed(&r.unreadable, "copilot"));
+        let managed = cop.source == state::COPILOT_FROM_POLICY;
+        let new_app = "The new Copilot app doesn't follow this setting. To remove it, go to Settings > Apps > Installed apps.";
+        if cop.is_unknown() {
+            checks.push(Check::unknown("Copilot", &cop));
+        } else if managed {
+            let detail = if cop.is_on() { "The older Copilot sidebar is allowed by a policy" } else { "The older Copilot sidebar is turned off by a policy" };
+            checks.push(Check::new(
+                "Copilot",
+                Status::Info,
+                detail,
+                0,
+                format!("A policy on this PC decides this, so TweakHawk leaves it alone. {new_app}"),
+            ).with(&cop));
+        } else if cop.is_on() {
+            copilot_on = true;
+            checks.push(Check::new(
+                "Copilot",
+                Status::Info,
+                "The older Copilot sidebar is allowed",
+                0,
+                format!("You can turn the older sidebar off in Fixes (optional). {new_app}"),
+            ).with(&cop));
+        } else {
+            checks.push(Check::new("Copilot", Status::Info, "The older Copilot sidebar is turned off", 0, new_app).with(&cop));
+        }
+    }
+
+    // --- Recall: snapshots (only where Recall is switched on) ---------------
+    // Read only. Recall only saves snapshots if you turned it on in
+    // Settings. The PC's policies win and are left alone.
+    let mut recall_fix = false;
+    let recall = state::recall_snapshots(
+        r.recall_feature,
+        r.recall_allow_machine,
+        r.recall_policy_machine,
+        r.recall_policy_user,
+        state::failed(&r.unreadable, "recall"),
+    );
+    if let Some(rec) = recall {
+        let settings = "Settings > Privacy & security > Recall & snapshots";
+        if rec.is_unknown() {
+            checks.push(Check::unknown("Recall", &rec));
+        } else if rec.source == state::RECALL_FROM_POLICY {
+            let detail = if rec.is_on() { "Recall is allowed to save snapshots, set by a policy" } else { "Recall can't save snapshots, set by a policy" };
+            checks.push(Check::new(
+                "Recall",
+                Status::Info,
+                detail,
+                0,
+                "A policy on this PC decides this, so TweakHawk leaves it alone. Whoever manages this PC can change it.",
+            ).with(&rec));
+        } else if rec.is_on() {
+            let supported = state::recall_policy_supported(r.windows_build, r.windows_ubr, r.edition_id.as_deref());
+            recall_fix = supported;
+            let tip = if supported {
+                format!("Recall only saves snapshots if you turned it on in {settings}. You can stop it saving them in Fixes (optional). Windows then deletes the snapshots it has, and Undo can't bring those back.")
+            } else {
+                format!("Recall only saves snapshots if you turned it on. To stop it, use {settings}. The policy TweakHawk would use needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education.")
+            };
+            checks.push(Check::new("Recall", Status::Info, "Recall is installed and allowed to save snapshots", 0, tip).with(&rec));
+        } else {
+            checks.push(Check::new("Recall", Status::Info, "Recall is set not to save snapshots", 0, "").with(&rec));
+        }
     }
 
     // Every row says how it was checked.
@@ -1258,6 +1587,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         windowed_off,
         is_win11,
         startup,
+        sched_tasks: r.scheduled_tasks.as_ref().map(|t| crate::tasks::task_choices(t)).unwrap_or_default(),
         temp_bytes,
         low_end,
         penalties: checks.iter().map(|c| (c.area.clone(), c.penalty)).collect(),
@@ -1274,9 +1604,21 @@ pub fn build_report(r: &Readings) -> ScanReport {
         directx_now: r.directx_settings.clone(),
         mouse_accel_on,
         usb_suspend_on,
+        wifi_power_now,
         hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
         fast_startup_on: fast_startup_on && !fast_required,
+        delivery_sharing_on,
+        access_flags: access_armed,
+        access_saved: r.access_saved.clone(),
+        copilot_on,
+        recall_fix,
         shader_bytes,
+        crash_bytes: r.crash_dump_bytes.unwrap_or(0),
+        recycle_bin: r.recycle_bin,
+        windows_temp_bytes: r.windows_temp_bytes.unwrap_or(0),
+        launcher_caches: r.launcher_caches.clone(),
+        hiber_offer,
+        ultimate_offer,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
 
@@ -1348,6 +1690,16 @@ fn group_processes(rows: &[ProcessSample]) -> Vec<ProcessSample> {
 
 /// Builds the fix list from what the scan found. Each fix is off unless it's
 /// safe, and the person still turns on the ones they want.
+/// Where a launcher's cache lives, for "What will this change?".
+fn launcher_place(name: &str) -> String {
+    match name {
+        "Steam" => r"AppData\Local\Steam\htmlcache".into(),
+        "Discord" => r"AppData\Roaming\discord: Cache, Code Cache, GPUCache".into(),
+        "Epic Games" => r"AppData\Local\EpicGamesLauncher\Saved\webcache".into(),
+        other => other.into(),
+    }
+}
+
 fn fix_list(f: &Facts) -> Vec<Fix> {
     let mut fixes = Vec::new();
     let fix = |id: &str, title: String, why: &str, risk: Risk, gain: u32| Fix {
@@ -1362,9 +1714,12 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         how_to: None,
         selected: risk == Risk::Safe,
         apps: None,
+        tasks: None,
+        bytes: None,
         changes: vec![],
         restart: preview::restart_for(id).map(Into::into),
         trial: false,
+        tier: crate::model::Tier::Safe,
     };
 
     if let Some(target) = &f.power_target {
@@ -1475,6 +1830,27 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         ));
         fixes.push(s);
     }
+    if !f.sched_tasks.is_empty() {
+        let n = f.sched_tasks.len();
+        let mut s = fix(
+            "sched-tasks",
+            format!("Choose scheduled tasks to turn off ({n} found)"),
+            "Other apps' tasks that start on their own (when you sign in, every day, every hour) can begin in the middle of a game. You pick each one, and none is picked for you. An updater keeps its app safe, so only turn one off if you'll update that app yourself. Undo turns them back on.",
+            Risk::Moderate,
+            0,
+        );
+        s.tasks = Some(f.sched_tasks.clone());
+        // Most of these tasks belong to the whole PC.
+        s.needs_admin = true;
+        s.selected = false;
+        s.changes.push(preview::line(
+            "Each task you tick",
+            "Task Scheduler (its Enabled switch)",
+            "On",
+            "Off (nothing is deleted)",
+        ));
+        fixes.push(s);
+    }
     if f.bg_apps_on && !f.is_win11 {
         fixes.push(fix(
             "bgapps",
@@ -1511,6 +1887,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             0,
         );
         t.undoable = false;
+        t.bytes = Some(f.temp_bytes);
         t.changes.push(preview::line(
             "Temp files older than 1 day",
             "Your own temp folder (%TEMP%)",
@@ -1529,6 +1906,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         );
         c.undoable = false;
         c.selected = false;
+        c.bytes = Some(f.shader_bytes);
         c.changes.push(preview::line(
             "Shader cache files older than 1 day",
             "AppData\\Local: D3DSCache, NVIDIA\\DXCache, NVIDIA\\GLCache, AMD\\DxCache",
@@ -1536,6 +1914,89 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Deleted (can't be undone)",
         ));
         fixes.push(c);
+    }
+    if f.windows_temp_bytes > crate::cleanup::WINDOWS_TEMP_MIN {
+        let size = crate::cleanup::size_words(f.windows_temp_bytes);
+        let mut w = fix(
+            "windows-temp",
+            format!("Clean {size} of old Windows temp files"),
+            "Only files older than 7 days in Windows' own Temp folder, the same rule Disk Cleanup uses. Installers and updates leave these behind. Frees space, not fps, and this one can't be undone.",
+            Risk::Moderate,
+            0,
+        );
+        w.undoable = false;
+        w.selected = false;
+        w.needs_admin = true;
+        w.bytes = Some(f.windows_temp_bytes);
+        w.changes.push(preview::line("Windows temp files older than 7 days", "Windows\\Temp", size, "Deleted (can't be undone)"));
+        fixes.push(w);
+    }
+    let launcher_bytes: u64 = f.launcher_caches.iter().filter(|c| !c.running).map(|c| c.bytes).sum();
+    let (closed, open) = crate::cleanup::launcher_names(&f.launcher_caches);
+    if launcher_bytes > crate::cleanup::LAUNCHER_CACHE_MIN && !closed.is_empty() {
+        let size = crate::cleanup::size_words(launcher_bytes);
+        let names: Vec<&str> = closed.iter().map(String::as_str).collect();
+        let mut why = format!(
+            "Only files older than 1 day in {}'s built-in browser cache (store pages, news, chat images). Each launcher rebuilds it, so its pages may load a little slower once. Your games, logins and settings aren't touched. Frees space, not fps, and this one can't be undone.",
+            join_and(&names)
+        );
+        if !open.is_empty() {
+            let open: Vec<&str> = open.iter().map(String::as_str).collect();
+            why.push_str(&format!(" {} is open, so its cache is skipped.", join_and(&open)));
+        }
+        let mut l = fix("launcher-cache", format!("Clear {size} of launcher web caches"), &why, Risk::Moderate, 0);
+        l.undoable = false;
+        l.selected = false;
+        l.bytes = Some(launcher_bytes);
+        for c in f.launcher_caches.iter().filter(|c| !c.running && c.bytes > 0) {
+            l.changes.push(preview::line(
+                format!("{} web cache, files older than 1 day", c.name),
+                launcher_place(&c.name),
+                crate::cleanup::size_words(c.bytes),
+                "Deleted (can't be undone)",
+            ));
+        }
+        fixes.push(l);
+    }
+    if f.crash_bytes > crate::cleanup::CRASH_DUMPS_MIN {
+        let size = crate::cleanup::size_words(f.crash_bytes);
+        let mut d = fix(
+            "crash-dumps",
+            format!("Delete {size} of old crash dumps"),
+            "Copies of an app's memory that Windows saved when one of your apps crashed, for its makers to debug. Only files older than 1 day in your own CrashDumps folder. Frees space, not fps, and this one can't be undone.",
+            Risk::Moderate,
+            0,
+        );
+        d.undoable = false;
+        d.selected = false;
+        d.bytes = Some(f.crash_bytes);
+        d.changes.push(preview::line(
+            "Crash dumps older than 1 day",
+            "AppData\\Local\\CrashDumps",
+            size,
+            "Deleted (can't be undone)",
+        ));
+        fixes.push(d);
+    }
+    if let Some(bin) = f.recycle_bin.filter(|b| b.bytes > crate::cleanup::RECYCLE_BIN_MIN) {
+        let size = crate::cleanup::size_words(bin.bytes);
+        let mut b = fix(
+            "recycle-bin",
+            format!("Empty the Recycle Bin ({size})"),
+            "Deletes everything in the Recycle Bin on every drive, for good. Look inside it first: you can't get these files back afterwards. You tick a second box with the size to say yes, and it's left as it is if more goes in before Apply. Frees space, not fps.",
+            Risk::Moderate,
+            0,
+        );
+        b.undoable = false;
+        b.selected = false;
+        b.bytes = Some(bin.bytes);
+        b.changes.push(preview::line(
+            "Recycle Bin",
+            "Every drive's Recycle Bin",
+            format!("{size} in {} {}", thousands(bin.items), if bin.items == 1 { "item" } else { "items" }),
+            "Emptied (can't be undone)",
+        ));
+        fixes.push(b);
     }
     if f.mouse_accel_on {
         let mut m = fix(
@@ -1566,6 +2027,23 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         ));
         fixes.push(u);
     }
+    if let Some(now) = f.wifi_power_now {
+        let why = if f.is_laptop {
+            "Keeps your Wi-Fi adapter awake while plugged in, which can steady ping in online games. On battery Windows still saves power. It doesn't change fps."
+        } else {
+            "Keeps your Wi-Fi adapter awake, which can steady ping in online games. Uses a little more power. It doesn't change fps."
+        };
+        let mut w = fix("wifi-power", "Set Wi-Fi to Maximum Performance when plugged in".into(), why, Risk::Moderate, 0);
+        w.selected = false;
+        // The plan in use when the fix runs: the power fix may switch it first.
+        w.changes.push(preview::line(
+            "Wi-Fi power saving (plugged in)",
+            format!("Power plan in use > Wireless Adapter Settings ({WIFI_SUBGROUP} / {WIFI_POWER_SAVING})"),
+            format!("{} ({now})", wifi_power_label(now)),
+            "Maximum Performance (0)",
+        ));
+        fixes.push(w);
+    }
     if f.hags_now == Some(preview::HAGS_OFF) {
         let mut h = fix(
             "hags",
@@ -1593,6 +2071,98 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         s.needs_admin = true;
         fixes.push(s);
     }
+    if let Some((bytes, place, fast_on)) = &f.hiber_offer {
+        // Optional and desktop-only. Frees disk space, never fps, so no
+        // points. Undo turns hibernation back on.
+        let size = crate::cleanup::size_words(*bytes);
+        let mut h = fix(
+            "hibernate-off",
+            format!("Turn off Hibernation (Free {size})"),
+            "Windows deletes hiberfil.sys and the Hibernate option goes away. Fast Startup needs that file, so it goes off too, and Shut down then fully restarts Windows. Sleep still works. Undo turns hibernation back on, and Windows makes the file again.",
+            Risk::Moderate,
+            0,
+        );
+        h.selected = false;
+        h.needs_admin = true;
+        h.changes = vec![
+            preview::line("Hibernation", "powercfg /hibernate", "On", "Off"),
+            preview::line("Hibernation file", place.clone(), size, "Deleted by Windows (Undo makes it again)"),
+            preview::line("Fast Startup", "Needs the hibernation file", if *fast_on { "On" } else { "Off" }, "Off"),
+        ];
+        fixes.push(h);
+    }
+    if let Some(now) = &f.ultimate_offer {
+        // Optional. Adds Windows' own hidden plan and turns it on. No points
+        // and no fps claim: on most desktops it runs like High performance.
+        let mut u = fix(
+            "ultimate-plan",
+            "Add and use the Ultimate Performance plan".into(),
+            "Windows has a hidden power plan that keeps the CPU and other parts from napping between frames. It uses more power at idle and makes the PC run warmer. Undo switches back to your plan and removes the added one.",
+            Risk::Moderate,
+            0,
+        );
+        u.selected = false;
+        u.changes = vec![
+            preview::line("Power plans", "Power Options (powercfg /duplicatescheme)", "No Ultimate Performance plan", "Ultimate Performance (added)"),
+            preview::line("Power plan in use", "Power Options (powercfg /setactive)", plan_text(now), "Ultimate Performance (added)"),
+        ];
+        fixes.push(u);
+    }
+    if f.delivery_sharing_on {
+        // Optional: stops uploads to other PCs. Never Windows Update itself,
+        // never a service, never the policy. No points, and no FPS claim.
+        let mut d = fix(
+            "delivery-opt",
+            "Stop sharing Windows updates with other PCs".into(),
+            "Windows stops uploading parts of updates and Store apps to other PCs. Windows Update keeps working and downloads straight from Microsoft. No Windows service is changed.",
+            Risk::Moderate,
+            0,
+        );
+        d.selected = false;
+        d.needs_admin = true;
+        fixes.push(d);
+    }
+    if let Some(flags) = f.access_flags {
+        // Optional: only the shortcut bit of each feature that's off. Your
+        // own account, no admin, changes right away. No FPS claim.
+        let mut a = fix(
+            "access-hotkeys",
+            "Turn off the Sticky, Filter and Toggle Keys shortcuts".into(),
+            "Stops Shift five times, or holding right Shift or Num Lock, from opening an Accessibility box mid-game. Only the shortcuts change: the features stay in Settings > Accessibility > Keyboard, and any you have on are left alone.",
+            Risk::Moderate,
+            0,
+        );
+        a.selected = false;
+        let saved = &f.access_saved;
+        a.changes = preview::registry_changes(&preview::hotkey_targets(flags), |path, _| {
+            preview::ACCESS_SHORTCUTS.iter().position(|(_, p)| *p == path).and_then(|i| saved[i].clone()).map(RegData::Str)
+        });
+        fixes.push(a);
+    }
+    if f.copilot_on {
+        let mut c = fix(
+            "copilot-off",
+            "Turn off the older Copilot sidebar".into(),
+            "Sets your own Turn off Windows Copilot policy. The new Copilot app ignores it: to remove that app, go to Settings > Apps > Installed apps.",
+            Risk::Moderate,
+            0,
+        );
+        c.selected = false;
+        c.needs_admin = true;
+        fixes.push(c);
+    }
+    if f.recall_fix {
+        let mut c = fix(
+            "recall-off",
+            "Stop Recall saving snapshots".into(),
+            "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed.",
+            Risk::Moderate,
+            0,
+        );
+        c.selected = false;
+        c.needs_admin = true;
+        fixes.push(c);
+    }
 
     // "Do it yourself" fixes: the app explains, you make the change.
     if let Some(days) = f.driver_old_days {
@@ -1614,7 +2184,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             info_only: true,
             gain: f.penalty("GPU driver"),
             how_to: Some(format!(
-                "Download it from your GPU maker ({}). FrameForge never downloads drivers for you.",
+                "Download it from your GPU maker ({}). TweakHawk never downloads drivers for you.",
                 if f.gpu_name.contains("NVIDIA") {
                     "the NVIDIA app"
                 } else if f.gpu_name.contains("AMD") || f.gpu_name.contains("Radeon") {
@@ -1627,9 +2197,12 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             )),
             selected: false,
             apps: None,
+            tasks: None,
+            bytes: None,
             changes: vec![],
             restart: None,
             trial: false,
+            tier: crate::model::Tier::Safe,
         });
     }
     let diy = |id: &str, title: String, why: String, gain: u32, how_to: &str| Fix {
@@ -1644,9 +2217,12 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         how_to: Some(how_to.into()),
         selected: false,
         apps: None,
+        tasks: None,
+        bytes: None,
         changes: vec![],
         restart: None,
         trial: false,
+        tier: crate::model::Tier::Safe,
     };
     if let Some(chip) = &f.screen_on_built_in {
         fixes.push(diy(
@@ -1723,7 +2299,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Install AMD's chipset driver".into(),
             "It includes the 3D V-Cache driver that steers games to the right cores on your Ryzen X3D chip.".into(),
             f.penalty("X3D driver"),
-            "Go to AMD's driver page yourself, pick Chipsets and your motherboard's socket and chipset (like AM5 X670), then install it and restart. FrameForge never downloads or installs drivers.",
+            "Go to AMD's driver page yourself, pick Chipsets and your motherboard's socket and chipset (like AM5 X670), then install it and restart. TweakHawk never downloads or installs drivers.",
         ));
     }
     if let Some((now, max)) = f.pcie_narrow {
@@ -1732,7 +2308,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Check your graphics card's slot".into(),
             format!("Your card can use {max} lanes but runs on {now}."),
             f.penalty("PCIe lanes"),
-            "Turn the PC off and unplug it. Check the card is in the top long slot, the one nearest the CPU, and pushed fully in. Your motherboard manual says if an M.2 drive or a second card shares that slot's lanes. FrameForge can't change this.",
+            "Turn the PC off and unplug it. Check the card is in the top long slot, the one nearest the CPU, and pushed fully in. Your motherboard manual says if an M.2 drive or a second card shares that slot's lanes. TweakHawk can't change this.",
         ));
     }
     if let Some(card) = f.rebar_off {
@@ -1751,14 +2327,17 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             info_only: true,
             gain: f.penalty("Resizable BAR"),
             how_to: Some(
-                "Update your BIOS and graphics driver first. Restart, open BIOS (often the Del or F2 key), turn on Above 4G Decoding and Re-Size BAR Support (some AMD boards call it Smart Access Memory), save and exit. Windows has to start in UEFI mode, with CSM off. FrameForge never changes the BIOS."
+                "Update your BIOS and graphics driver first. Restart, open BIOS (often the Del or F2 key), turn on Above 4G Decoding and Re-Size BAR Support (some AMD boards call it Smart Access Memory), save and exit. Windows has to start in UEFI mode, with CSM off. TweakHawk never changes the BIOS."
                     .into(),
             ),
             selected: false,
             apps: None,
+            tasks: None,
+            bytes: None,
             changes: vec![],
             restart: None,
             trial: false,
+            tier: crate::model::Tier::Safe,
         });
     }
     if f.ram_slow {
@@ -1777,10 +2356,20 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             ),
             selected: false,
             apps: None,
+            tasks: None,
+            bytes: None,
             changes: vec![],
             restart: None,
             trial: false,
+            tier: crate::model::Tier::Safe,
         });
+    }
+    // Every fix gets its tier, and an Advanced one is never picked for you.
+    for fix in &mut fixes {
+        fix.tier = crate::model::tier_for(fix);
+        if fix.tier == crate::model::Tier::Advanced {
+            fix.selected = false;
+        }
     }
     fixes
 }
@@ -1827,6 +2416,7 @@ mod tests {
             speed: Some(3200),
             configured: Some(2133),
             smbios_type: 26,
+            slot: String::new(),
         };
         r.ram = Ok(RamReading {
             sticks: vec![stick.clone(), stick],
@@ -1878,6 +2468,35 @@ mod tests {
     }
 
     #[test]
+    fn every_fix_has_a_tier_and_advanced_is_never_picked() {
+        use crate::model::Tier;
+        let mut r = gaming_pc();
+        r.mouse_speed = Some("1".into());
+        r.usb_suspend_ac = Some(1);
+        r.gpu_scheduling = Some(1);
+        r.shader_cache_bytes = Some(900 * 1_048_576);
+        let rep = build_report(&r);
+        assert!(!rep.fixes.is_empty());
+        for f in &rep.fixes {
+            assert_eq!(f.tier, crate::model::tier_for(f), "{}", f.id);
+            if f.tier == Tier::Advanced {
+                assert!(!f.selected, "{} is Advanced and picked", f.id);
+            }
+            if f.trial || f.risk == Risk::Risky {
+                assert_eq!(f.tier, Tier::Advanced, "{}", f.id);
+            }
+        }
+        assert_eq!(find(&rep, "hags").unwrap().tier, Tier::Advanced);
+        assert_eq!(find(&rep, "gamemode").map(|f| f.tier), Some(Tier::Safe));
+        assert_eq!(find(&rep, "usb-suspend").map(|f| f.tier), Some(Tier::Optional));
+        assert_eq!(find(&rep, "shader-cache").map(|f| f.tier), Some(Tier::Optional), "can't be undone");
+        // Even a fix that would be picked loses its pick once it's Advanced.
+        let mut picked = find(&rep, "gamemode").unwrap().clone();
+        picked.trial = true;
+        assert_eq!(crate::model::tier_for(&picked), Tier::Advanced);
+    }
+
+    #[test]
     fn phase_two_fixes_are_opt_in() {
         let mut r = gaming_pc();
         r.mouse_speed = Some("1".into());
@@ -1909,6 +2528,55 @@ mod tests {
             q.shader_cache_bytes = None;
             q
         }).score, "mouse, USB and caches cost no points");
+    }
+
+    #[test]
+    fn other_optimizers_are_only_named() {
+        let mut r = gaming_pc();
+        let before = build_report(&r);
+        assert!(before.checks.iter().all(|c| c.area != "Other optimizers"), "none found, no row");
+        r.installed_apps = Some(vec!["Razer Cortex".into(), "Steam".into()]);
+        let rep = build_report(&r);
+        let c = check(&rep, "Other optimizers");
+        assert_eq!(c.status, Status::Info);
+        assert_eq!(c.penalty, 0);
+        assert_eq!(c.detail, "Found: Razer Cortex");
+        assert_eq!(c.source.as_deref(), Some("Read from your installed apps and the apps running now"));
+        assert_eq!(rep.score, before.score, "costs no points");
+        assert_eq!(rep.fixes.len(), before.fixes.len(), "no fix: TweakHawk never changes them");
+    }
+
+    #[test]
+    fn clean_up_fixes_wait_for_your_pick_and_show_their_size() {
+        let mut r = gaming_pc();
+        r.crash_dump_bytes = Some(300 * 1_048_576);
+        r.recycle_bin = Some(crate::model::RecycleBin { bytes: 2_576_980_378, items: 41 });
+        r.shader_cache_bytes = Some(900 * 1_048_576);
+        let rep = build_report(&r);
+        for id in crate::cleanup::CLEANUP_FIXES {
+            if let Some(f) = find(&rep, id) {
+                assert!(!f.undoable && !f.selected && f.bytes.is_some() && f.gain == 0, "{id}");
+                assert!(!f.why.to_lowercase().contains("faster"), "{id} never claims fps");
+            }
+        }
+        let d = find(&rep, "crash-dumps").expect("crash dumps fix");
+        assert_eq!(d.title, "Delete 300 MB of old crash dumps");
+        assert!(!d.needs_admin && d.risk == Risk::Moderate);
+        assert_eq!(d.changes[0].now, "300 MB");
+        let b = find(&rep, "recycle-bin").expect("recycle bin fix");
+        assert_eq!(b.title, "Empty the Recycle Bin (2.4 GB)");
+        assert_eq!(b.bytes, Some(2_576_980_378));
+        assert_eq!(b.changes[0].now, "2.4 GB in 41 items");
+        assert!(b.why.contains("for good") && b.why.contains("second box"));
+        assert_eq!(find(&rep, "shader-cache").unwrap().bytes, Some(900 * 1_048_576));
+
+        // Small amounts get no fix, and a bin Windows didn't read gets none.
+        r.crash_dump_bytes = Some(5 * 1_048_576);
+        r.recycle_bin = Some(crate::model::RecycleBin { bytes: 50 * 1_048_576, items: 3 });
+        let rep = build_report(&r);
+        assert!(find(&rep, "crash-dumps").is_none() && find(&rep, "recycle-bin").is_none());
+        r.recycle_bin = None;
+        assert!(find(&build_report(&r), "recycle-bin").is_none());
     }
 
     #[test]
@@ -2084,6 +2752,7 @@ mod tests {
                 speed: Some(2400),
                 configured: Some(2400),
                 smbios_type: 26,
+                slot: String::new(),
             }],
             total_bytes_fallback: 0,
         });
@@ -2384,9 +3053,9 @@ mod tests {
     fn every_area_the_rules_can_emit_has_a_source() {
         // Rows built from a setting's verdict carry their own source with
         // `.with`; every other row needs an entry in `state::source_for`.
-        const FROM_A_VERDICT: [&str; 10] = [
-            "Background apps", "Fast Startup", "GPU scheduling", "Game Bar capture", "Game Mode", "Mouse",
-            "Transparency", "USB power saving", "Visual effects", "Windowed games",
+        const FROM_A_VERDICT: [&str; 18] = [
+            "Accessibility shortcuts", "Background apps", "Copilot", "Delivery Optimization", "Do Not Disturb", "Fast Startup", "GPU scheduling", "GPU MSI mode", "Hibernation",
+            "Game Bar capture", "Game Mode", "Mouse", "Recall", "Transparency", "USB power saving", "Visual effects", "Wi-Fi power saving", "Windowed games",
         ];
         let mut found = 0;
         for src in [include_str!("rules.rs"), include_str!("library.rs"), include_str!("link.rs"), include_str!("tasks.rs")] {
@@ -2408,6 +3077,309 @@ mod tests {
         for area in ["Shader caches", "Screen max", "Screen cable", "Other screens", "Uptime"] {
             assert!(state::source_for(area).is_some(), "{area}");
         }
+    }
+
+    #[test]
+    fn accessibility_shortcuts_row_and_the_optional_fix() {
+        let mut r = gaming_pc();
+        let base = build_report(&gaming_pc()).score;
+        // Windows' usual values: all three armed.
+        r.access_live = [Some(510), Some(126), Some(62)];
+        r.access_saved = [Some("510".into()), Some("126".into()), Some("62".into())];
+        let rep = build_report(&r);
+        let a = check(&rep, "Accessibility shortcuts");
+        assert_eq!((a.status, a.penalty, a.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        assert_eq!(a.detail, "Sticky Keys, Filter Keys and Toggle Keys can switch on from the keyboard mid-game");
+        assert_eq!(a.source.as_deref(), Some(state::ACCESS_LIVE));
+        assert!(a.tip.as_deref().unwrap().contains("Fixes (optional)"));
+        let f = find(&rep, "access-hotkeys").expect("fix offered");
+        assert_eq!(f.title, "Turn off the Sticky, Filter and Toggle Keys shortcuts");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain, f.trial, f.info_only), (Risk::Moderate, false, false, 0, false, false));
+        assert!(f.undoable && f.restart.is_none());
+        assert!(!f.why.to_lowercase().contains("fps"));
+        let changes: Vec<(&str, &str)> = f.changes.iter().map(|c| (c.now.as_str(), c.new.as_str())).collect();
+        assert_eq!(changes, [("\"510\"", "\"506\""), ("\"126\"", "\"122\""), ("\"62\"", "\"58\"")]);
+        assert_eq!(rep.score, base, "it never costs points");
+
+        // Sticky Keys in use and Toggle Keys' shortcut already off: only Filter.
+        r.access_live = [Some(511), Some(126), Some(58)];
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Accessibility shortcuts").detail, "Filter Keys can switch on from the keyboard mid-game");
+        let f = find(&rep, "access-hotkeys").unwrap();
+        assert_eq!(f.changes.len(), 1);
+        assert!(f.changes[0].place.ends_with(r"Keyboard Response\Flags"));
+
+        // Nothing armed: Off, no fix.
+        r.access_live = [Some(506), Some(122), Some(58)];
+        let rep = build_report(&r);
+        let a = check(&rep, "Accessibility shortcuts");
+        assert_eq!((a.detail.as_str(), a.state.clone()), ("No Accessibility shortcut can pop up mid-game", Some(SettingState::Off)));
+        assert!(find(&rep, "access-hotkeys").is_none());
+
+        // Can't tell: Unknown, no tip, no fix.
+        r.access_live = [Some(506), None, Some(58)];
+        r.access_saved = [None, Some("junk".into()), None];
+        let rep = build_report(&r);
+        let a = check(&rep, "Accessibility shortcuts");
+        assert_eq!((a.status, a.tip.clone()), (Status::Unknown, None));
+        assert!(find(&rep, "access-hotkeys").is_none());
+    }
+
+    #[test]
+    fn copilot_row_only_on_windows_11_and_a_pc_policy_wins() {
+        let mut r = gaming_pc();
+        r.windows_build = 19045;
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Copilot"), "Windows 10 has no row");
+        r.windows_build = 22631;
+        let rep = build_report(&r);
+        let c = check(&rep, "Copilot");
+        assert_eq!((c.status, c.penalty, c.detail.as_str()), (Status::Info, 0, "The older Copilot sidebar is allowed"));
+        assert!(c.tip.as_deref().unwrap().contains("Settings > Apps > Installed apps"));
+        let f = find(&rep, "copilot-off").expect("fix offered");
+        assert_eq!(f.title, "Turn off the older Copilot sidebar");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain), (Risk::Moderate, false, true, 0));
+        assert!(f.why.contains("new Copilot app ignores it"));
+        assert_eq!(f.restart.as_deref(), Some("Sign out and back in"));
+
+        r.copilot_policy_user = Some(1);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Copilot").detail, "The older Copilot sidebar is turned off");
+        assert!(find(&rep, "copilot-off").is_none());
+
+        for (machine, words) in [(1, "The older Copilot sidebar is turned off by a policy"), (0, "The older Copilot sidebar is allowed by a policy")] {
+            r.copilot_policy_machine = Some(machine);
+            r.copilot_policy_user = None;
+            let rep = build_report(&r);
+            let c = check(&rep, "Copilot");
+            assert_eq!(c.detail, words);
+            assert_eq!(c.source.as_deref(), Some(state::COPILOT_FROM_POLICY));
+            assert!(find(&rep, "copilot-off").is_none(), "no fix over a policy");
+        }
+        r.copilot_policy_machine = None;
+        r.unreadable = vec![("copilot".into(), "access denied".into())];
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Copilot").status, Status::Unknown);
+        assert!(find(&rep, "copilot-off").is_none());
+    }
+
+    #[test]
+    fn recall_row_only_where_recall_is_on_and_the_fix_only_where_the_policy_works() {
+        let mut r = gaming_pc();
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Recall"), "no Recall here: no row");
+        r.recall_feature = Some(2);
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Recall"), "Recall switched off as a feature: no row");
+
+        r.recall_feature = Some(1);
+        r.windows_build = 26100;
+        r.windows_ubr = Some(4061);
+        r.edition_id = Some("Professional".into());
+        let rep = build_report(&r);
+        let c = check(&rep, "Recall");
+        assert_eq!((c.status, c.penalty, c.detail.as_str()), (Status::Info, 0, "Recall is installed and allowed to save snapshots"));
+        assert!(c.tip.as_deref().unwrap().contains("Undo can't bring those back"));
+        let f = find(&rep, "recall-off").expect("fix offered");
+        assert_eq!(f.title, "Stop Recall saving snapshots");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain), (Risk::Moderate, false, true, 0));
+        assert!(f.why.contains("deletes the snapshots") && f.why.contains("Undo can't bring those back"));
+
+        // Home, or too old: the row stays, the fix doesn't, and the tip says why.
+        for (build, ubr, edition) in [(26100, Some(4061), "Core"), (26100, Some(3000), "Professional"), (26100, None, "Professional")] {
+            r.windows_build = build;
+            r.windows_ubr = ubr;
+            r.edition_id = Some(edition.into());
+            let rep = build_report(&r);
+            assert!(check(&rep, "Recall").tip.as_deref().unwrap().contains("26100.3915"), "{edition} {ubr:?}");
+            assert!(find(&rep, "recall-off").is_none(), "{edition} {ubr:?}");
+        }
+        r.windows_ubr = Some(4061);
+        r.edition_id = Some("Professional".into());
+
+        r.recall_policy_user = Some(1);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Recall").detail, "Recall is set not to save snapshots");
+        assert!(find(&rep, "recall-off").is_none());
+
+        for (allow, machine, words) in [
+            (Some(0), None, "Recall can't save snapshots, set by a policy"),
+            (None, Some(1), "Recall can't save snapshots, set by a policy"),
+            (None, Some(0), "Recall is allowed to save snapshots, set by a policy"),
+        ] {
+            r.recall_allow_machine = allow;
+            r.recall_policy_machine = machine;
+            r.recall_policy_user = None;
+            let rep = build_report(&r);
+            let c = check(&rep, "Recall");
+            assert_eq!(c.detail, words);
+            assert_eq!(c.source.as_deref(), Some(state::RECALL_FROM_POLICY));
+            assert!(find(&rep, "recall-off").is_none(), "no fix over a policy");
+        }
+        r.recall_allow_machine = None;
+        r.recall_policy_machine = None;
+        r.recall_feature = None;
+        r.unreadable = vec![("recall".into(), "WMI said no".into())];
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Recall").status, Status::Unknown);
+        assert!(find(&rep, "recall-off").is_none());
+    }
+
+    #[test]
+    fn hibernation_row_and_the_desktop_only_fix() {
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        r.hibernate_enabled = Some(1);
+        r.hiber_file = Some(true);
+        r.hiber_bytes = Some(13 << 30);
+        r.hiberboot = Some(1);
+        let rep = build_report(&r);
+        let c = check(&rep, "Hibernation");
+        assert_eq!((c.status, c.penalty, c.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        assert_eq!(c.detail, "On. Its file, hiberfil.sys, takes 13 GB");
+        let f = find(&rep, "hibernate-off").expect("offered on a desktop");
+        assert_eq!(f.title, "Turn off Hibernation (Free 13 GB)");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain, f.undoable, f.tier), (Risk::Moderate, false, true, 0, true, Tier::Optional));
+        assert!(f.bytes.is_none(), "not a Clean up card item");
+        assert!(f.why.contains("Fast Startup") && f.why.contains("Undo") && !f.why.to_lowercase().contains("fps"));
+        let places: Vec<&str> = f.changes.iter().map(|l| l.place.as_str()).collect();
+        assert_eq!(places, ["powercfg /hibernate", r"C:\hiberfil.sys", "Needs the hibernation file"]);
+        assert_eq!(f.changes[2].now, "On");
+        assert_eq!(rep.score, build_report(&gaming_pc()).score, "it never costs points");
+
+        // Never on a laptop, a PC whose case type isn't known, or with no file size.
+        for chassis in [vec![10], vec![3, 10], vec![]] {
+            let mut l = r.clone();
+            l.device.chassis_types = chassis.clone();
+            assert!(find(&build_report(&l), "hibernate-off").is_none(), "{chassis:?}");
+        }
+        let mut laptop = r.clone();
+        laptop.device.chassis_types = vec![10];
+        assert!(check(&build_report(&laptop), "Hibernation").tip.as_deref().unwrap().contains("Laptops use hibernation"));
+        let mut no_size = r.clone();
+        no_size.hiber_bytes = None;
+        assert!(find(&build_report(&no_size), "hibernate-off").is_none());
+        // A policy that requires Fast Startup: left alone.
+        let mut policy = r.clone();
+        policy.hiberboot_policy = Some(1);
+        assert!(find(&build_report(&policy), "hibernate-off").is_none());
+        // Already off, or can't tell: no fix.
+        let mut off = r.clone();
+        off.hibernate_enabled = Some(0);
+        let rep = build_report(&off);
+        assert_eq!(check(&rep, "Hibernation").detail, "Hibernation is off");
+        assert!(find(&rep, "hibernate-off").is_none());
+        let mut blocked = r.clone();
+        blocked.unreadable = vec![("fastStartup".into(), "access denied".into())];
+        let rep = build_report(&blocked);
+        assert_eq!(check(&rep, "Hibernation").status, Status::Unknown);
+        assert!(find(&rep, "hibernate-off").is_none());
+    }
+
+    #[test]
+    fn windows_temp_and_launcher_caches_join_the_clean_up_card() {
+        let mut r = gaming_pc();
+        r.windows_temp_bytes = Some(300 * 1_048_576);
+        r.launcher_caches = vec![
+            LauncherCache { name: "Steam".into(), bytes: 400 * 1_048_576, running: true },
+            LauncherCache { name: "Discord".into(), bytes: 200 * 1_048_576, running: false },
+            LauncherCache { name: "Epic Games".into(), bytes: 100 * 1_048_576, running: false },
+        ];
+        let rep = build_report(&r);
+        let w = find(&rep, "windows-temp").expect("Windows temp");
+        assert_eq!(w.title, "Clean 300 MB of old Windows temp files");
+        assert_eq!((w.undoable, w.selected, w.needs_admin, w.bytes), (false, false, true, Some(300 * 1_048_576)));
+        let l = find(&rep, "launcher-cache").expect("launcher caches");
+        assert_eq!(l.title, "Clear 300 MB of launcher web caches", "the open launcher isn't counted");
+        assert_eq!((l.undoable, l.selected, l.needs_admin), (false, false, false));
+        assert!(l.why.contains("Discord and Epic Games") && l.why.contains("Steam is open, so its cache is skipped"), "{}", l.why);
+        assert_eq!(l.changes.len(), 2);
+        assert!(crate::cleanup::CLEANUP_FIXES.contains(&"windows-temp") && crate::cleanup::CLEANUP_FIXES.contains(&"launcher-cache"));
+
+        // Small, or only an open launcher: no fix.
+        r.windows_temp_bytes = Some(10 * 1_048_576);
+        r.launcher_caches = vec![LauncherCache { name: "Steam".into(), bytes: 900 * 1_048_576, running: true }];
+        let rep = build_report(&r);
+        assert!(find(&rep, "windows-temp").is_none() && find(&rep, "launcher-cache").is_none());
+    }
+
+    #[test]
+    fn ssd_headroom_covers_windows_and_game_drives() {
+        let mut r = gaming_pc();
+        r.disk = Ok(DiskReading { drive: "C:".into(), free_bytes: 50 << 30, size_bytes: 500 << 30 });
+        let rep = build_report(&r);
+        let c = check(&rep, "SSD headroom");
+        assert_eq!((c.status, c.penalty), (Status::Warn, 0));
+        assert_eq!(c.detail, "Nearly full: C: has 10% free (50 GB)");
+        r.drive_media = MediaType::Hdd;
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "SSD headroom"), "no SSD measured, no row");
+        assert_eq!(check(&build_report(&gaming_pc()), "SSD headroom").status, Status::Good);
+    }
+
+    #[test]
+    fn delivery_optimization_row_and_the_optional_fix() {
+        // Not set anywhere: Windows' default, sharing on the local network.
+        let mut r = gaming_pc();
+        let rep = build_report(&r);
+        let d = check(&rep, "Delivery Optimization");
+        assert_eq!((d.status, d.penalty, d.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        assert_eq!(d.detail, "Sharing updates with PCs on your local network (Windows' default)");
+        assert!(d.source.as_deref().unwrap().contains("Windows default"));
+        let tip = d.tip.as_deref().unwrap();
+        assert!(tip.contains("Windows Update keeps working") && tip.contains("Fixes (optional)"), "{tip}");
+        let f = find(&rep, "delivery-opt").expect("fix offered while sharing is on");
+        assert_eq!(f.title, "Stop sharing Windows updates with other PCs");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain, f.trial, f.info_only), (Risk::Moderate, false, true, 0, false, false));
+        assert!(f.undoable);
+        assert_eq!(f.restart.as_deref(), Some("Restart your PC"));
+        assert!(!f.why.to_lowercase().contains("fps") && f.why.contains("Windows Update keeps working"));
+        assert_eq!(rep.score, build_report(&gaming_pc()).score, "it never costs points");
+
+        // Each saved mode: 1, 2, 3 share (with their own words), 0, 99, 100 don't.
+        for (mode, words) in [
+            (1, "Sharing updates with PCs on your local network"),
+            (2, "Sharing updates with a group of PCs"),
+            (3, "Sharing updates with PCs on your network and the internet"),
+        ] {
+            r.do_config = Some(mode);
+            let rep = build_report(&r);
+            assert_eq!(check(&rep, "Delivery Optimization").detail, words);
+            assert!(find(&rep, "delivery-opt").is_some(), "{mode}");
+        }
+        for mode in [0, 99, 100] {
+            r.do_config = Some(mode);
+            let rep = build_report(&r);
+            let d = check(&rep, "Delivery Optimization");
+            assert_eq!((d.detail.as_str(), d.state.clone()), ("Not sharing updates with other PCs", Some(SettingState::Off)));
+            assert!(find(&rep, "delivery-opt").is_none(), "nothing to turn off at {mode}");
+        }
+        // Settings' copy comes before the machine-wide one.
+        r.do_settings = Some(3);
+        r.do_config = Some(0);
+        assert_eq!(check(&build_report(&r), "Delivery Optimization").detail, "Sharing updates with PCs on your network and the internet");
+
+        // A policy decides: shown as managed either way, and no fix.
+        for (mode, words) in [(1, "Sharing updates with other PCs, set by a policy"), (0, "Not sharing updates with other PCs, set by a policy")] {
+            r.do_policy = Some(mode);
+            let rep = build_report(&r);
+            let d = check(&rep, "Delivery Optimization");
+            assert_eq!(d.detail, words);
+            assert_eq!(d.source.as_deref(), Some(state::DO_FROM_POLICY));
+            assert!(d.tip.as_deref().unwrap().contains("leaves it alone"));
+            assert!(find(&rep, "delivery-opt").is_none(), "no fix over a policy");
+        }
+        r.do_policy = None;
+
+        // An odd value or a blocked read: Unknown, no tip, no fix, never Off.
+        r.do_settings = None;
+        r.do_config = Some(7);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Delivery Optimization").status, Status::Unknown);
+        assert!(find(&rep, "delivery-opt").is_none());
+        r.do_config = None;
+        r.unreadable = vec![("deliveryOptimization".into(), "access denied".into())];
+        let rep = build_report(&r);
+        let d = check(&rep, "Delivery Optimization");
+        assert_eq!((d.status, d.penalty, d.tip.clone()), (Status::Unknown, 0, None));
+        assert!(d.detail.contains("access denied"));
+        assert!(find(&rep, "delivery-opt").is_none());
     }
 
     #[test]
@@ -2553,6 +3525,7 @@ mod tests {
                 speed: Some(3200),
                 configured: Some(2133),
                 smbios_type: 26,
+                slot: String::new(),
             }],
             total_bytes_fallback: 0,
         });
@@ -2661,6 +3634,7 @@ mod tests {
                 speed: Some(3200),
                 configured: Some(3200),
                 smbios_type: 26,
+                slot: String::new(),
             }],
             total_bytes_fallback: 0,
         });
@@ -2697,6 +3671,131 @@ mod tests {
         assert!(!rep.built_in_graphics);
         assert!(!rep.presets.built_in);
         assert_eq!(check(&rep, "GPU driver").status, Status::Bad);
+    }
+
+    #[test]
+    fn wifi_power_saving_only_on_wifi_with_an_optional_fix() {
+        let mut r = gaming_pc();
+        r.wifi_power_ac = Some(2);
+        let rep = build_report(&r);
+        assert!(rep.checks.iter().all(|c| c.area != "Wi-Fi power saving"), "no row when the PC isn't on Wi-Fi");
+        assert!(find(&rep, "wifi-power").is_none());
+
+        r.network = NetworkKind::WiFi;
+        let rep = build_report(&r);
+        let c = check(&rep, "Wi-Fi power saving");
+        assert_eq!(c.status, Status::Info);
+        assert_eq!(c.penalty, 0);
+        assert_eq!(c.state, Some(SettingState::On));
+        assert!(c.detail.contains("Medium Power Saving"));
+        let f = find(&rep, "wifi-power").expect("fix offered");
+        assert!(!f.selected, "never picked for you");
+        assert_eq!(f.gain, 0);
+        assert_eq!(f.risk, Risk::Moderate);
+        assert!(f.why.contains("doesn't change fps"));
+        assert_eq!(f.changes.len(), 1);
+        assert!(f.changes[0].place.contains(WIFI_POWER_SAVING) && f.changes[0].now.contains("(2)") && f.changes[0].new.contains("(0)"));
+
+        r.wifi_power_ac = Some(0);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Wi-Fi power saving").status, Status::Good);
+        assert!(find(&rep, "wifi-power").is_none());
+
+        r.wifi_power_ac = None;
+        r.unreadable.push(("wifiPower".into(), "access denied".into()));
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Wi-Fi power saving").status, Status::Unknown);
+        assert!(find(&rep, "wifi-power").is_none(), "no fix over a value we couldn't read");
+
+        r.unreadable.clear();
+        r.wifi_power_ac = Some(9);
+        assert_eq!(check(&build_report(&r), "Wi-Fi power saving").status, Status::Unknown, "a value Windows doesn't have");
+    }
+
+    #[test]
+    fn do_not_disturb_is_unknown_with_steps_never_a_guess() {
+        let mut r = gaming_pc();
+        r.windows_build = state::WIN11_22H2 - 1;
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Do Not Disturb"), "only on Windows 11 22H2 and later");
+        r.windows_build = state::WIN11_22H2;
+        let rep = build_report(&r);
+        let c = check(&rep, "Do Not Disturb");
+        assert_eq!(c.status, Status::Unknown);
+        assert_eq!(c.penalty, 0);
+        assert!(matches!(c.state, Some(SettingState::Unknown { .. })));
+        assert!(c.source.as_deref().unwrap().contains("doesn't guess"));
+        assert!(c.tip.as_deref().unwrap().contains("When playing a game"));
+        assert!(rep.fixes.iter().all(|f| !f.id.contains("dnd")), "no fix until the setting is known");
+    }
+
+    #[test]
+    fn directstorage_rides_on_the_game_drives_row() {
+        let mut r = gaming_pc();
+        r.windows_build = 22631;
+        let drive = |nvme| crate::library::LibraryDrive {
+            drive: "D:".into(),
+            stores: vec!["Steam".into()],
+            games: 3,
+            media: MediaType::Ssd,
+            free_bytes: Some(500 << 30),
+            size_bytes: Some(1000 << 30),
+            nvme,
+        };
+        r.game_drives = Ok(vec![drive(Some(true))]);
+        let rep = build_report(&r);
+        let before = build_report(&{
+            let mut q = r.clone();
+            q.game_drives = Ok(vec![drive(None)]);
+            q
+        });
+        let c = check(&rep, "Game drives");
+        assert_eq!(c.status, Status::Good);
+        assert!(c.tip.as_deref().unwrap().contains("ready on D:"));
+        assert_eq!(rep.score, before.score, "no points either way");
+        assert!(check(&before, "Game drives").tip.is_none());
+        assert!(rep.checks.iter().all(|c| c.area != "DirectStorage"), "a line, not a row");
+    }
+
+    #[test]
+    fn ultimate_plan_is_desktop_only_and_optional() {
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        r.device.has_battery = false;
+        let rep = build_report(&r);
+        let f = find(&rep, "ultimate-plan").expect("offered on a known desktop");
+        assert_eq!((f.risk, f.selected, f.gain, f.undoable, f.tier), (Risk::Moderate, false, 0, true, Tier::Optional));
+        assert!(!f.why.to_lowercase().contains("fps") && f.why.contains("Undo switches back"));
+        let places: Vec<&str> = f.changes.iter().map(|l| l.place.as_str()).collect();
+        assert_eq!(places, ["Power Options (powercfg /duplicatescheme)", "Power Options (powercfg /setactive)"]);
+        assert!(f.changes[1].now.contains(BALANCED_GUID), "names the plan you use now: {}", f.changes[1].now);
+        let mut no_offer = r.clone();
+        no_offer.device.chassis_types = vec![];
+        assert_eq!(rep.score, build_report(&no_offer).score, "the offer never costs points");
+
+        // Never on a laptop, a PC with a battery, a case type TweakHawk
+        // can't tell, or a dual-CCD X3D chip.
+        for (what, change) in [
+            ("laptop", (|r: &mut Readings| r.device.chassis_types = vec![10]) as fn(&mut Readings)),
+            ("battery", |r: &mut Readings| r.device.has_battery = true),
+            ("unknown case", |r: &mut Readings| r.device.chassis_types = vec![]),
+            ("x3d", |r: &mut Readings| r.cpu_name = "AMD Ryzen 9 7950X3D 16-Core Processor".into()),
+            ("power unread", |r: &mut Readings| r.power = Err("powercfg failed".into())),
+        ] {
+            let mut x = r.clone();
+            change(&mut x);
+            assert!(find(&build_report(&x), "ultimate-plan").is_none(), "{what}");
+        }
+        // Already there, by its own id or as a copy with a new one.
+        for plan in [
+            PowerPlan { guid: ULTIMATE_GUID.into(), name: "Ultimate Performance".into() },
+            PowerPlan { guid: "11111111-2222-3333-4444-555555555555".into(), name: "Ultimate Performance".into() },
+        ] {
+            let mut x = r.clone();
+            if let Ok(p) = &mut x.power {
+                p.plans.push(plan);
+            }
+            assert!(find(&build_report(&x), "ultimate-plan").is_none());
+        }
     }
 
     fn has(rep: &ScanReport, area: &str) -> bool {
@@ -2760,6 +3859,7 @@ mod tests {
             speed: Some(2666),
             configured: Some(2666),
             smbios_type: 26,
+            slot: String::new(),
         };
         r.ram = Ok(RamReading {
             sticks: vec![stick.clone(), stick],
@@ -2775,6 +3875,7 @@ mod tests {
             speed: Some(4800),
             configured: Some(4800),
             smbios_type: 34,
+            slot: String::new(),
         };
         r.ram = Ok(RamReading {
             sticks: vec![stick.clone(), stick],
@@ -2795,6 +3896,7 @@ mod tests {
                 max_generation: Some(4),
             },
             largest_bar: bar,
+            ..Default::default()
         }
     }
 
@@ -2828,6 +3930,45 @@ mod tests {
         // Built-in graphics has no slot to check.
         r.gpu_bus = Some(bus("Intel(R) UHD Graphics 770", 1, 16, None));
         assert!(!has(&build_report(&r), "PCIe lanes"));
+    }
+
+    #[test]
+    fn gpu_msi_mode_is_read_only_with_a_tip() {
+        let mut r = gaming_pc();
+        let card = |msi: Option<u32>, support: Option<u32>, failed: Option<&str>| {
+            let mut b = bus("NVIDIA GeForce RTX 3060", 16, 16, None);
+            b.msi = msi;
+            b.interrupt_support = support;
+            b.msi_failed = failed.map(str::to_string);
+            b
+        };
+        r.gpu_bus = Some(card(Some(1), Some(7), None));
+        let rep = build_report(&r);
+        let c = check(&rep, "GPU MSI mode");
+        assert_eq!((c.status, c.penalty), (Status::Good, 0));
+        assert_eq!(c.state, Some(SettingState::On));
+
+        r.gpu_bus = Some(card(Some(0), Some(7), None));
+        let rep = build_report(&r);
+        let c = check(&rep, "GPU MSI mode");
+        assert_eq!((c.status, c.penalty), (Status::Warn, 0), "no points: no fps claim");
+        let tip = c.tip.clone().unwrap_or_default();
+        assert!(tip.contains("clean reinstall of your graphics driver") && tip.contains("never changes device settings"), "{tip}");
+        assert!(!rep.fixes.iter().any(|f| f.id.contains("msi")), "explain only, never a fix");
+
+        r.gpu_bus = Some(card(Some(0), Some(1), None));
+        assert_eq!(check(&build_report(&r), "GPU MSI mode").status, Status::Info, "a card without MSI");
+        r.gpu_bus = Some(card(None, Some(7), None));
+        assert_eq!(check(&build_report(&r), "GPU MSI mode").status, Status::Unknown);
+        r.gpu_bus = Some(card(Some(1), None, Some("access denied")));
+        assert_eq!(check(&build_report(&r), "GPU MSI mode").status, Status::Unknown);
+        // Built-in graphics: no row.
+        r.gpu_bus = Some({
+            let mut b = card(Some(0), None, None);
+            b.gpu = "Intel(R) UHD Graphics 770".into();
+            b
+        });
+        assert!(!has(&build_report(&r), "GPU MSI mode"));
     }
 
     #[test]
@@ -3085,6 +4226,7 @@ mod tests {
             media: MediaType::Hdd,
             free_bytes: Some(5 << 30),
             size_bytes: Some(1000 << 30),
+            nvme: None,
         }]);
         r.cpu_limit_events = Some(12);
         r.scheduled_tasks = Ok(crate::tasks::parse("\\\tx\tReady\tC:\\a\\GoogleUpdate.exe\tLogon"));
@@ -3108,5 +4250,36 @@ mod tests {
         assert_eq!(rep.checks.iter().find(|c| c.area == "Game drives").unwrap().status, Status::Unknown);
         assert_eq!(rep.checks.iter().find(|c| c.area == "Scheduled updaters").unwrap().status, Status::Unknown);
         assert_eq!(rep.checks.iter().find(|c| c.area == "CPU slowdowns").unwrap().status, Status::Good);
+    }
+
+    #[test]
+    fn scheduled_tasks_fix_waits_for_your_picks() {
+        let mut r = gaming_pc();
+        r.scheduled_tasks = Ok(crate::tasks::parse(
+            "\\\tGoogleUpdateTaskMachineUA\tReady\tC:\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe\tTime\n\
+\\Vendor\\\tHelper\tReady\tC:\\Program Files\\Vendor\\helper.exe\tLogon\n\
+\\\tAV Update\tReady\tC:\\Program Files\\Acme Antivirus\\up.exe\tDaily\n",
+        ));
+        let rep = build_report(&r);
+        let f = rep.fixes.iter().find(|f| f.id == "sched-tasks").expect("offered");
+        assert_eq!(f.title, "Choose scheduled tasks to turn off (2 found)");
+        assert!(!f.selected && f.needs_admin && f.undoable && !f.info_only);
+        assert_eq!((f.risk, f.gain), (Risk::Moderate, 0));
+        assert!(f.restart.is_none(), "takes effect at once");
+        let tasks = f.tasks.as_ref().unwrap();
+        assert_eq!(tasks.len(), 2);
+        assert!(tasks.iter().all(|t| !t.selected), "none picked for you");
+        assert!(!f.why.to_lowercase().contains("fps"));
+        assert_eq!(f.changes.len(), 1);
+        assert_eq!(rep.score, build_report(&{
+            let mut q = gaming_pc();
+            q.scheduled_tasks = Ok(Vec::new());
+            q
+        }).score, "never costs points");
+
+        r.scheduled_tasks = Ok(crate::tasks::parse("\\Microsoft\\Windows\\Defrag\\\tScheduledDefrag\tReady\tC:\\Windows\\system32\\defrag.exe\tWeekly"));
+        assert!(!build_report(&r).fixes.iter().any(|f| f.id == "sched-tasks"));
+        r.scheduled_tasks = Err("timed out".into());
+        assert!(!build_report(&r).fixes.iter().any(|f| f.id == "sched-tasks"));
     }
 }

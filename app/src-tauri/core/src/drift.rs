@@ -43,10 +43,10 @@ pub struct KnownGood {
     pub saved_at: u64,
     pub score: u32,
     pub checks: Vec<SavedCheck>,
-    /// The fixes the scan offered then. A fix that FrameForge can undo and
+    /// The fixes the scan offered then. A fix that TweakHawk can undo and
     /// that wasn't offered then, but is now, is a setting that went back.
     pub fixes_offered: Vec<String>,
-    /// The GPU preset FrameForge had applied then.
+    /// The GPU preset TweakHawk had applied then.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub preset: Option<String>,
 }
@@ -81,7 +81,7 @@ pub struct Drift {
     /// The GPU preset to apply again, when it's no longer on.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub preset: Option<String>,
-    /// Changed rows FrameForge has no fix for (drivers, hardware, settings
+    /// Changed rows TweakHawk has no fix for (drivers, hardware, settings
     /// it only explains). Shown, never changed.
     pub explain_only: u32,
 }
@@ -153,7 +153,7 @@ pub fn diff(known: &KnownGood, report: &ScanReport) -> Option<Drift> {
         }
     }
 
-    // Fixes FrameForge can make and undo, offered now and not back then.
+    // Fixes TweakHawk can make and undo, offered now and not back then.
     let fixes: Vec<String> = report
         .fixes
         .iter()
@@ -172,7 +172,7 @@ pub fn diff(known: &KnownGood, report: &ScanReport) -> Option<Drift> {
     if items.is_empty() && fixes.is_empty() && preset.is_none() {
         return None;
     }
-    // A changed row with no fix of its own: its fix isn't one FrameForge makes.
+    // A changed row with no fix of its own: its fix isn't one TweakHawk makes.
     let covered = |area: &str| report.fixes.iter().any(|f| fixes.contains(&f.id) && fix_area(&f.id) == Some(area));
     let explain_only = items.iter().filter(|i| !covered(&i.area)).count() as u32;
     items.truncate(MAX_ITEMS);
@@ -194,7 +194,14 @@ pub fn fix_area(id: &str) -> Option<&'static str> {
         "hags" => "GPU scheduling",
         "windowed" => "Windowed games",
         "usb-suspend" => "USB power saving",
+        "wifi-power" => "Wi-Fi power saving",
         "fast-startup" => "Fast Startup",
+        "delivery-opt" => "Delivery Optimization",
+        "access-hotkeys" => "Accessibility shortcuts",
+        "copilot-off" => "Copilot",
+        "recall-off" => "Recall",
+        "ultimate-plan" => "Power plan",
+        "hibernate-off" => "Hibernation",
         _ => return None,
     })
 }
@@ -223,9 +230,12 @@ mod tests {
             how_to: None,
             selected: true,
             apps: None,
+            tasks: None,
+            bytes: None,
             changes: Vec::new(),
             restart: None,
             trial: false,
+            tier: crate::model::Tier::Safe,
         }
     }
 
@@ -235,7 +245,13 @@ mod tests {
             assert!(fix_area(id).is_some(), "{id} has no scan row");
         }
         assert_eq!(fix_area("startup"), None, "startup apps need the person's own picks");
+        assert_eq!(fix_area("sched-tasks"), None, "so do scheduled tasks");
+        assert!(!REVERTABLE_FIXES.contains(&"sched-tasks"), "Restore my setup can't pick tasks for you");
         assert_eq!(fix_area("temp"), None, "cleaning isn't a setting to restore");
+        for id in ["crash-dumps", "recycle-bin"] {
+            assert_eq!(fix_area(id), None, "{id}: deleting isn't a setting to restore");
+            assert!(!REVERTABLE_FIXES.contains(&id));
+        }
         // The names match rows the scan really makes.
         let rules = include_str!("rules.rs");
         for id in REVERTABLE_FIXES {
@@ -331,7 +347,7 @@ mod tests {
         r.presets.applied = None;
         assert_eq!(diff(&k, &r).unwrap().preset, Some(id.clone()));
         r.presets.can_apply = false;
-        assert_eq!(diff(&k, &r), None, "a PC where FrameForge can't set the driver");
+        assert_eq!(diff(&k, &r), None, "a PC where TweakHawk can't set the driver");
         r.presets.can_apply = true;
         r.presets.applied = Some(id);
         assert_eq!(diff(&k, &r), None);

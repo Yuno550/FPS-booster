@@ -46,6 +46,23 @@ export interface StartupApp {
   selected: boolean;
 }
 
+/** One of another company's scheduled tasks the person can switch off
+ *  (only on the sched-tasks fix, see core/src/tasks.rs). Never picked for them. */
+export interface TaskChoice {
+  /** Its full name in Task Scheduler: folder, then name. */
+  id: string;
+  name: string;
+  /** Its Task Scheduler folder, like "\\". */
+  folder: string;
+  /** The program it starts, shown small. */
+  program: string;
+  /** What starts it, in words. */
+  when: string;
+  /** The updater's name, when TweakHawk knows it. */
+  updater?: string;
+  selected: boolean;
+}
+
 export interface Fix {
   id: string;
   title: string;
@@ -61,13 +78,25 @@ export interface Fix {
   selected: boolean;
   /** Only the startup fix has these: one switch per app. */
   apps?: StartupApp[];
+  /** Only the scheduled tasks fix has these: one switch per task. */
+  tasks?: TaskChoice[];
+  /** Only the Clean up fixes have this: how much space it frees, from the scan. */
+  bytes?: number;
   /** "What will this change?": each setting, now and after. */
   changes?: FixChange[];
   /** What it takes to see it, like "Restart your PC". Missing = right away. */
   restart?: string;
-  /** Shown under "Try it and test": never picked for you. */
+  /** Shown under "Advanced" (it was "Try it and test"): never picked for you. */
   trial?: boolean;
+  /** Safe, Optional or Advanced, from the Rust side (model::tier_for).
+   *  Missing in older data: tierOf works it out the same way. */
+  tier?: Tier;
 }
+
+/** How careful to be with a fix. Safe: can be undone and is picked for
+ *  you. Optional: read first. Advanced: helps some PCs and hurts others,
+ *  never picked for you and closed until you open it. */
+export type Tier = 'safe' | 'optional' | 'advanced';
 
 /** One line of "What will this change?" (see core/src/model.rs). */
 export interface FixChange {
@@ -128,6 +157,17 @@ export interface GameProfile {
   gameMode: boolean;
   /** Make Windows run this game on the graphics card (PCs with two GPUs). */
   graphicsCard?: boolean;
+  /** Compatibility tab: "Disable fullscreen optimizations". */
+  fullscreenOff?: boolean;
+  /** Compatibility tab: high DPI override "Application". */
+  dpiOverride?: boolean;
+}
+
+/** One game's Compatibility flags TweakHawk added (see core/src/model.rs). */
+export interface CompatChoice {
+  path: string;
+  /** The flags TweakHawk added that are on it now. */
+  flags: string[];
 }
 
 /** What "use the graphics card" did for one game (see core/src/model.rs). */
@@ -248,10 +288,12 @@ export interface GameGuide {
 export interface Settings {
   /** Browser preview only. In the app, Windows' startup list is the truth (AppState.startup). */
   startWithWindows: boolean;
-  /** Closing the window keeps FrameForge running in the tray (game profiles keep working). */
+  /** Closing the window keeps TweakHawk running in the tray (game profiles keep working). */
   closeToTray: boolean;
   scanOnLaunch: boolean;
   restorePoint: boolean;
+  /** "Back up before applying?" shows before Fixes, a GPU preset or Restore my setup run. */
+  applyReminder: boolean;
   /** Game mode runs browsers, launchers and sync apps in efficiency mode. */
   gameModeCalmApps: boolean;
   gameModePowerPlan: boolean;
@@ -269,7 +311,7 @@ export type Phase = 'idle' | 'running' | 'done';
 
 /** "Start with Windows" as Windows has it, from the Rust side. */
 export interface StartupStatus {
-  /** Windows' startup list starts this copy of FrameForge. */
+  /** Windows' startup list starts this copy of TweakHawk. */
   on: boolean;
   /** The list starts another copy (an older folder). */
   otherCopy: boolean;
@@ -310,7 +352,7 @@ export interface PresetCard {
   id: string;
   name: string;
   summary: string;
-  /** What FrameForge changes for you. */
+  /** What TweakHawk changes for you. */
   auto: PlanItem[];
   /** What you set yourself inside each game. */
   inGame: PlanItem[];
@@ -358,7 +400,7 @@ export interface ScanReport {
   drift?: Drift;
 }
 
-/** What FrameForge itself uses, with its WebView2 processes (core/src/footprint.rs). */
+/** What TweakHawk itself uses, with its WebView2 processes (core/src/footprint.rs). */
 export interface OwnUsage {
   ramMb: number;
   /** Percent of the whole CPU. Missing on the first reading. */
@@ -389,7 +431,7 @@ export interface Drift {
   fixes: string[];
   /** The GPU preset to apply again. */
   preset?: string;
-  /** Changed rows FrameForge only explains. */
+  /** Changed rows TweakHawk only explains. */
   explainOnly: number;
 }
 
@@ -414,7 +456,7 @@ export interface NoiseSource {
 
 /** The Background noise card: what runs besides Windows itself. */
 export interface BackgroundNoise {
-  /** Programs running besides Windows' own and FrameForge. null: couldn't read. */
+  /** Programs running besides Windows' own and TweakHawk. null: couldn't read. */
   count: number | null;
   top: NoisyApp[];
   sources: NoiseSource[];
@@ -428,7 +470,21 @@ export interface ApplyReport {
   notes: string[];
   /** Only for a GPU preset: whether it's now marked as on. */
   markedOn?: boolean;
+  /** The same results by fix id, for the chips on each fix row. */
+  appliedIds?: string[];
+  unchangedIds?: string[];
+  failedIds?: string[];
 }
+
+/** A fix's last Apply, kept on this PC for its chip. */
+export interface FixResult {
+  result: 'applied' | 'unchanged' | 'failed';
+  /** Milliseconds since 1970. */
+  at: number;
+}
+
+/** The filter pills on Fixes. */
+export type FixFilter = 'all' | 'picked' | 'safe' | 'restart';
 
 export interface UndoReport {
   restored: number;
@@ -475,7 +531,33 @@ export interface LiveReading {
 }
 
 /** The parts of Settings, in the list on its left. */
-export type SettingsArea = 'general' | 'safety' | 'gameMode' | 'display' | 'sample' | 'pc';
+export type SettingsArea = 'general' | 'safety' | 'history' | 'gameMode' | 'display' | 'sample' | 'pc';
+
+/** One line of Settings > History (see core/src/history.rs HistoryRow). */
+export interface ChangeRow {
+  /** UTC, like 2026-11-30T10:00:00Z. */
+  at: string;
+  kind: 'fix' | 'preset' | 'driver';
+  /** The fix id, preset id or driver panel row key. "all" is Undo all. */
+  key: string;
+  name: string;
+  before: string;
+  after: string;
+  status: 'applied' | 'put-back' | 'failed';
+  /** "app" or "script" (fps-booster.ps1). */
+  source: string;
+  /** Put back is offered: the newest line for this setting, and its
+   *  original is still in the backup. */
+  canPutBack: boolean;
+}
+
+/** What Export recovery kit made (see core/src/recovery.rs). */
+export interface RecoveryReport {
+  folder: string;
+  kept: number;
+  skipped: number;
+  gpuSaved: boolean;
+}
 
 /** USB port finder (core/src/usb.rs). */
 export type UsbSpeed = 'low' | 'full' | 'high' | 'super';
@@ -545,7 +627,7 @@ export interface PanelRow {
   now?: string;
   /** The value now in words, like "Off (driver default)" or "117 fps". */
   nowText: string;
-  /** FrameForge changed it and holds the old value. */
+  /** TweakHawk changed it and holds the old value. */
   changed: boolean;
   /** False when this card or driver doesn't have it. */
   supported: boolean;
@@ -575,7 +657,7 @@ export interface AppState {
   /** Running as administrator. Some startup apps need it. */
   isAdmin: boolean;
   /** Applying fixes or undoing, so buttons can say "Applying...". */
-  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'revert' | 'knownGood' | 'restore' | 'profile' | 'driver' | 'startup' | null;
+  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'revert' | 'knownGood' | 'restore' | 'profile' | 'driver' | 'startup' | 'recovery' | null;
   /** GPU presets from the last check. Null before the first one. */
   presets: PresetsInfo | null;
   /** The last check found built-in graphics and a graphics card. */
@@ -603,12 +685,31 @@ export interface AppState {
   openGuide: string;
   /** Fixes and preset cards showing "What will this change?", by id. */
   openPreview: string[];
+  /** The Recycle Bin size the person ticked the second box for. It only
+   *  counts while it's the size the fix shows, so a new scan with another
+   *  size asks again. */
+  recycleOk?: number;
+  /** Each fix's last Apply, by id (see fixResults.ts). */
+  fixResults: Record<string, FixResult>;
+  /** What's typed in the search box on Fixes. Only changes what shows. */
+  fixQuery: string;
+  fixFilter: FixFilter;
+  /** "Already set or doesn't apply" is open. */
+  notOfferedOpen: boolean;
   /** The last run closed without turning Game mode off (a crash or power cut). */
   needsRecovery: boolean;
-  /** Games Windows runs on the graphics card because FrameForge set it (program paths). */
+  /** Games Windows runs on the graphics card because TweakHawk set it (program paths). */
   gpuChoices: string[];
+  /** Games TweakHawk added Compatibility flags to, with Put back. */
+  compatChoices: CompatChoice[];
   /** Which part of Settings is showing ('general', 'safety', ...). */
   settingsArea: SettingsArea;
+  /** Settings > History, newest first. null until it's opened. */
+  changes: ChangeRow[] | null;
+  /** Why History couldn't be read, or ''. */
+  changesError: string;
+  /** The Advanced group on Fixes is open. Closed by default. */
+  advancedOpen: boolean;
   presentMon: PresentMonStatus | null;
   fpsRuns: FpsRun[];
   /** The two tests in "Compare two tests", by id. '' picks one for you. */
@@ -626,12 +727,17 @@ export interface AppState {
   knownGood: KnownGoodInfo | null;
   drift: Drift | null;
   driftOpen: boolean;
-  /** FrameForge's own RAM and CPU, for the status bar. */
+  /** TweakHawk's own RAM and CPU, for the status bar. */
   own: OwnUsage | null;
   /** The Background noise card. null before a check. */
   noise: BackgroundNoise | null;
   /** True until the person closes the first-run welcome. */
   welcome: boolean;
+  /** "Back up before applying?", open until Cancel or Back up & apply. */
+  applyConfirm: ApplyConfirm | null;
+  /** "Keep or Undo" after Fixes or a GPU preset changed something. Stays on
+   *  every screen until Keep, Undo, Undo all or a fair fps test's Keep or Revert. */
+  applyBanner: ApplyBanner | null;
   gameMode: boolean;
   pc: PcInfo;
   lastScan: { date: string; score: number };
@@ -655,4 +761,20 @@ export interface AppState {
   driver: DriverState;
   /** The last check said this PC looks low-end, so the panel suggests the faster choices. */
   lowEnd: boolean;
+}
+
+/** What "Back up & apply" runs: the picked fixes, one GPU preset (arg is its
+ *  id) or Restore my setup. `hide` is the "Don't show this reminder again" box. */
+export interface ApplyConfirm {
+  kind: 'fixes' | 'preset' | 'restore';
+  arg: string;
+  hide: boolean;
+}
+
+/** What the banner's Undo puts back: fixes Windows changed (ids) and the GPU
+ *  preset. `cleaned` is true when clean-up deleted files, which can't come back. */
+export interface ApplyBanner {
+  fixes: string[];
+  preset: boolean;
+  cleaned: boolean;
 }

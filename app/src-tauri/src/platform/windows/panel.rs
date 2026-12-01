@@ -6,7 +6,7 @@
 //! 2. Save it to gpu-backup.json (the first original is kept).
 //! 3. Write the new one, then read it back from the driver.
 //!
-//! Which settings, which choices and which one FrameForge suggests live in
+//! Which settings, which choices and which one TweakHawk suggests live in
 //! frameforge-core's driver_panel.rs, where they're tested.
 
 use frameforge_core::driver_panel::{self as panel, Choice, DriverPanel, PcFacts, Reading, Setting, Target};
@@ -48,7 +48,7 @@ fn by_hand(s: &Setting) -> ByHand {
     }
 }
 
-/// What FrameForge saved for a setting. For Chill turned on by hand, also
+/// What TweakHawk saved for a setting. For Chill turned on by hand, also
 /// the Anti-Lag and Boost originals saved then, but not ones a preset owns.
 fn saved_for(backup: &GpuBackup, s: &Setting, first: &Choice) -> Vec<Restore> {
     let mut saved = backup.saved_for(&s.change(first));
@@ -64,7 +64,7 @@ fn saved_for(backup: &GpuBackup, s: &Setting, first: &Choice) -> Vec<Restore> {
     saved
 }
 
-/// True when FrameForge saved an original AND the driver now holds
+/// True when TweakHawk saved an original AND the driver now holds
 /// something else. A preset that wrote the value a setting already had
 /// leaves a backup entry, but nothing actually changed.
 fn changed(backup: &GpuBackup, s: &Setting, now: &Reading) -> bool {
@@ -120,7 +120,7 @@ pub fn read(laptop: bool, low_end: bool) -> Result<DriverPanel, String> {
         return Ok(DriverPanel {
             app,
             rows: vec![],
-            problem: "FrameForge can only show NVIDIA and AMD driver settings, and this PC has neither.".into(),
+            problem: "TweakHawk can only show NVIDIA and AMD driver settings, and this PC has neither.".into(),
         });
     }
     let backup = files::load_gpu_backup()?;
@@ -146,7 +146,7 @@ pub fn read(laptop: bool, low_end: bool) -> Result<DriverPanel, String> {
         Err(e) => {
             let changed: Vec<bool> = settings.iter().map(|s| changed(&backup, s, &Reading::Failed)).collect();
             DriverPanel {
-                problem: format!("FrameForge couldn't read {app}: {e}."),
+                problem: format!("TweakHawk couldn't read {app}: {e}."),
                 rows: panel::rows(&settings, &[], &changed),
                 app,
             }
@@ -155,7 +155,7 @@ pub fn read(laptop: bool, low_end: bool) -> Result<DriverPanel, String> {
 }
 
 fn find<'a>(settings: &'a [Setting], key: &str, choice: Option<&str>) -> Result<(&'a Setting, Option<&'a Choice>), String> {
-    let s = panel::find(settings, key).ok_or_else(|| format!("\"{key}\" isn't a setting FrameForge knows on this PC."))?;
+    let s = panel::find(settings, key).ok_or_else(|| format!("\"{key}\" isn't a setting TweakHawk knows on this PC."))?;
     match choice {
         Some(id) => {
             let c = s.choice(id).ok_or_else(|| format!("\"{id}\" isn't a choice for {}.", s.label))?;
@@ -209,7 +209,7 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
             // show its own copy.
             let back = open_nvidia().map(|f| read_nvidia(&f.drs, s)).unwrap_or(Reading::Failed);
             if panel::took(s, c, back) {
-                // Set back to how it was before FrameForge: nothing to undo.
+                // Set back to how it was before TweakHawk: nothing to undo.
                 if backup.nvidia.iter().any(|x| x.id == id && x.existed && x.value == v) {
                     back_to_original.push(Restore::Nvidia(
                         backup.nvidia.iter().find(|x| x.id == id).cloned().expect("just checked"),
@@ -264,7 +264,7 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
             if !done {
                 report.problems.push(format!("Your card or driver doesn't offer {}.", s.label));
             } else if kept {
-                // Set back to how it was before FrameForge: nothing to undo.
+                // Set back to how it was before TweakHawk: nothing to undo.
                 for x in backup.amd.iter().filter(|x| x.setting == setting && x.on == on && x.value == value) {
                     back_to_original.push(Restore::Amd(x.clone()));
                 }
@@ -294,7 +294,7 @@ pub fn set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Result<Apply
     Ok(report)
 }
 
-/// Puts one setting back to how it was before FrameForge changed it.
+/// Puts one setting back to how it was before TweakHawk changed it.
 pub fn put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
     let (caps, pc) = this_pc(laptop, low_end)?;
     let settings = panel::settings(&caps, pc);
@@ -306,7 +306,7 @@ pub fn put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, S
     if saved.is_empty() {
         report
             .notes
-            .push(format!("FrameForge hasn't changed {}, so there's nothing to put back.", s.label));
+            .push(format!("TweakHawk hasn't changed {}, so there's nothing to put back.", s.label));
         return Ok(report);
     }
 

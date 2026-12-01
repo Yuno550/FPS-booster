@@ -9,7 +9,7 @@
 use crate::autopsy::Autopsy;
 use crate::backup::{Backup, POWER_ID};
 use crate::fps::FpsResult;
-use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND};
+use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, WIFI_POWER_SAVING};
 use crate::preview::{HAGS_OFF, HAGS_ON};
 
 /// NVAPI_GPU_PERF_DECREASE bits, from NVIDIA's nvapi.h (R620 SDK).
@@ -81,10 +81,10 @@ impl Throttle {
 pub const CPU_HELD_BELOW: f64 = 98.0;
 
 /// The start of each fps test's own folder name:
-/// FrameForge-PresentMon-<process id>-<nanoseconds since 1970>.
-pub const RUN_FOLDER_PREFIX: &str = "FrameForge-PresentMon-";
+/// TweakHawk-PresentMon-<process id>-<nanoseconds since 1970>.
+pub const RUN_FOLDER_PREFIX: &str = "TweakHawk-PresentMon-";
 
-/// A test folder left behind when FrameForge was closed in the middle of a
+/// A test folder left behind when TweakHawk was closed in the middle of a
 /// test: one of ours (by its exact name) made over an hour ago. A test runs
 /// for 5 and a half minutes at most, so a running one is never this old.
 pub fn stale_run_folder(name: &str, now_nanos: u128) -> bool {
@@ -161,10 +161,10 @@ pub fn throttle_notes(t: &Throttle) -> Vec<ThrottleNote> {
     if t.nv_samples == 0 {
         if let Some(h) = t.amd_hotspot_max {
             out.push(note(format!(
-                "The hottest spot on the AMD card reached {h:.0} °C. AMD's driver doesn't say whether it slowed down, so FrameForge can't tell."
+                "The hottest spot on the AMD card reached {h:.0} °C. AMD's driver doesn't say whether it slowed down, so TweakHawk can't tell."
             )));
         } else if let Some(c) = t.gpu_temp_max {
-            out.push(note(format!("The graphics card's hottest reading was {c:.0} °C. Its driver doesn't report slowdowns to FrameForge.")));
+            out.push(note(format!("The graphics card's hottest reading was {c:.0} °C. Its driver doesn't report slowdowns to TweakHawk.")));
         }
     }
     out
@@ -250,7 +250,7 @@ pub fn diagnose(r: &FpsResult, t: &Throttle, refresh_hz: Option<f64>) -> Diagnos
             return diag("cpu", "The CPU or the game is likely the limit", format!("Windows showed the graphics card only {u:.0}% in use. This is a rough guess: a newer PresentMon gives a better answer."), true);
         }
     }
-    diag("unknown", "FrameForge can't tell the limit", "PresentMon didn't record how busy the graphics card was. PresentMon 2.0 or newer records it.".into(), false)
+    diag("unknown", "TweakHawk can't tell the limit", "PresentMon didn't record how busy the graphics card was. PresentMon 2.0 or newer records it.".into(), false)
 }
 
 /// What the PC was set to during a test. No PC name, user name, path or
@@ -262,7 +262,7 @@ pub struct RunTags {
     pub preset: Option<String>,
     /// The graphics driver version, as Windows reports it.
     pub driver: Option<String>,
-    /// The fixes FrameForge has applied and not undone, by id.
+    /// The fixes TweakHawk has applied and not undone, by id.
     pub fixes: Vec<String>,
 }
 
@@ -322,7 +322,7 @@ pub fn advice(d: &Diagnosis, r: &FpsResult, pc: &AdviceInputs) -> Vec<String> {
         }
         "gpu" => {
             if let Some((w, max)) = pc.narrow_pcie {
-                out.push(format!("The graphics card runs on x{w} of its x{max} lanes. Check it sits in the top slot all the way in. FrameForge never changes this."));
+                out.push(format!("The graphics card runs on x{w} of its x{max} lanes. Check it sits in the top slot all the way in. TweakHawk never changes this."));
             }
             out.push("Lower the resolution or graphics settings, or turn on DLSS, FSR or XeSS in the game.".into());
         }
@@ -379,12 +379,12 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 13] = [
-    "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend",
-    "fast-startup",
+pub const REVERTABLE_FIXES: [&str; 20] = [
+    "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend", "wifi-power",
+    "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan",
 ];
 
-/// Each fix FrameForge has applied and not undone, with the backup entries
+/// Each fix TweakHawk has applied and not undone, with the backup entries
 /// that belong to it. A fix counts when the backup holds the original of at
 /// least one setting it changes.
 pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
@@ -394,9 +394,11 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         crate::preview::targets_for(id, false, now, true).iter().map(|t| crate::backup::registry_id(t.path, t.name)).collect()
     };
     let mut wanted: Vec<(&str, Vec<String>)> = Vec::new();
-    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup"] {
+    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup", "delivery-opt", "copilot-off", "recall-off"] {
         wanted.push((id, reg_ids(id, None)));
     }
+    // The shortcuts fix sets only the ones that were armed, so every place it may set.
+    wanted.push(("access-hotkeys", crate::preview::hotkey_places().iter().map(|(p, n)| crate::backup::registry_id(p, n)).collect()));
     let mut hags = reg_ids("hags", Some(HAGS_ON));
     hags.extend(reg_ids("hags", Some(HAGS_OFF)));
     wanted.push(("hags", hags));
@@ -431,6 +433,21 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         .collect();
     if !usb.is_empty() {
         out.push(("usb-suspend".into(), usb));
+    }
+    let wifi: Vec<String> = backup
+        .entries
+        .iter()
+        .filter(|e| e.kind_of_entry == "PowerSetting" && e.setting.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(WIFI_POWER_SAVING)))
+        .map(|e| e.id.clone())
+        .collect();
+    if !wifi.is_empty() {
+        out.push(("wifi-power".into(), wifi));
+    }
+    if backup.entries.iter().any(|e| e.id == crate::backup::HIBERNATE_ID) {
+        out.push(("hibernate-off".into(), vec![crate::backup::HIBERNATE_ID.to_string()]));
+    }
+    if backup.entries.iter().any(|e| e.id == crate::backup::PLAN_COPY_ID) {
+        out.push(("ultimate-plan".into(), vec![crate::backup::PLAN_COPY_ID.to_string()]));
     }
     out
 }
@@ -615,12 +632,19 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(applied_fixes(&b), ["gamemode", "hags", "windowed", "power", "usb-suspend"]);
+        b.entries.push(Entry {
+            id: crate::backup::power_setting_id("scheme", WIFI_POWER_SAVING),
+            kind_of_entry: "PowerSetting".into(),
+            setting: Some(WIFI_POWER_SAVING.into()),
+            ..Default::default()
+        });
+        assert_eq!(applied_fixes(&b), ["gamemode", "hags", "windowed", "power", "usb-suspend", "wifi-power"]);
         // Tags never hold the PC's name.
         let tags = RunTags { preset: Some("maxfps".into()), driver: Some("32.0.15.6094".into()), fixes: applied_fixes(&b) };
         assert!(!format!("{tags:?}").contains("PC\""));
     }
 
-    /// Regression: closing FrameForge during a test left its folder behind.
+    /// Regression: closing TweakHawk during a test left its folder behind.
     #[test]
     fn only_our_old_test_folders_are_stale() {
         let hour = 3_600_000_000_000u128;
@@ -628,9 +652,9 @@ mod tests {
         let made = |ago: u128| format!("{RUN_FOLDER_PREFIX}1234-{}", now - ago);
         assert!(stale_run_folder(&made(2 * hour), now));
         assert!(!stale_run_folder(&made(10 * 60 * 1_000_000_000), now), "a test that may still run");
-        assert!(!stale_run_folder("FrameForge-PresentMon-1234-", now));
-        assert!(!stale_run_folder("FrameForge-PresentMon-12x4-1", now));
-        assert!(!stale_run_folder("FrameForge-PresentMon-1-2-3", now));
+        assert!(!stale_run_folder("TweakHawk-PresentMon-1234-", now));
+        assert!(!stale_run_folder("TweakHawk-PresentMon-12x4-1", now));
+        assert!(!stale_run_folder("TweakHawk-PresentMon-1-2-3", now));
         assert!(!stale_run_folder("MyGame-1234-1", now), "not ours");
         assert!(!stale_run_folder(&made(2 * hour).to_lowercase(), now), "exact name only");
     }
@@ -720,6 +744,54 @@ mod tests {
         assert_eq!(entries_to_revert(&b, &["fast-startup".into()]), [crate::backup::registry_id(SESSION_POWER, "HiberbootEnabled")]);
         assert!(applied_fixes(&b).contains(&"fast-startup".to_string()));
         assert!(REVERTABLE_FIXES.contains(&"fast-startup"));
+        let mut h = Backup::new("PC");
+        h.record_hibernate();
+        assert_eq!(entries_to_revert(&h, &["hibernate-off".into()]), [crate::backup::HIBERNATE_ID]);
+        assert_eq!(applied_fixes(&h), ["hibernate-off"]);
+        // Ultimate Performance has its own entry: reverting it leaves the
+        // power fix's saved plan alone.
+        let mut u = Backup::new("PC");
+        u.record_power(crate::parse::BALANCED_GUID, "Balanced");
+        u.record_plan_copy("aaaaaaaa-1111-2222-3333-444444444444", crate::parse::HIGH_PERF_GUID, "High performance");
+        assert_eq!(entries_to_revert(&u, &["ultimate-plan".into()]), [crate::backup::PLAN_COPY_ID]);
+        assert_eq!(applied_fixes(&u), ["power", "ultimate-plan"]);
+    }
+
+    #[test]
+    fn revert_delivery_optimization_puts_back_its_values_only() {
+        use crate::paths::*;
+        // Only the machine-wide value was set (Settings' copy wasn't there).
+        let mut b = Backup::new("PC");
+        b.entries.push(reg_entry(DO_CONFIG, "DODownloadMode"));
+        b.entries.push(reg_entry(SESSION_POWER, "HiberbootEnabled"));
+        assert_eq!(entries_to_revert(&b, &["delivery-opt".into()]), [crate::backup::registry_id(DO_CONFIG, "DODownloadMode")]);
+        assert!(applied_fixes(&b).contains(&"delivery-opt".to_string()));
+        // Both were set: both go back, and nothing else does.
+        b.entries.push(reg_entry(DO_SETTINGS, "DownloadMode"));
+        let ids = entries_to_revert(&b, &["delivery-opt".into()]);
+        assert_eq!(ids.len(), 2, "{ids:?}");
+        assert!(ids.iter().all(|i| i.contains("DeliveryOptimization")));
+        assert!(REVERTABLE_FIXES.contains(&"delivery-opt"));
+    }
+
+    #[test]
+    fn revert_the_shortcuts_copilot_and_recall_fixes_puts_back_their_own_values() {
+        use crate::paths::*;
+        let mut b = Backup::new("PC");
+        b.entries.push(reg_entry(ACCESS_STICKY, "Flags"));
+        b.entries.push(reg_entry(ACCESS_TOGGLE, "Flags"));
+        b.entries.push(reg_entry(COPILOT_POLICY_USER, "TurnOffWindowsCopilot"));
+        b.entries.push(reg_entry(WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis"));
+        b.entries.push(reg_entry(DO_CONFIG, "DODownloadMode"));
+        let ids = entries_to_revert(&b, &["access-hotkeys".into()]);
+        assert_eq!(ids, [crate::backup::registry_id(ACCESS_STICKY, "Flags"), crate::backup::registry_id(ACCESS_TOGGLE, "Flags")]);
+        assert_eq!(entries_to_revert(&b, &["copilot-off".into()]), [crate::backup::registry_id(COPILOT_POLICY_USER, "TurnOffWindowsCopilot")]);
+        assert_eq!(entries_to_revert(&b, &["recall-off".into()]), [crate::backup::registry_id(WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis")]);
+        let applied = applied_fixes(&b);
+        for id in ["access-hotkeys", "copilot-off", "recall-off", "delivery-opt"] {
+            assert!(applied.contains(&id.to_string()), "{id}");
+            assert!(REVERTABLE_FIXES.contains(&id));
+        }
     }
 
     #[test]

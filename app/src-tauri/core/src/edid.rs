@@ -1,6 +1,6 @@
 //! Reads a screen's EDID: the block of facts every monitor sends over its
 //! cable (its modes, its refresh range, FreeSync or HDMI VRR support).
-//! Windows keeps a copy in the registry, which is all FrameForge reads.
+//! Windows keeps a copy in the registry, which is all TweakHawk reads.
 //!
 //! Windows' own "highest rate" is what it offers over this cable and port.
 //! EDID says what the screen itself can do. When EDID is higher, the cable,

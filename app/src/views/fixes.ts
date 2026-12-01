@@ -1,22 +1,38 @@
-// Fixes: four plain groups instead of a filter.
-//   Recommended     = safe, and you can undo them. Picked for you.
-//   Optional        = read first. You decide.
-//   Try it and test = helps some PCs and hurts others. Never picked for you.
-//   Do it yourself  = the app explains, you make the change (BIOS, drivers).
+// Fixes: plain groups instead of a filter. Every row carries its tier tag
+// (Safe, Optional or Advanced, see tierOf).
+//   Safe           = safe, and you can undo them. Picked for you.
+//   Optional       = read first. You decide.
+//   Clean up       = frees space by deleting files, with each one's size.
+//                    Never fps, never undoable, never picked for you.
+//   Advanced       = helps some PCs and hurts others. Never picked for you,
+//                    and closed until you open it, with a warning and a
+//                    restore point reminder.
+//   Do it yourself = the app explains, you make the change (BIOS, drivers).
 // Risky changes are never applied by the app.
+//
+// Search and the filter pills only change which rows show, never what's
+// picked, and the plan card always lists every picked fix. Below the groups,
+// "Already set or doesn't apply" lists the fixes this check didn't offer.
 import { t } from '../i18n/index.js';
 import { isBusy } from '../busy.js';
-import { shownFixes, shownScore } from '../format.js';
+import { shownFixes, shownScore, sizeWords } from '../format.js';
 import { toggle } from '../components/controls.js';
 import { previewButton, previewList } from '../components/preview.js';
+import { FIX_FILTERS, fixShows, kindText, notOffered, notOfferedShows, resultChip, subMatches, chipDate, tierOf } from '../fixResults.js';
+import type { NotOffered } from '../fixResults.js';
 import { html, SafeHtml } from '../ui.js';
-import type { AppState, Fix } from '../types.js';
+import type { AppState, Fix, FixFilter, Tier } from '../types.js';
+
+/** The fixes on the Clean up card, in the order the Rust side lists them
+ *  (cleanup::CLEANUP_FIXES). */
+export const CLEANUP_FIXES = ['temp', 'windows-temp', 'shader-cache', 'launcher-cache', 'crash-dumps', 'recycle-bin'];
+const isCleanup = (f: Fix): boolean => CLEANUP_FIXES.includes(f.id);
 
 function meta(f: Fix): SafeHtml {
   const bits: string[] = [];
   // Points only where a check took them off; disk cleanups free space; the
   // rest don't move the score, and we don't promise they will.
-  bits.push(f.gain === 1 ? t('fixes.gainOne') : f.gain > 0 ? t('fixes.gain', { n: f.gain }) : f.id === 'temp' || f.id === 'shader-cache' ? t('fixes.freesSpace') : t('fixes.noPoints'));
+  bits.push(f.gain === 1 ? t('fixes.gainOne') : f.gain > 0 ? t('fixes.gain', { n: f.gain }) : isCleanup(f) ? t('fixes.freesSpace') : t('fixes.noPoints'));
   bits.push(f.undoable ? t('fixes.canUndo') : t('fixes.cantUndo'));
   if (f.needsAdmin) bits.push(t('fixes.needsAdmin'));
   return html`<p class="row-meta">${bits.join(' · ')}${f.risk === 'risky' ? html` · <span class="text-orange">${t('fixes.risky')}</span>` : ''}${f.restart
@@ -57,36 +73,99 @@ function appList(s: AppState, f: Fix): SafeHtml {
     </ul>`;
 }
 
+/** Under "Empty the Recycle Bin", once it's on: the second box, which names
+ *  the size. Without it ticked for this size, Apply leaves the bin alone. */
+function recycleConfirm(s: AppState, f: Fix): SafeHtml {
+  if (f.id !== 'recycle-bin' || !f.selected || !f.bytes) return html``;
+  const ok = s.recycleOk === f.bytes;
+  const label = t('fixes.recycle.confirm', { size: sizeWords(f.bytes) });
+  return html`
+    <ul class="sublist" aria-label="${t('fixes.recycle.list')}">
+      <li>
+        <div class="row-text">
+          <p class="row-title">${label}</p>
+          <p class="row-sub">${ok ? t('fixes.recycle.ready') : t('fixes.recycle.waiting')}</p>
+        </div>
+        ${toggle({ on: ok, label, action: 'toggleRecycleOk', key: 'recycle-ok' })}
+      </li>
+    </ul>`;
+}
+
+/** The scheduled tasks under "Choose scheduled tasks to turn off", each with
+ *  its own switch. None is on until the person turns it on. */
+function taskList(s: AppState, f: Fix): SafeHtml {
+  if (!f.tasks || f.tasks.length === 0 || !f.selected) return html``;
+  // Every task here needs admin, so they stay off in the real app without it.
+  const locked = s.real && !s.isAdmin;
+  return html`
+    <ul class="sublist" aria-label="${t('fixes.tasks.list')}">
+      ${f.tasks.map((task) => {
+        const note = locked ? t('fixes.tasks.locked') : task.updater ? t('fixes.tasks.updater', { name: task.updater }) : t('fixes.tasks.unsure');
+        return html`
+          <li>
+            <div class="row-text">
+              <p class="row-title">${task.name}</p>
+              <p class="row-sub">${note} · ${task.when}</p>
+              <p class="row-meta mono">${task.folder}${task.program ? html` · ${task.program}` : ''}</p>
+            </div>
+            ${toggle({ on: task.selected && !locked, label: t('fixes.tasks.toggle', { name: task.name }), action: 'toggleTask', arg: task.id, key: `task-${task.id}`, disabled: locked })}
+          </li>`;
+      })}
+    </ul>`;
+}
+
+const TIER_KEYS: Record<Tier, 'fixes.tier.safe' | 'fixes.tier.optional' | 'fixes.tier.advanced'> = {
+  safe: 'fixes.tier.safe', optional: 'fixes.tier.optional', advanced: 'fixes.tier.advanced',
+};
+
+/** The tier tag after a fix's title. */
+export function tierTag(f: Fix): SafeHtml {
+  const tier = tierOf(f);
+  return html` <span class="tag tag-tier tag-tier-${tier}">${t(TIER_KEYS[tier])}</span>`;
+}
+
+/** The chip from a fix's last Apply, after its title. */
+function chip(s: AppState, f: Fix): SafeHtml {
+  const c = resultChip(f, s.fixResults[f.id], isCleanup(f));
+  return c ? html` <span class="tag tag-result tag-${c.tone}">${c.text}</span>` : html``;
+}
+
 function fixRow(s: AppState, f: Fix): SafeHtml {
+  // Found by the search in a startup app's or task's name: say which.
+  const inside = subMatches(f, s.fixQuery);
   return html`
     <li class="row row-top">
       <div class="row-text">
-        <p class="row-title">${f.title}</p>
+        <p class="row-title">${f.title}${tierTag(f)}${f.bytes ? html` <span class="tag tag-size">${sizeWords(f.bytes)}</span>` : ''}${chip(s, f)}</p>
         <p class="row-sub">${f.why}</p>
+        ${inside.length ? html`<p class="row-meta">${t('fixes.search.inside', { list: inside.join(', ') })}</p>` : ''}
         ${f.howTo ? html`<p class="row-how"><strong>${t('fixes.how')}</strong> ${f.howTo}</p>` : ''}
         ${meta(f)}
         ${f.trial ? html`<p class="row-how">${trialNote(f)}</p>` : ''}
         ${appList(s, f)}
+        ${taskList(s, f)}
+        ${recycleConfirm(s, f)}
         ${preview(s, f)}
       </div>
       ${f.infoOnly ? '' : toggle({ on: f.selected, label: f.title, action: 'toggleFix', arg: f.id, key: `fix-${f.id}` })}
     </li>`;
 }
 
-/** Why a trial is under "Try it and test", and what to do about it. */
+/** Why a trial is under Advanced, and what to do about it. */
 function trialNote(f: Fix): string {
   const caveat = f.id === 'hags' ? t('fixes.trial.hags') : t('fixes.trial.depends');
   return `${caveat} ${t('fixes.trial.test')}`;
 }
 
-/** "What will this change?" under a fix FrameForge applies. */
+/** "What will this change?" under a fix TweakHawk applies. */
 function preview(s: AppState, f: Fix): SafeHtml {
   if (f.infoOnly || !f.changes?.length) return html``;
   const open = s.openPreview.includes(`fix-${f.id}`);
   return html`${previewButton(`fix-${f.id}`, open)}${open ? previewList(`fix-${f.id}`, f.changes, f.restart) : ''}`;
 }
 
-function group(s: AppState, id: string, title: string, note: string, fixes: Fix[]): SafeHtml {
+function group(s: AppState, id: string, title: string, note: string, all: Fix[]): SafeHtml {
+  const fixes = all.filter((f) => fixShows(f, s.fixQuery, s.fixFilter));
   if (fixes.length === 0) return html``;
   return html`
     <section class="group" aria-labelledby="${id}">
@@ -96,17 +175,116 @@ function group(s: AppState, id: string, title: string, note: string, fixes: Fix[
     </section>`;
 }
 
-/** Fixes FrameForge can apply that would change something. Same rule as
- *  applyFixes: "Startup apps" with no app ticked does nothing, so it's left
- *  out. Home counts from this list too, so the two screens agree. */
-export function fixesThatDoSomething(fixes: Fix[]): Fix[] {
+/** Advanced: closed until opened, with the warning and the restore point
+ *  reminder above its rows. A search or a filter opens it, so a match isn't
+ *  hidden. While it's closed, it says how many of its fixes are picked. */
+function advancedGroup(s: AppState, all: Fix[]): SafeHtml {
+  const fixes = all.filter((f) => fixShows(f, s.fixQuery, s.fixFilter));
+  if (fixes.length === 0) return html``;
+  const narrowed = s.fixQuery.trim() !== '' || s.fixFilter !== 'all';
+  const open = s.advancedOpen || narrowed;
+  const picked = fixes.filter((f) => f.selected).length;
+  return html`
+    <section class="group group-advanced" aria-labelledby="g-try">
+      <h2 class="group-title" id="g-try">${t('fixes.group.adv')}</h2>
+      <p class="group-note">${t('fixes.group.advNote')}</p>
+      ${narrowed ? '' : html`<button class="link preview-toggle" data-action="toggleAdvanced" data-key="adv-toggle"
+        aria-expanded="${String(open)}" aria-controls="adv-list">${open
+          ? t('fixes.adv.hide')
+          : fixes.length === 1 ? t('fixes.adv.showOne') : t('fixes.adv.show', { n: fixes.length })}</button>`}
+      ${!open && picked > 0 ? html`<p class="hint">${picked === 1 ? t('fixes.adv.pickedOne') : t('fixes.adv.picked', { n: picked })}</p>` : ''}
+      ${open ? html`
+        <div class="adv-warn" role="note">
+          <p><strong>${t('fixes.adv.warnTitle')}</strong> ${t('fixes.adv.warn')}</p>
+          <p>${s.settings.restorePoint ? t('fixes.adv.restoreOn') : t('fixes.adv.restoreOff')}</p>
+        </div>
+        <ul class="list" id="adv-list">${fixes.map((f) => fixRow(s, f))}</ul>` : ''}
+    </section>`;
+}
+
+/** Fixes TweakHawk can apply that would change something. Same rule as
+ *  applyFixes: "Startup apps" with no app ticked, "Scheduled tasks" with no
+ *  task ticked, or the Recycle Bin without the second box ticked for the
+ *  size shown, does nothing, so it's left out. Home counts from this list
+ *  too, so the two screens agree. */
+export function fixesThatDoSomething(fixes: Fix[], recycleOk?: number): Fix[] {
   const noStartupApps = !fixes.find((f) => f.id === 'startup')?.apps?.some((a) => a.selected);
-  return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps));
+  const noTasks = !fixes.find((f) => f.id === 'sched-tasks')?.tasks?.some((task) => task.selected);
+  const bin = fixes.find((f) => f.id === 'recycle-bin');
+  const noRecycleOk = !bin?.bytes || recycleOk !== bin.bytes;
+  return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps) && !(f.id === 'sched-tasks' && noTasks) && !(f.id === 'recycle-bin' && noRecycleOk));
+}
+
+/** The Clean up card: a row per cleanup with its size, and what the ticked
+ *  ones free in all. */
+function cleanupGroup(s: AppState, fixes: Fix[], picked: Fix[]): SafeHtml {
+  const rows = CLEANUP_FIXES.map((id) => fixes.find((f) => f.id === id)).filter((f): f is Fix => !!f && !f.infoOnly && fixShows(f, s.fixQuery, s.fixFilter));
+  if (rows.length === 0) return html``;
+  const free = picked.filter(isCleanup).reduce((sum, f) => sum + (f.bytes ?? 0), 0);
+  // Everything on the card, ticked or not, so the total shows before a pick.
+  const all = rows.reduce((sum, f) => sum + (f.bytes ?? 0), 0);
+  return html`
+    <section class="group" aria-labelledby="g-clean">
+      <h2 class="group-title" id="g-clean">${t('fixes.group.clean')}</h2>
+      <p class="group-note">${t('fixes.group.cleanNote')}</p>
+      <p class="group-note"><strong>${free > 0 ? t('fixes.clean.free', { size: sizeWords(free) }) : t('fixes.clean.none')}</strong>${all > free ? html` · ${t('fixes.clean.upTo', { size: sizeWords(all) })}` : ''}</p>
+      <ul class="list">${rows.map((f) => fixRow(s, f))}</ul>
+    </section>`;
+}
+
+const FILTER_KEYS: Record<FixFilter, 'fixes.filter.all' | 'fixes.filter.picked' | 'fixes.filter.safe' | 'fixes.filter.restart'> = {
+  all: 'fixes.filter.all', picked: 'fixes.filter.picked', safe: 'fixes.filter.safe', restart: 'fixes.filter.restart',
+};
+
+/** The search box, the filter pills and how many rows show. */
+function tools(s: AppState, shown: number, total: number): SafeHtml {
+  const narrowed = s.fixQuery.trim() !== '' || s.fixFilter !== 'all';
+  return html`
+    <div class="fix-tools">
+      <input class="field fix-search" type="search" placeholder="${t('fixes.search.placeholder')}" aria-label="${t('fixes.search.label')}"
+        value="${s.fixQuery}" data-model="fixQuery" data-key="fix-search" maxlength="60" spellcheck="false" autocomplete="off">
+      <div class="pills" role="group" aria-label="${t('fixes.filter.label')}">
+        ${FIX_FILTERS.map((id) => html`
+          <button class="pill ${s.fixFilter === id ? 'is-active' : ''}" aria-pressed="${String(s.fixFilter === id)}"
+            data-action="setFixFilter" data-arg="${id}" data-key="fix-filter-${id}">${t(FILTER_KEYS[id])}</button>`)}
+      </div>
+      <p class="hint" role="status" aria-live="polite">${narrowed ? t('fixes.search.count', { shown, total }) : ''}</p>
+    </div>`;
+}
+
+/** "Already set or doesn't apply": the fixes this check didn't offer, each
+ *  with its row's result and its own words. Closed until opened. */
+function notOfferedGroup(s: AppState, rows: NotOffered[], narrowed: boolean): SafeHtml {
+  if (rows.length === 0) return html``;
+  // A search opens it, so a match inside isn't hidden.
+  const open = s.notOfferedOpen || narrowed;
+  return html`
+    <section class="group" aria-labelledby="g-not">
+      <h2 class="group-title" id="g-not">${t('fixes.not.title', { n: rows.length })}</h2>
+      <p class="group-note">${t('fixes.not.note')}</p>
+      ${narrowed ? '' : html`<button class="link preview-toggle" data-action="toggleNotOffered" data-key="not-toggle"
+        aria-expanded="${String(open)}" aria-controls="not-list">${open ? t('fixes.not.hide') : t('fixes.not.show')}</button>`}
+      ${open ? html`
+        <ul class="list" id="not-list">
+          ${rows.map((n) => {
+            const last = s.fixResults[n.id];
+            return html`
+              <li class="row row-top">
+                <div class="row-text">
+                  <p class="row-title">${n.area} <span class="tag tag-result tag-${n.kind === 'set' ? 'good' : 'neutral'}">${kindText(n.kind)}</span>${last?.result === 'applied'
+                    ? html` <span class="tag tag-result tag-neutral">${t('fixes.chip.appliedBy', { date: chipDate(last.at) })}</span>`
+                    : ''}</p>
+                  <p class="row-sub">${n.reason || t('fixes.not.noRow')}</p>
+                </div>
+              </li>`;
+          })}
+        </ul>` : ''}
+    </section>`;
 }
 
 export function renderFixes(s: AppState): SafeHtml {
   const fixes = shownFixes(s);
-  const picked = fixesThatDoSomething(fixes).filter((f) => f.selected);
+  const picked = fixesThatDoSomething(fixes, s.recycleOk).filter((f) => f.selected);
   // Capped the same way as Home, from the score the ring shows.
   const gain = Math.min(100 - shownScore(s), picked.reduce((sum, f) => sum + f.gain, 0));
   const applying = s.busy === 'apply';
@@ -123,6 +301,12 @@ export function renderFixes(s: AppState): SafeHtml {
       </header>`;
   }
 
+  // Search and pills: which rows show. What's picked stays as it is.
+  const narrowed = s.fixQuery.trim() !== '' || s.fixFilter !== 'all';
+  const shown = fixes.filter((f) => fixShows(f, s.fixQuery, s.fixFilter));
+  const notHere = notOffered(s).filter((n) => notOfferedShows(n, s.fixQuery, s.fixFilter));
+  const hiddenPicked = picked.filter((f) => !fixShows(f, s.fixQuery, s.fixFilter)).length;
+
   return html`
     <header class="page-head">
       <div class="head-text">
@@ -133,10 +317,17 @@ export function renderFixes(s: AppState): SafeHtml {
 
     <div class="split">
       <div class="split-main">
-        ${group(s, 'g-rec', t('fixes.group.rec'), t('fixes.group.recNote'), fixes.filter((f) => f.risk === 'safe' && !f.infoOnly && !f.trial))}
-        ${group(s, 'g-opt', t('fixes.group.opt'), t('fixes.group.optNote'), fixes.filter((f) => f.risk !== 'safe' && !f.infoOnly && !f.trial))}
-        ${group(s, 'g-try', t('fixes.group.try'), t('fixes.group.tryNote'), fixes.filter((f) => f.trial && !f.infoOnly))}
+        ${tools(s, shown.length, fixes.length)}
+        ${narrowed && shown.length === 0 && notHere.length === 0
+          ? html`<div class="empty-note"><p>${t('fixes.search.none')}</p>
+              <button class="btn btn-small" data-action="clearFixSearch" data-key="fix-clear">${t('fixes.search.clear')}</button></div>`
+          : ''}
+        ${group(s, 'g-rec', t('fixes.group.rec'), t('fixes.group.recNote'), fixes.filter((f) => tierOf(f) === 'safe' && !f.infoOnly && !isCleanup(f)))}
+        ${group(s, 'g-opt', t('fixes.group.opt'), t('fixes.group.optNote'), fixes.filter((f) => tierOf(f) === 'optional' && !f.infoOnly && !isCleanup(f)))}
+        ${cleanupGroup(s, fixes, picked)}
+        ${advancedGroup(s, fixes.filter((f) => tierOf(f) === 'advanced' && !f.infoOnly && !isCleanup(f)))}
         ${group(s, 'g-diy', t('fixes.group.diy'), t('fixes.group.diyNote'), fixes.filter((f) => f.infoOnly))}
+        ${notOfferedGroup(s, notHere, narrowed)}
       </div>
 
       <aside class="split-side" aria-labelledby="plan-title">
@@ -149,9 +340,10 @@ export function renderFixes(s: AppState): SafeHtml {
               <p class="card-sub">${gain === 1 ? t('fixes.gainOne') : t('fixes.gain', { n: gain })}</p>
               <ul class="plan-list">${picked.map((f) => html`<li>${f.title}${f.restart ? html` <span class="tag tag-restart">${restartBadge(f.restart)}</span>` : ''}</li>`)}</ul>
               ${s.real
-                ? html`<button class="btn btn-primary btn-block" data-action="applyFixes" aria-describedby="apply-note" data-key="apply"
+                ? html`<button class="btn btn-primary btn-block" data-action="askApply" data-arg="fixes" aria-describedby="apply-note" data-key="apply"
                     ${blocked ? html`aria-disabled="true"` : ''}>${applying ? t('fixes.applying') : picked.length === 1 ? t('fixes.applyOne') : t('fixes.applyMany')}</button>`
                 : html`<button class="btn btn-primary btn-block" aria-disabled="true" aria-describedby="apply-note" data-key="apply">${picked.length === 1 ? t('fixes.applyOne') : t('fixes.applyMany')}</button>`}
+              ${hiddenPicked > 0 ? html`<p class="hint">${hiddenPicked === 1 ? t('fixes.search.hiddenOne') : t('fixes.search.hidden', { n: hiddenPicked })}</p>` : ''}
               <p class="hint" id="apply-note">${s.real
                 ? t('fixes.applyNote')
                 : t('fixes.previewNote')}</p>`}

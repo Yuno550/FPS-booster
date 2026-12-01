@@ -36,7 +36,7 @@ s.twoGpus = true;
 s.settings.profiles[0].graphicsCard = true;
 out = renderPresets(s).value;
 assert.ok(out.includes('data-key="profile-gpu-cs2.exe"') && out.includes('Most fps, Game mode and the graphics card'), 'two GPUs: the switch shows');
-// A card FrameForge can't set driver presets on (Intel Arc): profiles still
+// A card TweakHawk can't set driver presets on (Intel Arc): profiles still
 // show for the graphics card switch, without preset buttons.
 s.real = true;
 const canApplyWas = s.presets.canApply;
@@ -46,7 +46,9 @@ assert.ok(out.includes('Game profiles') && out.includes('data-key="profile-gpu-c
 assert.ok(!out.includes('profile-preset-') && out.includes('Game mode and the graphics card'), 'no preset buttons or preset name');
 s.twoGpus = false;
 out = renderPresets(s).value;
-assert.ok(!out.includes('Game profiles'), 'one GPU and no driver presets: nothing a profile could do');
+// One GPU and no driver presets: a profile can still turn on Game mode and
+// the Compatibility settings, so the group stays, without the card switch.
+assert.ok(out.includes('Game profiles') && out.includes('data-key="profile-fso-cs2.exe"') && !out.includes('profile-gpu-'), 'profiles still show for Game mode and compatibility settings');
 s.presets.canApply = canApplyWas;
 s.real = false;
 out = renderSettings(s).value;
@@ -54,7 +56,7 @@ assert.ok(out.includes('Check my PC when the app opens'), 'Settings opens on Gen
 assert.ok(out.includes('data-key="area-sample"'), 'sample PCs listed in the preview');
 s.settingsArea = 'pc';
 out = renderSettings(s).value;
-assert.ok(out.includes('Copy my report') && out.includes('FrameForge 0.1.0 preview') && !out.includes('Language'));
+assert.ok(out.includes('Copy my report') && out.includes('TweakHawk 0.1.0 preview') && !out.includes('Language'));
 s.real = true;
 s.settingsArea = 'sample';
 out = renderSettings(s).value;
@@ -165,7 +167,7 @@ s.real = false;
   assert.ok(!o.includes('data-arg="amd-boost:on"'), 'no choices for a setting the card lacks');
   d.real = true;
   d.presets.canApply = false;
-  assert.ok(!renderPresets(d).value.includes('one by one'), 'no panel on a card FrameForge cannot set');
+  assert.ok(!renderPresets(d).value.includes('one by one'), 'no panel on a card TweakHawk cannot set');
   d.presets.canApply = true;
   d.driver = { phase: 'running', panel: null, error: '', busyKey: '' };
   assert.ok(renderPresets(d).value.includes('Reading your driver settings'), 'reading shows');
@@ -173,11 +175,11 @@ s.real = false;
   assert.ok(renderPresets(d).value.includes('read them: NVAPI_ERROR'), 'a failed read says so');
   {
     const failed = sampleDriverPanel('nvidia', 144);
-    failed.problem = "FrameForge couldn't read NVIDIA Control Panel: NVAPI_ERROR.";
+    failed.problem = "TweakHawk couldn't read NVIDIA Control Panel: NVAPI_ERROR.";
     for (const r of failed.rows) { r.now = undefined; r.nowText = "Couldn't read it"; }
     d.driver = { phase: 'done', panel: failed, error: '', busyKey: '' };
     const f = renderPresets(d).value;
-    assert.ok(!f.includes('match what FrameForge suggests'), 'no match count when nothing could be read');
+    assert.ok(!f.includes('match what TweakHawk suggests'), 'no match count when nothing could be read');
     assert.ok(f.includes('NVAPI_ERROR'), 'the read problem shows');
   }
   const intel = sampleDriverPanel('intel', 60);

@@ -99,7 +99,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
 
 // --- Script: S2, S9, L2, L3, L5 --------------------------------------------
 {
-  const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
+  const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(/function Assert-NoLink/.test(ps), 'S2: link check');
   assert.ok(/FileMode\]::CreateNew/.test(ps), 'S2: temp file made new');
   assert.ok(/\$script:PowerCfg = Join-Path/.test(ps), 'S9: full powercfg path');
@@ -109,7 +109,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
   assert.ok(/function Show-AppOnlyUndo/.test(ps), 'L3: says what it cannot undo');
   // Hunt Nov 27: policy keys, startup switches only back on, folder from Windows.
   assert.ok(/UserPolicyRoots = @\('Software\\Policies', 'Software\\Microsoft\\Windows\\CurrentVersion\\Policies'\)/.test(ps), 'policy keys listed');
-  assert.ok(/UndoUserPolicyValues[\s\S]*DisableSearchBoxSuggestions/.test(ps), 'only the policy value FrameForge sets');
+  assert.ok(/UndoUserPolicyValues[\s\S]*DisableSearchBoxSuggestions/.test(ps), 'only the policy value TweakHawk sets');
   assert.ok(/\$bytes\[0\] -band 1\) -eq 0/.test(ps), 'startup switch only back to on');
   assert.ok(/GetFolderPath\('LocalApplicationData'\)/.test(ps), 'folder asked of Windows');
   assert.ok(!/Join-Path \$env:LOCALAPPDATA/.test(ps), 'no file path from the LOCALAPPDATA setting');
@@ -118,16 +118,16 @@ const { actions } = await import(`${dist}/js/actions.js`);
 // --- Workflows: S4, S5, S18 -------------------------------------------------
 {
   for (const f of ['windows-build.yml', 'release.yml']) {
-    const y = readFileSync(resolve('..', '.github', 'workflows', f), 'utf8');
+    const y = readFileSync(resolve('..', '.github', 'workflows', f), 'utf8').replace(/\r\n/g, '\n');
     const uses = [...y.matchAll(/uses:\s*([^\s#]+)/g)].map((m) => m[1]);
     for (const u of uses) assert.match(u, /@[0-9a-f]{40}$/, `${f}: ${u} pinned to a commit`);
     assert.ok(/tauri build[^\n]*--locked/.test(y), `${f}: locked build`);
   }
-  const w = readFileSync(resolve('..', '.github', 'workflows', 'windows-build.yml'), 'utf8');
+  const w = readFileSync(resolve('..', '.github', 'workflows', 'windows-build.yml'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(w.indexOf('upload-artifact') < w.indexOf('PresentMon'), 'S4: installer uploaded before PresentMon runs');
   assert.ok(/Intel Corporation/.test(w), 'S4: signer checked');
   assert.ok(/--ignore-scripts/.test(w), 'S18: no install scripts');
-  const r = readFileSync(resolve('..', '.github', 'workflows', 'release.yml'), 'utf8');
+  const r = readFileSync(resolve('..', '.github', 'workflows', 'release.yml'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(/merge-base --is-ancestor/.test(r), 'S18: tag must be on main');
 }
 

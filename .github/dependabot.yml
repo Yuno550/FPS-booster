@@ -1,4 +1,4 @@
-# Opens a pull request when a pinned action or a package FrameForge builds
+# Opens a pull request when a pinned action or a package TweakHawk builds
 # with has a new version or a security fix. Nothing merges by itself.
 version: 2
 updates:

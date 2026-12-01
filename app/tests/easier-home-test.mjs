@@ -127,7 +127,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
 {
   update((x) => { Object.assign(x, initialState()); x.real = false; });
   actions.askUndoAll();
-  assert.equal(getState().notice.title, 'Put back every change FrameForge made?');
+  assert.equal(getState().notice.title, 'Put back every change TweakHawk made?');
   assert.equal(getState().notice.undo, undefined, 'the preview offers nothing to run');
   update((x) => { x.real = true; x.notice = null; x.busy = null; });
   actions.askUndoAll();
@@ -138,7 +138,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
   actions.askUndoAll();
   assert.equal(getState().notice, null, 'not while something else runs');
   update((x) => { x.busy = null; x.real = false; });
-  const main = readFileSync(resolve('src', 'main.ts'), 'utf8');
+  const main = readFileSync(resolve('src', 'main.ts'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(/const NAV: Route\[\] = \['home', 'fixes', 'presets', 'results', 'settings'\];/.test(main), 'USB ports left the top bar');
   assert.ok(main.includes('data-action="askUndoAll"'), 'the top bar button asks, it never undoes straight away');
 }

@@ -6,7 +6,7 @@ import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { withPreview } from './samplePreview.js';
 import { sampleFpsRuns } from './sampleRuns.js';
-import type { AppState, BackgroundNoise, Check, Drift, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
+import type { AppState, BackgroundNoise, ChangeRow, Check, Drift, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
 
 /**
  * A "seeded" random number generator (mulberry32). Same seed = same numbers
@@ -32,6 +32,8 @@ const SAMPLE_SOURCES: Record<string, string> = {
   'Laptop power mode': "Read from Windows' power settings",
   'Battery saver': "Read from Windows' power settings",
   'USB power saving': "Read from Windows' power settings",
+  'Wi-Fi power saving': 'Read from your active power plan: Wireless Adapter Settings > Power Saving Mode, plugged in',
+  'Do Not Disturb': "Not read: Microsoft doesn't document where this setting is stored, so TweakHawk doesn't guess",
   'PC type': "Read from Windows' system info",
   Charger: "Read from Windows' system info",
   'GPU driver': "Read from Windows' hardware list",
@@ -50,15 +52,24 @@ const SAMPLE_SOURCES: Record<string, string> = {
   'Variable refresh': "Read from Windows' display settings",
   'PCIe lanes': "Read from the graphics card's driver",
   'Resizable BAR': "Read from the graphics card's driver",
+  'GPU MSI mode': "Read from the graphics card's device settings in Windows (MSISupported)",
   'Memory Integrity': "Read from Windows' security status",
   Connection: 'Read from your network adapters',
   'Cable speed': 'Read from your network adapters',
   'Wi-Fi signal': "Read from Windows' Wi-Fi list",
   'Wi-Fi band': "Read from Windows' Wi-Fi list",
   'Game drives': 'Read from Steam, Epic and Xbox app libraries and your drives',
+  'SSD headroom': 'Read from your drives and your Steam, Epic and Xbox app libraries',
+  Hibernation: "Read from Windows' settings",
   'Game drive space': 'Read from Steam, Epic and Xbox app libraries and your drives',
   'CPU slowdowns': "Read from Windows' event log, last 7 days",
   'Scheduled updaters': 'Read from Task Scheduler',
+  'Other optimizers': 'Read from your installed apps and the apps running now',
+  'Page file': "Read from Windows' memory settings",
+  'Graphics driver resets': "Read from Windows' event log",
+  'Hardware errors': "Read from Windows' event log",
+  'Secure Boot': "Read from Windows' boot settings",
+  'RAM sticks': "Read from Windows' hardware list",
   Mouse: "Read live from Windows' mouse settings",
   'Game Mode': "Read from Windows' settings",
   'Game Bar capture': "Read from Windows' settings",
@@ -68,6 +79,10 @@ const SAMPLE_SOURCES: Record<string, string> = {
   Widgets: "Read from Windows' settings",
   'Tips and ads': "Read from Windows' settings",
   'Fast Startup': "Read from Windows' settings",
+  'Delivery Optimization': "Read from Windows' settings",
+  'Accessibility shortcuts': 'Read live from Windows (SystemParametersInfo)',
+  Copilot: 'Windows default: allowed (no policy set)',
+  Recall: 'Windows default: allowed (no policy set)',
   Uptime: "Read live from Windows' uptime counter",
 };
 
@@ -85,33 +100,48 @@ export const sampleChecks: Check[] = withSources([
   { area: 'GPU scheduling', status: 'good', detail: 'Hardware-accelerated GPU scheduling is on', penalty: 0, state: { kind: 'on' } },
   { area: 'GPU driver', status: 'warn', detail: 'NVIDIA GeForce RTX 3060, driver is 7 months old', penalty: 8, tip: 'A newer driver is likely out. Get it from NVIDIA.' },
   { area: 'RAM size', status: 'good', detail: '16 GB installed', penalty: 0 },
-  { area: 'RAM speed', status: 'warn', detail: 'DDR4 at 2133 MT/s, the default speed, so XMP or EXPO is likely off', penalty: 6, tip: 'If your RAM box says a higher speed: Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. FrameForge never touches the BIOS.' },
+  { area: 'RAM speed', status: 'warn', detail: 'DDR4 at 2133 MT/s, the default speed, so XMP or EXPO is likely off', penalty: 6, tip: 'If your RAM box says a higher speed: Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. TweakHawk never touches the BIOS.' },
   { area: 'RAM channels', status: 'good', detail: 'Two sticks, dual channel', penalty: 0 },
+  { area: 'RAM sticks', status: 'good', detail: '2 matching sticks: DIMM1: 8 GB at 2133 MT/s, DIMM2: 8 GB at 2133 MT/s', penalty: 0 },
+  { area: 'Page file', status: 'good', detail: 'Windows manages its size', penalty: 0 },
+  { area: 'Graphics driver resets', status: 'good', detail: 'None in the last 7 days', penalty: 0 },
+  { area: 'Hardware errors', status: 'good', detail: 'None in the last 7 days', penalty: 0 },
+  { area: 'Secure Boot', status: 'info', detail: 'Off (UEFI)', penalty: 0, tip: "Some games' anti-cheat needs Secure Boot (Battlefield 6 does). It's turned on in your PC's UEFI settings, so TweakHawk doesn't change it. If a game asks for it, follow your PC or motherboard maker's guide." },
   { area: 'Startup apps', status: 'warn', detail: '6 apps start with Windows: Discord, Steam, Spotify, Epic...', penalty: 4, tip: 'Disable the ones you can open yourself (fix available)' },
   { area: 'Background CPU', status: 'good', detail: 'Quiet. Top: chrome 3%', penalty: 0 },
   { area: 'Widgets', status: 'warn', detail: 'Widgets and web results in Start search are on', penalty: 2, tip: 'Turn off (fix available)' },
   { area: 'Tips and ads', status: 'warn', detail: 'Windows tips, suggested apps or the advertising ID are on', penalty: 1, tip: 'Turn off (fix available)' },
-  { area: 'Overlays and RGB apps', status: 'info', detail: 'Running: Discord, iCUE', penalty: 0, tip: "FrameForge never closes these. Turn off any overlay you don't use in its own settings." },
+  { area: 'Other optimizers', status: 'info', detail: 'Found: Razer Cortex', penalty: 0, tip: "TweakHawk never changes, closes or removes these. Two tools that change the same settings can undo each other's changes, and Drift Guard may then show changes TweakHawk didn't make. If you keep one, turn off its game tweaks while you test TweakHawk's" },
+  { area: 'Overlays and RGB apps', status: 'info', detail: 'Running: Discord, iCUE', penalty: 0, tip: "TweakHawk never closes these. Turn off any overlay you don't use in its own settings." },
   { area: 'Visual effects', status: 'warn', detail: 'Animations and shadows are on', penalty: 3, tip: 'Set to best performance (fix available)' },
   { area: 'Windowed games', status: 'warn', detail: 'Optimizations for windowed games are off', penalty: 2, state: { kind: 'off' }, tip: 'Lowers input lag in borderless and windowed games (fix available)' },
   { area: 'Variable refresh', status: 'unknown', detail: "Couldn't verify: not set, so Windows uses its own default", penalty: 0, state: { kind: 'unknown', reason: "Couldn't verify: not set, so Windows uses its own default" }, source: 'Not set' },
   { area: 'Disk space', status: 'good', detail: '212 GB free of 931 GB (23%)', penalty: 0 },
   { area: 'Drive type', status: 'good', detail: 'Windows is on an SSD', penalty: 0 },
-  { area: 'Game drives', status: 'warn', detail: 'On a hard drive (HDD): D: (Steam, 9 games)', penalty: 4, tip: "Hard drives load slowly and can stutter in big open-world games. Move the games you play most to an SSD: Steam, Epic and the Xbox app each have a Move option for a game. FrameForge doesn't move games" },
+  { area: 'Game drives', status: 'warn', detail: 'On a hard drive (HDD): D: (Steam, 9 games)', penalty: 4, tip: "Hard drives load slowly and can stutter in big open-world games. Move the games you play most to an SSD: Steam, Epic and the Xbox app each have a Move option for a game. TweakHawk doesn't move games" },
+  { area: 'SSD headroom', status: 'good', detail: 'Your SSDs with Windows or games have at least 15% free', penalty: 0 },
   { area: 'Game drive space', status: 'good', detail: 'Room for updates: D: 640 GB free', penalty: 0 },
-  { area: 'Memory Integrity', status: 'info', detail: 'On', penalty: 0, tip: 'A Windows security feature. FrameForge only shows it and never changes it' },
+  { area: 'Memory Integrity', status: 'info', detail: 'On', penalty: 0, tip: 'A Windows security feature. TweakHawk only shows it and never changes it' },
   { area: 'PCIe lanes', status: 'good', detail: 'x16, PCIe 1.0 now (up to 4.0, it slows down when idle)', penalty: 0 },
-  { area: 'Resizable BAR', status: 'info', detail: 'Off', penalty: 0, tip: "Your card supports it. It's a BIOS setting, and FrameForge never changes the BIOS (steps in Fixes)" },
+  { area: 'GPU MSI mode', status: 'good', detail: 'On: the card uses MSI interrupts', penalty: 0, state: { kind: 'on' } },
+  { area: 'Resizable BAR', status: 'info', detail: 'Off', penalty: 0, tip: "Your card supports it. It's a BIOS setting, and TweakHawk never changes the BIOS (steps in Fixes)" },
   { area: 'Connection', status: 'info', detail: 'Online on Wi-Fi', penalty: 0, tip: 'An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router' },
   { area: 'Wi-Fi signal', status: 'good', detail: 'Strong enough (-58 dBm)', penalty: 0 },
   { area: 'Wi-Fi band', status: 'good', detail: 'On 5 GHz', penalty: 0 },
   { area: 'CPU slowdowns', status: 'good', detail: 'Windows logged no firmware slowdown of the CPU in the last 7 days', penalty: 0 },
-  { area: 'Scheduled updaters', status: 'info', detail: '2 updaters run on a schedule: Google Update, Microsoft Edge Update', penalty: 0, tip: "Each one can start while you play and cause a hitch while it checks or downloads. FrameForge only lists them. If one keeps lining up with hitches in an fps test, its app's own settings are the place to change it" },
+  { area: 'Scheduled updaters', status: 'info', detail: '2 updaters run on a schedule: Google Update, Microsoft Edge Update', penalty: 0, tip: "Each one can start while you play and cause a hitch while it checks or downloads. If one keeps lining up with hitches in an fps test, you can turn its task off in Fixes (optional), and Undo turns it back on. That app may then only update when you open it" },
   { area: 'Temp files', status: 'info', detail: '1,840 MB of old temp files', penalty: 0, tip: 'Cleanup frees disk space. It does not raise fps by itself.' },
   { area: 'Shader caches', status: 'info', detail: '612 MB of old shader cache files', penalty: 0, tip: 'Clearing them frees space and can fix stutter after a driver update. Games rebuild them, so the first minutes may stutter.' },
   { area: 'Mouse', status: 'info', detail: 'Enhance pointer precision is on', penalty: 0, state: { kind: 'on' }, tip: 'It changes how far the pointer moves with how fast you move. Many players aim more evenly with it off (fix available).' },
   { area: 'USB power saving', status: 'info', detail: 'USB selective suspend is on', penalty: 0, state: { kind: 'on' }, tip: 'Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available).' },  { area: 'Fast Startup', status: 'info', detail: 'Fast Startup is on', penalty: 0, state: { kind: 'on' }, tip: "Shut down saves Windows' core and drivers to disk so your PC starts faster. Restart always does a full, clean start. You can turn it off in Fixes (optional)." },
+  { area: 'Wi-Fi power saving', status: 'info', detail: 'Wi-Fi power saving is on while plugged in (Medium Power Saving)', penalty: 0, state: { kind: 'on' }, tip: "Your Wi-Fi adapter can doze between packets to save power, which can make ping jumpy in online games. It doesn't change fps (fix available)." },
+  { area: 'Do Not Disturb', status: 'unknown', detail: "Couldn't verify: Windows doesn't say where it keeps this switch", penalty: 0, state: { kind: 'unknown', reason: "Couldn't verify: Windows doesn't say where it keeps this switch" }, tip: 'To stop pop-ups while you play: Settings > System > Notifications > Turn on do not disturb automatically > When playing a game.' },
+  { area: 'Hibernation', status: 'info', detail: 'On. Its file, hiberfil.sys, takes 13 GB', penalty: 0, state: { kind: 'on' }, tip: "Hibernation saves what's open to disk so the PC can power off and pick up where it was. Fast Startup uses the same file. If you never hibernate this desktop, turning it off frees that space (fix available, optional)." },
   { area: 'Uptime', status: 'info', detail: 'Running for 9 days, 4 hours, as Windows counts it', penalty: 0, tip: "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start, or turn off Fast Startup in Fixes." },
+  { area: 'Delivery Optimization', status: 'info', detail: 'Sharing updates with PCs on your local network', penalty: 0, state: { kind: 'on' }, tip: 'Windows can upload parts of updates and Store apps it downloaded to other PCs. Turning sharing off stops those uploads, and Windows Update keeps working, downloading straight from Microsoft. You can turn it off in Fixes (optional).' },
+  { area: 'Accessibility shortcuts', status: 'info', detail: 'Sticky Keys, Filter Keys and Toggle Keys can switch on from the keyboard mid-game', penalty: 0, state: { kind: 'on' }, tip: 'Pressing Shift five times, or holding right Shift or Num Lock, can open an Accessibility box mid-game. You can turn off just the shortcuts in Fixes (optional). The features stay in Settings > Accessibility > Keyboard.' },
+  { area: 'Copilot', status: 'info', detail: 'The older Copilot sidebar is allowed', penalty: 0, state: { kind: 'on' }, tip: "You can turn the older sidebar off in Fixes (optional). The new Copilot app doesn't follow this setting. To remove it, go to Settings > Apps > Installed apps." },
+  { area: 'Recall', status: 'info', detail: 'Recall is installed and allowed to save snapshots', penalty: 0, state: { kind: 'on' }, tip: "Recall only saves snapshots if you turned it on in Settings > Privacy & security > Recall & snapshots. You can stop it saving them in Fixes (optional). Windows then deletes the snapshots it has, and Undo can't bring those back." },
 ]);
 
 /** Same rule as the script: start at 100 and take off each penalty. */
@@ -122,6 +152,7 @@ export function scoreFrom(checks: Check[]): number {
 
 export const sampleFixes: Fix[] = withPreview([
   { id: 'power', title: 'Switch power plan to High performance', why: 'Keeps your CPU at full speed instead of slowing down mid-game.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 8, selected: true },
+  { id: 'ultimate-plan', title: 'Add and use the Ultimate Performance plan', why: 'Windows has a hidden power plan that keeps the CPU and other parts from napping between frames. It uses more power at idle and makes the PC run warmer. Undo switches back to your plan and removes the added one.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'refresh', title: 'Set your screen to 144 Hz', why: 'It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
   { id: 'gamemode', title: 'Turn on Game Mode', why: 'Windows gives your game priority and pauses update installs while you play.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
   { id: 'dvr', title: 'Turn off Xbox Game Bar capture', why: 'Stops background recording. Win+Alt+R recording stops working until you undo.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true },
@@ -137,21 +168,50 @@ export const sampleFixes: Fix[] = withPreview([
       { id: 'HKCU|Teams', name: 'Teams', command: 'Microsoft\\Teams\\ms-teams.exe', needsAdmin: false, usuallySafe: true, noisy: true, selected: true },
       { id: 'HKLM|Logi Options', name: 'Logi Options', command: 'Logitech\\LogiOptions.exe', needsAdmin: true, usuallySafe: false, noisy: false, selected: false },
     ] },
+  { id: 'sched-tasks', title: 'Choose scheduled tasks to turn off (3 found)', why: "Other apps' tasks that start on their own (when you sign in, every day, every hour) can begin in the middle of a game. You pick each one, and none is picked for you. An updater keeps its app safe, so only turn one off if you'll update that app yourself. Undo turns them back on.", risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false,
+    tasks: [
+      { id: '\\GoogleUpdateTaskMachineUA', name: 'GoogleUpdateTaskMachineUA', folder: '\\', program: 'C:\\Program Files (x86)\\Google\\Update\\GoogleUpdate.exe', when: 'At set times', updater: 'Google Update', selected: false },
+      { id: '\\MicrosoftEdgeUpdateTaskMachineCore', name: 'MicrosoftEdgeUpdateTaskMachineCore', folder: '\\', program: 'C:\\Program Files (x86)\\Microsoft\\EdgeUpdate\\MicrosoftEdgeUpdate.exe', when: 'When you sign in, Every day', updater: 'Microsoft Edge Update', selected: false },
+      { id: '\\Vendor\\Helper Daily', name: 'Helper Daily', folder: '\\Vendor\\', program: 'C:\\Program Files\\Vendor\\helper.exe', when: 'Every day', selected: false },
+    ] },
   { id: 'bgapps', title: 'Stop Store apps running in the background', why: 'Saves RAM and CPU. Some Store apps (Mail, Phone Link) may stop sending notifications.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: false },
   { id: 'widgets', title: 'Turn off Widgets and web results in Start search', why: 'Widgets and its web views stop waking up in the background. Start search still finds your apps, files and settings.', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
   { id: 'tips', title: 'Turn off Windows tips, suggestions and ads', why: "Stops tips pop-ups, suggested apps in Start and the advertising ID. Your own switches only. Windows services and updates aren't touched.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 1, selected: true },
   { id: 'mouse', title: 'Turn off Enhance pointer precision', why: 'The pointer then moves the same distance however fast you move the mouse, so your aim stays even. It changes how the mouse feels on the desktop too.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'usb-suspend', title: 'Turn off USB selective suspend', why: 'Stops Windows putting USB devices to sleep, which can stop a mouse, headset or controller cutting out.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
+  { id: 'wifi-power', title: 'Set Wi-Fi to Maximum Performance when plugged in', why: "Keeps your Wi-Fi adapter awake, which can steady ping in online games. Uses a little more power. It doesn't change fps.", risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'fast-startup', title: 'Turn off Fast Startup', why: 'Shut down will then fully restart Windows and your drivers, the same as Restart does. Your PC may take a few seconds longer to start. Hibernation itself stays as it is.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
-  { id: 'temp', title: 'Clean 1,840 MB of old temp files', why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
-  { id: 'shader-cache', title: 'Clear 612 MB of old GPU shader caches', why: "Only files older than 1 day in DirectX's, NVIDIA's and AMD's cache folders. Close your games first. Games rebuild the cache, so the first minutes may stutter, and this one can't be undone.", risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
-  { id: 'driver', title: 'Update your GPU driver', why: 'Your driver is about 7 months old. New drivers often fix stutter in new games.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: true, gain: 8, howTo: 'Download it from your GPU maker (NVIDIA app, AMD Adrenalin or Intel Arc). FrameForge never downloads drivers for you.', selected: false },
-  { id: 'rebar', title: 'Turn on Resizable BAR in BIOS', why: "It lets the CPU reach all of the card's memory at once. How much it helps depends on the game.", risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 0, howTo: 'Update your BIOS and graphics driver first. Restart, open BIOS (often the Del or F2 key), turn on Above 4G Decoding and Re-Size BAR Support (some AMD boards call it Smart Access Memory), save and exit. Windows has to start in UEFI mode, with CSM off. FrameForge never changes the BIOS.', selected: false },
+  { id: 'hibernate-off', title: 'Turn off Hibernation (Free 13 GB)', why: 'Windows deletes hiberfil.sys and the Hibernate option goes away. Fast Startup needs that file, so it goes off too, and Shut down then fully restarts Windows. Sleep still works. Undo turns hibernation back on, and Windows makes the file again.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
+  { id: 'delivery-opt', title: 'Stop sharing Windows updates with other PCs', why: 'Windows stops uploading parts of updates and Store apps to other PCs. Windows Update keeps working and downloads straight from Microsoft. No Windows service is changed.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
+  { id: 'access-hotkeys', title: 'Turn off the Sticky, Filter and Toggle Keys shortcuts', why: 'Stops Shift five times, or holding right Shift or Num Lock, from opening an Accessibility box mid-game. Only the shortcuts change: the features stay in Settings > Accessibility > Keyboard, and any you have on are left alone.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
+  { id: 'copilot-off', title: 'Turn off the older Copilot sidebar', why: 'Sets your own Turn off Windows Copilot policy. The new Copilot app ignores it: to remove that app, go to Settings > Apps > Installed apps.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
+  { id: 'recall-off', title: 'Stop Recall saving snapshots', why: "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed.", risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
+  { id: 'temp', title: 'Clean 1,840 MB of old temp files', bytes: 1_840 * 1_048_576, why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
+  { id: 'windows-temp', title: 'Clean 1.1 GB of old Windows temp files', bytes: 1_181_116_006, why: "Only files older than 7 days in Windows' own Temp folder, the same rule Disk Cleanup uses. Installers and updates leave these behind. Frees space, not fps, and this one can't be undone.", risk: 'moderate', undoable: false, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
+  { id: 'shader-cache', title: 'Clear 612 MB of old GPU shader caches', bytes: 612 * 1_048_576, why: "Only files older than 1 day in DirectX's, NVIDIA's and AMD's cache folders. Close your games first. Games rebuild the cache, so the first minutes may stutter, and this one can't be undone.", risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
+  { id: 'launcher-cache', title: 'Clear 760 MB of launcher web caches', bytes: 760 * 1_048_576, why: "Only files older than 1 day in Steam's and Epic Games's built-in browser cache (store pages, news, chat images). Each launcher rebuilds it, so its pages may load a little slower once. Your games, logins and settings aren't touched. Frees space, not fps, and this one can't be undone. Discord is open, so its cache is skipped.", risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
+  { id: 'crash-dumps', title: 'Delete 410 MB of old crash dumps', why: "Copies of an app's memory that Windows saved when one of your apps crashed, for its makers to debug. Only files older than 1 day in your own CrashDumps folder. Frees space, not fps, and this one can't be undone.", risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false, bytes: 410 * 1_048_576 },
+  { id: 'recycle-bin', title: 'Empty the Recycle Bin (2.4 GB)', why: "Deletes everything in the Recycle Bin on every drive, for good. Look inside it first: you can't get these files back afterwards. You tick a second box with the size to say yes, and it's left as it is if more goes in before Apply. Frees space, not fps.", risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false, bytes: 2_576_980_378 },
+  { id: 'driver', title: 'Update your GPU driver', why: 'Your driver is about 7 months old. New drivers often fix stutter in new games.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: true, gain: 8, howTo: 'Download it from your GPU maker (NVIDIA app, AMD Adrenalin or Intel Arc). TweakHawk never downloads drivers for you.', selected: false },
+  { id: 'rebar', title: 'Turn on Resizable BAR in BIOS', why: "It lets the CPU reach all of the card's memory at once. How much it helps depends on the game.", risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 0, howTo: 'Update your BIOS and graphics driver first. Restart, open BIOS (often the Del or F2 key), turn on Above 4G Decoding and Re-Size BAR Support (some AMD boards call it Smart Access Memory), save and exit. Windows has to start in UEFI mode, with CSM off. TweakHawk never changes the BIOS.', selected: false },
   { id: 'xmp', title: 'Turn on XMP in BIOS', why: 'Your RAM runs at its slow default speed. XMP (or EXPO on AMD) runs it at the speed on the box.', risk: 'risky', undoable: true, needsAdmin: true, infoOnly: true, gain: 6, howTo: 'Restart, open BIOS (often the Del or F2 key), find XMP or EXPO, pick Profile 1, save and exit. If the PC won\'t start, clearing CMOS puts it back.', selected: false },
 ]);
 
 /** Background apps the sample's Game mode calms (home.gm.sampleOn says 4). */
 export const SAMPLE_CALMED = 4;
+
+/** Sample lines for Settings > History in the preview, newest first, in the
+ *  shape history.rs gives them. Put back is offered on the newest line for a
+ *  setting while its original is still saved. */
+export const sampleChanges: ChangeRow[] = [
+  { at: '2026-11-29T19:42:10Z', kind: 'driver', key: 'nv-latency', name: 'Low Latency Mode', before: 'Off', after: 'On', status: 'applied', source: 'app', canPutBack: true },
+  { at: '2026-11-29T19:40:03Z', kind: 'preset', key: 'balanced', name: 'Balanced preset', before: 'Your own driver settings', after: 'Balanced preset', status: 'applied', source: 'app', canPutBack: true },
+  { at: '2026-11-29T19:31:55Z', kind: 'fix', key: 'gamemode', name: 'Turn on Game Mode', before: 'AutoGameModeEnabled: 0', after: 'AutoGameModeEnabled: 1', status: 'applied', source: 'app', canPutBack: true },
+  { at: '2026-11-29T19:31:55Z', kind: 'fix', key: 'mouse', name: 'Turn off Enhance pointer precision', before: 'MouseSpeed: "1"', after: 'MouseSpeed: "0"', status: 'applied', source: 'app', canPutBack: true },
+  { at: '2026-11-29T19:31:55Z', kind: 'fix', key: 'usb-suspend', name: 'Turn off USB selective suspend', before: 'As it was', after: "Didn't work, nothing changed", status: 'failed', source: 'app', canPutBack: false },
+  { at: '2026-11-28T21:05:12Z', kind: 'fix', key: 'dvr', name: 'Turn off Xbox Game Bar capture', before: 'AppCaptureEnabled: 0', after: 'AppCaptureEnabled: 1', status: 'put-back', source: 'app', canPutBack: false },
+  { at: '2026-11-28T20:58:40Z', kind: 'fix', key: 'dvr', name: 'Turn off Xbox Game Bar capture', before: 'AppCaptureEnabled: 1', after: 'AppCaptureEnabled: 0', status: 'applied', source: 'script', canPutBack: false },
+];
 
 /** The sample Background noise card. The app reads it from Windows. */
 export function sampleNoise(): BackgroundNoise {
@@ -256,6 +316,8 @@ export function initialState(): AppState {
     own: { ramMb: 148, cpu: 0.3, processes: 5 },
     noise: sampleNoise(),
     welcome: true,
+    applyConfirm: null,
+    applyBanner: null,
     gameMode: false,
     pc: {
       name: 'DESKTOP-SAMPLE',
@@ -283,9 +345,19 @@ export function initialState(): AppState {
     activeProfile: '',
     openGuide: '',
     openPreview: [],
+    // A sample chip: Game Bar capture was applied before and is offered again.
+    fixResults: { dvr: { result: 'applied', at: Date.UTC(2026, 10, 28, 15) } },
+    fixQuery: '',
+    fixFilter: 'all',
+    notOfferedOpen: false,
     needsRecovery: false,
     gpuChoices: [],
+    // An older game the sample set, so Presets shows the list with Put back.
+    compatChoices: [{ path: 'C:\\Games\\Older Game\\oldgame.exe', flags: ['DISABLEDXMAXIMIZEDWINDOWEDMODE'] }],
     settingsArea: 'general',
+    changes: null,
+    changesError: '',
+    advancedOpen: false,
     presentMon: null,
     fpsRuns: sampleFpsRuns(),
     compare: { a: '', b: '' },
@@ -298,6 +370,7 @@ export function initialState(): AppState {
       closeToTray: false,
       scanOnLaunch: true,
       restorePoint: false,
+      applyReminder: true,
       gameModeCalmApps: true,
       gameModePowerPlan: true,
       tempUnit: 'C',

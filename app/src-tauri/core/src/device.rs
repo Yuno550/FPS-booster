@@ -73,6 +73,14 @@ pub fn is_portable(reading: &DeviceReading) -> bool {
     reading.has_battery
 }
 
+/// True only when the case type itself says desktop (and nothing says
+/// laptop). Stricter than `!is_portable`: a PC that lists no case type and
+/// no battery isn't counted, so a fix that's only for desktops never lands
+/// on a laptop that reports its case badly.
+pub fn is_known_desktop(reading: &DeviceReading) -> bool {
+    !reading.chassis_types.iter().any(|c| PORTABLE.contains(c)) && reading.chassis_types.iter().any(|c| DESKTOP.contains(c))
+}
+
 /// True for a separate graphics chip: any NVIDIA GeForce or RTX, AMD Radeon RX
 /// or Pro, Intel Arc A or B series. Built-in graphics (Intel UHD, Iris Xe,
 /// Arc on Core Ultra, AMD Radeon Graphics or 780M) don't count.
@@ -217,4 +225,14 @@ mod tests {
         assert_eq!(kind(&reading(&[10], true), &rtx), DeviceKind::GamingLaptop);
         assert_eq!(kind(&reading(&[10], true), &igpu), DeviceKind::Laptop);
     }
+    #[test]
+    fn only_a_desktop_case_counts_as_a_known_desktop() {
+        assert!(is_known_desktop(&reading(&[3], false)));
+        assert!(is_known_desktop(&reading(&[35], true)), "a desktop with a UPS");
+        assert!(!is_known_desktop(&reading(&[10], false)));
+        assert!(!is_known_desktop(&reading(&[3, 10], false)), "anything that says laptop wins");
+        assert!(!is_known_desktop(&reading(&[], false)), "no case type: not known");
+        assert!(!is_known_desktop(&reading(&[2], false)), "Unknown");
+    }
+
 }

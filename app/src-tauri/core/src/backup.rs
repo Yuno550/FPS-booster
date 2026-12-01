@@ -3,7 +3,7 @@
 //! Before any change, the ORIGINAL value goes into a backup list, and the
 //! list is saved to disk before the change happens. If a setting is changed
 //! twice (say you run the fixes again next week), the first original is
-//! kept, so Undo always goes back to how the PC was before FrameForge.
+//! kept, so Undo always goes back to how the PC was before TweakHawk.
 //!
 //! The file layout matches the PowerShell script's backup.json exactly
 //! (same names, same `HKCU:\...` paths). So the script's `-Undo` can undo
@@ -38,7 +38,7 @@ impl RegData {
     /// Turns the raw bytes Windows hands back into a typed value.
     /// `code` is Windows' own type number (REG_SZ = 1, REG_DWORD = 4...).
     /// Text in the registry is UTF-16: two bytes per character.
-    /// Returns None for types FrameForge never needs.
+    /// Returns None for types TweakHawk never needs.
     pub fn from_raw(code: u32, bytes: &[u8]) -> Option<RegData> {
         let units = |b: &[u8]| -> Vec<u16> { b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect() };
         let utf16 = |b: &[u8]| -> String {
@@ -221,7 +221,7 @@ pub struct Backup {
     pub entries: Vec<Entry>,
 }
 
-/// The programs FrameForge set to run on the graphics card (Settings >
+/// The programs TweakHawk set to run on the graphics card (Settings >
 /// Display > Graphics > High performance), by their full path, from the
 /// backup. Windows' own global DirectX entry isn't one.
 pub fn gpu_choice_paths(backup: &Backup) -> Vec<String> {
@@ -232,6 +232,28 @@ pub fn gpu_choice_paths(backup: &Backup) -> Vec<String> {
         .filter_map(|e| e.name.clone())
         .filter(|n| !n.eq_ignore_ascii_case(crate::paths::DIRECTX_GLOBAL))
         .collect()
+}
+
+/// The programs TweakHawk added compatibility flags to (fullscreen
+/// optimizations off, high DPI override), by their full path, from the backup.
+pub fn compat_choice_paths(backup: &Backup) -> Vec<String> {
+    backup
+        .entries
+        .iter()
+        .filter(|e| e.kind_of_entry == "Registry" && e.path.as_deref().is_some_and(|p| p.eq_ignore_ascii_case(crate::paths::APPCOMPAT_LAYERS)))
+        .filter_map(|e| e.name.clone())
+        .collect()
+}
+
+/// The flags TweakHawk added to one program's compatibility line that are
+/// on it now (`now` is the line as Windows has it today). Empty when the
+/// backup has no readable entry for it.
+pub fn compat_flags_added(backup: &Backup, exe_path: &str, now: Option<&str>) -> Vec<String> {
+    match backup.undo_step_for(crate::paths::APPCOMPAT_LAYERS, exe_path) {
+        Some(UndoStep::SetRegistry { data: RegData::Str(saved), .. }) => crate::parse::layer_flags_added(now, Some(&saved)),
+        Some(UndoStep::DeleteRegistry { .. }) => crate::parse::layer_flags_added(now, None),
+        _ => vec![],
+    }
 }
 
 /// One step Undo will take, worked out from the backup.
@@ -249,7 +271,7 @@ pub enum UndoStep {
         name: String,
         data: RegData,
     },
-    /// The value didn't exist before FrameForge, so remove it.
+    /// The value didn't exist before TweakHawk, so remove it.
     DeleteRegistry {
         id: String,
         path: String,
@@ -263,6 +285,29 @@ pub enum UndoStep {
         setting: String,
         value: u32,
         label: String,
+    },
+    /// Turn another company's scheduled task back on. The only thing Undo
+    /// ever does to a task: never off, never delete or create.
+    EnableTask {
+        id: String,
+        /// Its Task Scheduler folder, ending in "\".
+        path: String,
+        name: String,
+    },
+    /// Turn hibernation back on (`powercfg /hibernate on`). The only thing
+    /// Undo ever does to it: never off. Windows keeps the hibernation file's
+    /// type and size settings while it's off, so on brings back the same file.
+    Hibernate {
+        id: String,
+    },
+    /// The Ultimate Performance plan TweakHawk added: switch to `back_to`
+    /// if the copy is the active plan, then delete that copy. Only ever a
+    /// plan named Ultimate Performance that isn't Windows' own hidden one.
+    DeletePlanCopy {
+        id: String,
+        guid: String,
+        back_to: String,
+        back_label: String,
     },
     /// The entry can't be used (a damaged file). Kept, never guessed at.
     Broken {
@@ -278,6 +323,9 @@ impl UndoStep {
             | UndoStep::SetRegistry { id, .. }
             | UndoStep::DeleteRegistry { id, .. }
             | UndoStep::PowerSetting { id, .. }
+            | UndoStep::EnableTask { id, .. }
+            | UndoStep::Hibernate { id }
+            | UndoStep::DeletePlanCopy { id, .. }
             | UndoStep::Broken { id, .. } => id,
         }
     }
@@ -285,8 +333,26 @@ impl UndoStep {
 
 pub const POWER_ID: &str = "powerplan";
 
+/// The hibernation entry's id. There's only ever one: it says hibernation
+/// was on before TweakHawk turned it off.
+pub const HIBERNATE_ID: &str = "hibernate";
+
+/// The Ultimate Performance copy's entry id. Only ever one.
+pub const PLAN_COPY_ID: &str = "ultimate-copy";
+
+/// Exactly a GUID, like 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c, lower case.
+fn exact_guid(text: &str) -> Option<String> {
+    let t = text.trim();
+    (t.len() == 36 && crate::parse::find_guid(t).as_deref() == Some(t)).then(|| t.to_lowercase())
+}
+
 pub fn registry_id(path: &str, name: &str) -> String {
     format!("reg|{path}|{name}")
+}
+
+/// A scheduled task's entry: "task|" and its full name (folder + name).
+pub fn task_entry_id(path: &str, name: &str) -> String {
+    format!("task|{path}{name}")
 }
 
 pub fn power_setting_id(scheme: &str, setting: &str) -> String {
@@ -296,7 +362,10 @@ pub fn power_setting_id(scheme: &str, setting: &str) -> String {
 /// The power plan settings Undo may put back, with the highest value each
 /// takes. backup.json can be edited by any program you run, so a planted
 /// entry can't change any other setting.
-const UNDO_POWER_SETTINGS: [(&str, &str, u32); 1] = [(crate::paths::USB_SUBGROUP, crate::paths::USB_SELECTIVE_SUSPEND, 1)];
+const UNDO_POWER_SETTINGS: [(&str, &str, u32); 2] = [
+    (crate::paths::USB_SUBGROUP, crate::paths::USB_SELECTIVE_SUSPEND, 1),
+    (crate::paths::WIFI_SUBGROUP, crate::paths::WIFI_POWER_SAVING, crate::paths::WIFI_POWER_SAVING_MAX),
+];
 
 impl Backup {
     pub fn new(computer: &str) -> Backup {
@@ -368,6 +437,62 @@ impl Backup {
         true
     }
 
+    /// Remembers that another company's scheduled task was on, before
+    /// turning it off. Only a task TweakHawk may turn back on is recorded.
+    /// Returns true if this is new, meaning the file must be saved first.
+    pub fn record_task(&mut self, path: &str, name: &str) -> bool {
+        let id = task_entry_id(path, name);
+        if self.has(&id) {
+            return false;
+        }
+        self.entries.push(Entry {
+            id,
+            kind_of_entry: "ScheduledTask".into(),
+            path: Some(path.into()),
+            name: Some(name.into()),
+            existed: Some(true),
+            kind: Some("Enabled".into()),
+            value: Some(BackupValue::Number(1)),
+            ..Entry::default()
+        });
+        true
+    }
+
+    /// Remembers that hibernation was on, before turning it off. Returns true
+    /// if this is new, meaning the file must be saved first.
+    pub fn record_hibernate(&mut self) -> bool {
+        if self.has(HIBERNATE_ID) {
+            return false;
+        }
+        self.entries.push(Entry {
+            id: HIBERNATE_ID.into(),
+            kind_of_entry: "Hibernation".into(),
+            existed: Some(true),
+            kind: Some("On".into()),
+            value: Some(BackupValue::Number(1)),
+            label: Some("Hibernation".into()),
+            ..Entry::default()
+        });
+        true
+    }
+
+    /// Remembers the Ultimate Performance copy TweakHawk made, and the plan
+    /// that was on just before, so Undo can switch back and delete the copy.
+    pub fn record_plan_copy(&mut self, copy: &str, back_to: &str, back_label: &str) -> bool {
+        if self.has(PLAN_COPY_ID) {
+            return false;
+        }
+        self.entries.push(Entry {
+            id: PLAN_COPY_ID.into(),
+            kind_of_entry: "PowerPlanCopy".into(),
+            guid: Some(copy.to_lowercase()),
+            value: Some(BackupValue::Text(back_to.to_lowercase())),
+            label: Some(back_label.into()),
+            ..Entry::default()
+        });
+        true
+    }
+
     /// Everything Undo should do, in the order the changes were made.
     pub fn undo_steps(&self) -> Vec<UndoStep> {
         self.entries.iter().map(step_for).collect()
@@ -397,7 +522,7 @@ impl Backup {
         if ok {
             Some(step)
         } else {
-            left_alone("the saved entry isn't the setting FrameForge changed, so it was left alone")
+            left_alone("the saved entry isn't the setting TweakHawk changed, so it was left alone")
         }
     }
 
@@ -431,9 +556,9 @@ fn step_for(e: &Entry) -> UndoStep {
             let (Some(path), Some(name)) = (&e.path, &e.name) else {
                 return broken("the saved registry path is missing");
             };
-            // Only the two parts of the registry FrameForge ever changes.
+            // Only the two parts of the registry TweakHawk ever changes.
             if crate::parse::split_reg_path(path).is_none() {
-                return broken("the saved registry path isn't one FrameForge uses");
+                return broken("the saved registry path isn't one TweakHawk uses");
             }
             // The app and the script both write the id from the path and
             // name. One that doesn't match was edited by something else,
@@ -478,7 +603,7 @@ fn step_for(e: &Entry) -> UndoStep {
                 return broken("the saved power setting is missing a part");
             };
             let Some((_, _, max)) = UNDO_POWER_SETTINGS.iter().find(|(g, s, _)| *g == subgroup && *s == setting) else {
-                return broken("the saved power setting isn't one FrameForge changes");
+                return broken("the saved power setting isn't one TweakHawk changes");
             };
             match &e.value {
                 Some(BackupValue::Number(n)) if (0..=*max as i64).contains(n) => UndoStep::PowerSetting {
@@ -492,12 +617,57 @@ fn step_for(e: &Entry) -> UndoStep {
                 _ => broken("the saved power setting value doesn't look right"),
             }
         }
+        "ScheduledTask" => {
+            let (Some(path), Some(name)) = (&e.path, &e.name) else {
+                return broken("the saved scheduled task is missing its name");
+            };
+            let full = format!("{path}{name}");
+            // Only a task TweakHawk may turn off: never Windows' own, never a
+            // name with wildcards. The id must match, like a registry entry.
+            if crate::tasks::split_task_id(&full) != Some((path.as_str(), name.as_str())) {
+                return broken("the saved scheduled task isn't one TweakHawk turns off");
+            }
+            if !e.id.eq_ignore_ascii_case(&task_entry_id(path, name)) {
+                return broken("the saved entry's name doesn't match its scheduled task");
+            }
+            if e.kind.as_deref() != Some("Enabled") || e.value != Some(BackupValue::Number(1)) {
+                return broken("the saved scheduled task doesn't say it was on");
+            }
+            UndoStep::EnableTask {
+                id,
+                path: path.clone(),
+                name: name.clone(),
+            }
+        }
+        "Hibernation" => {
+            // Only ever "it was on": Undo turns it on and nothing else.
+            if e.id != HIBERNATE_ID || e.kind.as_deref() != Some("On") || e.value != Some(BackupValue::Number(1)) {
+                return broken("the saved hibernation entry doesn't say it was on");
+            }
+            UndoStep::Hibernate { id }
+        }
+        "PowerPlanCopy" => {
+            let back = match &e.value {
+                Some(BackupValue::Text(t)) => exact_guid(t),
+                _ => None,
+            };
+            match (e.id == PLAN_COPY_ID, e.guid.as_deref().and_then(exact_guid), back) {
+                // Never Windows' own hidden Ultimate plan, never "back to itself".
+                (true, Some(guid), Some(back_to)) if guid != crate::parse::ULTIMATE_GUID && guid != back_to => UndoStep::DeletePlanCopy {
+                    id,
+                    guid,
+                    back_to,
+                    back_label: e.label.clone().unwrap_or_default(),
+                },
+                _ => broken("the saved power plan copy doesn't look right"),
+            }
+        }
         _ => broken("unknown kind of entry"),
     }
 }
 
 /// Turns a step that would write back a whole DirectX settings text into
-/// one that puts back only FrameForge's entries (see parse::directx_undo).
+/// one that puts back only TweakHawk's entries (see parse::directx_undo).
 /// `now` is that value as it is today. Other steps come back as they are.
 pub fn merge_directx(step: UndoStep, now: Option<&str>) -> UndoStep {
     let (id, path, name, saved) = match &step {
@@ -509,6 +679,27 @@ pub fn merge_directx(step: UndoStep, now: Option<&str>) -> UndoStep {
         return step;
     }
     match crate::parse::directx_undo(now, saved.as_deref()) {
+        Some(text) => UndoStep::SetRegistry { id, path, name, data: RegData::Str(text) },
+        None => UndoStep::DeleteRegistry { id, path, name },
+    }
+}
+
+/// Turns a step that would write back a whole compatibility line into one
+/// that takes off only TweakHawk's flags (see parse::layers_undo).
+pub fn merge_layers(step: UndoStep, now: Option<&str>) -> UndoStep {
+    let (id, path, name, saved) = match &step {
+        UndoStep::SetRegistry { id, path, name, data: RegData::Str(s) } => (id.clone(), path.clone(), name.clone(), Some(s.clone())),
+        UndoStep::DeleteRegistry { id, path, name } => (id.clone(), path.clone(), name.clone(), None),
+        // Not a text: never written back on this key.
+        UndoStep::SetRegistry { id, path, .. } if path.eq_ignore_ascii_case(crate::paths::APPCOMPAT_LAYERS) => {
+            return UndoStep::Broken { id: id.clone(), reason: "the saved compatibility flags aren't text".into() };
+        }
+        _ => return step,
+    };
+    if !path.eq_ignore_ascii_case(crate::paths::APPCOMPAT_LAYERS) {
+        return step;
+    }
+    match crate::parse::layers_undo(now, saved.as_deref()) {
         Some(text) => UndoStep::SetRegistry { id, path, name, data: RegData::Str(text) },
         None => UndoStep::DeleteRegistry { id, path, name },
     }
@@ -527,7 +718,7 @@ pub enum UndoPart {
 
 /// Undo all's order. Game mode goes first: it puts back the plan from just
 /// before Game mode (which may be a fix's plan), then the fixes put back
-/// the plan from before FrameForge, so that's the one that stays.
+/// the plan from before TweakHawk, so that's the one that stays.
 pub const UNDO_ALL_ORDER: [UndoPart; 3] = [UndoPart::GameMode, UndoPart::Fixes, UndoPart::GpuPreset];
 
 #[cfg(test)]
@@ -586,23 +777,23 @@ mod tests {
     #[test]
     fn a_planted_entry_cant_aim_start_with_windows_at_hklm() {
         // The id says the Run key, the path says somewhere else.
-        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "FrameForge"), IFEO, "Debugger", "cmd.exe")], ..Default::default() };
+        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "TweakHawk"), IFEO, "Debugger", "cmd.exe")], ..Default::default() };
         assert!(matches!(b.undo_steps()[0], UndoStep::Broken { .. }), "Undo all leaves it alone too");
-        assert!(matches!(b.undo_step_for(RUN, "FrameForge"), Some(UndoStep::Broken { .. })));
+        assert!(matches!(b.undo_step_for(RUN, "TweakHawk"), Some(UndoStep::Broken { .. })));
     }
 
     #[test]
     fn a_second_entry_for_the_same_value_is_left_alone() {
-        let id = registry_id(RUN, "FrameForge");
-        let b = Backup { entries: vec![reg_entry(&id, RUN, "FrameForge", "a"), reg_entry(&id, RUN, "FrameForge", "b")], ..Default::default() };
-        assert!(matches!(b.undo_step_for(RUN, "FrameForge"), Some(UndoStep::Broken { .. })));
+        let id = registry_id(RUN, "TweakHawk");
+        let b = Backup { entries: vec![reg_entry(&id, RUN, "TweakHawk", "a"), reg_entry(&id, RUN, "TweakHawk", "b")], ..Default::default() };
+        assert!(matches!(b.undo_step_for(RUN, "TweakHawk"), Some(UndoStep::Broken { .. })));
     }
 
     #[test]
     fn a_matching_entry_is_put_back() {
-        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "FrameForge"), RUN, "FrameForge", "\"C:\\x.exe\"")], ..Default::default() };
-        match b.undo_step_for(RUN, "FrameForge") {
-            Some(UndoStep::SetRegistry { path, name, .. }) => assert!(path == RUN && name == "FrameForge"),
+        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "TweakHawk"), RUN, "TweakHawk", "\"C:\\x.exe\"")], ..Default::default() };
+        match b.undo_step_for(RUN, "TweakHawk") {
+            Some(UndoStep::SetRegistry { path, name, .. }) => assert!(path == RUN && name == "TweakHawk"),
             other => panic!("expected a restore, got {other:?}"),
         }
         assert_eq!(b.undo_step_for(RUN, "Other"), None, "nothing saved for another value");
@@ -841,5 +1032,112 @@ mod tests {
 
         b.keep_only(&["powerplan".to_string()]);
         assert_eq!(b.entries.len(), 1);
+    }
+
+    #[test]
+    fn hibernation_only_ever_comes_back_on() {
+        let mut b = Backup::new("PC");
+        assert!(b.record_hibernate());
+        assert!(!b.record_hibernate(), "the first original wins");
+        assert_eq!(b.undo_steps(), vec![UndoStep::Hibernate { id: HIBERNATE_ID.into() }]);
+        let planted = |id: &str, kind: &str, value: i64| Entry {
+            id: id.into(),
+            kind_of_entry: "Hibernation".into(),
+            kind: Some(kind.into()),
+            value: Some(BackupValue::Number(value)),
+            ..Entry::default()
+        };
+        for e in [planted("hibernate", "Off", 0), planted("hibernate", "On", 0), planted("other", "On", 1)] {
+            assert!(matches!(step_for(&e), UndoStep::Broken { .. }), "{e:?}");
+        }
+    }
+
+    #[test]
+    fn scheduled_tasks_only_ever_come_back_on() {
+        let mut b = Backup::new("PC");
+        assert!(b.record_task(r"\Vendor\", "Helper"));
+        assert!(!b.record_task(r"\Vendor\", "Helper"), "the first original wins");
+        assert_eq!(
+            b.undo_steps(),
+            vec![UndoStep::EnableTask {
+                id: r"task|\Vendor\Helper".into(),
+                path: r"\Vendor\".into(),
+                name: "Helper".into()
+            }]
+        );
+        let planted = |path: &str, name: &str, id: &str, value: i64| Entry {
+            id: id.into(),
+            kind_of_entry: "ScheduledTask".into(),
+            path: Some(path.into()),
+            name: Some(name.into()),
+            existed: Some(true),
+            kind: Some("Enabled".into()),
+            value: Some(BackupValue::Number(value)),
+            ..Entry::default()
+        };
+        for e in [
+            planted(r"\Microsoft\Windows\Defrag\", "ScheduledDefrag", r"task|\Microsoft\Windows\Defrag\ScheduledDefrag", 1),
+            planted(r"\Vendor\", "*", r"task|\Vendor\*", 1),
+            planted(r"\Vendor\", "Helper", r"task|\Other\Helper", 1),
+            planted(r"\Vendor\", "Helper", r"task|\Vendor\Helper", 0),
+        ] {
+            assert!(matches!(step_for(&e), UndoStep::Broken { .. }), "{e:?}");
+        }
+    }
+
+    #[test]
+    fn the_ultimate_copy_comes_back_only_as_a_checked_delete() {
+        let mut b = Backup::new("");
+        assert!(b.record_plan_copy("AAAAAAAA-1111-2222-3333-444444444444", crate::parse::BALANCED_GUID, "Balanced"));
+        assert!(!b.record_plan_copy("bbbbbbbb-1111-2222-3333-444444444444", crate::parse::BALANCED_GUID, "Balanced"), "first one wins");
+        match &b.undo_steps()[0] {
+            UndoStep::DeletePlanCopy { guid, back_to, back_label, .. } => {
+                assert_eq!(guid, "aaaaaaaa-1111-2222-3333-444444444444");
+                assert_eq!(back_to, crate::parse::BALANCED_GUID);
+                assert_eq!(back_label, "Balanced");
+            }
+            other => panic!("{other:?}"),
+        }
+        // Windows' own hidden plan, a plan that's its own way back, or a
+        // planted entry under another id are never deleted.
+        for (id, guid, back) in [
+            (PLAN_COPY_ID, crate::parse::ULTIMATE_GUID, crate::parse::BALANCED_GUID),
+            (PLAN_COPY_ID, crate::parse::BALANCED_GUID, crate::parse::BALANCED_GUID),
+            ("other", "aaaaaaaa-1111-2222-3333-444444444444", crate::parse::BALANCED_GUID),
+            (PLAN_COPY_ID, "aaaaaaaa-1111-2222-3333-444444444444 extra", crate::parse::BALANCED_GUID),
+            (PLAN_COPY_ID, "aaaaaaaa-1111-2222-3333-444444444444", "not a guid"),
+        ] {
+            let e = Entry {
+                id: id.into(),
+                kind_of_entry: "PowerPlanCopy".into(),
+                guid: Some(guid.into()),
+                value: Some(BackupValue::Text(back.into())),
+                ..Entry::default()
+            };
+            assert!(matches!(step_for(&e), UndoStep::Broken { .. }), "{id} {guid} {back}");
+        }
+    }
+
+    #[test]
+    fn compatibility_lines_go_back_flag_by_flag() {
+        let layers = crate::paths::APPCOMPAT_LAYERS;
+        let mut b = Backup::new("");
+        b.record_registry(layers, r"C:\Games\old.exe", Some(&RegData::Str("~ RUNASADMIN".into())));
+        b.record_registry(layers, r"C:\Games\new.exe", None);
+        assert_eq!(compat_choice_paths(&b), vec![r"C:\Games\old.exe".to_string(), r"C:\Games\new.exe".to_string()]);
+        let steps = b.undo_steps();
+        match merge_layers(steps[0].clone(), Some("~ RUNASADMIN DISABLEDXMAXIMIZEDWINDOWEDMODE")) {
+            UndoStep::SetRegistry { data: RegData::Str(t), .. } => assert_eq!(t, "~ RUNASADMIN"),
+            other => panic!("{other:?}"),
+        }
+        assert!(matches!(merge_layers(steps[1].clone(), Some("~ HIGHDPIAWARE")), UndoStep::DeleteRegistry { .. }));
+        // A planted saved text is never written: only ours come off "now".
+        let planted = UndoStep::SetRegistry { id: "x".into(), path: layers.into(), name: "a.exe".into(), data: RegData::Str("~ RUNASADMIN".into()) };
+        assert!(matches!(merge_layers(planted, Some("~ HIGHDPIAWARE")), UndoStep::DeleteRegistry { .. }));
+        let number = UndoStep::SetRegistry { id: "x".into(), path: layers.into(), name: "a.exe".into(), data: RegData::Dword(1) };
+        assert!(matches!(merge_layers(number, None), UndoStep::Broken { .. }));
+        // Other keys pass through as they are.
+        let other = UndoStep::DeleteRegistry { id: "y".into(), path: GAMEBAR.into(), name: "X".into() };
+        assert_eq!(merge_layers(other.clone(), None), other);
     }
 }

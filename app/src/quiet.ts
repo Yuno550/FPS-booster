@@ -1,14 +1,14 @@
 // Zero-overhead Gaming Mode: while a game with a profile runs, or the window
-// is hidden or minimised, FrameForge stops its once-a-second readings,
+// is hidden or minimised, TweakHawk stops its once-a-second readings,
 // timers and animations, so it takes as little as it can from the game.
 // The game watcher keeps its light check every 5 seconds: that's how it
 // knows the game closed.
 import type { AppState, OwnUsage } from './types.js';
 
-/** How often the status bar reads FrameForge's own RAM and CPU, in seconds. */
+/** How often the status bar reads TweakHawk's own RAM and CPU, in seconds. */
 export const OWN_EVERY = 5;
 
-/** True while FrameForge should stay still. */
+/** True while TweakHawk should stay still. */
 export function isQuiet(s: AppState, hidden: boolean): boolean {
   return hidden || s.activeProfile !== '';
 }

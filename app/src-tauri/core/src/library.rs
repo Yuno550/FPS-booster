@@ -46,6 +46,9 @@ pub struct LibraryDrive {
     pub media: MediaType,
     pub free_bytes: Option<u64>,
     pub size_bytes: Option<u64>,
+    /// Some(true) when the drive is connected over NVMe, Some(false) for
+    /// any other connection, None when Windows didn't say.
+    pub nvme: Option<bool>,
 }
 
 /// "D:" for a path like "D:\SteamLibrary", in capitals. None for anything
@@ -248,6 +251,7 @@ pub fn by_drive(libraries: &[Library]) -> Vec<LibraryDrive> {
                     media: MediaType::Unknown,
                     free_bytes: None,
                     size_bytes: None,
+                    nvme: None,
                 });
                 out.last_mut().expect("just pushed")
             }
@@ -303,7 +307,7 @@ pub fn checks(drives: &[LibraryDrive], windows_drive: &str) -> Vec<Check> {
             Status::Warn,
             format!("On a hard drive (HDD): {}", and_list(&hdd)),
             HDD_PENALTY,
-            "Hard drives load slowly and can stutter in big open-world games. Move the games you play most to an SSD: Steam, Epic and the Xbox app each have a Move option for a game. FrameForge doesn't move games",
+            "Hard drives load slowly and can stutter in big open-world games. Move the games you play most to an SSD: Steam, Epic and the Xbox app each have a Move option for a game. TweakHawk doesn't move games",
         ));
     } else if !ssd.is_empty() {
         out.push(Check::new(
@@ -350,9 +354,127 @@ pub fn checks(drives: &[LibraryDrive], windows_drive: &str) -> Vec<Check> {
     out
 }
 
+/// One line for the Game drives row on DirectStorage, which lets the few
+/// games built for it load faster from an NVMe SSD. Its full storage path
+/// needs Windows 11. None when no game drive's connection is known. Info
+/// only: it never changes the score, and it's about loading, not fps.
+pub fn directstorage_line(drives: &[LibraryDrive], windows_11: bool) -> Option<String> {
+    let nvme: Vec<String> = drives.iter().filter(|d| d.nvme == Some(true)).map(|d| d.drive.clone()).collect();
+    let other_ssd: Vec<String> = drives
+        .iter()
+        .filter(|d| d.nvme == Some(false) && d.media == MediaType::Ssd)
+        .map(|d| d.drive.clone())
+        .collect();
+    if !nvme.is_empty() {
+        Some(if windows_11 {
+            format!(
+                "DirectStorage: ready on {} (NVMe SSD on Windows 11). Only the few games built for it use it, and it speeds up loading, not fps.",
+                and_list(&nvme)
+            )
+        } else {
+            format!(
+                "DirectStorage: {} is NVMe, but its full speed-up needs Windows 11. Games that use it still run on Windows 10.",
+                and_list(&nvme)
+            )
+        })
+    } else if !other_ssd.is_empty() {
+        Some(format!(
+            "DirectStorage: loads fastest from an NVMe SSD. Games that use it still run on {}.",
+            and_list(&other_ssd)
+        ))
+    } else {
+        None
+    }
+}
+
+/// An SSD with less than this share free counts as nearly full, in percent.
+pub const SSD_HEADROOM_PCT: u64 = 15;
+
+/// The SSD headroom row: every SSD that holds Windows (`windows`: its drive,
+/// free and total bytes, only when it's an SSD) or games, with less than
+/// 15% free. Read only, no points (Disk space already scores the Windows
+/// drive). None when no SSD could be measured.
+pub fn ssd_headroom(windows: Option<(&str, u64, u64)>, drives: &[LibraryDrive]) -> Option<Check> {
+    let mut seen: Vec<(String, u64, u64)> = Vec::new();
+    if let Some((d, f, s)) = windows {
+        seen.push((d.trim().to_ascii_uppercase(), f, s));
+    }
+    for d in drives.iter().filter(|d| d.media == MediaType::Ssd) {
+        if let (Some(f), Some(s)) = (d.free_bytes, d.size_bytes) {
+            if !seen.iter().any(|(x, _, _)| *x == d.drive) {
+                seen.push((d.drive.clone(), f, s));
+            }
+        }
+    }
+    let measured: Vec<(String, u64, u64)> = seen.into_iter().filter(|(_, f, s)| *s > 0 && f <= s).collect();
+    if measured.is_empty() {
+        return None;
+    }
+    let tight: Vec<String> = measured
+        .iter()
+        .filter(|(_, f, s)| f.saturating_mul(100) / s < SSD_HEADROOM_PCT)
+        .map(|(d, f, s)| format!("{d} has {}% free ({} GB)", f.saturating_mul(100) / s, gb(*f)))
+        .collect();
+    Some(if tight.is_empty() {
+        Check::new("SSD headroom", Status::Good, "Your SSDs with Windows or games have at least 15% free", 0, "")
+    } else {
+        Check::new(
+            "SSD headroom",
+            Status::Warn,
+            format!("Nearly full: {}", and_list(&tight)),
+            0,
+            "A nearly full SSD has fewer free blocks to write to, so it slows down, and games that stream textures and levels from it while you play can stutter. Keep at least 15% free: uninstall games you finished, clean up in Fixes, or move some games to another drive",
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directstorage_is_one_honest_line() {
+        let mut d = ssd("D:", 500, 1000);
+        assert_eq!(directstorage_line(std::slice::from_ref(&d), true), None, "no line when the connection is unknown");
+        d.nvme = Some(true);
+        let line = directstorage_line(std::slice::from_ref(&d), true).unwrap();
+        assert!(line.contains("ready on D:") && line.contains("not fps"));
+        let w10 = directstorage_line(std::slice::from_ref(&d), false).unwrap();
+        assert!(w10.contains("needs Windows 11") && !w10.contains("ready"));
+        d.nvme = Some(false);
+        assert!(directstorage_line(std::slice::from_ref(&d), true).unwrap().contains("still run on D:"));
+        d.media = MediaType::Hdd;
+        assert_eq!(directstorage_line(std::slice::from_ref(&d), true), None, "the hard drive row already says to move games");
+    }
+
+    fn ssd(drive: &str, free_gb: u64, size_gb: u64) -> LibraryDrive {
+        LibraryDrive {
+            drive: drive.into(),
+            stores: vec!["Steam".into()],
+            games: 1,
+            media: MediaType::Ssd,
+            free_bytes: Some(free_gb << 30),
+            size_bytes: Some(size_gb << 30),
+            nvme: None,
+        }
+    }
+
+    #[test]
+    fn ssd_headroom_flags_each_ssd_under_15_percent_once() {
+        let g = 1u64 << 30;
+        let c = ssd_headroom(Some(("c:", 40 * g, 500 * g)), &[ssd("C:", 40, 500), ssd("D:", 300, 1000)]).unwrap();
+        assert_eq!(c.status, Status::Warn);
+        assert_eq!(c.detail, "Nearly full: C: has 8% free (40 GB)");
+        assert_eq!(c.penalty, 0, "read only, no points");
+        let ok = ssd_headroom(None, &[ssd("D:", 300, 1000)]).unwrap();
+        assert_eq!(ok.status, Status::Good);
+        let mut hdd = ssd("E:", 1, 1000);
+        hdd.media = MediaType::Hdd;
+        assert!(ssd_headroom(None, &[hdd]).is_none(), "hard drives aren't SSDs");
+        let both = ssd_headroom(Some(("C:", 10 * g, 100 * g)), &[ssd("D:", 50, 1000)]).unwrap();
+        assert!(both.detail.contains("C: has 10% free") && both.detail.contains("D: has 5% free"), "{}", both.detail);
+        assert!(c.tip.as_deref().is_some_and(|t| t.contains("stutter")));
+    }
 
     const VDF: &str = r#"
 "libraryfolders"
@@ -507,6 +629,7 @@ mod tests {
             media,
             free_bytes: Some(free_gb << 30),
             size_bytes: Some(size_gb << 30),
+            nvme: None,
         }
     }
 
@@ -542,6 +665,7 @@ mod tests {
             media: MediaType::Unknown,
             free_bytes: None,
             size_bytes: None,
+            nvme: None,
             ..drive("F:", MediaType::Unknown, 0, 0)
         };
         assert!(checks(&[unknown], "C:").is_empty(), "no type, no size: no rows");
@@ -569,6 +693,7 @@ mod tests {
         let bad = LibraryDrive {
             free_bytes: Some(10),
             size_bytes: Some(5),
+            nvme: None,
             ..drive("D:", MediaType::Ssd, 0, 0)
         };
         assert!(

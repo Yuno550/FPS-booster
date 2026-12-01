@@ -1,7 +1,7 @@
 // Hides the extra black console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-//! FrameForge's Rust side.
+//! TweakHawk's Rust side.
 //!
 //! How it fits together:
 //! - `frameforge-core` (the `core` folder) holds the rules: what counts as a
@@ -65,13 +65,17 @@ async fn run_scan() -> Result<ScanReport, String> {
 
 /// Applies the fixes the person switched on. `ids` are fix ids like "power";
 /// `startup` holds the ids of the startup apps they picked (where each
-/// starts from plus its name, see `rules::startup_id`).
+/// starts from plus its name, see `rules::startup_id`); `tasks` the full
+/// names of the scheduled tasks they picked (see `tasks::task_id`). An older
+/// screen that sends no `tasks` turns none off. `recycle` is the Recycle Bin
+/// size they ticked a box to say yes to: without it, it's never emptied.
 #[tauri::command]
-async fn apply_fixes(ids: Vec<String>, startup: Vec<String>) -> Result<ApplyReport, String> {
+async fn apply_fixes(ids: Vec<String>, startup: Vec<String>, tasks: Option<Vec<String>>, recycle: Option<u64>) -> Result<ApplyReport, String> {
     let ids = frameforge_core::parse::capped(ids, 64, 64);
     let startup = frameforge_core::parse::capped(startup, 256, 1024);
+    let tasks = frameforge_core::parse::capped(tasks.unwrap_or_default(), frameforge_core::tasks::MAX_OFFER, 512);
     let _changing = CHANGING.enter();
-    in_background(move || platform::apply(&ids, &startup)).await
+    in_background(move || platform::apply(&ids, &startup, &tasks, recycle)).await
 }
 
 /// Makes a Windows restore point. Returns a note to show.
@@ -91,7 +95,7 @@ async fn undo_all() -> Result<UndoReport, String> {
 #[tauri::command]
 async fn set_game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<String>) -> Result<GameModeReport, String> {
     let game = match game {
-        Some(g) => Some(frameforge_core::profiles::normalize_exe(&g).ok_or("That game's file name isn't one FrameForge can use, so Game mode wasn't changed.")?),
+        Some(g) => Some(frameforge_core::profiles::normalize_exe(&g).ok_or("That game's file name isn't one TweakHawk can use, so Game mode wasn't changed.")?),
         None => None,
     };
     let _changing = CHANGING.enter();
@@ -112,7 +116,7 @@ async fn apply_preset(id: String) -> Result<ApplyReport, String> {
 }
 
 /// Keep or Revert: puts back only the fixes (and the GPU preset) that were
-/// changed between two fps tests. Only fix ids FrameForge knows are taken.
+/// changed between two fps tests. Only fix ids TweakHawk knows are taken.
 #[tauri::command]
 async fn revert_changes(fixes: Vec<String>, preset: bool) -> Result<UndoReport, String> {
     let fixes: Vec<String> = fixes.into_iter().filter(|f| frameforge_core::runs::REVERTABLE_FIXES.contains(&f.as_str())).take(20).collect();
@@ -126,7 +130,7 @@ async fn save_known_good() -> Result<frameforge_core::drift::KnownGoodInfo, Stri
     in_background(platform::save_known_good).await
 }
 
-/// FrameForge's own RAM and CPU, for the status bar. Only reads.
+/// TweakHawk's own RAM and CPU, for the status bar. Only reads.
 #[tauri::command]
 async fn own_usage() -> Result<Option<frameforge_core::footprint::Usage>, String> {
     in_background(|| Ok(platform::own_usage())).await
@@ -158,11 +162,25 @@ async fn driver_set(key: String, choice: String, laptop: bool, low_end: bool) ->
     in_background(move || platform::driver_set(&key, &choice, laptop, low_end)).await
 }
 
-/// Puts one driver panel setting back to how it was before FrameForge.
+/// Puts one driver panel setting back to how it was before TweakHawk.
 #[tauri::command]
 async fn driver_put_back(key: String, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
     let _changing = CHANGING.enter();
     in_background(move || platform::driver_put_back(&key, laptop, low_end)).await
+}
+
+/// Settings > History: every change TweakHawk or the script applied or
+/// put back, newest first. Only reads TweakHawk's own files.
+#[tauri::command]
+async fn change_history() -> Result<Vec<frameforge_core::history::HistoryRow>, String> {
+    in_background(|| Ok(platform::change_history())).await
+}
+
+/// Settings > Safety > Export recovery kit. Writes a folder in Documents
+/// and opens it; changes nothing in Windows.
+#[tauri::command]
+async fn export_recovery() -> Result<frameforge_core::recovery::RecoveryReport, String> {
+    in_background(platform::export_recovery).await
 }
 
 /// CPU, memory and graphics card right now, asked for every second.
@@ -194,6 +212,27 @@ async fn use_graphics_card(exe: String) -> Result<frameforge_core::model::GpuCho
     in_background(move || platform::use_graphics_card(&exe)).await
 }
 
+/// Fullscreen optimizations off and/or the high DPI override for a game
+/// profile's game, while it runs.
+#[tauri::command]
+async fn set_compat_flags(exe: String, fullscreen_off: bool, dpi: bool) -> Result<frameforge_core::model::CompatChoice, String> {
+    let _changing = CHANGING.enter();
+    in_background(move || platform::set_compat_flags(&exe, fullscreen_off, dpi)).await
+}
+
+/// The games TweakHawk added compatibility flags to. Only reads.
+#[tauri::command]
+async fn compat_choices() -> Result<Vec<frameforge_core::model::CompatChoice>, String> {
+    in_background(platform::compat_choices).await
+}
+
+/// Takes TweakHawk's compatibility flags off one game.
+#[tauri::command]
+async fn remove_compat_choice(path: String) -> Result<(), String> {
+    let _changing = CHANGING.enter();
+    in_background(move || platform::remove_compat_choice(&path)).await
+}
+
 /// Is PresentMon in the tools folder, and where is that folder?
 #[tauri::command]
 fn presentmon_status() -> Result<platform::PresentMonStatus, String> {
@@ -213,7 +252,7 @@ async fn fps_test(game: String, seconds: u32) -> Result<TestRun, String> {
     in_background(move || platform::fps_test(&game, seconds)).await
 }
 
-/// The games FrameForge set to run on the graphics card. Only reads.
+/// The games TweakHawk set to run on the graphics card. Only reads.
 #[tauri::command]
 async fn gpu_choices() -> Result<Vec<String>, String> {
     in_background(platform::gpu_choices).await
@@ -251,7 +290,7 @@ fn set_close_to_tray(on: bool) {
     CLOSE_TO_TRAY.store(on, Ordering::SeqCst);
 }
 
-/// True when Windows started FrameForge hidden in the tray, so the screens
+/// True when Windows started TweakHawk hidden in the tray, so the screens
 /// wait to run the startup scan until the window is opened.
 #[tauri::command]
 fn started_in_tray() -> bool {
@@ -266,17 +305,17 @@ fn show_main(app: &AppHandle) {
     }
 }
 
-/// The tray icon: Open FrameForge, Revert all now and Quit. Revert all now
+/// The tray icon: Open TweakHawk, Revert all now and Quit. Revert all now
 /// opens the window and asks the screens to run the same Undo all as
 /// Settings, so there's one way to put things back.
 fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open FrameForge", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open TweakHawk", true, None::<&str>)?;
     let revert = MenuItem::with_id(app, "revert", "Revert all now", true, None::<&str>)?;
     let line = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit FrameForge", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit TweakHawk", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &revert, &line, &quit])?;
     let mut tray = TrayIconBuilder::with_id("frameforge")
-        .tooltip("FrameForge")
+        .tooltip("TweakHawk")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -302,7 +341,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
                 button_state: MouseButtonState::Up,
                 ..
             } => show_main(tray.app_handle()),
-            // The tooltip says what FrameForge itself uses, read only when the
+            // The tooltip says what TweakHawk itself uses, read only when the
             // pointer rests on the icon, so nothing polls while you play.
             TrayIconEvent::Enter { .. } => {
                 let tray = tray.clone();
@@ -372,6 +411,8 @@ fn main() {
             driver_panel,
             driver_set,
             driver_put_back,
+            change_history,
+            export_recovery,
             running_games,
             use_graphics_card,
             presentmon_status,
@@ -379,6 +420,9 @@ fn main() {
             fps_test,
             gpu_choices,
             remove_gpu_choice,
+            set_compat_flags,
+            compat_choices,
+            remove_compat_choice,
             startup_check,
             start_with_windows_status,
             set_start_with_windows,
@@ -386,7 +430,7 @@ fn main() {
             started_in_tray
         ])
         .build(tauri::generate_context!())
-        .expect("FrameForge failed to start")
+        .expect("TweakHawk failed to start")
         .run(|_app, event| {
             // A normal close removes the running mark (see startup_check).
             if let tauri::RunEvent::Exit = event {

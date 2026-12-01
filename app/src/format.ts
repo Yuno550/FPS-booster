@@ -94,15 +94,28 @@ export function plainTitle(area: string): TextKey | undefined {
   return Object.prototype.hasOwnProperty.call(PLAIN_TITLE, area) ? PLAIN_TITLE[area] : undefined;
 }
 
-const FIX_AREAS: Record<string, string> = {
+export const FIX_AREAS: Record<string, string> = {
   power: 'Power plan', gamemode: 'Game Mode', dvr: 'Game Bar capture', startup: 'Startup apps',
   vfx: 'Visual effects', transparency: 'Transparency', bgapps: 'Background apps', widgets: 'Widgets',
   tips: 'Tips and ads', hags: 'GPU scheduling', refresh: 'Refresh rate', windowed: 'Windowed games',
   temp: 'Temp files', 'shader-cache': 'Shader caches', mouse: 'Mouse', 'usb-suspend': 'USB power saving',
-  'fast-startup': 'Fast Startup',
+  'wifi-power': 'Wi-Fi power saving',
+  'fast-startup': 'Fast Startup', 'delivery-opt': 'Delivery Optimization', 'access-hotkeys': 'Accessibility shortcuts',
+  'copilot-off': 'Copilot', 'recall-off': 'Recall', 'windows-temp': 'Temp files', 'hibernate-off': 'Hibernation', 'ultimate-plan': 'Power plan',
 };
 
 /** The fixes to show and apply: none for a check the person ignored. */
+/** 840 MB, 2.4 GB: the same words as the Rust side's cleanup::size_words. */
+export function sizeWords(bytes: number): string {
+  const MB = 1_048_576;
+  const GB = 1_073_741_824;
+  if (bytes >= GB) {
+    const gb = Math.round((bytes / GB) * 10) / 10;
+    return `${Number.isInteger(gb) ? gb.toFixed(0) : gb.toFixed(1)} GB`;
+  }
+  return `${Math.max(1, Math.round(bytes / MB)).toLocaleString('en-US')} MB`;
+}
+
 export function shownFixes(s: AppState): Fix[] {
   const ignored = s.settings.ignoredChecks;
   if (ignored.length === 0) return s.fixes;
@@ -139,7 +152,7 @@ export function gameModeNews(c: GameModeCounts | null): string {
   return '';
 }
 
-/** The Drift Guard fixes this check still offers. Only ones FrameForge
+/** The Drift Guard fixes this check still offers. Only ones TweakHawk
  *  makes and can undo: never startup picks, cleaners or explain-only steps. */
 export function restorableFixes(s: AppState): Fix[] {
   const ids = s.drift?.fixes ?? [];

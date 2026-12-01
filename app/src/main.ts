@@ -8,10 +8,12 @@ import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
 import { refreshGpuChoices, watchGames } from './profiles.js';
 import { isBusy } from './busy.js';
+import { CONFIRM_FROM } from './applySafety.js';
+import { applyBanner, applyConfirm } from './components/applySafety.js';
 import { gameModeNews, shownFixes, shownScore } from './format.js';
 import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
 import { SHARE_MAX_CHARS } from './share.js';
-import { getState, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
+import { getState, loadFixResults, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
@@ -23,7 +25,7 @@ import type { AppState, Notice, Route } from './types.js';
 import { APP_VERSION } from './version.js';
 
 /** The app's name. It's also in src-tauri/tauri.conf.json. */
-export const APP_NAME = 'FrameForge';
+export const APP_NAME = 'TweakHawk';
 
 interface Screen {
   label: TextKey;
@@ -131,7 +133,7 @@ function shell(s: AppState): SafeHtml {
     <a class="skip-link" href="#content">${t('shell.skip')}</a>
     ${topbar(s)}
     <main class="main" id="content" tabindex="-1">
-      <div class="page page-${s.route}">${notice(s.notice)}${screens[s.route].render(s)}</div>
+      <div class="page page-${s.route}">${applyBanner(s)}${notice(s.notice)}${screens[s.route].render(s)}</div>
     </main>
     ${statusbar(s)}`;
 }
@@ -176,8 +178,9 @@ function welcome(): SafeHtml {
 }
 
 function frame(s: AppState): SafeHtml {
-  if (!s.welcome) return shell(s);
-  return html`<div class="frame-behind" inert>${shell(s)}</div>${welcome()}`;
+  if (s.welcome) return html`<div class="frame-behind" inert>${shell(s)}</div>${welcome()}`;
+  if (s.applyConfirm) return html`<div class="frame-behind" inert>${shell(s)}</div>${applyConfirm(s)}`;
+  return shell(s);
 }
 
 // No animations while a profiled game runs or the window is hidden either.
@@ -346,6 +349,7 @@ let shownNotice: AppState['notice'] = null;
 let lastRoute: Route | null = null;
 let lastPhase = '';
 let lastWelcome = true;
+let lastConfirm: AppState['applyConfirm'] = null;
 
 function render(): void {
   const s = getState();
@@ -401,6 +405,13 @@ function render(): void {
   // Fade the page in only when the screen changes, not on every redraw.
   if (newScreen && !reducedMotion()) app.querySelector('.page')?.classList.add('enter');
   if (s.welcome && !focusedKey?.startsWith('welcome')) app.querySelector<HTMLElement>('[data-key="welcome-start"]')?.focus();
+  // "Back up before applying?": focus goes in when it opens, and back to the
+  // button that opened it when it closes.
+  if (s.applyConfirm && !focusedKey?.startsWith('confirm-')) app.querySelector<HTMLElement>('[data-key="confirm-go"]')?.focus();
+  if (lastConfirm && !s.applyConfirm) {
+    app.querySelector<HTMLElement>(`[data-key="${CONFIRM_FROM[lastConfirm.kind]}"]`)?.focus({ preventScroll: !!s.notice });
+  }
+  lastConfirm = s.applyConfirm;
 
   // Count the score up when Home appears, the welcome closes, or a check finishes.
   if (s.route === 'home' && !s.welcome && s.scan.phase !== 'running' && (newScreen || scanFinished || lastWelcome)) animateScore(app);
@@ -428,6 +439,9 @@ app.addEventListener('input', (event) => {
   // One past the limit, so a paste that's too long says so instead of being
   // cut into something that isn't shared profiles.
   if (key === 'sharePaste') getState().drafts.sharePaste = box.value.slice(0, SHARE_MAX_CHARS + 1);
+  // The search on Fixes shows fewer rows as you type, so it redraws. Focus
+  // and the caret stay where they were (see render).
+  if (key === 'fixQuery') update((st) => { st.fixQuery = box.value.slice(0, 60); });
 });
 
 // Drop-down lists with data-change="name" run actions.name(the picked value).
@@ -445,9 +459,11 @@ app.addEventListener('keydown', (event) => {
   actions[box.dataset.enter]?.('');
 });
 
-// Esc closes the welcome, like most dialogs.
+// Esc closes the welcome and "Back up before applying?", like most dialogs.
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && getState().welcome) actions.dismissWelcome('');
+  if (event.key !== 'Escape') return;
+  if (getState().welcome) actions.dismissWelcome('');
+  else if (getState().applyConfirm) actions.cancelApply('');
 });
 
 subscribe(render);
@@ -469,6 +485,7 @@ function blankState(s: AppState): void {
   s.pc = { name: '…', kind: '…', os: '…', cpu: '…', gpu: '…', ram: '…', storage: '…' };
   s.history = loadHistory();
   s.fpsRuns = loadFpsRuns();
+  s.fixResults = loadFixResults();
   s.compare = { a: '', b: '' };
   const last = s.history[s.history.length - 1];
   if (last) s.lastScan = { date: last.date, score: last.score };

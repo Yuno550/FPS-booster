@@ -125,6 +125,8 @@ struct PhysicalMemory {
     configured_clock_speed: Option<u64>,
     #[serde(default, rename = "SMBIOSMemoryType", deserialize_with = "flex_u64")]
     smbios_memory_type: Option<u64>,
+    #[serde(default, deserialize_with = "flex_text")]
+    device_locator: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -191,7 +193,13 @@ struct PhysicalDisk {
     /// 3 = HDD, 4 = SSD.
     #[serde(default, deserialize_with = "flex_u64")]
     media_type: Option<u64>,
+    /// How the drive is connected. 17 = NVMe, 0 = Windows doesn't know.
+    #[serde(default, deserialize_with = "flex_u64")]
+    bus_type: Option<u64>,
 }
+
+/// MSFT_PhysicalDisk's BusType for NVMe.
+const BUS_NVME: u64 = 17;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -221,6 +229,14 @@ struct NetAdapter {
     speed: Option<u64>,
     #[serde(default)]
     full_duplex: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct OptionalFeature {
+    /// 1 = enabled, 2 = disabled, 3 = absent.
+    #[serde(default, deserialize_with = "flex_u64")]
+    install_state: Option<u64>,
 }
 
 fn query<T: serde::de::DeserializeOwned>(conn: &WMIConnection, wql: &str) -> Result<Vec<T>, String> {
@@ -257,7 +273,7 @@ pub fn gpus(conn: &WMIConnection) -> Result<Vec<GpuReading>, String> {
 pub fn ram(conn: &WMIConnection) -> Result<RamReading, String> {
     let rows: Vec<PhysicalMemory> = query(
         conn,
-        "SELECT Capacity, Speed, ConfiguredClockSpeed, SMBIOSMemoryType FROM Win32_PhysicalMemory",
+        "SELECT Capacity, Speed, ConfiguredClockSpeed, SMBIOSMemoryType, DeviceLocator FROM Win32_PhysicalMemory",
     )?;
     let sticks = rows
         .into_iter()
@@ -266,6 +282,7 @@ pub fn ram(conn: &WMIConnection) -> Result<RamReading, String> {
             speed: m.speed.map(|v| v as u32),
             configured: m.configured_clock_speed.map(|v| v as u32),
             smbios_type: m.smbios_memory_type.unwrap_or(0) as u32,
+            slot: m.device_locator.unwrap_or_default().trim().chars().take(40).collect(),
         })
         .collect();
     let total = query::<ComputerSystem>(conn, "SELECT TotalPhysicalMemory FROM Win32_ComputerSystem")
@@ -310,8 +327,15 @@ pub fn disk(conn: &WMIConnection, drive: &str) -> Result<DiskReading, String> {
 
 /// HDD or SSD. A bonus check, so any problem just gives Unknown.
 pub fn drive_media(drive: &str) -> MediaType {
+    drive_kind(drive).0
+}
+
+/// HDD or SSD, and whether the drive is connected over NVMe (None when
+/// Windows didn't say). Read only. A bonus check, so any problem just gives
+/// Unknown and None.
+pub fn drive_kind(drive: &str) -> (MediaType, Option<bool>) {
     let Ok(conn) = connect(Some("ROOT\\Microsoft\\Windows\\Storage")) else {
-        return MediaType::Unknown;
+        return (MediaType::Unknown, None);
     };
     let letter = drive.chars().next().unwrap_or('C').to_ascii_uppercase();
     let parts: Vec<Partition> = query(&conn, "SELECT DiskNumber, DriveLetter FROM MSFT_Partition").unwrap_or_default();
@@ -321,18 +345,20 @@ pub fn drive_media(drive: &str) -> MediaType {
         .find(|p| p.drive_letter.as_deref().is_some_and(matches_letter))
         .and_then(|p| p.disk_number)
     else {
-        return MediaType::Unknown;
+        return (MediaType::Unknown, None);
     };
-    let disks: Vec<PhysicalDisk> = query(&conn, "SELECT DeviceId, MediaType FROM MSFT_PhysicalDisk").unwrap_or_default();
-    match disks
-        .iter()
-        .find(|d| d.device_id.as_deref() == Some(&disk_number.to_string()))
-        .and_then(|d| d.media_type)
-    {
+    let disks: Vec<PhysicalDisk> = query(&conn, "SELECT DeviceId, MediaType, BusType FROM MSFT_PhysicalDisk").unwrap_or_default();
+    let Some(disk) = disks.iter().find(|d| d.device_id.as_deref() == Some(&disk_number.to_string())) else {
+        return (MediaType::Unknown, None);
+    };
+    let media = match disk.media_type {
         Some(3) => MediaType::Hdd,
         Some(4) => MediaType::Ssd,
         _ => MediaType::Unknown,
-    }
+    };
+    // 0 means Windows doesn't know the bus, so we don't say either way.
+    let nvme = disk.bus_type.filter(|b| *b != 0).map(|b| b == BUS_NVME);
+    (media, nvme)
 }
 
 /// CPU use per program, measured over 2 seconds like the script, plus RAM.
@@ -400,4 +426,12 @@ pub fn device_guard() -> Option<DeviceGuardReading> {
         vbs_running: row.virtualization_based_security_status == Some(2),
         hvci_running: row.security_services_running.unwrap_or_default().contains(&2),
     })
+}
+
+/// Recall's optional Windows feature, InstallState: 1 = enabled, 2 =
+/// disabled, 3 = absent. Ok(None) = Windows has no such feature here. Read
+/// only; TweakHawk never turns features on or off.
+pub fn recall_feature(conn: &WMIConnection) -> Result<Option<u32>, String> {
+    let rows: Vec<OptionalFeature> = query(conn, "SELECT InstallState FROM Win32_OptionalFeature WHERE Name='Recall'")?;
+    Ok(rows.into_iter().next().and_then(|r| r.install_state).and_then(|v| u32::try_from(v).ok()))
 }

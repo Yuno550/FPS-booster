@@ -1,7 +1,7 @@
 //! CPU heat, borrowed from a monitor app you already run.
 //!
 //! Windows has no safe built-in way to read CPU heat. The apps that show it
-//! load a kernel driver, and FrameForge installs no drivers. So FrameForge
+//! load a kernel driver, and TweakHawk installs no drivers. So TweakHawk
 //! only reads the number when one of these is already open on your PC, and
 //! only reads (it never starts, installs or changes them):
 //!

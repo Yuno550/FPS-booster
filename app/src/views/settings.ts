@@ -9,7 +9,8 @@ import type { TextKey } from '../i18n/en.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import { APP_VERSION } from '../version.js';
-import type { AppState, Settings, SettingsArea } from '../types.js';
+import { dateTime } from '../format.js';
+import type { AppState, ChangeRow, Settings, SettingsArea } from '../types.js';
 
 type BoolSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
@@ -68,6 +69,61 @@ function undoRow(s: AppState): SafeHtml {
     </li>`;
 }
 
+/** Export recovery kit: a folder in Documents to keep. Only the app writes it. */
+function recoveryRow(s: AppState): SafeHtml {
+  const busy = s.busy === 'recovery';
+  return html`
+    <li class="row">
+      <div class="row-text">
+        <p class="row-title">${t('settings.recovery')}</p>
+        <p class="row-sub" id="recovery-note">${s.real ? t('settings.recovery.sub') : t('settings.recovery.preview')}</p>
+      </div>
+      <button class="btn btn-small" data-action="exportRecovery" data-key="recovery" aria-describedby="recovery-note"
+        ${s.real && isBusy(s) ? html`aria-disabled="true"` : ''}>${busy ? t('settings.recovery.busy') : t('settings.recovery.button')}</button>
+    </li>`;
+}
+
+const STATUS_KEYS: Record<ChangeRow['status'], TextKey> = {
+  applied: 'settings.history.applied', 'put-back': 'settings.history.putBack', failed: 'settings.history.failed',
+};
+const STATUS_TONE: Record<ChangeRow['status'], string> = { applied: 'neutral', 'put-back': 'good', failed: 'bad' };
+
+/** One History line: when, what, Before -> After, how it went, Put back. */
+function changeRow(s: AppState, c: ChangeRow): SafeHtml {
+  const id = `${c.kind}:${c.key}`;
+  const busy = isBusy(s);
+  return html`
+    <li class="row row-top">
+      <div class="row-text">
+        <p class="change-when">${dateTime(c.at)}${c.source === 'script' ? html` · ${t('settings.history.byScript')}` : ''}</p>
+        <p class="row-title">${c.name} <span class="tag tag-result tag-${STATUS_TONE[c.status]}">${t(STATUS_KEYS[c.status])}</span></p>
+        <p class="change-values"><span>${c.before}</span><span class="change-arrow" aria-label="${t('settings.history.to')}">→</span><span class="change-after">${c.after}</span></p>
+      </div>
+      ${c.canPutBack
+        ? html`<button class="btn btn-small" data-action="putBackChange" data-arg="${id}" data-key="putback-${id}"
+            aria-label="${t('settings.history.putBackLabel', { name: c.name })}" ${busy ? html`aria-disabled="true"` : ''}>${t('settings.history.putBackButton')}</button>`
+        : ''}
+    </li>`;
+}
+
+/** Settings > History: every change TweakHawk (or the script) made or put
+ *  back, newest first. Put back runs the same checked Undo as the rest of
+ *  the app. */
+function historyArea(s: AppState): SafeHtml {
+  const rows = s.changes;
+  return html`
+    <section class="group" aria-labelledby="set-history">
+      <h2 class="group-title" id="set-history">${t('settings.history')}</h2>
+      <p class="group-note">${s.real ? t('settings.history.note') : t('settings.history.preview')}</p>
+      ${s.changesError ? html`<p class="group-note text-orange" role="status">${t('settings.history.error', { error: s.changesError })}</p>` : ''}
+      ${rows === null
+        ? html`<p class="group-note" role="status">${t('settings.history.loading')}</p>`
+        : rows.length === 0
+          ? html`<p class="group-note">${t('settings.history.empty')}</p>`
+          : html`<ul class="list timeline">${rows.map((c) => changeRow(s, c))}</ul>`}
+    </section>`;
+}
+
 function samplePcRow(s: AppState, id: string, title: string, desc: string): SafeHtml {
   const on = s.samplePc === id;
   return html`
@@ -101,6 +157,7 @@ function languageRow(s: AppState): SafeHtml {
 const areas: { id: SettingsArea; label: TextKey }[] = [
   { id: 'general', label: 'settings.general' },
   { id: 'safety', label: 'settings.safety' },
+  { id: 'history', label: 'settings.history' },
   { id: 'gameMode', label: 'settings.gameMode' },
   { id: 'display', label: 'settings.display' },
   { id: 'sample', label: 'settings.samplePcs' },
@@ -127,9 +184,16 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
           <ul class="list">
             ${undoRow(s)}
             ${row(s, 'restorePoint', 'settings.restorePoint', 'settings.restorePoint.sub')}
+            ${row(s, 'applyReminder', 'settings.applyReminder', 'settings.applyReminder.sub')}
+            ${recoveryRow(s)}
           </ul>
           <p class="group-note">${t('settings.safety.note')}</p>
+          <h3 class="group-title" id="set-download">${t('settings.download.title')}</h3>
+          <p class="group-note">${t('settings.download.note')}</p>
+          <pre class="mono code-line">${t('settings.download.command')}</pre>
         </section>`;
+    case 'history':
+      return historyArea(s);
     case 'gameMode':
       return html`
         <section class="group" aria-labelledby="set-gm">
@@ -181,8 +245,8 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
             ${info('settings.pc.storage', s.pc.storage)}
           </ul>
           <p class="group-note">${s.real
-            ? t('settings.version.real', { name: 'FrameForge', version: APP_VERSION })
-            : t('settings.version.preview', { name: 'FrameForge', version: APP_VERSION })}</p>
+            ? t('settings.version.real', { name: 'TweakHawk', version: APP_VERSION })
+            : t('settings.version.preview', { name: 'TweakHawk', version: APP_VERSION })}</p>
           <div class="report-row">
             <button class="btn" data-action="copyReport" data-key="copy-report" ${s.scan.found.length === 0 ? html`aria-disabled="true"` : ''}>${icon('copy')}<span>${t('settings.copyReport')}</span></button>
             <p class="hint">${t('settings.copyReport.sub')}</p>

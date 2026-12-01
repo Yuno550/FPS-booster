@@ -1,6 +1,6 @@
-# Contributing to FrameForge
+# Contributing to TweakHawk
 
-Thanks for helping. FrameForge changes real settings on people's PCs, so the rules below matter more than code style.
+Thanks for helping. TweakHawk changes real settings on people's PCs, so the rules below matter more than code style.
 
 ## The safety rules
 
@@ -9,7 +9,7 @@ Every pull request has to keep these true:
 1. **The scan only reads.** Nothing changes until the person presses a button.
 2. **Every change is backed up first.** The old value goes into `%LOCALAPPDATA%\FpsBooster\backup.json` (fixes) or `gpu-backup.json` (GPU presets) before the new one is written, and Undo puts it back.
 3. **Every fix and preset has a source.** Link the page that shows it helps (NVIDIA, AMD, Intel, Microsoft, Blur Busters, a published benchmark) in the code next to it. "Everyone says so" isn't a source.
-4. **Hands off:** BIOS, overclocking, Windows Defender and other security features, Windows Update, Windows services, and "debloat" registry lists. Memory Integrity, XMP/EXPO and driver updates are explained only.
+4. **Hands off:** BIOS, overclocking, Windows Defender and other security features, Windows services, anything that turns off or blocks Windows Update, and "debloat" registry lists. Memory Integrity, XMP/EXPO and driver updates are explained only. A safe Windows Update setting that leaves updates working (like turning off Delivery Optimization upload sharing) is allowed only as an optional fix with a backup, a read-back and Undo.
 5. **Nothing is downloaded** by the app.
 6. **Plain words.** The app talks to people who aren't PC experts. Say what a fix does and what it costs, in one or two short sentences.
 

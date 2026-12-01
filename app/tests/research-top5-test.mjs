@@ -33,7 +33,8 @@ const KEY = 'frameforge.fpsRuns';
   const upd = sampleChecks.find((c) => c.area === 'Scheduled updaters');
   assert.equal(upd.status, 'info');
   assert.equal(upd.penalty, 0, 'updaters are only listed, they cost nothing');
-  assert.ok(upd.tip.includes('only lists them'));
+  // Nov 30: the row points at the optional, pick-each scheduled tasks fix.
+  assert.ok(upd.tip.includes('in Fixes (optional)') && upd.tip.includes('Undo turns it back on'));
 }
 
 // --- 2. Problems get plain names on Home ----------------------------------------

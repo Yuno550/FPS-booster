@@ -9,17 +9,49 @@
     change, the original value is saved to a backup file, so -Undo can put
     everything back.
 
+    Each fix applied and each -Undo is also added to a change history
+    (%LOCALAPPDATA%\FpsBooster\history.json), the same one TweakHawk shows
+    in Settings > History. It holds no PC name or user name, and it's only a
+    record: nothing is ever put back from it.
+
     Calm Windows fixes (Widgets and web results in Start search, Windows tips
-    and ads) change only your own settings, the same ones FrameForge's app
-    changes. Overlays and RGB apps are listed, never closed.
+    and ads) change only your own settings, the same ones TweakHawk's app
+    changes. Overlays and RGB apps are listed, never closed, and so are other
+    optimizers and game boosters (named only, never changed or removed).
+
+    The page file, graphics driver resets, hardware errors, Secure Boot and
+    the RAM in each slot are read only, with steps where they help. None has
+    a fix: they live in Windows' own settings or the PC's firmware, and this
+    script never touches the BIOS, overclocking, XMP or EXPO.
 
     Fast Startup and uptime are read only. Turning Fast Startup off is an
     optional fix that needs admin: it changes one value (HiberbootEnabled,
     1 to 0), saved first like every other fix, and -Undo puts it back.
-    Hibernation itself is never changed.
+    The script never turns hibernation off. The app's desktop-only
+    Turn off Hibernation fix can, and -Undo (as administrator) turns it
+    back on through Windows' own powercfg tool. The app's desktop-only
+    Ultimate Performance fix adds a copy of that hidden plan; -Undo switches
+    back to the plan from before and deletes only that copy. The app's
+    per-game Compatibility flags (fullscreen optimizations off, high DPI
+    override) go back flag by flag: -Undo takes off only those two.
+
+    Three more optional fixes, each saved first and put back by -Undo: the
+    Sticky, Filter and Toggle Keys shortcuts (only the shortcut bit, never a
+    feature you have on), the older Copilot sidebar's policy, and Recall
+    snapshots (Windows deletes saved snapshots then, and -Undo can't bring
+    those back). The PC's own policies are only ever read.
+
+    Other companies' scheduled tasks can be turned off one by one, as
+    administrator, only the ones you say y to. Windows' own tasks, security,
+    driver, backup and anti-cheat tasks are never offered. Nothing is
+    deleted, and -Undo turns them back on.
+
+    Cleanup fixes free space, never fps, and can't be undone: old temp files,
+    old crash dumps in your own CrashDumps folder, and the Recycle Bin, which
+    asks a second time with its size and is left alone if it grew since.
 
     Each setting reads as On, Off or Couldn't verify, by the same rules as
-    FrameForge's app. A setting that isn't set means Windows' own default,
+    TweakHawk's app. A setting that isn't set means Windows' own default,
     never Off. One Windows wouldn't let the script read shows as [ ?? ],
     costs no points and gets no fix. Under each row, "how:" says how it was
     checked.
@@ -28,6 +60,8 @@
       - overclock anything or touch the BIOS
       - run "debloat" registry scripts
       - turn off Defender, Windows Update, services or any security feature
+        (its one Windows Update setting is the optional, reversible "stop
+        sharing updates with other PCs"; updates keep coming from Microsoft)
       - uninstall apps, or close an app you have open
       - download anything from the internet
 
@@ -47,10 +81,12 @@
 .PARAMETER Ignore
     Checks to leave out of the score, by name, like "Game Mode" or
     "Visual effects". They're listed apart, and no fix is offered for them.
-    The same idea as Ignore in FrameForge's app, for this run only.
+    The same idea as Ignore in TweakHawk's app, for this run only.
 
 .PARAMETER BackupPath
     Where the backup JSON lives. Default: %LOCALAPPDATA%\FpsBooster\backup.json
+    TweakHawk's recovery kit (Settings > Safety) passes its own copy here
+    when the live backup is gone.
 
 .EXAMPLE
     Set-ExecutionPolicy -Scope Process Bypass
@@ -173,7 +209,7 @@ $script:GuidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0
 # powercfg.exe or .bat in the current folder or on PATH never runs instead.
 $script:PowerCfg = Join-Path ([Environment]::GetFolderPath('System')) 'powercfg.exe'
 
-# The FrameForge app keeps its Game mode file next to the backup.
+# The TweakHawk app keeps its Game mode file next to the backup.
 $script:GameModePath = Join-Path $script:LocalAppData 'FpsBooster\gamemode.json'
 
 # The app reads and writes these files as UTF-8 without the invisible "BOM"
@@ -231,8 +267,9 @@ function Write-FileSafely([string]$Path, [string]$Text) {
     }
 }
 
-# --- Taking turns with the FrameForge app -----------------------------------
-# The app holds a lock named Local\FrameForgeBackup while it changes
+# --- Taking turns with the TweakHawk app -----------------------------------
+# The app holds a lock named Local\FrameForgeBackup (its name from before
+# the rename to TweakHawk, kept so both share one lock) while it changes
 # backup.json or the Game mode files. This script takes the same lock from
 # loading the backup until the last save, so the two never write over each
 # other's originals.
@@ -290,7 +327,7 @@ function Exit-FilesLock {
 }
 
 function Write-LockBusy {
-    Write-Host '  The FrameForge app is changing settings right now, so this script stopped before changing anything.' -ForegroundColor Yellow
+    Write-Host '  The TweakHawk app is changing settings right now, so this script stopped before changing anything.' -ForegroundColor Yellow
     Write-Host '  Let it finish (or close it), then run this again.' -ForegroundColor Yellow
 }
 
@@ -314,6 +351,95 @@ function Save-Backup {
     Write-FileSafely -Path $BackupPath -Text ($data | ConvertTo-Json -Depth 6)
 }
 
+# --- Change history (Settings > History in the TweakHawk app) --------------
+# Each fix this script applies, and each -Undo, is added to the end of
+# history.json next to the app's backup, under the same lock. Only the newest
+# 500 are kept. No PC name and no user name go in: a folder in your profile
+# is written as %USERPROFILE%. The history is only a record: the app never
+# decides what to put back from it, and a problem saving it never stops a fix.
+
+$script:HistoryPath = Join-Path $script:LocalAppData 'FpsBooster\history.json'
+$script:NewHistory = New-Object System.Collections.ArrayList
+
+function ConvertTo-HistoryText([string]$Text) {
+    if ($null -eq $Text) { return '' }
+    $t = [regex]::Replace($Text, '(?i)([a-z]:)?\\users\\[^\\";,]*', '%USERPROFILE%')
+    $pc = [string]$env:COMPUTERNAME
+    if ($pc.Length -ge 3) { $t = [regex]::Replace($t, [regex]::Escape($pc), 'this PC', 'IgnoreCase') }
+    $t = ([regex]::Replace($t, '\p{Cc}', ' ')).Trim()
+    if ($t.Length -gt 160) { $t = $t.Substring(0, 157).TrimEnd() + '...' }
+    return $t
+}
+
+# A saved or current registry value in words, the same way the app shows it.
+function Format-HistoryValue($Value, [string]$Kind) {
+    if ($null -eq $Value) { return 'Not set (Windows default)' }
+    if ($Kind -eq 'Binary' -or $Value -is [byte[]]) { return "$(@($Value).Count) bytes" }
+    if ($Kind -eq 'MultiString' -or $Value -is [string[]]) { return (@($Value) -join ', ') }
+    if ($Kind -in @('String', 'ExpandString') -or $Value -is [string]) { return "`"$Value`"" }
+    return [string]$Value
+}
+
+# Before and after for the backup entries saved from $From on (one fix's).
+function Get-HistoryTexts([int]$From) {
+    $b = @(); $a = @()
+    for ($n = $From; $n -lt $script:BackupEntries.Count; $n++) {
+        $e = $script:BackupEntries[$n]
+        switch ([string]$e.Type) {
+            'Registry' {
+                if ($e.Existed) { $b += (Format-HistoryValue $e.Value ([string]$e.Kind)) } else { $b += 'Not set (Windows default)' }
+                $a += (Format-HistoryValue (Get-RegValue ([string]$e.Path) ([string]$e.Name)) '')
+            }
+            'PowerPlan' { $b += [string]$e.Label; $a += 'Changed' }
+            'PowerSetting' { $b += "$([string]$e.Label): $([string]$e.Value)"; $a += 'Changed' }
+            default { $b += 'On'; $a += 'Off' }
+        }
+    }
+    if ($b.Count -eq 0) { return $null }
+    return , @(($b -join '; '), ($a -join '; '))
+}
+
+function Add-HistoryEntry([string]$Key, [string]$Name, [string]$Before, [string]$After, [string]$Status) {
+    if ($Key -cnotmatch '^[a-z0-9-]{1,40}$') { return }
+    if ($Status -cnotin @('applied', 'put-back', 'failed')) { return }
+    [void]$script:NewHistory.Add([pscustomobject][ordered]@{
+        At     = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [System.Globalization.CultureInfo]::InvariantCulture)
+        Kind   = 'fix'
+        Key    = $Key
+        Name   = (ConvertTo-HistoryText $Name)
+        Before = (ConvertTo-HistoryText $Before)
+        After  = (ConvertTo-HistoryText $After)
+        Status = $Status
+        Source = 'script'
+    })
+}
+
+# Call while holding the files lock, like Save-Backup.
+function Save-History {
+    if ($script:NewHistory.Count -eq 0) { return }
+    try {
+        $old = @()
+        if (Test-Path -LiteralPath $script:HistoryPath) {
+            Assert-NoLink $script:HistoryPath
+            try { $old = @(@((Read-JsonFile $script:HistoryPath).Entries) | Where-Object { $null -ne $_ }) }
+            catch {
+                # Damaged: set aside, the same as the app does, and a new one starts.
+                $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+                Move-Item -LiteralPath $script:HistoryPath -Destination "$($script:HistoryPath).damaged-$stamp" -Force
+                $old = @()
+            }
+        }
+        $all = @($old) + @($script:NewHistory.ToArray())
+        if ($all.Count -gt 500) { $all = @($all[($all.Count - 500)..($all.Count - 1)]) }
+        $data = [pscustomobject][ordered]@{ Tool = 'TweakHawk'; Version = 1; Entries = $all }
+        Write-FileSafely -Path $script:HistoryPath -Text ($data | ConvertTo-Json -Depth 4)
+        $script:NewHistory.Clear()
+    }
+    catch {
+        Write-Host "  The changes worked, but the history in TweakHawk's Settings couldn't be saved: $($_.Exception.Message)" -ForegroundColor DarkGray
+    }
+}
+
 # --- Registry, through .NET ------------------------------------------------
 # .NET takes a value's name exactly as written. (PowerShell's *-ItemProperty
 # commands treat [ and ] in a name as wildcards.)
@@ -321,7 +447,7 @@ function Save-Backup {
 # The kinds of value this script can save and put back.
 $script:RegKinds = @('String', 'ExpandString', 'Binary', 'DWord', 'MultiString', 'QWord')
 
-# The only machine-wide (HKLM) keys FrameForge or this script ever change:
+# The only machine-wide (HKLM) keys TweakHawk or this script ever change:
 # the on/off switches for startup apps. The app's Undo uses the same list.
 $script:UndoMachineKeys = @(
     'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
@@ -329,8 +455,8 @@ $script:UndoMachineKeys = @(
     'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
 )
 
-# Calm Windows: your own switches only, the same ones FrameForge's app sets
-# (core/src/preview.rs). Never a service, Defender, Windows Update or DiagTrack.
+# Calm Windows: your own switches only, the same ones TweakHawk's app sets
+# (core/src/preview.rs). Never a service, Defender, DiagTrack or a Windows Update setting.
 $script:ExplorerAdvancedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 $script:SearchKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'
 # Fast Startup's switch (HiberbootEnabled: 1 = on, 0 = off), and
@@ -340,7 +466,39 @@ $script:PowerControlKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power'
 # Group Policy's "Require use of fast startup" (HiberbootEnabled: 1 = required).
 # When it's 1 it wins over the local switch. Read only, never written.
 $script:SystemPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
+# Delivery Optimization's download mode, checked in this order: the policy
+# (only ever read), Settings' copy, then the machine-wide value the optional
+# fix sets. 0, 99, 100 share nothing; 1, 2, 3 share with other PCs. Never a
+# service, and Windows Update keeps working. Same as core/src/state.rs.
+$script:DoPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'
+$script:DoSettingsKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'
+$script:DoConfigKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'
+$script:DoFromPolicy = 'Set by a policy on this PC (Delivery Optimization download mode)'
 $script:FastStartupRequired = 'Required by a policy on this PC (Require use of fast startup)'
+# Accessibility shortcuts (Sticky Keys: Shift five times; Filter Keys: hold
+# right Shift; Toggle Keys: hold Num Lock). Each keeps its switches as a
+# decimal number in Flags. Only bit 0x4 (the shortcut) is ever cleared, and a
+# feature you have running (bit 0x1) is left alone. Get/Set are Windows'
+# SystemParametersInfo calls for each, Size its struct in bytes. Same as
+# core/src/preview.rs and the app's apply_now.rs.
+$script:AccessShortcuts = @(
+    @{ Name = 'Sticky Keys'; Setting = 'Sticky Keys shortcut (press Shift five times)'; Path = 'HKCU:\Control Panel\Accessibility\StickyKeys'; Get = 0x003A; Set = 0x003B; Size = 8 },
+    @{ Name = 'Filter Keys'; Setting = 'Filter Keys shortcut (hold right Shift)'; Path = 'HKCU:\Control Panel\Accessibility\Keyboard Response'; Get = 0x0032; Set = 0x0033; Size = 24 },
+    @{ Name = 'Toggle Keys'; Setting = 'Toggle Keys shortcut (hold Num Lock)'; Path = 'HKCU:\Control Panel\Accessibility\ToggleKeys'; Get = 0x0034; Set = 0x0035; Size = 8 }
+)
+$script:AccessOn = 0x1
+$script:AccessHotkey = 0x4
+$script:AccessLive = 'Read live from Windows (SystemParametersInfo)'
+$script:AccessSaved = "Read from Windows' saved Accessibility settings"
+# Copilot and Recall policies. The PC's (HKLM) ones win and are only ever
+# read; the optional fixes set your own (HKCU) ones, as administrator.
+$script:CopilotPolicyMachine = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot'
+$script:CopilotPolicyUser = 'HKCU:\Software\Policies\Microsoft\Windows\WindowsCopilot'
+$script:CopilotFromPolicy = 'Set by a policy on this PC (Turn off Windows Copilot)'
+$script:WindowsAiPolicyMachine = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI'
+$script:WindowsAiPolicyUser = 'HKCU:\Software\Policies\Microsoft\Windows\WindowsAI'
+$script:RecallFromPolicy = 'Set by a policy on this PC (Recall)'
+$script:WindowsVersionKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $script:SearchPolicyKey = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
 $script:TipsValues = @(
     @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SystemPaneSuggestionsEnabled' },
@@ -353,6 +511,62 @@ $script:TipsValues = @(
     @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy'; Name = 'TailoredExperiencesWithDiagnosticDataEnabled' }
 )
 # Listed only, never closed: overlays draw inside the game, RGB apps run lights.
+# Other optimizers and game boosters, the same short list as the app's
+# core/src/optimizers.rs. Only named in the report, never changed, closed or
+# removed. Installed names match as whole words (a version may follow).
+$script:OtherOptimizers = @(
+    @{ Name = 'Razer Cortex'; Installed = @('razer cortex'); Exes = @('razercortex.exe') },
+    @{ Name = 'Advanced SystemCare'; Installed = @('advanced systemcare', 'iobit advanced systemcare'); Exes = @() },
+    @{ Name = 'Wise Game Booster'; Installed = @('wise game booster'); Exes = @('wisegamebooster.exe') },
+    @{ Name = 'Wise Care 365'; Installed = @('wise care 365'); Exes = @() },
+    @{ Name = 'Smart Game Booster'; Installed = @('smart game booster'); Exes = @() },
+    @{ Name = 'Game Fire'; Installed = @('game fire'); Exes = @() },
+    @{ Name = 'Process Lasso'; Installed = @('process lasso'); Exes = @('processlasso.exe', 'processgovernor.exe') },
+    @{ Name = 'Hone'; Installed = @('hone'); Exes = @() },
+    @{ Name = 'optimizerDuck'; Installed = @('optimizerduck'); Exes = @('optimizerduck.exe') },
+    @{ Name = 'CCleaner'; Installed = @('ccleaner'); Exes = @() },
+    @{ Name = 'Ashampoo WinOptimizer'; Installed = @('ashampoo winoptimizer'); Exes = @() },
+    @{ Name = 'AVG TuneUp'; Installed = @('avg tuneup', 'avg pc tuneup'); Exes = @() },
+    @{ Name = 'Avast Cleanup'; Installed = @('avast cleanup', 'avast cleanup premium'); Exes = @() },
+    @{ Name = 'Glary Utilities'; Installed = @('glary utilities'); Exes = @() },
+    @{ Name = 'Auslogics BoostSpeed'; Installed = @('auslogics boostspeed'); Exes = @() },
+    @{ Name = 'Norton Utilities'; Installed = @('norton utilities', 'norton utilities premium', 'norton utilities ultimate'); Exes = @() }
+)
+$script:OtherOptimizersTip = "This script never changes, closes or removes these. Two tools that change the same settings can undo each other's changes. If you keep one, turn off its game tweaks while you test this script's"
+
+function Test-NameStarts([string]$Name, [string]$Start) {
+    $n = $Name.Trim().ToLowerInvariant()
+    if (-not $n.StartsWith($Start)) { return $false }
+    $rest = $n.Substring($Start.Length).TrimStart()
+    return ($rest -eq '' -or $rest -match '^(\d|\x28|v\d)')
+}
+
+# Events from one provider in the System log in the last 7 days (read only).
+# $null when the log can't be read; 0 when there are none.
+function Get-SystemEventCount([string]$Provider, [int[]]$Ids) {
+    try {
+        $filter = @{ LogName = 'System'; ProviderName = $Provider; Id = $Ids; StartTime = (Get-Date).AddDays(-7) }
+        return @(Get-WinEvent -FilterHashtable $filter -MaxEvents 10000 -ErrorAction Stop).Count
+    }
+    catch {
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return 0 }
+        return $null
+    }
+}
+
+# The names in Windows' installed apps lists (read only).
+function Get-InstalledAppNames {
+    $names = New-Object System.Collections.ArrayList
+    foreach ($list in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall')) {
+        foreach ($key in @(Get-ChildItem -LiteralPath $list -ErrorAction SilentlyContinue | Select-Object -First 2000)) {
+            $n = $null
+            try { $n = [string]$key.GetValue('DisplayName') } catch { }
+            if ($n -and $n.Trim().Length -le 256) { [void]$names.Add($n.Trim()) }
+        }
+    }
+    return , $names.ToArray()
+}
+
 $script:OverlayApps = @('discord', 'overwolf', 'gameoverlayui', 'nvidia overlay', 'rtss', 'msiafterburner', 'gamebar', 'medal')
 $script:RgbApps = @('icue', 'armourycrate', 'armourycrate.service', 'asus_framework', 'lightingservice', 'lghub', 'lghub_agent', 'razer synapse', 'razer synapse 3', 'razer central', 'steelseriesgg', 'steelseriesengine', 'nzxt cam', 'signalrgb')
 
@@ -365,7 +579,7 @@ function Split-RegPath([string]$Path) {
 }
 
 # --- On, Off or Couldn't verify ----------------------------------------------
-# The same rules as FrameForge's app (core/src/state.rs). A missing value
+# The same rules as TweakHawk's app (core/src/state.rs). A missing value
 # isn't Off: it means Windows' own default for this build. A value Windows
 # wouldn't let us read is "Couldn't verify", never a guess.
 
@@ -475,6 +689,208 @@ function Get-FastStartupState($Hiberboot, $Policy, $Hibernate, $HibernateDefault
     return New-State 'Unknown' $script:FromSettings "Couldn't verify: Windows reports an unexpected value ($($Hiberboot.Value))"
 }
 
+# Delivery Optimization's sharing (On = sharing with other PCs). The first
+# place that has a mode decides: policy, Settings' copy, machine-wide. Not
+# set anywhere is Windows' default, local network sharing. An odd value or a
+# blocked read is Unknown, never Off.
+function Get-DeliveryState($Policy, $Settings, $Config) {
+    $why = Get-FirstError @($Policy, $Settings, $Config)
+    if ($why) { return Get-BlockedState $why }
+    $source = if ($null -ne $Policy.Value) { $script:DoFromPolicy } else { $script:FromSettings }
+    $mode = $null
+    foreach ($r in @($Policy, $Settings, $Config)) { if ($null -ne $r.Value) { $mode = $r.Value; break } }
+    if ($null -eq $mode) { return New-State 'On' 'Windows default: sharing with PCs on your local network (not set)' }
+    if (@(0, 99, 100) -contains [long]$mode) { return New-State 'Off' $source }
+    if (@(1, 2, 3) -contains [long]$mode) { return (New-State 'On' $source | Add-Member -NotePropertyName Mode -NotePropertyValue ([long]$mode) -PassThru) }
+    return New-State 'Unknown' $source "Couldn't verify: Windows reports an unexpected download mode ($mode)"
+}
+
+function Get-DeliveryNow {
+    return Get-DeliveryState (Read-RegSetting $script:DoPolicyKey 'DODownloadMode') (Read-RegSetting $script:DoSettingsKey 'DownloadMode') (Read-RegSetting $script:DoConfigKey 'DODownloadMode')
+}
+
+# --- Accessibility shortcuts, Copilot and Recall ----------------------------
+# Same rules as core/src/state.rs. Read only, apart from the optional fixes.
+
+# SystemParametersInfo for the Accessibility structs: six uints, the size
+# first, then the switches, then (Filter Keys only) four timings that are
+# read and written back as they were.
+function Initialize-NativeAccess {
+    if ('TweakHawk.NativeAccess' -as [type]) { return }
+    $sig = @'
+[DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern int SystemParametersInfo(uint action, uint param, [In, Out] uint[] data, uint flags);
+'@
+    Add-Type -Namespace TweakHawk -Name NativeAccess -MemberDefinition $sig -ErrorAction Stop
+}
+
+# The whole struct for shortcut $i, or $null if Windows wouldn't say.
+function Get-AccessStruct([int]$I) {
+    try {
+        Initialize-NativeAccess
+        $a = $script:AccessShortcuts[$I]
+        $buf = New-Object 'uint32[]' 6
+        $buf[0] = [uint32]$a.Size
+        if ([TweakHawk.NativeAccess]::SystemParametersInfo([uint32]$a.Get, [uint32]$a.Size, $buf, 0) -eq 0) { return $null }
+        return , $buf
+    }
+    catch { return $null }
+}
+
+# The switches Windows runs now for each shortcut ($null where it won't say).
+function Get-AccessLive {
+    $out = @($null, $null, $null)
+    for ($i = 0; $i -lt 3; $i++) {
+        $buf = Get-AccessStruct $i
+        if ($null -ne $buf) { $out[$i] = [long]$buf[1] }
+    }
+    return , $out
+}
+
+# Sets one shortcut's switches now, keeping the rest of its struct, and tells
+# open apps (SPIF_SENDCHANGE). The registry is written by the caller.
+function Set-AccessLive([int]$I, [long]$Flags) {
+    $buf = Get-AccessStruct $I
+    if ($null -eq $buf) { return $false }
+    $a = $script:AccessShortcuts[$I]
+    $buf[0] = [uint32]$a.Size
+    $buf[1] = [uint32]$Flags
+    try { return ([TweakHawk.NativeAccess]::SystemParametersInfo([uint32]$a.Set, [uint32]$a.Size, $buf, 2) -ne 0) }
+    catch { return $false }
+}
+
+# The saved Flags text as a number: plain decimal only, else $null.
+function ConvertFrom-AccessFlags($Text) {
+    if ($null -eq $Text) { return $null }
+    $t = ([string]$Text).Trim()
+    if ($t.Length -eq 0 -or $t.Length -gt 10 -or $t -notmatch '^[0-9]+$') { return $null }
+    $n = [long]$t
+    if ($n -gt 4294967295) { return $null }
+    return $n
+}
+
+function Test-HotkeyArmed($Flags) {
+    if ($null -eq $Flags) { return $false }
+    return ((([long]$Flags) -band $script:AccessHotkey) -ne 0 -and (([long]$Flags) -band $script:AccessOn) -eq 0)
+}
+
+# Each shortcut's switches: the live answer, or the saved text where Windows
+# won't say. AllLive is true when all three came live.
+function Get-AccessNow {
+    $live = Get-AccessLive
+    $flags = @($null, $null, $null)
+    $saved = @($null, $null, $null)
+    $errors = @()
+    $allLive = $true
+    for ($i = 0; $i -lt 3; $i++) {
+        $read = Read-RegSetting $script:AccessShortcuts[$i].Path 'Flags' 'Text'
+        $saved[$i] = $read.Value
+        if ($null -ne $live[$i]) { $flags[$i] = $live[$i] }
+        else {
+            $allLive = $false
+            $flags[$i] = ConvertFrom-AccessFlags $read.Value
+            if ($read.Error) { $errors += $read.Error }
+        }
+    }
+    $source = if ($allLive) { $script:AccessLive } else { $script:AccessSaved }
+    $state = $null
+    $armed = @($flags | Where-Object { Test-HotkeyArmed $_ })
+    if ($armed.Count -gt 0) { $state = New-State 'On' $source }
+    elseif (@($flags | Where-Object { $null -eq $_ }).Count -gt 0) {
+        if ($errors.Count -gt 0) { $state = Get-BlockedState $errors[0] }
+        else { $state = New-State 'Unknown' $source "Couldn't verify: Windows wouldn't say how its Accessibility shortcuts are set" }
+    }
+    else { $state = New-State 'Off' $source }
+    return [pscustomobject]@{ State = $state; Flags = $flags; Live = $live; Saved = $saved }
+}
+
+# The older Copilot sidebar's policy (On = allowed). The PC's policy wins.
+function Get-CopilotState($Machine, $User) {
+    $why = Get-FirstError @($Machine, $User)
+    if ($why) { return Get-BlockedState $why }
+    $pick = $null; $source = $script:FromSettings
+    if ($null -ne $Machine.Value) { $pick = $Machine.Value; $source = $script:CopilotFromPolicy }
+    elseif ($null -ne $User.Value) { $pick = $User.Value }
+    else { return New-State 'On' 'Windows default: allowed (no policy set)' }
+    if ($pick -eq 1) { return New-State 'Off' $source }
+    if ($pick -eq 0) { return New-State 'On' $source }
+    return New-State 'Unknown' $source "Couldn't verify: the Copilot policy has an unexpected value ($pick)"
+}
+
+function Get-CopilotNow {
+    return Get-CopilotState (Read-RegSetting $script:CopilotPolicyMachine 'TurnOffWindowsCopilot') (Read-RegSetting $script:CopilotPolicyUser 'TurnOffWindowsCopilot')
+}
+
+# Recall's optional feature, InstallState (1 = enabled). Value $null = not on
+# this PC; Error says why WMI wouldn't answer. Only asked on 24H2 and later.
+function Get-RecallFeature([int]$Build) {
+    if ($Build -lt 26100) { return [pscustomobject]@{ Value = $null; Error = $null } }
+    try {
+        $f = Get-CimInstance -ClassName Win32_OptionalFeature -Filter "Name='Recall'" -ErrorAction Stop | Select-Object -First 1
+        if ($null -eq $f) { return [pscustomobject]@{ Value = $null; Error = $null } }
+        return [pscustomobject]@{ Value = [long]$f.InstallState; Error = $null }
+    }
+    catch { return [pscustomobject]@{ Value = $null; Error = $_.Exception.Message } }
+}
+
+# Whether Recall may save snapshots (On = allowed; it still only saves them
+# if you turned it on in Settings). $null = Recall isn't switched on as a
+# feature here, so no row. The PC's policies win.
+function Get-RecallState($Feature, $AllowMachine, $Machine, $User) {
+    $why = Get-FirstError @($Feature, $AllowMachine, $Machine, $User)
+    if ($why) { return Get-BlockedState $why }
+    if ($Feature.Value -ne 1) { return $null }
+    $a = $AllowMachine.Value
+    if ($null -ne $a -and $a -eq 0) { return New-State 'Off' $script:RecallFromPolicy }
+    if ($null -ne $a -and $a -ne 1) { return New-State 'Unknown' $script:RecallFromPolicy "Couldn't verify: a Recall policy has an unexpected value ($a)" }
+    $pick = $null; $source = $script:FromSettings
+    if ($null -ne $Machine.Value) { $pick = $Machine.Value; $source = $script:RecallFromPolicy }
+    elseif ($null -ne $User.Value) { $pick = $User.Value }
+    else { return New-State 'On' 'Windows default: allowed (no policy set)' }
+    if ($pick -eq 1) { return New-State 'Off' $source }
+    if ($pick -eq 0) { return New-State 'On' $source }
+    return New-State 'Unknown' $source "Couldn't verify: a Recall policy has an unexpected value ($pick)"
+}
+
+function Get-RecallNow([int]$Build) {
+    return Get-RecallState (Get-RecallFeature $Build) (Read-RegSetting $script:WindowsAiPolicyMachine 'AllowRecallEnablement') (Read-RegSetting $script:WindowsAiPolicyMachine 'DisableAIDataAnalysis') (Read-RegSetting $script:WindowsAiPolicyUser 'DisableAIDataAnalysis')
+}
+
+# The Recall policy works from 24H2 26100.3915 on, and not on Home
+# (EditionID "Core..."). An unread revision or edition is a no.
+function Test-RecallPolicySupported([int]$Build) {
+    $ubr = (Read-RegSetting $script:WindowsVersionKey 'UBR').Value
+    $edition = (Read-RegSetting $script:WindowsVersionKey 'EditionID' 'Text').Value
+    $newEnough = ($Build -gt 26100 -or ($Build -eq 26100 -and $null -ne $ubr -and $ubr -ge 3915))
+    $notHome = ($null -ne $edition -and $edition.Trim().Length -gt 0 -and $edition.Trim() -notmatch '^(?i)core')
+    return ($newEnough -and $notHome)
+}
+
+# After Undo puts a shortcut's saved Flags back, makes the live shortcut bit
+# match it. Only that bit changes live. A missing value is Windows' default,
+# shortcut on.
+function Sync-AccessShortcuts($RestoredPaths) {
+    $touched = @($script:AccessShortcuts | Where-Object { $p = $_.Path; $RestoredPaths | Where-Object { $_ -ieq $p } })
+    if ($touched.Count -eq 0) { return }
+    $live = Get-AccessLive
+    for ($i = 0; $i -lt 3; $i++) {
+        $a = $script:AccessShortcuts[$i]
+        if (-not ($RestoredPaths | Where-Object { $_ -ieq $a.Path })) { continue }
+        if ($null -eq $live[$i]) { continue }
+        $text = Get-RegValue $a.Path 'Flags'
+        $wantOn = $true
+        if ($null -ne $text) {
+            $saved = ConvertFrom-AccessFlags $text
+            if ($null -eq $saved) { continue }
+            $wantOn = (($saved -band $script:AccessHotkey) -ne 0)
+        }
+        $want = if ($wantOn) { $live[$i] -bor $script:AccessHotkey } else { $live[$i] -band (-bnot [long]$script:AccessHotkey) -band 0xFFFFFFFFL }
+        if ($want -eq $live[$i]) { continue }
+        [void](Set-AccessLive $i $want)
+        $after = (Get-AccessLive)[$i]
+        if ($after -ne $want) { Write-Host "  [NOTE] $($a.Name): the setting is back, but Windows still runs the old switch. It's back after you sign out." -ForegroundColor Yellow }
+    }
+}
+
 # Fast Startup as Windows has it now: the local switch, the policy and
 # hibernation, all read fresh.
 function Get-FastStartupNow {
@@ -485,12 +901,12 @@ function Get-FastStartupNow {
 # compiles two plain Windows calls; if that isn't allowed here, both answer
 # $null and the rows say so instead of guessing.
 function Initialize-NativePower {
-    if ('FrameForge.NativePower' -as [type]) { return }
+    if ('TweakHawk.NativePower' -as [type]) { return }
     $sig = @'
 [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
 [DllImport("powrprof.dll")] public static extern byte GetPwrCapabilities([Out] byte[] caps);
 '@
-    Add-Type -Namespace FrameForge -Name NativePower -MemberDefinition $sig -ErrorAction Stop
+    Add-Type -Namespace TweakHawk -Name NativePower -MemberDefinition $sig -ErrorAction Stop
 }
 
 # Milliseconds since Windows last started (GetTickCount64). Shut down with
@@ -498,7 +914,7 @@ function Initialize-NativePower {
 function Get-UptimeMs {
     try {
         Initialize-NativePower
-        return [long][FrameForge.NativePower]::GetTickCount64()
+        return [long][TweakHawk.NativePower]::GetTickCount64()
     }
     catch { return $null }
 }
@@ -509,7 +925,7 @@ function Test-HiberFile {
     try {
         Initialize-NativePower
         $caps = New-Object byte[] 128
-        if ([FrameForge.NativePower]::GetPwrCapabilities($caps) -eq 0) { return $null }
+        if ([TweakHawk.NativePower]::GetPwrCapabilities($caps) -eq 0) { return $null }
         return ($caps[6] -ne 0 -and $caps[8] -ne 0)
     }
     catch { return $null }
@@ -556,6 +972,11 @@ function Get-CheckSource([string]$Area) {
         '^(Disk space|Drive type|Temp files|Shader caches)$' { return 'Read from your drives' }
         '^(Widgets|Tips and ads)$' { return $script:FromSettings }
         '^Uptime$' { return "Read live from Windows' uptime counter" }
+        '^Other optimizers$' { return 'Read from your installed apps and the apps running now' }
+        '^Page file$' { return "Read from Windows' memory settings" }
+        '^(Graphics driver resets|Hardware errors)$' { return "Read from Windows' event log" }
+        '^Secure Boot$' { return "Read from Windows' boot settings" }
+        '^RAM sticks$' { return "Read from Windows' hardware list" }
     }
     return $null
 }
@@ -605,18 +1026,25 @@ function Test-UndoMayWrite([string]$Path) {
 
 # Single machine-wide values the app changes, with the values each may hold:
 # hardware-accelerated GPU scheduling (HwSchMode: 1 = off, 2 = on), from its
-# opt-in trial, and Fast Startup (HiberbootEnabled: 0 = off, 1 = on), from its
-# optional fix. Only those values in those keys, never the keys as a whole.
-# The app's Undo uses the same list.
+# opt-in trial, Fast Startup (HiberbootEnabled: 0 = off, 1 = on), and
+# Delivery Optimization's download mode (only Microsoft's modes 0, 1, 2, 3,
+# 99, 100, never its policy), from their optional fixes. Only those values in
+# those keys, never the keys as a whole. The app's Undo uses the same list.
 $script:UndoMachineValues = @(
     @{ Key = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Allowed = @(1, 2) },
-    @{ Key = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power'; Name = 'HiberbootEnabled'; Allowed = @(0, 1) }
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power'; Name = 'HiberbootEnabled'; Allowed = @(0, 1) },
+    @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'; Name = 'DODownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) },
+    @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'; Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) }
 )
 
-# The policy values in your own account that FrameForge sets (as
-# administrator only): web suggestions in Start search, 0 = shown, 1 = hidden.
+# The policy values in your own account that TweakHawk sets (as
+# administrator only): web suggestions in Start search, 0 = shown, 1 = hidden;
+# the older Copilot sidebar, 0 = on, 1 = off; Recall snapshots, 0 = allowed,
+# 1 = not saved.
 $script:UndoUserPolicyValues = @(
-    @{ Key = 'Software\Policies\Microsoft\Windows\Explorer'; Name = 'DisableSearchBoxSuggestions'; Allowed = @(0, 1) }
+    @{ Key = 'Software\Policies\Microsoft\Windows\Explorer'; Name = 'DisableSearchBoxSuggestions'; Allowed = @(0, 1) },
+    @{ Key = 'Software\Policies\Microsoft\Windows\WindowsCopilot'; Name = 'TurnOffWindowsCopilot'; Allowed = @(0, 1) },
+    @{ Key = 'Software\Policies\Microsoft\Windows\WindowsAI'; Name = 'DisableAIDataAnalysis'; Allowed = @(0, 1) }
 )
 
 function Test-ListedValue($List, [string]$Rest, $Entry) {
@@ -632,8 +1060,8 @@ function Test-ListedValue($List, [string]$Rest, $Entry) {
 }
 
 # Whether Undo may put this one backup entry back. Your own keys: yes, but in
-# your policy keys only the values FrameForge sets. Machine-wide: a startup
-# switch only back to "on" (FrameForge only ever turns apps off, so Undo never
+# your policy keys only the values TweakHawk sets. Machine-wide: a startup
+# switch only back to "on" (TweakHawk only ever turns apps off, so Undo never
 # needs to turn one off), and single values from UndoMachineValues with a
 # value they normally hold (or deleted, when it wasn't there before).
 function Test-UndoMayWriteEntry($Entry) {
@@ -657,10 +1085,14 @@ function Test-UndoMayWriteEntry($Entry) {
 }
 
 # Power plan settings Undo may put back, with the values each may hold:
-# USB selective suspend (0 = off, 1 = on). The app uses the same list.
+# USB selective suspend (0 = off, 1 = on) and Wi-Fi Power Saving Mode
+# (0 = Maximum Performance up to 3 = Maximum Power Saving). The app uses
+# the same list.
 $script:UsbSubgroup = '2a737441-1930-4402-8d77-b2bebba308a3'
+$script:WifiSubgroup = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1'
 $script:UndoPowerSettings = @(
-    @{ Subgroup = $script:UsbSubgroup; Setting = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; Max = 1 }
+    @{ Subgroup = $script:UsbSubgroup; Setting = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; Max = 1 },
+    @{ Subgroup = $script:WifiSubgroup; Setting = '12bbebe6-58d6-4636-95bb-3217ef867c1a'; Max = 3 }
 )
 
 function Test-RegValuePresent([string]$Path, [string]$Name) {
@@ -726,16 +1158,16 @@ function Remove-RegValueChecked([string]$Path, [string]$Name) {
 
 # DirectX keeps several graphics settings in one text, like
 # "SwapEffectUpgradeEnable=1;AutoHDREnable=1;". Undo puts back only the
-# entries FrameForge sets, read against the text as it is now, so a setting
+# entries TweakHawk sets, read against the text as it is now, so a setting
 # changed since (Auto HDR, say) isn't undone with it. Same as the app.
 # Returns the text to write, or $null to delete the value.
 $script:DirectXUser = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
-$script:DirectXKeysFrameForgeSets = @('SwapEffectUpgradeEnable', 'GpuPreference')
+$script:DirectXKeysTweakHawkSets = @('SwapEffectUpgradeEnable', 'GpuPreference')
 function Merge-DirectXUndo([AllowNull()][string]$Now, [AllowNull()][string]$Saved, [bool]$Existed) {
     $parts = New-Object System.Collections.ArrayList
     foreach ($p in ("$Now" -split ';')) { if ($p.Trim()) { [void]$parts.Add($p) } }
     $savedParts = @("$Saved" -split ';' | Where-Object { $_.Trim() })
-    foreach ($key in $script:DirectXKeysFrameForgeSets) {
+    foreach ($key in $script:DirectXKeysTweakHawkSets) {
         $old = $savedParts | Where-Object { ($_ -split '=', 2)[0].Trim() -eq $key } | Select-Object -First 1
         $at = -1
         for ($i = $parts.Count - 1; $i -ge 0; $i--) {
@@ -749,6 +1181,27 @@ function Merge-DirectXUndo([AllowNull()][string]$Now, [AllowNull()][string]$Save
     $text = ($parts | ForEach-Object { "$_;" }) -join ''
     if (-not $text -and -not $Existed) { return $null }
     return $text
+}
+
+# A game's Compatibility tab flags, like "~ RUNASADMIN HIGHDPIAWARE". The
+# app only ever adds fullscreen optimizations off and the high DPI override,
+# so Undo takes off only those two that weren't on the saved line, read
+# against the line as it is now. The saved text is never written back.
+# Returns the line to write, or $null to delete the value. Same as the app.
+$script:AppCompatLayers = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+$script:LayerFlagsTweakHawkSets = @('DISABLEDXMAXIMIZEDWINDOWEDMODE', 'HIGHDPIAWARE')
+function Merge-LayersUndo([AllowNull()][string]$Now, [AllowNull()][string]$Saved) {
+    $before = @("$Saved" -split '\s+' | Where-Object { $_ })
+    $left = New-Object System.Collections.ArrayList
+    foreach ($w in @("$Now" -split '\s+' | Where-Object { $_ })) {
+        $ours = $script:LayerFlagsTweakHawkSets -contains $w
+        $wasThere = $before -contains $w
+        if ($ours -and -not $wasThere) { continue }
+        [void]$left.Add($w)
+    }
+    $flags = @($left | Where-Object { $_ -ne '~' -and $_ -ne '$' })
+    if ($flags.Count -eq 0) { return $null }
+    return ($left -join ' ')
 }
 
 function Test-WholeNumber($n) { return ($n -is [int] -or $n -is [long]) }
@@ -867,7 +1320,7 @@ function Get-PowerPlanList {
     return , $plans.ToArray()
 }
 
-# While the FrameForge app's Game mode is on, gamemode.json holds the plan to
+# While the TweakHawk app's Game mode is on, gamemode.json holds the plan to
 # go back to when it turns off. Undo changes that too (the app's own Undo
 # does the same), or turning Game mode off later would switch away from the
 # plan Undo just put back.
@@ -877,16 +1330,16 @@ function Update-GameModePlan([string]$Guid, [string]$Name) {
     Write-FileSafely -Path $script:GameModePath -Text $json
 }
 
-# What only the FrameForge app can put back: GPU driver settings and the
+# What only the TweakHawk app can put back: GPU driver settings and the
 # refresh rate (gpu-backup.json), and the background apps Game mode calmed
 # (calm.json). -Undo says so instead of leaving them unmentioned.
 function Show-AppOnlyUndo {
     $dir = Split-Path -Parent $script:GameModePath
     if (Test-Path -LiteralPath (Join-Path $dir 'gpu-backup.json')) {
-        Write-Host '  [NOTE] GPU preset and driver panel changes are still saved. Open FrameForge and use Undo all to put them back.' -ForegroundColor Yellow
+        Write-Host '  [NOTE] GPU preset and driver panel changes are still saved. Open TweakHawk and use Undo all to put them back.' -ForegroundColor Yellow
     }
     if (Test-Path -LiteralPath (Join-Path $dir 'calm.json')) {
-        Write-Host "  [NOTE] Game mode is still on in FrameForge. Turn it off there to put your background apps back." -ForegroundColor Yellow
+        Write-Host "  [NOTE] Game mode is still on in TweakHawk. Turn it off there to put your background apps back." -ForegroundColor Yellow
     }
 }
 
@@ -904,6 +1357,8 @@ function Invoke-Undo {
     }
     $isAdmin = Test-IsAdmin
     $notRestored = New-Object System.Collections.ArrayList
+    $restoredPaths = New-Object System.Collections.ArrayList
+    $total = $script:BackupEntries.Count
 
     Write-Host "  Restoring settings from $BackupPath" -ForegroundColor Cyan
     foreach ($e in $script:BackupEntries) {
@@ -948,10 +1403,10 @@ function Invoke-Undo {
                     throw "the saved registry path isn't one this script uses"
                 }
                 if (-not (Test-UndoMayWriteEntry $e)) {
-                    # Not a key FrameForge or this script changes, so something
+                    # Not a key TweakHawk or this script changes, so something
                     # else put it in the file. Skipped, and dropped from the
                     # backup, the same as the app's Undo.
-                    Write-Host "  [SKIP] $where is not a setting FrameForge changes, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $where is not a setting TweakHawk changes, so Undo left it alone." -ForegroundColor Yellow
                     continue
                 }
                 if ($path -like 'HKLM:*' -and -not $isAdmin) {
@@ -972,6 +1427,15 @@ function Invoke-Undo {
                     if ($null -eq $merged) { Remove-RegValueChecked -Path $path -Name ([string]$e.Name) }
                     else { Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $merged -Kind 'String' }
                 }
+                elseif ($path -eq $script:AppCompatLayers) {
+                    if ($e.Existed -and [string]$e.Kind -ne 'String') { throw "the saved compatibility flags aren't text" }
+                    $saved = $null
+                    if ($e.Existed) { $saved = ConvertFrom-BackupValue -Kind 'String' -Value $e.Value }
+                    $now = Get-RegValue -Path $path -Name ([string]$e.Name)
+                    $merged = Merge-LayersUndo -Now ([string]$now) -Saved $saved
+                    if ($null -eq $merged) { Remove-RegValueChecked -Path $path -Name ([string]$e.Name) }
+                    else { Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $merged -Kind 'String' }
+                }
                 elseif ($e.Existed) {
                     $value = ConvertFrom-BackupValue -Kind ([string]$e.Kind) -Value $e.Value
                     Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $value -Kind ([string]$e.Kind)
@@ -980,6 +1444,7 @@ function Invoke-Undo {
                     # The value did not exist before we started, so remove it.
                     Remove-RegValueChecked -Path $path -Name ([string]$e.Name)
                 }
+                [void]$restoredPaths.Add($path)
                 Write-Host "  [ OK ] $where" -ForegroundColor Green
             }
             elseif ($e.Type -eq 'PowerSetting') {
@@ -998,7 +1463,7 @@ function Invoke-Undo {
                     if ($p.Subgroup -eq $sub -and $p.Setting -eq $set -and $value -ge 0 -and $value -le $p.Max) { $allowed = $true }
                 }
                 if (-not $allowed) {
-                    Write-Host "  [SKIP] $label is not a setting FrameForge changes, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $label is not a setting TweakHawk changes, so Undo left it alone." -ForegroundColor Yellow
                     continue
                 }
                 # A plan that's gone can't be put back, and trying on every
@@ -1025,6 +1490,84 @@ function Invoke-Undo {
                 if ($now -ne $value) { throw "Windows still shows $now for $label" }
                 Write-Host "  [ OK ] $label back to $value" -ForegroundColor Green
             }
+            elseif ($e.Type -eq 'ScheduledTask') {
+                $path = [string]$e.Path
+                $name = [string]$e.Name
+                # Only a task TweakHawk or this script turns off, saved as on.
+                if (-not (Test-TaskIdOk $path $name) -or [string]$e.Id -ne "task|$path$name" -or [string]$e.Kind -ne 'Enabled' -or $e.Value -ne 1) {
+                    Write-Host "  [SKIP] $($e.Id) is not a scheduled task TweakHawk turns off, so Undo left it alone." -ForegroundColor Yellow
+                    continue
+                }
+                if (-not $isAdmin) {
+                    Write-Host "  [SKIP] Scheduled task $path$name needs admin. Run -Undo as administrator." -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
+                    continue
+                }
+                $found = Find-OneTask $path $name
+                if ($found.Count -eq 0) {
+                    Write-Host "  [NOTE] Scheduled task $path$name isn't on this PC any more, so there was nothing to turn back on." -ForegroundColor Yellow
+                    continue
+                }
+                if ($found.Count -ne 1) { throw 'Task Scheduler has more than one task by that name' }
+                $null = $found[0] | Enable-ScheduledTask -ErrorAction Stop
+                $now = Find-OneTask $path $name
+                if ($now.Count -ne 1 -or [string]$now[0].State -eq 'Disabled') { throw 'Task Scheduler still shows it as off' }
+                Write-Host "  [ OK ] Scheduled task $path$name is back on" -ForegroundColor Green
+            }
+            elseif ($e.Type -eq 'Hibernation') {
+                # Saved by the app's desktop-only "Turn off Hibernation" fix.
+                # Only ever "it was on": Undo turns hibernation on and nothing
+                # else, through powercfg by its full path, then reads it back.
+                if ([string]$e.Id -cne 'hibernate' -or [string]$e.Kind -cne 'On' -or $e.Value -ne 1) {
+                    Write-Host "  [SKIP] $($e.Id) is not a hibernation entry TweakHawk saved, so Undo left it alone." -ForegroundColor Yellow
+                    continue
+                }
+                if (-not $isAdmin) {
+                    Write-Host '  [SKIP] Hibernation needs admin. Run -Undo as administrator.' -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
+                    continue
+                }
+                & $script:PowerCfg /hibernate on | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'powercfg could not turn hibernation on' }
+                $now = Get-RegValue 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
+                if ($now -ne 1) { throw 'Windows still shows hibernation off' }
+                Write-Host '  [ OK ] Hibernation is back on (Windows makes hiberfil.sys again)' -ForegroundColor Green
+            }
+            elseif ($e.Type -eq 'PowerPlanCopy') {
+                # Saved by the app's desktop-only Ultimate Performance fix: the
+                # copy it added and the plan from before. Undo switches back
+                # if the copy is in use, then deletes only that copy.
+                $copy = ([string]$e.Guid).ToLower()
+                $back = ([string]$e.Value).ToLower()
+                $exact = "^$($script:GuidRx)$"
+                $builtIn = @('a1841308-3541-4fab-bc81-f71556f20b4a', $script:BalancedGuid, '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'e9a42b02-d5df-448d-aa00-03f14749eb61')
+                if ([string]$e.Id -cne 'ultimate-copy' -or $copy -notmatch $exact -or $back -notmatch $exact -or $copy -eq $back -or $builtIn -contains $copy) {
+                    Write-Host "  [SKIP] $($e.Id) is not a power plan TweakHawk added, so Undo left it alone." -ForegroundColor Yellow
+                    continue
+                }
+                $plans = Get-PowerPlanList
+                if ($null -eq $plans) { throw "Windows didn't list the power plans" }
+                if (-not ($plans | Where-Object { $_.Guid -eq $copy })) {
+                    Write-Host "  [NOTE] The Ultimate Performance plan TweakHawk added isn't on this PC any more, so there was nothing to remove." -ForegroundColor Yellow
+                    continue
+                }
+                $to = $plans | Where-Object { $_.Guid -eq $back } | Select-Object -First 1
+                if ($null -eq $to) { $to = $plans | Where-Object { $_.Guid -eq $script:BalancedGuid } | Select-Object -First 1 }
+                if ((Get-ActivePowerGuid) -eq $copy) {
+                    if ($null -eq $to) { throw 'neither your plan from before nor Balanced is on this PC, so the added plan was kept' }
+                    Switch-PowerPlanChecked $to.Guid
+                }
+                if ($null -ne $to -and (Test-Path -LiteralPath $script:GameModePath)) {
+                    $gm = $null
+                    try { $gm = Read-JsonFile $script:GameModePath } catch { $gm = $null }
+                    if ($null -ne $gm -and ([string]$gm.guid).ToLower() -eq $copy) { Update-GameModePlan -Guid $to.Guid -Name $to.Name }
+                }
+                & $script:PowerCfg /delete $copy | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'powercfg could not delete the added plan' }
+                $after = Get-PowerPlanList
+                if ($null -ne $after -and ($after | Where-Object { $_.Guid -eq $copy })) { throw 'Windows still lists the added plan' }
+                Write-Host '  [ OK ] The added Ultimate Performance plan is removed' -ForegroundColor Green
+            }
             else { throw 'unknown kind of entry' }
         }
         catch {
@@ -1033,18 +1576,25 @@ function Invoke-Undo {
         }
     }
 
+    # The Accessibility shortcuts change now too, for each one put back.
+    Sync-AccessShortcuts $restoredPaths
+
     if ($notRestored.Count -eq 0) {
         # Keep the old file with a timestamp instead of deleting it.
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         Assert-NoLink (Split-Path -Parent $BackupPath)
         Assert-NoLink $BackupPath
         Move-Item -LiteralPath $BackupPath -Destination "$BackupPath.restored-$stamp" -Force
+        Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by TweakHawk" 'Everything TweakHawk changed is back to how it was' 'put-back'
+        Save-History
         Write-Host ''
         Write-Host '  Everything is back to how it was. Sign out and back in so visual changes show.' -ForegroundColor Green
     }
     else {
         $script:BackupEntries = $notRestored
         Save-Backup
+        Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by TweakHawk" "$($notRestored.Count) setting(s) still need putting back" 'failed'
+        Save-History
         Write-Host ''
         Write-Host "  $($notRestored.Count) setting(s) still need restoring. They are kept in the backup file." -ForegroundColor Yellow
     }
@@ -1119,9 +1669,9 @@ function Get-StartupItems {
         if ($state -is [byte[]] -and $state.Length -ge 1) { $enabled = (($state[0] -band 1) -eq 0) }
         $text = "$($item.Name) $($item.Command)"
         $item | Add-Member -NotePropertyName Enabled     -NotePropertyValue $enabled
-        # FrameForge's own "Start with Windows" line is switched in the app, never offered here.
-        $isFrameForge = ($item.Scope -eq 'User') -and ($item.Name -eq 'FrameForge') -and ($item.Command -match '(?i)\\frameforge\.exe"?(\s|$)')
-        $item | Add-Member -NotePropertyName Protected   -NotePropertyValue (($text -match $ProtectedStartup) -or $isFrameForge)
+        # TweakHawk's own "Start with Windows" line is switched in the app, never offered here.
+        $isTweakHawk = ($item.Scope -eq 'User') -and ($item.Name -eq 'FrameForge') -and ($item.Command -match '(?i)\\(tweakhawk|frameforge)\.exe"?(\s|$)')
+        $item | Add-Member -NotePropertyName Protected   -NotePropertyValue (($text -match $ProtectedStartup) -or $isTweakHawk)
         $item | Add-Member -NotePropertyName UsuallySafe -NotePropertyValue ($text -match $UsuallySafeStartup)
     }
     return , $items.ToArray()
@@ -1135,22 +1685,106 @@ function Disable-StartupItem($Item) {
 }
 
 # ===========================================================================
+# 3b. SCHEDULED TASKS (other companies' only, the same rules as TweakHawk)
+#    Only tasks you say y to are turned off, and -Undo only turns them back
+#    on. Nothing is ever deleted, created, run or stopped.
+# ===========================================================================
+
+# Never offered, on top of $ProtectedStartup: anywhere in the task's folder,
+# name or program, or (the short ones) at the start of a word.
+$script:ProtectedTask = '(Antivirus|Security|Firewall|Backup|Driver|Firmware|Recovery|Restore|BitLocker|AntiCheat|BattlEye|BEService|Vanguard|FACEIT|PunkBuster)'
+$script:ProtectedTaskWord = '\b(BIOS|TPM|VPN|EAC|vgc|AV)'
+$script:MaxTaskOffer = 40
+# Characters a task's folder or name may not have: control characters,
+# wildcards, quotes and the like.
+$script:BadTaskChar = '[\x00-\x1f\x7f-\x9f*?\[\]"`$]'
+
+# A folder and name this script may turn off and back on: a folder that
+# starts and ends with \, not Windows' own, and a plain name.
+function Test-TaskIdOk([string]$Path, [string]$Name) {
+    $full = "$Path$Name"
+    if ($full.Length -eq 0 -or $full.Length -gt 512) { return $false }
+    if (-not $Path.StartsWith('\') -or -not $Path.EndsWith('\') -or $Path.Contains('\\')) { return $false }
+    if ($Path -match $script:BadTaskChar -or $Name -match $script:BadTaskChar) { return $false }
+    if ([string]::IsNullOrWhiteSpace($Name) -or $Name -ne $Name.Trim() -or $Name.Contains('\')) { return $false }
+    if ($Path -like '\Microsoft\*') { return $false }
+    return $true
+}
+
+# One of Windows' own programs (cmd, rundll32, PowerShell...), or one with
+# no folder, so the script can't tell what the task does.
+function Test-WindowsProgram([string]$Exe) {
+    $lower = $Exe.Trim().ToLower().Replace('/', '\')
+    if (-not $lower.Contains('\')) { return $true }
+    if ($lower.StartsWith('%windir%\') -or $lower.StartsWith('%systemroot%\')) { return $true }
+    return ($lower -match '^.:\\windows\\')
+}
+
+# The tasks the fix offers: on now, not Windows' own, not protected, running
+# a program outside Windows' folder. At most $script:MaxTaskOffer.
+function Get-TaskOffer {
+    $offer = New-Object System.Collections.ArrayList
+    foreach ($t in @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -notlike '\Microsoft\*' })) {
+        if ($offer.Count -ge $script:MaxTaskOffer) { break }
+        $state = [string]$t.State
+        if ($state -ne 'Ready' -and $state -ne 'Running') { continue }
+        $a = @($t.Actions | Where-Object { $_.Execute }) | Select-Object -First 1
+        $exe = if ($a) { ([string]$a.Execute).Trim().Trim('"') } else { '' }
+        if ([string]::IsNullOrWhiteSpace($exe) -or (Test-WindowsProgram $exe)) { continue }
+        $path = [string]$t.TaskPath
+        $name = [string]$t.TaskName
+        $text = "$name $path $exe"
+        if ($text -match $ProtectedStartup -or $text -match $script:ProtectedTask -or $text -match $script:ProtectedTaskWord) { continue }
+        if (-not (Test-TaskIdOk $path $name)) { continue }
+        [void]$offer.Add([pscustomobject]@{ Path = $path; Name = $name; Exe = $exe })
+    }
+    return , $offer.ToArray()
+}
+
+# The one task with exactly this folder and name (an empty list when it's gone).
+function Find-OneTask([string]$Path, [string]$Name) {
+    return , @(Get-ScheduledTask -TaskPath $Path -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -eq $Path -and $_.TaskName -eq $Name })
+}
+
+# Saves the task as on to the backup, then turns it off and reads it back.
+function Disable-ThirdPartyTask([string]$Path, [string]$Name) {
+    if (-not (Test-TaskIdOk $Path $Name)) { throw 'that is not a task this script turns off' }
+    $found = Find-OneTask $Path $Name
+    if ($found.Count -ne 1) { throw 'Task Scheduler has no single task by that name' }
+    if ([string]$found[0].State -eq 'Disabled') { throw 'it is already off' }
+    $id = "task|$Path$Name"
+    if (-not $script:BackupIds.ContainsKey($id)) {
+        [void]$script:BackupEntries.Add([pscustomobject]@{ Id = $id; Type = 'ScheduledTask'; Path = $Path; Name = $Name; Existed = $true; Kind = 'Enabled'; Value = 1 })
+        $script:BackupIds[$id] = $true
+        Save-Backup   # write the backup to disk BEFORE the change happens
+    }
+    $null = $found[0] | Disable-ScheduledTask -ErrorAction Stop
+    $now = Find-OneTask $Path $Name
+    if ($now.Count -ne 1 -or [string]$now[0].State -ne 'Disabled') { throw 'Task Scheduler still shows it as on' }
+}
+
+# ===========================================================================
 # 4. TEMP FILES (your own user temp folder only)
 #    We walk the folder ourselves and skip links/junctions, so the cleanup can
 #    never wander outside the temp folder.
 # ===========================================================================
 
-function Get-SafeTempRoot {
+function Get-SafeTempRoot { return Get-SafeLocalRoot 'Temp' }
+
+# One folder right under your app data folder (Temp, CrashDumps), after the
+# same checks as the app's temp::safe_local_root.
+function Get-SafeLocalRoot([string]$Sub) {
     # We use your app data folder's Temp (your normal user temp folder)
     # instead of %TEMP%, because %TEMP% is sometimes a short "NAME~1" path
     # that is hard to check safely. Both folders are asked of Windows itself,
     # not read from the LOCALAPPDATA and USERPROFILE settings, which any
     # program you run can change.
+    if ($Sub -notmatch '^[A-Za-z]+$') { return $null }
     $localDir = [Environment]::GetFolderPath('LocalApplicationData')
     $profileDir = [Environment]::GetFolderPath('UserProfile')
     if ([string]::IsNullOrEmpty($localDir) -or [string]::IsNullOrEmpty($profileDir)) { return $null }
     $localDir = $localDir.TrimEnd('\')
-    $temp = Join-Path $localDir 'Temp'
+    $temp = Join-Path $localDir $Sub
     if (-not (Test-Path -LiteralPath $temp -PathType Container)) { return $null }
     $localItem = Get-Item -LiteralPath $localDir -Force
     $item = Get-Item -LiteralPath $temp -Force
@@ -1161,8 +1795,8 @@ function Get-SafeTempRoot {
     $profileDir = $profileDir.TrimEnd('\')
     # Must be inside your user profile...
     if (-not $full.StartsWith($profileDir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $null }
-    # ...and be exactly %LOCALAPPDATA%\Temp, not any folder called Temp.
-    if (-not [string]::Equals($full, $localItem.FullName.TrimEnd('\') + '\Temp', [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    # ...and be exactly %LOCALAPPDATA%\<Sub>, not any folder by that name.
+    if (-not [string]::Equals($full, $localItem.FullName.TrimEnd('\') + '\' + $Sub, [StringComparison]::OrdinalIgnoreCase)) { return $null }
     return $full
 }
 
@@ -1234,6 +1868,50 @@ function Get-OldTempFiles([string]$Root) {
         }
     }
     return , $found.ToArray()
+}
+
+# Deletes the old files under a checked folder, each checked again right
+# before it goes. Returns @(deleted, freed bytes, left).
+function Remove-OldFilesUnder([string]$Root) {
+    $deleted = 0; $freed = 0; $left = 0
+    $cutoff = (Get-Date).AddDays(-1)
+    foreach ($f in Get-OldTempFiles $Root) {
+        $gone = $false
+        try { $gone = Remove-OldTempFile -Root $Root -Path $f.FullName -Cutoff $cutoff } catch { $gone = $false }
+        if ($gone) { $deleted++; $freed += $f.Length }
+        else { $left++ }   # in use, locked, or no longer safe: leave it alone
+    }
+    return @($deleted, $freed, $left)
+}
+
+# 840 MB, 2.4 GB: the same words as the app's cleanup::size_words.
+function Format-Size([double]$Bytes) {
+    if ($Bytes -ge 1GB) {
+        $gb = [math]::Round($Bytes / 1GB, 1, [MidpointRounding]::AwayFromZero)
+        if ($gb -eq [math]::Floor($gb)) { return ('{0:0} GB' -f $gb) }
+        return ('{0:0.0} GB' -f $gb).Replace(',', '.')
+    }
+    return ('{0:N0} MB' -f [math]::Max(1, [math]::Round($Bytes / 1MB, [MidpointRounding]::AwayFromZero)))
+}
+
+# What's in the Recycle Bin on every drive (Windows' SHQueryRecycleBin), or
+# $null if Windows wouldn't say. Read only.
+function Get-RecycleBin {
+    try {
+        if (-not ('TweakHawk.NativeRecycle' -as [type])) {
+            $sig = @'
+[StructLayout(LayoutKind.Sequential, Pack = 8)] public struct Info { public uint Size; public long Bytes; public long Items; }
+[DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHQueryRecycleBinW(string root, ref Info info);
+'@
+            Add-Type -Namespace TweakHawk -Name NativeRecycle -MemberDefinition $sig -ErrorAction Stop
+        }
+        $info = New-Object 'TweakHawk.NativeRecycle+Info'
+        $info.Size = [uint32][Runtime.InteropServices.Marshal]::SizeOf($info)
+        if ([TweakHawk.NativeRecycle]::SHQueryRecycleBinW($null, [ref]$info) -lt 0) { return $null }
+        if ($info.Bytes -lt 0 -or $info.Items -lt 0) { return $null }
+        return [pscustomobject]@{ Bytes = [long]$info.Bytes; Items = [long]$info.Items }
+    }
+    catch { return $null }
 }
 
 # ===========================================================================
@@ -1394,6 +2072,91 @@ function Invoke-Scan {
         $checks.Add((New-Check 'Uptime' 'Info' "Running for $(Format-Uptime $uptimeMs), as Windows counts it" 0 $uptimeTip)) | Out-Null
     }
 
+    # --- Delivery Optimization: sharing updates with other PCs (read only) -
+    # Turning sharing off never stops Windows Update. A policy is left alone.
+    $dlv = Get-DeliveryNow
+    $dlvManaged = ($dlv.Source -eq $script:DoFromPolicy)
+    $scan.DeliverySharingOn = ($dlv.State -eq 'On' -and -not $dlvManaged)
+    if ($dlv.State -eq 'Unknown') {
+        $checks.Add((New-UnknownCheck 'Delivery Optimization' $dlv)) | Out-Null
+    }
+    elseif ($dlvManaged) {
+        $dlvDetail = if ($dlv.State -eq 'On') { 'Sharing updates with other PCs, set by a policy' } else { 'Not sharing updates with other PCs, set by a policy' }
+        $checks.Add((New-Check 'Delivery Optimization' 'Info' $dlvDetail 0 'A policy on this PC decides how Windows shares updates, so this script leaves it alone. Whoever manages this PC can change it.' $dlv)) | Out-Null
+    }
+    elseif ($dlv.State -eq 'On') {
+        $dlvDetail = switch ($dlv.Mode) {
+            2 { 'Sharing updates with a group of PCs' }
+            3 { 'Sharing updates with PCs on your network and the internet' }
+            1 { 'Sharing updates with PCs on your local network' }
+            default { "Sharing updates with PCs on your local network (Windows' default)" }
+        }
+        $checks.Add((New-Check 'Delivery Optimization' 'Info' $dlvDetail 0 'Windows can upload parts of updates and Store apps it downloaded to other PCs. Turning sharing off stops those uploads, and Windows Update keeps working, downloading straight from Microsoft. This script can turn it off (optional fix, needs admin).' $dlv)) | Out-Null
+    }
+    else {
+        $checks.Add((New-Check 'Delivery Optimization' 'Info' 'Not sharing updates with other PCs' 0 '' $dlv)) | Out-Null
+    }
+
+    # --- Accessibility shortcuts (read only) -------------------------------
+    # Only the shortcut can be turned off; a feature you have running is left alone.
+    $acc = Get-AccessNow
+    $scan.AccessArmed = ($acc.State.State -eq 'On')
+    if ($acc.State.State -eq 'Unknown') {
+        $checks.Add((New-UnknownCheck 'Accessibility shortcuts' $acc.State)) | Out-Null
+    }
+    elseif ($acc.State.State -eq 'On') {
+        $names = @()
+        for ($i = 0; $i -lt 3; $i++) { if (Test-HotkeyArmed $acc.Flags[$i]) { $names += $script:AccessShortcuts[$i].Name } }
+        $joined = if ($names.Count -le 1) { $names -join '' } else { (($names[0..($names.Count - 2)]) -join ', ') + ' and ' + $names[-1] }
+        $checks.Add((New-Check 'Accessibility shortcuts' 'Info' "$joined can switch on from the keyboard mid-game" 0 'Pressing Shift five times, or holding right Shift or Num Lock, can open an Accessibility box mid-game. This script can turn off just the shortcuts (optional fix). The features stay in Settings > Accessibility > Keyboard.' $acc.State)) | Out-Null
+    }
+    else {
+        $checks.Add((New-Check 'Accessibility shortcuts' 'Info' 'No Accessibility shortcut can pop up mid-game' 0 '' $acc.State)) | Out-Null
+    }
+
+    # --- Copilot: the older sidebar's policy (Windows 11, read only) ------
+    $scan.CopilotOn = $false
+    if ($scan.IsWin11) {
+        $cop = Get-CopilotNow
+        $newApp = "The new Copilot app doesn't follow this setting. To remove it, go to Settings > Apps > Installed apps."
+        if ($cop.State -eq 'Unknown') {
+            $checks.Add((New-UnknownCheck 'Copilot' $cop)) | Out-Null
+        }
+        elseif ($cop.Source -eq $script:CopilotFromPolicy) {
+            $copDetail = if ($cop.State -eq 'On') { 'The older Copilot sidebar is allowed by a policy' } else { 'The older Copilot sidebar is turned off by a policy' }
+            $checks.Add((New-Check 'Copilot' 'Info' $copDetail 0 "A policy on this PC decides this, so this script leaves it alone. $newApp" $cop)) | Out-Null
+        }
+        elseif ($cop.State -eq 'On') {
+            $scan.CopilotOn = $true
+            $checks.Add((New-Check 'Copilot' 'Info' 'The older Copilot sidebar is allowed' 0 "This script can turn the older sidebar off (optional fix, needs admin). $newApp" $cop)) | Out-Null
+        }
+        else {
+            $checks.Add((New-Check 'Copilot' 'Info' 'The older Copilot sidebar is turned off' 0 $newApp $cop)) | Out-Null
+        }
+    }
+
+    # --- Recall: snapshots (only where Recall is switched on, read only) --
+    $scan.RecallFix = $false
+    $rec = Get-RecallNow $build
+    if ($null -ne $rec) {
+        $recSettings = 'Settings > Privacy & security > Recall & snapshots'
+        if ($rec.State -eq 'Unknown') {
+            $checks.Add((New-UnknownCheck 'Recall' $rec)) | Out-Null
+        }
+        elseif ($rec.Source -eq $script:RecallFromPolicy) {
+            $recDetail = if ($rec.State -eq 'On') { 'Recall is allowed to save snapshots, set by a policy' } else { "Recall can't save snapshots, set by a policy" }
+            $checks.Add((New-Check 'Recall' 'Info' $recDetail 0 'A policy on this PC decides this, so this script leaves it alone. Whoever manages this PC can change it.' $rec)) | Out-Null
+        }
+        elseif ($rec.State -eq 'On') {
+            $scan.RecallFix = (Test-RecallPolicySupported $build)
+            $recTip = if ($scan.RecallFix) { "Recall only saves snapshots if you turned it on in $recSettings. This script can stop it saving them (optional fix, needs admin). Windows then deletes the snapshots it has, and Undo can't bring those back." } else { "Recall only saves snapshots if you turned it on. To stop it, use $recSettings. The policy this script would use needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education." }
+            $checks.Add((New-Check 'Recall' 'Info' 'Recall is installed and allowed to save snapshots' 0 $recTip $rec)) | Out-Null
+        }
+        else {
+            $checks.Add((New-Check 'Recall' 'Info' 'Recall is set not to save snapshots' 0 '' $rec)) | Out-Null
+        }
+    }
+
     # --- GPU and driver age -----------------------------------------------
     $scan.HasDedicatedGpu = $false
     try {
@@ -1483,8 +2246,93 @@ function Invoke-Scan {
         if ($sticks.Count -eq 1 -and -not $scan.IsLaptop) {
             $checks.Add((New-Check 'RAM channels' 'Warn' 'One stick = single channel' 5 'Two matching sticks (dual channel) can add a lot of fps in CPU-heavy games.')) | Out-Null
         }
+
+        # RAM sticks: each slot's size and speed when there are two or more.
+        $real = @($sticks | Where-Object { $_.Capacity })
+        if ($real.Count -ge 2) {
+            $list = @($real | Select-Object -First 8 | ForEach-Object {
+                    $slot = if ([string]::IsNullOrWhiteSpace([string]$_.DeviceLocator)) { 'A slot' } else { ([string]$_.DeviceLocator).Trim() }
+                    $gb = [math]::Round($_.Capacity / 1GB)
+                    if ($_.ConfiguredClockSpeed) { "${slot}: $gb GB at $($_.ConfiguredClockSpeed) MT/s" } else { "${slot}: $gb GB" }
+                }) -join ', '
+            $sizes = @($real | ForEach-Object { $_.Capacity } | Sort-Object -Unique)
+            $speeds = @($real | Where-Object { $_.ConfiguredClockSpeed } | ForEach-Object { $_.ConfiguredClockSpeed } | Sort-Object -Unique)
+            if ($sizes.Count -gt 1 -or $speeds.Count -gt 1) {
+                $checks.Add((New-Check 'RAM sticks' 'Info' "They don't match: $list" 0 'Sticks of different sizes can run partly in single channel, and the fastest ones slow to the slowest. Two (or four) matching sticks run best.')) | Out-Null
+            }
+            else {
+                $checks.Add((New-Check 'RAM sticks' 'Good' "$($real.Count) matching sticks: $list" 0 '')) | Out-Null
+            }
+        }
     }
     catch { $checks.Add((New-Check 'RAM' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
+
+    # --- Stability and This PC (read only, no fixes, no points) -------------
+    $pfSteps = "Big games can crash or freeze when Windows runs out of memory to hand out. This script doesn't change this setting. To let Windows manage it: Settings > System > About > Advanced system settings > Performance Settings > Advanced > Virtual memory > Change, then tick Automatically manage paging file size for all drives and restart."
+    try {
+        $mm = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management' -Name PagingFiles -ErrorAction Stop
+        $lines = @($mm.PagingFiles | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { ([string]$_).Trim() })
+        $managed = $false
+        $fixedMb = 0
+        foreach ($line in $lines) {
+            if ($line.StartsWith('?:')) { $managed = $true; break }
+            $sizes = @(@($line -split '\s+') | Select-Object -Skip 1 | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int64]$_ })
+            if ($sizes.Count -eq 0 -or $sizes.Count -gt 2 -or ($sizes.Count -eq 2 -and $sizes[0] -eq 0 -and $sizes[1] -eq 0)) { $managed = $true; break }
+            $fixedMb += $sizes[-1]
+        }
+        if ($lines.Count -eq 0) {
+            $checks.Add((New-Check 'Page file' 'Warn' 'Turned off on every drive' 0 $pfSteps)) | Out-Null
+        }
+        elseif ($managed) {
+            $checks.Add((New-Check 'Page file' 'Good' 'Windows manages its size' 0 '')) | Out-Null
+        }
+        else {
+            $size = ([math]::Round($fixedMb / 1024, 1)).ToString([cultureinfo]::InvariantCulture) + ' GB'
+            $commit = [double](Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).TotalVirtualMemorySize * 1KB
+            $ramBytes = [double]$scan.RamGB * 1GB
+            if ($ramBytes -gt 0 -and $commit -lt $ramBytes * 1.5) {
+                $checks.Add((New-Check 'Page file' 'Warn' "A fixed size of up to $size, so Windows can hand out $([math]::Round($commit / 1GB)) GB in all" 0 $pfSteps)) | Out-Null
+            }
+            else {
+                $checks.Add((New-Check 'Page file' 'Good' "A fixed size of up to $size" 0 '')) | Out-Null
+            }
+        }
+    }
+    catch { $checks.Add((New-Check 'Page file' 'Unknown' "Windows didn't say how the page file is set up" 0 '')) | Out-Null }
+
+    $resets = Get-SystemEventCount 'Display' @(4101)
+    if ($null -eq $resets) { $checks.Add((New-Check 'Graphics driver resets' 'Unknown' "Windows' event log couldn't be read" 0 '')) | Out-Null }
+    elseif ($resets -eq 0) { $checks.Add((New-Check 'Graphics driver resets' 'Good' 'None in the last 7 days' 0 '')) | Out-Null }
+    else {
+        $times = if ($resets -eq 1) { 'once' } else { "$resets times" }
+        $checks.Add((New-Check 'Graphics driver resets' 'Warn' "Windows restarted the graphics driver $times in the last 7 days" 0 'It does this when the graphics card stops answering, and the game may freeze or crash. Common causes: a GPU overclock or undervolt, heat, or an old driver. Try the card at its stock settings and update the driver. This script never changes overclock settings.')) | Out-Null
+    }
+
+    $wheaTip = 'Windows logged errors from the CPU, RAM or a PCIe device. They often come from an unstable overclock or memory profile (XMP or EXPO). To test, set those back to their defaults in your BIOS for a while. This script never touches the BIOS, overclocking, XMP or EXPO.'
+    $serious = Get-SystemEventCount 'Microsoft-Windows-WHEA-Logger' @(18)
+    $corrected = Get-SystemEventCount 'Microsoft-Windows-WHEA-Logger' @(17, 19)
+    if ($null -eq $serious -or $null -eq $corrected) { $checks.Add((New-Check 'Hardware errors' 'Unknown' "Windows' event log couldn't be read" 0 '')) | Out-Null }
+    elseif ($serious -eq 0 -and $corrected -eq 0) { $checks.Add((New-Check 'Hardware errors' 'Good' 'None in the last 7 days' 0 '')) | Out-Null }
+    elseif ($serious -eq 0) { $checks.Add((New-Check 'Hardware errors' 'Info' "$corrected corrected in the last 7 days" 0 $wheaTip)) | Out-Null }
+    else {
+        $what = if ($corrected -gt 0) { "$serious serious and $corrected corrected in the last 7 days" } else { "$serious serious in the last 7 days" }
+        $checks.Add((New-Check 'Hardware errors' 'Warn' $what 0 $wheaTip)) | Out-Null
+    }
+
+    # Secure Boot, with the firmware type Windows started in.
+    $uefi = switch ([string]$env:firmware_type) { 'UEFI' { $true } 'Legacy' { $false } default { $null } }
+    $secureBoot = $null
+    try { $secureBoot = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -Name UEFISecureBootEnabled -ErrorAction Stop).UEFISecureBootEnabled } catch { }
+    $sbOff = "Some games' anti-cheat needs Secure Boot (Battlefield 6 does). It's turned on in your PC's UEFI settings, so this script doesn't change it. If a game asks for it, follow your PC or motherboard maker's guide."
+    if ($uefi -eq $false) {
+        $checks.Add((New-Check 'Secure Boot' 'Info' 'Off: this PC starts in legacy BIOS mode' 0 "Some games' anti-cheat needs Secure Boot (Battlefield 6 does), and it needs UEFI mode. Moving a PC from legacy mode to UEFI can stop Windows starting unless its disk is converted first, so only do it with your PC or motherboard maker's guide. This script never changes this.")) | Out-Null
+    }
+    elseif ($secureBoot -eq 1) { $checks.Add((New-Check 'Secure Boot' 'Good' 'On (UEFI)' 0 '')) | Out-Null }
+    elseif ($null -ne $secureBoot -and $secureBoot -eq 0) {
+        $offText = if ($uefi -eq $true) { 'Off (UEFI)' } else { 'Off' }
+        $checks.Add((New-Check 'Secure Boot' 'Info' $offText 0 $sbOff)) | Out-Null
+    }
+    else { $checks.Add((New-Check 'Secure Boot' 'Unknown' "Windows didn't say whether Secure Boot is on" 0 '')) | Out-Null }
 
     # --- CPU cores (used for the low-end hint) ----------------------------
     $scan.Cores = [Environment]::ProcessorCount
@@ -1502,6 +2350,10 @@ function Invoke-Scan {
         else { $checks.Add((New-Check 'Startup apps' 'Good' "$n non-essential apps start with Windows" 0 '')) | Out-Null }
     }
     catch { $checks.Add((New-Check 'Startup apps' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
+
+    # --- Other companies' scheduled tasks (offered as a fix, read only here)
+    $scan.TaskOffer = @()
+    try { $scan.TaskOffer = @(Get-TaskOffer) } catch { $scan.TaskOffer = @() }
 
     # --- Background programs (CPU over 2 seconds, RAM right now) ----------
     try {
@@ -1576,6 +2428,18 @@ function Invoke-Scan {
     }
     catch { $checks.Add((New-Check 'Temp files' 'Info' "Could not read: $($_.Exception.Message)" 0 '')) | Out-Null }
 
+    # --- Crash dumps and the Recycle Bin (for the cleanup fixes only) ----
+    $scan.CrashBytes = 0
+    try {
+        $crashRoot = Get-SafeLocalRoot 'CrashDumps'
+        if ($crashRoot) {
+            $sum = (Get-OldTempFiles $crashRoot | Measure-Object -Property Length -Sum).Sum
+            if ($null -ne $sum) { $scan.CrashBytes = $sum }
+        }
+    }
+    catch { $scan.CrashBytes = 0 }
+    $scan.RecycleBin = Get-RecycleBin
+
     # --- Visual effects, transparency, background apps --------------------
     $anim = Get-AnimationsState (Read-RegSetting 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' 'VisualFXSetting') (Read-RegSetting 'HKCU:\Control Panel\Desktop\WindowMetrics' 'MinAnimate' 'Text') (Read-RegSetting 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'TaskbarAnimations')
     $scan.AnimOn = ($anim.State -eq 'On')
@@ -1608,7 +2472,7 @@ function Invoke-Scan {
     }
 
     # --- Calm Windows: Widgets, tips and ads, overlays (read only) ----------
-    # The same switches FrameForge's app reads. A missing value means Windows'
+    # The same switches TweakHawk's app reads. A missing value means Windows'
     # default, which is on.
     # A value Windows wouldn't give is Couldn't verify, never "on".
     $calmRead = { param($list)
@@ -1629,6 +2493,19 @@ function Invoke-Scan {
     if ($tips.On) { $checks.Add((New-Check 'Tips and ads' 'Warn' 'Windows tips, suggestions or the advertising ID are on' 1 'Turn off (fix available)')) | Out-Null }
     elseif ($tips.Error) { $checks.Add((New-UnknownCheck 'Tips and ads' (Get-BlockedState $tips.Error))) | Out-Null }
     else { $checks.Add((New-Check 'Tips and ads' 'Good' 'Off' 0 '')) | Out-Null }
+    try {
+        $installed = Get-InstalledAppNames
+        $running = @($scan.ProcessNames | ForEach-Object { ([string]$_) -replace '\.exe$', '' })
+        $others = @($script:OtherOptimizers | Where-Object {
+                $k = $_
+                (@($installed | Where-Object { $app = $_; @($k.Installed | Where-Object { Test-NameStarts $app $_ }).Count -gt 0 }).Count -gt 0) -or
+                (@($k.Exes | Where-Object { $running -contains ($_ -replace '\.exe$', '') }).Count -gt 0)
+            } | ForEach-Object { $_.Name })
+        if ($others.Count -gt 0) {
+            $checks.Add((New-Check 'Other optimizers' 'Info' ("Found: " + ($others -join ', ')) 0 $script:OtherOptimizersTip)) | Out-Null
+        }
+    }
+    catch { }   # a bonus row; skip quietly if Windows won't say
     if ($scan.ProcessNames) {
         $seen = @($script:OverlayApps + $script:RgbApps | Where-Object { $scan.ProcessNames -contains $_ })
         if ($seen.Count -gt 0) {
@@ -1758,6 +2635,9 @@ function Get-FixList($Scan) {
     if ($Scan.StartupOffer.Count -gt 0) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'startup'; Title = "Choose startup apps to disable ($($Scan.StartupOffer.Count) found)"; Why = 'Fewer apps running in the background = more CPU and RAM for games. You pick each one.'; Admin = $false; Undoable = $true })
     }
+    if ($Scan.TaskOffer.Count -gt 0) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'sched-tasks'; Title = "Choose scheduled tasks to turn off ($($Scan.TaskOffer.Count) found, optional, needs admin)"; Why = "Other apps' tasks that start on their own (when you sign in, every day, every hour) can begin in the middle of a game. You pick each one. An updater keeps its app safe, so only turn one off if you'll update that app yourself. -Undo turns them back on."; Admin = $true; Undoable = $true })
+    }
     if ($LowEnd -and $Scan.AnimOn) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'vfx'; Title = 'Visual effects: best performance'; Why = 'Turns off window animations, taskbar animations and shadows. Sign out and back in to see it.'; Admin = $false; Undoable = $true })
     }
@@ -1776,9 +2656,27 @@ function Get-FixList($Scan) {
     if ($Scan.FastStartupOn) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'fast-startup'; Title = 'Turn off Fast Startup (optional, needs admin)'; Why = 'Shut down will then fully restart Windows and your drivers, the same as Restart does. Your PC may take a few seconds longer to start. Hibernation itself stays as it is. Takes effect the next time you shut down.'; Admin = $true; Undoable = $true })
     }
+    if ($Scan.DeliverySharingOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'delivery-opt'; Title = 'Stop sharing Windows updates with other PCs (optional, needs admin)'; Why = 'Windows stops uploading parts of updates and Store apps to other PCs. Windows Update keeps working and downloads straight from Microsoft. No Windows service is changed. Takes effect after a restart.'; Admin = $true; Undoable = $true })
+    }
+    if ($Scan.AccessArmed) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'access-hotkeys'; Title = 'Turn off the Sticky, Filter and Toggle Keys shortcuts (optional)'; Why = 'Stops Shift five times, or holding right Shift or Num Lock, from opening an Accessibility box mid-game. Only the shortcuts change: the features stay in Settings > Accessibility > Keyboard, and any you have on are left alone.'; Admin = $false; Undoable = $true })
+    }
+    if ($Scan.CopilotOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'copilot-off'; Title = 'Turn off the older Copilot sidebar (optional, needs admin)'; Why = 'Sets your own Turn off Windows Copilot policy. The new Copilot app ignores it: to remove that app, go to Settings > Apps > Installed apps. Sign out and back in to see it.'; Admin = $true; Undoable = $true })
+    }
+    if ($Scan.RecallFix) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'recall-off'; Title = 'Stop Recall saving snapshots (optional, needs admin)'; Why = "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed. Sign out and back in to see it."; Admin = $true; Undoable = $true })
+    }
     if ($Scan.TempBytes -gt 50MB) {
         $mb = [math]::Round($Scan.TempBytes / 1MB)
         [void]$fixes.Add([pscustomobject]@{ Id = 'temp'; Title = "Clean $mb MB of old files in your temp folder"; Why = 'Only files older than 1 day in your own temp folder. This one CAN''T be undone, but apps don''t need these files.'; Admin = $false; Undoable = $false })
+    }
+    if ($Scan.CrashBytes -gt 32MB) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'crash-dumps'; Title = "Delete $(Format-Size $Scan.CrashBytes) of old crash dumps (optional)"; Why = "Copies of an app's memory that Windows saved when one of your apps crashed, for its makers to debug. Only files older than 1 day in your own CrashDumps folder. Frees space, not fps, and this one CAN'T be undone."; Admin = $false; Undoable = $false })
+    }
+    if ($Scan.RecycleBin -and $Scan.RecycleBin.Bytes -gt 100MB) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'recycle-bin'; Title = "Empty the Recycle Bin ($(Format-Size $Scan.RecycleBin.Bytes), optional)"; Why = "Deletes everything in the Recycle Bin on every drive, for good. Look inside it first: you can't get these files back afterwards. You're asked again with the size. Frees space, not fps."; Admin = $false; Undoable = $false })
     }
     # No fix for a check you chose to ignore.
     $kept = @($fixes | Where-Object { $area = $script:FixArea[$_.Id]; -not ($area -and ($Ignore | Where-Object { $_ -ieq $area })) })
@@ -1790,6 +2688,8 @@ $script:FixArea = @{
     power = 'Power plan'; gamemode = 'Game Mode'; dvr = 'Game Bar capture'; startup = 'Startup apps'
     vfx = 'Visual effects'; transparency = 'Transparency'; bgapps = 'Background apps'
     widgets = 'Widgets'; tips = 'Tips and ads'; temp = 'Temp files'; 'fast-startup' = 'Fast Startup'
+    'delivery-opt' = 'Delivery Optimization'; 'access-hotkeys' = 'Accessibility shortcuts'
+    'copilot-off' = 'Copilot'; 'recall-off' = 'Recall'
 }
 
 # Every name -Ignore understands (the report's row names).
@@ -1798,7 +2698,9 @@ $script:CheckAreas = @(
     'RAM size', 'RAM speed', 'RAM', 'RAM channels', 'CPU', 'Startup apps', 'Background CPU', 'Top RAM users',
     'Background', 'Overlays and RGB apps', 'Disk space', 'Drive type', 'Temp files', 'Shader caches',
     'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
-    'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime'
+    'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime', 'Delivery Optimization', 'Accessibility shortcuts',
+    'Copilot', 'Recall', 'Other optimizers', 'RAM sticks', 'Page file', 'Graphics driver resets', 'Hardware errors',
+    'Secure Boot'
 )
 
 function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
@@ -1835,6 +2737,23 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
                         Write-Host '      Disabled.' -ForegroundColor Green
                     }
                     catch { Write-Host "      Could not disable: $($_.Exception.Message)" -ForegroundColor Red }
+                }
+            }
+        }
+        'sched-tasks' {
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            Write-Host '    Pick each task. Enter = keep it on. Nothing is deleted, and -Undo turns them back on.' -ForegroundColor DarkGray
+            foreach ($task in $Scan.TaskOffer) {
+                Write-Host ''
+                Write-Host "    $($task.Path)$($task.Name)" -ForegroundColor White
+                Write-Host "      $($task.Exe)" -ForegroundColor DarkGray
+                if (Read-YesNo '      Turn this task off?') {
+                    # One task Windows refuses doesn't stop the others.
+                    try {
+                        Disable-ThirdPartyTask $task.Path $task.Name
+                        Write-Host '      Turned off.' -ForegroundColor Green
+                    }
+                    catch { Write-Host "      Could not turn it off: $($_.Exception.Message)" -ForegroundColor Red }
                 }
             }
         }
@@ -1887,6 +2806,91 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             # Backed up first, then written and read back.
             Set-RegValue $script:SessionPowerKey 'HiberbootEnabled' 0 'DWord'
             Write-Host '    Fast Startup is off. Your next Shut down fully restarts Windows and your drivers.' -ForegroundColor DarkGray
+        }
+        'delivery-opt' {
+            # Machine-wide, so admin only. Read again right before with the
+            # scan's rule. Never the policy, never a service.
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            $now = Get-DeliveryNow
+            if ($now.Source -eq $script:DoFromPolicy) { throw 'a policy on this PC decides update sharing, so this script left it alone' }
+            if ($now.State -eq 'Off') { Write-Host '    Update sharing was already off.' -ForegroundColor DarkGray; return }
+            if ($now.State -ne 'On') { throw "Windows wouldn't say whether update sharing is on, so nothing changed" }
+            # Backed up first, then written and read back. Settings' copy is
+            # kept in step only where Windows already keeps one.
+            Set-RegValue $script:DoConfigKey 'DODownloadMode' 0 'DWord'
+            if ($null -ne (Read-RegSetting $script:DoSettingsKey 'DownloadMode').Value) {
+                Set-RegValue $script:DoSettingsKey 'DownloadMode' 0 'DWord'
+            }
+            Write-Host '    Update sharing is off after you restart your PC. Windows Update keeps working and downloads straight from Microsoft.' -ForegroundColor DarkGray
+        }
+        'access-hotkeys' {
+            # Your own account, no admin. Read again right before. Only bit
+            # 0x4 of each shortcut that can pop up; every other bit stays.
+            $now = Get-AccessNow
+            if ($now.State.State -eq 'Off') { Write-Host '    The Accessibility shortcuts were already off.' -ForegroundColor DarkGray; return }
+            if ($now.State.State -ne 'On') { throw "Windows wouldn't say how its Accessibility shortcuts are set, so nothing changed" }
+            $later = $false
+            for ($i = 0; $i -lt 3; $i++) {
+                $f = $now.Flags[$i]
+                if (-not (Test-HotkeyArmed $f)) { continue }
+                $new = ([long]$f) -band (-bnot [long]$script:AccessHotkey) -band 0xFFFFFFFFL
+                $a = $script:AccessShortcuts[$i]
+                # Backed up first, then written and read back.
+                Set-RegValue $a.Path 'Flags' ([string]$new) 'String'
+                if ($null -eq $now.Live[$i]) { $later = $true; continue }
+                [void](Set-AccessLive $i $new)
+                if ((Get-AccessLive)[$i] -ne $new) { throw "$($a.Setting) is saved, but Windows still runs the old switch" }
+            }
+            Write-Host '    The Sticky, Filter and Toggle Keys shortcuts are off. The features stay in Settings > Accessibility > Keyboard.' -ForegroundColor DarkGray
+            if ($later) { Write-Host '    Part of it shows after you sign out and back in.' -ForegroundColor DarkGray }
+        }
+        'copilot-off' {
+            # Your own policy key, so admin only. The PC's policy is never written.
+            if ([Environment]::OSVersion.Version.Build -lt 22000) { throw 'this setting is only on Windows 11' }
+            $now = Get-CopilotNow
+            if ($now.Source -eq $script:CopilotFromPolicy) { throw 'a policy on this PC decides Copilot, so this script left it alone' }
+            if ($now.State -eq 'Off') { Write-Host '    The older Copilot sidebar was already off.' -ForegroundColor DarkGray; return }
+            if ($now.State -ne 'On') { throw "Windows wouldn't say how the Copilot policy is set, so nothing changed" }
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            Set-RegValue $script:CopilotPolicyUser 'TurnOffWindowsCopilot' 1 'DWord'
+            Write-Host '    The older Copilot sidebar is off after you sign out and back in. The new Copilot app ignores this setting; you can remove it in Settings > Apps > Installed apps.' -ForegroundColor DarkGray
+        }
+        'recall-off' {
+            # Your own policy key, so admin only. The PC's policies are never written.
+            $b = [Environment]::OSVersion.Version.Build
+            if (-not (Test-RecallPolicySupported $b)) { throw 'this needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education' }
+            $now = Get-RecallNow $b
+            if ($null -eq $now) { Write-Host "    Recall isn't switched on in Windows here, so there was nothing to change." -ForegroundColor DarkGray; return }
+            if ($now.Source -eq $script:RecallFromPolicy) { throw 'a policy on this PC decides Recall, so this script left it alone' }
+            if ($now.State -eq 'Off') { Write-Host '    Recall was already set not to save snapshots.' -ForegroundColor DarkGray; return }
+            if ($now.State -ne 'On') { throw "Windows wouldn't say how Recall is set, so nothing changed" }
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            Set-RegValue $script:WindowsAiPolicyUser 'DisableAIDataAnalysis' 1 'DWord'
+            Write-Host "    Recall stops saving snapshots after you sign out and back in, and Windows deletes the ones it saved. Undo puts the setting back, not the deleted snapshots." -ForegroundColor DarkGray
+        }
+        'crash-dumps' {
+            $root = Get-SafeLocalRoot 'CrashDumps'   # checked again right before deleting
+            if (-not $root) { throw 'the crash dumps folder did not pass the safety check, so nothing was deleted' }
+            $r = Remove-OldFilesUnder $root
+            Write-Host ("    Deleted {0} crash dump(s), freed {1}." -f $r[0], (Format-Size $r[1])) -ForegroundColor Green
+            if ($r[2] -gt 0) { Write-Host ("    {0} file(s) couldn't be deleted, so they stayed." -f $r[2]) -ForegroundColor DarkGray }
+        }
+        'recycle-bin' {
+            $before = Get-RecycleBin
+            if (-not $before) { throw "Windows didn't say what's in the Recycle Bin, so it was left as it is" }
+            if ($before.Bytes -le 0) { Write-Host '    The Recycle Bin is already empty.' -ForegroundColor DarkGray; return }
+            # The second yes, with the size, like the app's second box.
+            if (-not (Read-YesNo ("    Delete {0} in {1} item(s) in the Recycle Bin for good?" -f (Format-Size $before.Bytes), $before.Items))) {
+                Write-Host '    Left as it is.' -ForegroundColor DarkGray; return
+            }
+            # Something put in it while you answered wasn't part of your yes.
+            $now = Get-RecycleBin
+            if (-not $now -or $now.Bytes -gt $before.Bytes) { throw 'the Recycle Bin holds more now than when you said yes, so it was left as it is' }
+            Clear-RecycleBin -Force -ErrorAction Stop
+            $after = Get-RecycleBin
+            $left = if ($after) { $after.Bytes } else { 0 }
+            Write-Host ("    Emptied the Recycle Bin and freed {0}." -f (Format-Size ([math]::Max(0, $before.Bytes - $left)))) -ForegroundColor Green
+            if ($after -and $after.Bytes -gt 0) { Write-Host ("    {0} stayed (often a file an open app is still using)." -f (Format-Size $after.Bytes)) -ForegroundColor DarkGray }
         }
         'temp' {
             $root = Get-SafeTempRoot       # check the folder again right before deleting
@@ -1960,7 +2964,7 @@ else {
     Write-Host '  apps installed "for all users" need admin; those get skipped.' -ForegroundColor DarkGray
 }
 Write-Host "  Backup file: $BackupPath" -ForegroundColor DarkGray
-Write-Host '  While the questions below are open, the FrameForge app can''t change settings.' -ForegroundColor DarkGray
+Write-Host '  While the questions below are open, the TweakHawk app can''t change settings.' -ForegroundColor DarkGray
 Write-Host ''
 
 # Held from loading the backup until the last fix, so the app can't change
@@ -1985,18 +2989,28 @@ try {
         Write-Host ("  [{0}/{1}] {2}" -f $i, $fixes.Count, $fix.Title) -ForegroundColor White
         Write-Host "        $($fix.Why)" -ForegroundColor DarkGray
         if (-not (Read-YesNo '        Apply this fix?')) { Write-Host '        Skipped.' -ForegroundColor DarkGray; Write-Host ''; continue }
+        $mark = $script:BackupEntries.Count
         try {
             Invoke-Fix -Fix $fix -Scan $before -IsAdmin $isAdmin
             [void]$applied.Add($fix.Title)
+            $texts = if ($fix.Id -eq 'startup') { @('Starting with Windows', 'Turned off') } else { Get-HistoryTexts $mark }
+            if ($null -eq $texts) {
+                $texts = if (-not $fix.Undoable) { @('Files were there', "Deleted (can't be undone)") } else { @('Saved by an earlier change', 'Applied') }
+            }
+            Add-HistoryEntry $fix.Id $fix.Title $texts[0] $texts[1] 'applied'
             Write-Host '        Done.' -ForegroundColor Green
         }
         catch {
+            Add-HistoryEntry $fix.Id $fix.Title 'As it was' "Didn't work" 'failed'
             Write-Host "        Could not apply: $($_.Exception.Message)" -ForegroundColor Red
         }
         Write-Host ''
     }
 }
-finally { Exit-FilesLock }
+finally {
+    Save-History
+    Exit-FilesLock
+}
 
 if ($applied.Count -eq 0) {
     Write-Host '  No changes made.' -ForegroundColor Cyan

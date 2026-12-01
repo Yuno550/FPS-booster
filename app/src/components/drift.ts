@@ -29,7 +29,7 @@ function restorePreview(s: AppState): SafeHtml {
       </ul>
       <p class="hint">${t('drift.backupNote')}</p>
       <div class="callout-actions">
-        <button class="btn btn-primary" data-action="restoreSetup" data-key="drift-restore-now" ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'restore' ? t('drift.restoring') : t('drift.restoreNow')}</button>
+        <button class="btn btn-primary" data-action="askApply" data-arg="restore" data-key="drift-restore-now" ${busy ? html`aria-disabled="true"` : ''}>${s.busy === 'restore' ? t('drift.restoring') : t('drift.restoreNow')}</button>
         <button class="btn" data-action="toggleDriftRestore" data-key="drift-cancel">${t('drift.cancel')}</button>
       </div>
     </div>`;

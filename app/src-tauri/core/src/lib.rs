@@ -1,4 +1,4 @@
-//! FrameForge core: the rules behind the scan, the fix list and Undo.
+//! TweakHawk core: the rules behind the scan, the fix list and Undo.
 //!
 //! How the pieces fit:
 //! - `model`  : the data shapes (checks, fixes, readings).
@@ -9,6 +9,7 @@
 //! - `device` : desktop, laptop or gaming laptop, and built-in graphics.
 //! - `gpu`    : NVIDIA / AMD presets (Most fps, Balanced, Best looks).
 //! - `gpu_backup` : old driver values, so a preset can be undone.
+//! - `history` : the change history in Settings, and what may be put back.
 //! - `driver_panel` : NVIDIA Control Panel and AMD Software settings, one at a time.
 //! - `temp`   : the careful temp folder cleanup.
 //! - `profiles` : game profiles (which game is running).
@@ -24,14 +25,15 @@
 //! - `link`   : the cable's speed and duplex, Wi-Fi signal and band (read only).
 //! - `tasks`  : other companies' updaters that Task Scheduler starts (read only).
 //! - `edid`   : a screen's own modes and refresh range.
-//! - `paths`  : the registry places FrameForge reads and changes.
+//! - `paths`  : the registry places TweakHawk reads and changes.
 //! - `preview`: "What will this change?" before a fix runs.
+//! - `recovery`: the recovery kit Settings exports (a checked backup copy).
 //! - `runs`   : what an fps test means: the likely limit, slowdowns, run tags,
 //!   advice for this PC, and Keep or Revert after a change.
 //! - `autopsy`: what lined up with each hitch during an fps test.
 //! - `drift`  : "My Known-Good Setup" and what changed since, only by reading.
-//! - `footprint`: the RAM and CPU FrameForge itself uses.
-//! - `startup`: FrameForge's own "Start with Windows" line in the Run list.
+//! - `footprint`: the RAM and CPU TweakHawk itself uses.
+//! - `startup`: TweakHawk's own "Start with Windows" line in the Run list.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -40,6 +42,7 @@ pub mod autopsy;
 pub mod backup;
 pub mod busy;
 pub mod calm;
+pub mod cleanup;
 pub mod cpu_heat;
 pub mod device;
 pub mod drift;
@@ -49,16 +52,20 @@ pub mod footprint;
 pub mod fps;
 pub mod gpu;
 pub mod gpu_backup;
+pub mod history;
 pub mod hw;
 pub mod library;
 pub mod link;
 pub mod live;
 pub mod model;
 pub mod noise;
+pub mod optimizers;
+pub mod stability;
 pub mod parse;
 pub mod paths;
 pub mod preview;
 pub mod profiles;
+pub mod recovery;
 pub mod rules;
 pub mod runs;
 pub mod startup;

@@ -34,9 +34,9 @@ export function sampleFpsRuns(): FpsRun[] {
       autopsy: {
         hitches: 38, linedUp: 21, samples: 60,
         findings: [
-          { kind: 'cpu', title: 'OneDrive was busy', detail: "It used up to 31% of the CPU near 14 of 38 hitches. FrameForge never closes apps: close it yourself if you don't need it while you play.", hitches: 14 },
+          { kind: 'cpu', title: 'OneDrive was busy', detail: "It used up to 31% of the CPU near 14 of 38 hitches. TweakHawk never closes apps: close it yourself if you don't need it while you play.", hitches: 14 },
           { kind: 'disk', title: 'steamwebhelper was reading or writing', detail: 'It read or wrote up to 64 MB/s near 9 of 38 hitches. Updates, downloads and cloud sync are common causes.', hitches: 9 },
-          { kind: 'gpu', title: 'chrome used the graphics card', detail: "It used up to 18% of the graphics card near 6 of 38 hitches. Video in a browser, overlays and recording apps are common. FrameForge never closes apps: close it yourself if you don't need it while you play.", hitches: 6 },
+          { kind: 'gpu', title: 'chrome used the graphics card', detail: "It used up to 18% of the graphics card near 6 of 38 hitches. Video in a browser, overlays and recording apps are common. TweakHawk never closes apps: close it yourself if you don't need it while you play.", hitches: 6 },
           { kind: 'started', title: 'GoogleUpdate started', detail: 'It started near 2 of 38 hitches. Updaters and launchers that open while you play often cause a one-off hitch.', hitches: 2 },
         ],
       },

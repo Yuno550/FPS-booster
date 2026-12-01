@@ -3,7 +3,7 @@
 [package]
 name = "frameforge"
 version = "0.1.0"
-description = "FrameForge: FPS booster for Windows"
+description = "TweakHawk: FPS booster for Windows"
 edition = "2021"
 license = "MIT"
 

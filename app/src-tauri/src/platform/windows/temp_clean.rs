@@ -3,7 +3,7 @@
 //! The walk (core/src/temp.rs) finds the files first and the deletes come
 //! later, one by one. A program running as you could swap a folder in Temp
 //! for a junction in between, so a delete by path would land wherever the
-//! junction points. That only matters when FrameForge runs as administrator,
+//! junction points. That only matters when TweakHawk runs as administrator,
 //! but then it would let any program you run delete any file. So for each
 //! file, right before it goes:
 //! 1. Every folder from Temp down to the file is looked at again: none may

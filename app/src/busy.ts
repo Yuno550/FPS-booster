@@ -1,4 +1,4 @@
-// One answer to "is FrameForge in the middle of something?", shared by the
+// One answer to "is TweakHawk in the middle of something?", shared by the
 // buttons (to show they're unavailable) and the actions (to refuse a second
 // start). Pure, so the views can use it without the store.
 import type { AppState } from './types.js';

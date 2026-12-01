@@ -86,7 +86,7 @@ impl Setting {
 pub fn describe(status: i32) -> String {
     match status {
         NVIDIA_DEVICE_NOT_FOUND => "no NVIDIA graphics card was found".into(),
-        INVALID_USER_PRIVILEGE => "Windows wants FrameForge to run as administrator for this".into(),
+        INVALID_USER_PRIVILEGE => "Windows wants TweakHawk to run as administrator for this".into(),
         SETTING_NOT_FOUND => "the setting isn't there".into(),
         -4 => "the NVIDIA driver didn't start".into(),
         -3 => "this driver doesn't offer it".into(),
@@ -129,7 +129,7 @@ pub struct Drs {
 unsafe fn find<T: Copy>(query: QueryInterface, id: u32) -> Result<T, String> {
     let ptr = query(id);
     if ptr.is_null() {
-        return Err("this NVIDIA driver is too old for FrameForge's presets".into());
+        return Err("this NVIDIA driver is too old for TweakHawk's presets".into());
     }
     // A function pointer and a data pointer are the same size on Windows.
     Ok(std::mem::transmute_copy::<*mut c_void, T>(&ptr))

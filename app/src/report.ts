@@ -21,7 +21,7 @@ export function buildReport(s: AppState): string {
     return noUser.replace(new RegExp(`(^|[^\\w-])${safe}(?![\\w-])`, 'gi'), '$1[PC name]');
   };
   const lines = [
-    `FrameForge ${APP_VERSION}${s.real ? '' : ' (preview, sample data)'}`,
+    `TweakHawk ${APP_VERSION}${s.real ? '' : ' (preview, sample data)'}`,
     `PC type: ${s.pc.kind}`,
     `Windows: ${hide(s.pc.os)}`,
     `CPU: ${hide(s.pc.cpu)}`,

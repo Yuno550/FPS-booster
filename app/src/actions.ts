@@ -7,7 +7,7 @@
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { backend, connect, errorText } from './backend.js';
-import { initialState, SAMPLE_CALMED, sampleChecks, sampleDrift, scoreFrom, withSources } from './mock.js';
+import { initialState, SAMPLE_CALMED, sampleChanges, sampleChecks, sampleDrift, scoreFrom, withSources } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
 import { gameModeCounts, gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
@@ -16,8 +16,10 @@ import { fixName, nameForRun, newRunId, pickedPair, presetName, proofFor } from 
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { isBusy } from './busy.js';
 import { restorableFixes, shownFixes, shownScore } from './format.js';
-import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
-import type { AppState, Fix, Notice, Route, Settings } from './types.js';
+import { getState, saveFixResults, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
+import { FIX_FILTERS, recordResults, SETTLES_AT_ONCE } from './fixResults.js';
+import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
+import type { AppState, Fix, FixFilter, Notice, Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'results', 'settings'];
 let scanTimer: number | undefined;
@@ -60,11 +62,17 @@ export function fixTitle(applied: number, failed: number): string {
 
 /** Fixes that should be gone after a fresh check but aren't. Startup apps
  * and temp files can come back on their own, so they're left out. */
+/** The Recycle Bin size the person said yes to, only while it's the size
+ *  the fix shows. Null otherwise: the bin is then never emptied. */
+export function recycleConfirmed(s: AppState): number | null {
+  const bin = s.fixes.find((f) => f.id === 'recycle-bin');
+  return bin?.bytes && s.recycleOk === bin.bytes ? bin.bytes : null;
+}
+
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
   // HAGS is left out: it only reads as changed after a restart.
-  const settled = new Set(['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'bgapps', 'mouse', 'usb-suspend', 'fast-startup']);
   return picked
-    .filter((f) => settled.has(f.id) && fresh.some((x) => x.id === f.id && !x.infoOnly))
+    .filter((f) => SETTLES_AT_ONCE.has(f.id) && fresh.some((x) => x.id === f.id && !x.infoOnly))
     .map((f) => f.title);
 }
 
@@ -72,6 +80,18 @@ export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
  * to the change's notice instead of hiding what the change did. Only to that
  * notice: if another one (an fps test) replaced it meanwhile, the failure
  * gets its own. */
+/** Runs what "Back up & apply" was for. */
+function runConfirmed(kind: 'fixes' | 'preset' | 'restore', arg: string): void {
+  if (kind === 'fixes') actions.applyFixes('');
+  else if (kind === 'preset') actions.applyPreset(arg);
+  else actions.restoreSetup('');
+}
+
+/** The banner once the GPU preset is back: gone, unless fixes are left to undo. */
+function withoutPreset(b: AppState['applyBanner']): AppState['applyBanner'] {
+  return b && b.fixes.length > 0 ? { ...b, preset: false } : null;
+}
+
 async function realScan(note: string, fixesApplied = 0, keepNotice = false): Promise<number | null> {
   if (getState().scan.phase === 'running') return null;
   const previous = getState().scan;
@@ -112,8 +132,10 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
   } finally {
     // Every change runs a check afterwards, and the driver panel's suggestions
     // come from the check (laptop, low-end PC, which card). So read the panel
-    // again here when it's showing or was read before.
+    // again here when it's showing or was read before. History too: every
+    // change writes a line to it.
     reloadDriverIfShown();
+    reloadChangesIfLoaded();
   }
 }
 
@@ -122,6 +144,12 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
 export function reloadDriverIfShown(): void {
   const st = getState();
   if (st.driver.phase !== 'idle' || st.route === 'presets') actions.loadDriver('');
+}
+
+/** Reads Settings > History again once it has been opened, so a change made
+ *  anywhere shows there. Only reads. */
+function reloadChangesIfLoaded(): void {
+  if (getState().changes !== null) actions.loadChanges('');
 }
 
 /** The checks of the sample PC on show in the preview. */
@@ -230,6 +258,7 @@ export const actions: Record<string, (arg: string) => void> = {
         });
         if (r.applied.length > 0 && row.presetManaged) gpuChangedByHand();
         actions.loadDriver('');
+        reloadChangesIfLoaded();
       })
       .catch((e) => {
         update((s) => {
@@ -240,10 +269,11 @@ export const actions: Record<string, (arg: string) => void> = {
           s.notice = { tone: 'bad', title: t('notice.driverMayNotHaveChanged', { name: row.label }), lines: [errorText(e), t('notice.theValuesBelowAre')] };
         });
         actions.loadDriver('');
+        reloadChangesIfLoaded();
       });
   },
 
-  /** Puts one driver setting back to how it was before FrameForge changed it. */
+  /** Puts one driver setting back to how it was before TweakHawk changed it. */
   putBackDriver(key) {
     const s0 = getState();
     const row = s0.driver.panel?.rows.find((r) => r.key === key);
@@ -277,6 +307,7 @@ export const actions: Record<string, (arg: string) => void> = {
         });
         if (r.applied.length > 0 && row.presetManaged) gpuChangedByHand();
         actions.loadDriver('');
+        reloadChangesIfLoaded();
       })
       .catch((e) => {
         update((s) => {
@@ -285,6 +316,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.notice = { tone: 'bad', title: t('notice.driverMayNotBeBack', { name: row.label }), lines: [errorText(e), t('notice.theValuesBelowAre')] };
         });
         actions.loadDriver('');
+        reloadChangesIfLoaded();
       });
   },
 
@@ -360,6 +392,24 @@ export const actions: Record<string, (arg: string) => void> = {
     saveSettings();
   },
 
+  /** Compatibility tab: fullscreen optimizations off, from the next start. */
+  toggleProfileFullscreen(exe) {
+    update((s) => {
+      const p = s.settings.profiles.find((x) => x.exe === exe);
+      if (p) p.fullscreenOff = !p.fullscreenOff;
+    });
+    saveSettings();
+  },
+
+  /** Compatibility tab: high DPI override "Application", from the next start. */
+  toggleProfileDpi(exe) {
+    update((s) => {
+      const p = s.settings.profiles.find((x) => x.exe === exe);
+      if (p) p.dpiOverride = !p.dpiOverride;
+    });
+    saveSettings();
+  },
+
   toggleProfileGameMode(exe) {
     update((s) => {
       const p = s.settings.profiles.find((x) => x.exe === exe);
@@ -413,6 +463,8 @@ export const actions: Record<string, (arg: string) => void> = {
           const date = new Date().toISOString();
           const run = { ...r, id: newRunId(s.fpsRuns, date), name: nameForRun(s.fpsRuns, r, s.drafts.fpsName), date };
           s.fpsRuns = [...s.fpsRuns, run];
+          // Keep or Revert now shows for this test, so it's the way back.
+          if (s.applyBanner && keepOrRevertShows(s.fpsRuns, run)) s.applyBanner = null;
           s.drafts.fpsName = '';
           // Show the new test next to the game's first one.
           s.compare = { a: '', b: '' };
@@ -483,6 +535,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.twoGpus = pc.twoGpus;
         // A game the app set to use the graphics card, so the list shows.
         s.gpuChoices = pc.twoGpus ? ['C:\\Program Files (x86)\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe'] : [];
+        s.compatChoices = base.compatChoices.map((c) => ({ ...c, flags: [...c.flags] }));
         s.pc = { ...base.pc, name: pc.device === 'desktop' ? 'DESKTOP-SAMPLE' : 'LAPTOP-SAMPLE', kind: pc.kind, cpu: pc.cpu, gpu: pc.gpu, ram: pc.ram, storage: '512 GB NVMe SSD' };
       } else {
         s.scan = base.scan;
@@ -491,6 +544,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.driver = base.driver;
         s.twoGpus = base.twoGpus;
         s.gpuChoices = base.gpuChoices;
+        s.compatChoices = base.compatChoices;
         s.pc = base.pc;
       }
       s.lastScan = { date: new Date().toISOString(), score: scoreFrom(s.scan.found) };
@@ -572,14 +626,168 @@ export const actions: Record<string, (arg: string) => void> = {
     });
   },
 
+  /** One task under "Choose scheduled tasks to turn off". */
+  toggleTask(id) {
+    update((s) => {
+      const task = s.fixes.find((f) => f.id === 'sched-tasks')?.tasks?.find((x) => x.id === id);
+      // Every task needs admin, so without it they stay off.
+      if (task && !(s.real && !s.isAdmin)) task.selected = !task.selected;
+    });
+  },
+
+  /** The second box under "Empty the Recycle Bin": yes to this size. */
+  toggleRecycleOk() {
+    update((s) => {
+      const bin = s.fixes.find((f) => f.id === 'recycle-bin');
+      if (!bin?.bytes) return;
+      s.recycleOk = s.recycleOk === bin.bytes ? undefined : bin.bytes;
+    });
+  },
+
+  /** A filter pill on Fixes. Only changes what shows, never what's picked. */
+  setFixFilter(arg) {
+    if (!(FIX_FILTERS as string[]).includes(arg)) return;
+    update((s) => { s.fixFilter = arg as FixFilter; });
+  },
+
+  /** Empties the search on Fixes and shows every fix again. */
+  clearFixSearch() {
+    update((s) => { s.fixQuery = ''; s.fixFilter = 'all'; });
+  },
+
+  /** Opens or closes "Already set or doesn't apply". */
+  toggleNotOffered() {
+    update((s) => { s.notOfferedOpen = !s.notOfferedOpen; });
+  },
+
+  /** Opens or closes the Advanced group on Fixes. Only what shows changes:
+   *  nothing is picked or unpicked. */
+  toggleAdvanced() {
+    update((s) => { s.advancedOpen = !s.advancedOpen; });
+  },
+
+  /** Apply, a GPU preset or Restore my setup: "Back up before applying?"
+   *  first, unless the person turned the reminder off. arg is "fixes",
+   *  "restore" or "preset:<id>". Nothing runs while something else is busy. */
+  askApply(arg) {
+    const s0 = getState();
+    if (isBusy(s0) || s0.applyConfirm || s0.welcome) return;
+    const what = readConfirmArg(s0, arg);
+    if (!what) return;
+    if (!s0.settings.applyReminder) {
+      runConfirmed(what.kind, what.arg);
+      return;
+    }
+    update((s) => { s.applyConfirm = { ...what, hide: false }; });
+  },
+
+  /** Closes the dialog. Nothing changes (the restore point switch is the
+   *  Settings one, so it stays as it was set). */
+  cancelApply() {
+    if (!getState().applyConfirm) return;
+    update((s) => { s.applyConfirm = null; });
+  },
+
+  /** "Also create a Windows Restore Point first": the Settings switch. */
+  confirmRestorePoint() {
+    if (!getState().applyConfirm) return;
+    update((s) => { s.settings.restorePoint = !s.settings.restorePoint; });
+    saveSettings();
+  },
+
+  /** "Don't show this reminder again": saved only on Back up & apply. */
+  confirmHide() {
+    if (!getState().applyConfirm) return;
+    update((s) => { if (s.applyConfirm) s.applyConfirm.hide = !s.applyConfirm.hide; });
+  },
+
+  /** "Back up & apply": closes the dialog and runs what it was opened for,
+   *  the same way as before (backup first, read back from Windows). */
+  confirmApply() {
+    const s0 = getState();
+    const c = s0.applyConfirm;
+    if (!c || isBusy(s0)) return;
+    update((s) => {
+      s.applyConfirm = null;
+      if (c.hide) s.settings.applyReminder = false;
+    });
+    if (c.hide) saveSettings();
+    runConfirmed(c.kind, c.arg);
+  },
+
+  /** "Looks good, keep it": closes the banner. The backup stays. */
+  bannerKeep() {
+    if (!getState().applyBanner) return;
+    update((s) => {
+      s.applyBanner = null;
+      s.notice = { tone: 'good', title: t('banner.kept'), lines: [t('banner.keptLine')] };
+    });
+  },
+
+  /** "Undo changes": puts back only what the last Apply or preset changed,
+   *  with the same revert as Keep or Revert (backup, read-back). Cleaned-up
+   *  files can't come back, so they're left as they are. */
+  bannerUndo() {
+    const s0 = getState();
+    const b = s0.applyBanner;
+    if (!b || isBusy(s0)) return;
+    if (!bannerCanUndo(b)) {
+      update((s) => { s.applyBanner = null; });
+      return;
+    }
+    if (!s0.real) {
+      // Preview: only a preset can be on (Fixes don't run here).
+      if (b.preset) actions.undoPreset('');
+      update((s) => { s.applyBanner = null; });
+      return;
+    }
+    const what = [...b.fixes.map(fixName), ...(b.preset ? [t('banner.thePreset')] : [])].join(', ');
+    update((s) => { s.busy = 'revert'; s.notice = null; });
+    backend
+      .revertChanges(b.fixes, b.preset)
+      .then(async (r) => {
+        const notes = r.notes ?? [];
+        update((s) => {
+          s.busy = null;
+          s.applyBanner = null;
+          for (const id of b.fixes) delete s.fixResults[id];
+          if (b.preset && s.presets && !r.nothingToUndo) delete s.presets.applied;
+          if (r.nothingToUndo) {
+            s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+          } else if (r.left.length === 0) {
+            s.notice = { tone: 'good', title: t('banner.undone'), lines: [t('notice.revertDoneLine', { list: what }), ...notes] };
+          } else {
+            s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
+          }
+        });
+        saveFixResults();
+        if (!r.nothingToUndo) {
+          if (b.preset) {
+            gpuChangedByHand();
+            refreshGpuChoices();
+          }
+          await realScan(t('banner.history'), 0, true);
+        }
+      })
+      // The banner stays, so Undo can be tried again.
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
+      }));
+  },
+
   /** Applies every fix that's switched on. Real app only. */
   applyFixes() {
     const s0 = getState();
     if (!s0.real || isBusy(s0)) return;
     const startup = s0.fixes.find((f) => f.id === 'startup')?.apps?.filter((a) => a.selected).map((a) => a.id) ?? [];
-    // "Startup apps" with every app unticked has nothing to do, so leave it out.
-    // None for a check the person ignored: those aren't on the screen.
-    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0));
+    const tasks = s0.fixes.find((f) => f.id === 'sched-tasks')?.tasks?.filter((x) => x.selected).map((x) => x.id) ?? [];
+    // "Startup apps" or "Scheduled tasks" with every item unticked has
+    // nothing to do, so leave it out, and so does the Recycle Bin without
+    // the second box ticked for the size shown. None for a check the person
+    // ignored: those aren't on the screen.
+    const recycle = recycleConfirmed(s0);
+    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0) && !(f.id === 'sched-tasks' && tasks.length === 0) && !(f.id === 'recycle-bin' && recycle === null));
     if (picked.length === 0) return;
     const before = shownScore(s0);
 
@@ -591,7 +799,7 @@ export const actions: Record<string, (arg: string) => void> = {
       : Promise.resolve([]);
     restore
       .then(async (restoreNotes) => {
-        const r = await backend.apply(picked.map((f) => f.id), startup);
+        const r = await backend.apply(picked.map((f) => f.id), startup, picked.some((f) => f.id === 'sched-tasks') ? tasks : [], picked.some((f) => f.id === 'recycle-bin') ? recycle : null);
         // The Windows side reads every change back, so "applied" only holds
         // fixes Windows really kept. Anything else is in "problems".
         const n = r.applied.length;
@@ -607,7 +815,13 @@ export const actions: Record<string, (arg: string) => void> = {
         update((s) => {
           s.busy = null;
           s.notice = applyNotice;
+          // Each fix's own result, from the Windows side's read-back, for the
+          // chips on Fixes.
+          recordResults(s.fixResults, { applied: r.appliedIds, unchanged: r.unchangedIds, failed: r.failedIds }, Date.now());
+          // Keep or Undo: only what Windows changed this time.
+          s.applyBanner = bannerAfterFixes(s.applyBanner, r.appliedIds, picked);
         });
+        saveFixResults();
         // Check again so the score shows what changed.
         const after = await realScan(n > 0 ? r.applied.join(', ') : t('notice.checkAfterFixes'), n, true);
         // Only into Apply's own notice: another one (an fps test that ended
@@ -630,7 +844,7 @@ export const actions: Record<string, (arg: string) => void> = {
       }));
   },
 
-  /** Puts back every setting FrameForge changed. Real app only. */
+  /** Puts back every setting TweakHawk changed. Real app only. */
   undoAll() {
     const s0 = getState();
     if (!s0.real || isBusy(s0)) return;
@@ -657,6 +871,10 @@ export const actions: Record<string, (arg: string) => void> = {
           }
         });
         if (!r.nothingToUndo) {
+          // Undo all puts back every fix TweakHawk applied, so no "Applied"
+          // chip is true any more.
+          update((s) => { s.fixResults = {}; s.applyBanner = null; });
+          saveFixResults();
           // Undo all put the GPU back too: a running game's profile has
           // nothing left to put back there when the game closes.
           gpuChangedByHand();
@@ -674,7 +892,7 @@ export const actions: Record<string, (arg: string) => void> = {
           // check is running before anything else can start.
           // The check afterwards reads the driver panel again (Undo all puts it back too).
           await realScan(t('notice.undo'), 0, true);
-          // Undo all takes FrameForge off the startup list too, if it put
+          // Undo all takes TweakHawk off the startup list too, if it put
           // it there. Read after the check, so the check starts first.
           refreshStartup();
         }
@@ -728,6 +946,8 @@ export const actions: Record<string, (arg: string) => void> = {
           }
         });
         if (!r.nothingToUndo) {
+          // What the banner offered to undo may be back already.
+          update((s) => { s.applyBanner = null; });
           if (preset) {
             gpuChangedByHand();
             refreshGpuChoices();
@@ -906,7 +1126,7 @@ export const actions: Record<string, (arg: string) => void> = {
     update((s) => { s.needsRecovery = false; });
   },
 
-  /** Puts Windows' own graphics choice back for one game FrameForge set. */
+  /** Puts Windows' own graphics choice back for one game TweakHawk set. */
   removeGpuChoice(path) {
     const s0 = getState();
     if (!s0.gpuChoices.includes(path) || isBusy(s0)) return;
@@ -929,6 +1149,29 @@ export const actions: Record<string, (arg: string) => void> = {
       });
   },
 
+  /** Takes TweakHawk's Compatibility flags off one game, nothing else. */
+  removeCompatChoice(path) {
+    const s0 = getState();
+    if (!s0.compatChoices.some((c) => c.path === path) || isBusy(s0)) return;
+    const name = path.split(/[\\/]/).pop() || path;
+    if (!s0.real) {
+      update((s) => { s.compatChoices = s.compatChoices.filter((c) => c.path !== path); s.notice = { tone: 'good', title: t('notice.compatBackPreview', { name }), lines: [] }; });
+      return;
+    }
+    update((s) => { s.busy = 'profile'; });
+    backend
+      .removeCompatChoice(path)
+      .then(() => update((s) => {
+        s.compatChoices = s.compatChoices.filter((c) => c.path !== path);
+        s.notice = { tone: 'good', title: t('notice.compatBack', { name }), lines: [t('notice.gpuChoiceNextStart')] };
+      }))
+      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.compatNotBack', { name }), lines: [errorText(e)] }; }))
+      .finally(() => {
+        update((s) => { s.busy = null; });
+        refreshGpuChoices();
+      });
+  },
+
   /** Picks which preset card is open on the GPU presets screen. */
   openPreset(id) {
     update((s) => {
@@ -945,6 +1188,7 @@ export const actions: Record<string, (arg: string) => void> = {
       // Preview: pretend, so you can see how Apply and Undo feel.
       update((s) => {
         if (s.presets) s.presets.applied = id;
+        s.applyBanner = bannerAfterPreset(s.applyBanner);
         s.notice = { tone: 'good', title: t('notice.presetOnPreview', { name: card.name }), lines: [(card.auto.length === 1 ? t('notice.presetOnPreviewLine1') : t('notice.presetOnPreviewLine', { n: card.auto.length }))] };
       });
       return;
@@ -965,6 +1209,7 @@ export const actions: Record<string, (arg: string) => void> = {
           // The old settings are saved now, so Undo preset shows even if the
           // check below doesn't finish.
           if (r.applied.length > 0 && s.presets) s.presets.hasBackup = true;
+          if (r.applied.length > 0) s.applyBanner = bannerAfterPreset(s.applyBanner);
         });
         // Your pick: a running game's profile leaves it on when the game closes.
         if (r.applied.length > 0) gpuChangedByHand();
@@ -988,6 +1233,7 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!s0.real) {
       update((s) => {
         if (s.presets) delete s.presets.applied;
+        s.applyBanner = withoutPreset(s.applyBanner);
         // Only the rows a preset manages go back. A hand change to another
         // row keeps its value and its own Put back.
         for (const r of s.driver.panel?.rows ?? []) {
@@ -1008,6 +1254,7 @@ export const actions: Record<string, (arg: string) => void> = {
       .then(async (r) => {
         update((s) => {
           s.busy = null;
+          s.applyBanner = withoutPreset(s.applyBanner);
           const notes = r.notes ?? [];
           if (r.nothingToUndo) {
             s.notice = { tone: 'good', title: t('notice.nothingToUndo'), lines: notes.length ? notes : [t('notice.frameforgeHasntChangedAny2')] };
@@ -1034,9 +1281,139 @@ export const actions: Record<string, (arg: string) => void> = {
   },
 
   setSettingsArea(arg) {
-    const areas = ['general', 'safety', 'gameMode', 'display', 'sample', 'pc'] as const;
+    const areas = ['general', 'safety', 'history', 'gameMode', 'display', 'sample', 'pc'] as const;
     const area = areas.find((a) => a === arg);
-    if (area) update((s) => { s.settingsArea = area; });
+    if (!area) return;
+    update((s) => { s.settingsArea = area; });
+    if (area === 'history') actions.loadChanges('');
+  },
+
+  /** Settings > History: reads history.json through the Rust side (only
+   *  reads). The preview shows sample lines. */
+  loadChanges() {
+    const s0 = getState();
+    if (!s0.real) {
+      if (s0.changes === null) update((s) => { s.changes = structuredClone(sampleChanges); s.changesError = ''; });
+      return;
+    }
+    backend
+      .changeHistory()
+      .then((rows) => update((s) => { s.changes = rows; s.changesError = ''; }))
+      .catch((e) => update((s) => { s.changes ??= []; s.changesError = errorText(e); }));
+  },
+
+  /** Put back on one History line ("kind:key"). It never reads the line to
+   *  decide what to write: it starts the same verified Undo as the rest of
+   *  the app (Keep or Revert's revert for a fix, Undo preset, the driver
+   *  panel's Put back), which writes only the original saved in the backup
+   *  and reads it back from Windows. Only the line the Rust side offers it on. */
+  putBackChange(arg) {
+    const s0 = getState();
+    const [kind = '', key = ''] = arg.split(':');
+    const row = s0.changes?.find((r) => r.kind === kind && r.key === key && r.canPutBack);
+    if (!row || key === 'all' || !/^[a-z0-9-]{1,40}$/.test(key) || isBusy(s0)) return;
+    if (!s0.real) {
+      update((s) => {
+        const r = s.changes?.find((x) => x.kind === kind && x.key === key);
+        if (!r || !s.changes) return;
+        r.canPutBack = false;
+        s.changes.unshift({ ...r, at: new Date().toISOString().slice(0, 19) + 'Z', before: r.after, after: r.before, status: 'put-back', source: 'app', canPutBack: false });
+        s.notice = { tone: 'good', title: t('notice.putBackPreview', { name: r.name }), lines: [t('notice.putBackPreviewLine')] };
+      });
+      return;
+    }
+    if (kind === 'preset') {
+      actions.undoPreset('');
+      return;
+    }
+    if (kind === 'driver') {
+      update((s) => { s.busy = 'driver'; s.notice = null; });
+      const f = panelFacts();
+      backend
+        .driverPutBack(key, f.laptop, f.lowEnd)
+        .then(async (r) => {
+          const ok = r.problems.length === 0;
+          update((s) => {
+            s.busy = null;
+            s.notice = { tone: ok ? 'good' : 'bad', title: t(ok ? 'notice.driverBack' : 'notice.driverNotBack', { name: row.name }), lines: [...r.problems, ...r.notes] };
+          });
+          if (r.applied.length > 0) {
+            gpuChangedByHand();
+            await realScan(t('history.scanNote', { name: row.name }), 0, true);
+          } else {
+            reloadChangesIfLoaded();
+          }
+        })
+        .catch(async (e) => {
+          update((s) => {
+            s.busy = null;
+            s.notice = { tone: 'bad', title: t('notice.driverMayNotBeBack', { name: row.name }), lines: [errorText(e)] };
+          });
+          await realScan(t('history.scanNote', { name: row.name }), 0, true);
+        });
+      return;
+    }
+    // A fix: the same revert as Keep or Revert and the banner's Undo.
+    update((s) => { s.busy = 'revert'; s.notice = null; });
+    backend
+      .revertChanges([key], false)
+      .then(async (r) => {
+        const notes = r.notes ?? [];
+        update((s) => {
+          s.busy = null;
+          delete s.fixResults[key];
+          // The banner shouldn't offer to undo it a second time.
+          if (s.applyBanner) {
+            const fixes = s.applyBanner.fixes.filter((id) => id !== key);
+            s.applyBanner = fixes.length > 0 || s.applyBanner.preset || s.applyBanner.cleaned ? { ...s.applyBanner, fixes } : null;
+          }
+          if (r.nothingToUndo) {
+            s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+          } else if (r.left.length === 0) {
+            s.notice = { tone: 'good', title: t('notice.putBackDone', { name: row.name }), lines: [t('notice.revertDoneLine', { list: row.name }), ...notes] };
+          } else {
+            s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
+          }
+        });
+        saveFixResults();
+        if (!r.nothingToUndo) await realScan(t('history.scanNote', { name: row.name }), 0, true);
+        else reloadChangesIfLoaded();
+      })
+      .catch(async (e) => {
+        update((s) => {
+          s.busy = null;
+          // Some settings may have gone back before the error, so the check
+          // below shows what the PC has now.
+          s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
+        });
+        await realScan(t('history.scanNote', { name: row.name }), 0, true);
+      });
+  },
+
+  /** Settings > Safety > Export recovery kit: a folder in Documents with a
+   *  checked copy of the backup, the script and a fixed Undo file. Changes
+   *  nothing in Windows. */
+  exportRecovery() {
+    const s0 = getState();
+    if (isBusy(s0)) return;
+    if (!s0.real) {
+      update((s) => { s.notice = { tone: 'good', title: t('notice.recoveryPreview'), lines: [t('notice.recoveryPreviewLine')] }; });
+      return;
+    }
+    update((s) => { s.busy = 'recovery'; s.notice = null; });
+    backend
+      .exportRecovery()
+      .then((r) => update((s) => {
+        s.busy = null;
+        const lines = [t('notice.recoveryWhere', { folder: r.folder }), r.kept === 1 ? t('notice.recoveryKeptOne') : t('notice.recoveryKept', { n: r.kept })];
+        if (r.skipped > 0) lines.push(r.skipped === 1 ? t('notice.recoverySkippedOne') : t('notice.recoverySkipped', { n: r.skipped }));
+        if (r.gpuSaved) lines.push(t('notice.recoveryGpu'));
+        s.notice = { tone: 'good', title: t('notice.recoveryMade'), lines };
+      }))
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = { tone: 'bad', title: t('notice.recoveryFailed'), lines: [errorText(e)] };
+      }));
   },
 
   /** Ignore or stop ignoring one check. Saved on this PC only, and undone

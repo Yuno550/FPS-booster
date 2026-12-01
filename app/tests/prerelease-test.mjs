@@ -74,7 +74,7 @@ update((s) => {
   assert.equal(getState().busy, null);
   // The buttons show it.
   const presetsView = renderPresets(getState()).value;
-  assert.match(presetsView, /data-action="applyPreset"[^>]*aria-disabled="true"/);
+  assert.match(presetsView, /data-action="askApply" data-arg="preset:[^"]+"[^>]*aria-disabled="true"/);
   finishTest();
   await settle();
   assert.equal(getState().fpsTest, 'idle');

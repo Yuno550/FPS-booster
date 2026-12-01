@@ -8,7 +8,7 @@
 //!
 //! CPU heat: Windows has no safe way to ask for it. The apps that read it
 //! load a kernel driver (often WinRing0, which Microsoft Defender now flags
-//! as CVE-2020-14979), and FrameForge installs no drivers. So it is only
+//! as CVE-2020-14979), and TweakHawk installs no drivers. So it is only
 //! shown while HWiNFO or LibreHardwareMonitor is open, borrowed read-only
 //! from what they share (cpu_heat.rs). Windows' ACPI thermal zone
 //! (MSAcpi_ThermalZoneTemperature) is not used: it is usually a motherboard
@@ -358,6 +358,11 @@ fn memory_status() -> Option<MemoryStatus> {
     // Safe: `length` tells Windows how big our box is, as the docs require.
     let ok = unsafe { GlobalMemoryStatusEx(&mut mem) } != 0;
     ok.then_some(mem)
+}
+
+/// The commit limit in bytes: RAM plus every page file (ullTotalPageFile).
+pub fn commit_limit() -> Option<u64> {
+    memory_status().map(|m| m.total_page_file).filter(|v| *v > 0)
 }
 
 /// Total and available RAM in bytes.

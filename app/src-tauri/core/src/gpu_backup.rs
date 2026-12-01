@@ -5,7 +5,7 @@
 //! driver settings, so mixing them into its file could confuse it.
 //!
 //! Same rule as backup.json: the FIRST original is kept. Apply Most fps, then
-//! Balanced, then Undo, and you get the values from before FrameForge, not the
+//! Balanced, then Undo, and you get the values from before TweakHawk, not the
 //! Most fps ones.
 
 #[cfg(feature = "serde")]
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::gpu::{nv, AmdSetting, Change};
 
-/// One NVIDIA setting as it was before FrameForge changed it.
+/// One NVIDIA setting as it was before TweakHawk changed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct NvSaved {
@@ -214,7 +214,7 @@ impl GpuBackup {
     }
 
     /// Everything Undo should put back, driver settings first, screen last.
-    /// Only what FrameForge itself could have saved (see `drop_unknown`).
+    /// Only what TweakHawk itself could have saved (see `drop_unknown`).
     pub fn restore_steps(&self) -> Vec<Restore> {
         let mut steps: Vec<Restore> = self.nvidia.iter().filter(|s| nv::frameforge_changes(s.id)).cloned().map(Restore::Nvidia).collect();
         steps.extend(self.amd.iter().cloned().map(Restore::Amd));
@@ -222,7 +222,7 @@ impl GpuBackup {
         steps
     }
 
-    /// Removes entries FrameForge never writes: an NVIDIA setting it doesn't
+    /// Removes entries TweakHawk never writes: an NVIDIA setting it doesn't
     /// change, or a screen entry that isn't a real display and refresh rate.
     /// gpu-backup.json can be edited by any program you run, and Undo runs
     /// as administrator, so those are dropped instead of put "back".
@@ -289,7 +289,7 @@ impl GpuBackup {
     }
 
     /// The saved originals for one panel setting: one for NVIDIA, one per
-    /// GPU for AMD. Empty when FrameForge never changed it.
+    /// GPU for AMD. Empty when TweakHawk never changed it.
     pub fn saved_for(&self, change: &Change) -> Vec<Restore> {
         match change {
             Change::Nvidia { id, .. } => self.nvidia.iter().filter(|s| s.id == *id).cloned().map(Restore::Nvidia).collect(),
@@ -343,7 +343,7 @@ impl GpuBackup {
     }
 }
 
-/// A screen entry FrameForge could have saved: a \\.\DISPLAYn device and
+/// A screen entry TweakHawk could have saved: a \\.\DISPLAYn device and
 /// a refresh rate a monitor can run at.
 fn display_ok(d: &DisplaySaved) -> bool {
     let n = d.device.strip_prefix(r"\\.\DISPLAY").unwrap_or("");
@@ -456,7 +456,7 @@ mod tests {
         let mut b = GpuBackup::new();
         b.record_nvidia(nv::VSYNC, true, nv::VSYNC_APP);
         b.record_nvidia(nv::THREADED, true, nv::THREADED_AUTO);
-        // Planted: a driver setting FrameForge never touches, and screens
+        // Planted: a driver setting TweakHawk never touches, and screens
         // that aren't a display or a real refresh rate.
         b.record_nvidia(0x1234_5678, true, 1);
         b.record_display("\\\\.\\DISPLAY1", 144);

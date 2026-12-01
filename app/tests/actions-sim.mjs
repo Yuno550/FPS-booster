@@ -34,7 +34,8 @@ globalThis.__TAURI__ = {
       if (cmd === 'app_mode') return 'windows';
       // Reading which games use the graphics card only reads: counted on its own.
       if (cmd === 'gpu_choices') { win.choiceReads = (win.choiceReads ?? 0) + 1; return []; }
-      if (cmd === 'apply_fixes') win.startupArgs = args.startup;
+      if (cmd === 'compat_choices') { win.compatReads = (win.compatReads ?? 0) + 1; return []; }
+      if (cmd === 'apply_fixes') { win.startupArgs = args.startup; win.taskArgs = args.tasks; win.recycleArgs = args.recycle; }
       win.calls.push(cmd === 'apply_fixes' ? `apply ${args.ids.join(',')}` : cmd);
       await new Promise((r) => setTimeout(r, 5));
       switch (cmd) {
@@ -200,7 +201,7 @@ Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText
 actions.copyReport('');
 await settle();
 assert.equal(getState().notice.title, 'Report copied');
-assert.ok(copied.startsWith('FrameForge 0.1.0\n'), copied.split('\n')[0]);
+assert.ok(copied.startsWith('TweakHawk 0.1.0\n'), copied.split('\n')[0]);
 assert.ok(!copied.includes('MYPC'), 'PC name hidden');
 assert.ok(copied.includes('Score: 60/100'));
 Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
@@ -268,6 +269,92 @@ actions.applyFixes('');
 await settle();
 assert.deepEqual(win.startupArgs, ['HKLM:\\Run32|Updater'], 'the id goes to Windows, not the name');
 calls();
+
+// 8c. Scheduled tasks: none picked for you, so the fix alone sends nothing;
+// a ticked task goes by its full name, and only with the tasks fix.
+update((s) => {
+  s.busy = null;
+  s.fixes = s.fixes.filter((f) => f.id !== 'sched-tasks');
+  s.fixes.push({ id: 'sched-tasks', title: 'Choose scheduled tasks to turn off (2 found)', why: 'w', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: true,
+    tasks: [
+      { id: '\\Vendor\\Helper', name: 'Helper', folder: '\\Vendor\\', program: 'C:\\V\\h.exe', when: 'Every day', selected: false },
+      { id: '\\Other\\Helper', name: 'Helper', folder: '\\Other\\', program: 'C:\\O\\h.exe', when: 'Every day', selected: false },
+    ] });
+  s.fixes.forEach((f) => { if (f.id !== 'sched-tasks') f.selected = false; });
+});
+actions.applyFixes('');
+await settle();
+assert.deepEqual(calls(), [], 'the tasks fix with no task ticked does nothing');
+actions.toggleTask('\\Other\\Helper');
+assert.deepEqual(getState().fixes.find((f) => f.id === 'sched-tasks').tasks.map((x) => x.selected), [false, true], 'only that one is switched');
+update((s) => { s.isAdmin = false; });
+actions.toggleTask('\\Vendor\\Helper');
+assert.equal(getState().fixes.find((f) => f.id === 'sched-tasks').tasks[0].selected, false, 'without admin they stay off');
+update((s) => { s.isAdmin = true; });
+win.applyResult = { applied: ['Scheduled tasks'], problems: [], notes: [] };
+actions.applyFixes('');
+await settle();
+assert.deepEqual(win.taskArgs, ['\\Other\\Helper'], 'the full name goes to Windows');
+calls();
+update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'dvr'; }); });
+actions.applyFixes('');
+await settle();
+assert.deepEqual(win.taskArgs, [], 'no tasks without the tasks fix');
+calls();
+update((s) => { s.fixes = s.fixes.filter((f) => f.id !== 'sched-tasks'); });
+
+// 8d. The Recycle Bin: nothing without the second box ticked for the size
+// shown; a new size asks again; the size goes to Windows with the fix.
+update((s) => {
+  s.busy = null;
+  s.recycleOk = undefined;
+  s.fixes = s.fixes.filter((f) => f.id !== 'recycle-bin');
+  s.fixes.forEach((f) => { f.selected = false; });
+  s.fixes.push({ id: 'recycle-bin', title: 'Empty the Recycle Bin (2.4 GB)', why: 'w', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: true, bytes: 2_576_980_378 });
+});
+actions.applyFixes('');
+await settle();
+assert.deepEqual(calls(), [], 'no second box, nothing happens');
+actions.toggleRecycleOk('');
+assert.equal(getState().recycleOk, 2_576_980_378);
+update((s) => { s.fixes.find((f) => f.id === 'recycle-bin').bytes = 3_000_000_000; });
+actions.applyFixes('');
+await settle();
+assert.deepEqual(calls(), [], 'a new size needs a new yes');
+actions.toggleRecycleOk('');
+win.applyResult = { applied: ['Recycle Bin'], problems: [], notes: [] };
+actions.applyFixes('');
+await settle();
+assert.equal(win.recycleArgs, 3_000_000_000, 'the size you said yes to goes along');
+calls();
+update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'dvr'; }); });
+actions.applyFixes('');
+await settle();
+assert.equal(win.recycleArgs, null, 'no size without the fix');
+calls();
+update((s) => { s.fixes = s.fixes.filter((f) => f.id !== 'recycle-bin'); s.recycleOk = undefined; });
+
+// 8e. Each fix's own result from Apply is kept for its chip and saved on this
+// PC; Undo all clears every chip, since it puts every fix back.
+win.applyResult = { applied: ['Game Bar capture'], problems: ['Power plan: Windows said no'], notes: [], appliedIds: ['dvr'], failedIds: ['power'] };
+update((s) => { s.busy = null; s.fixResults = {}; s.fixes.forEach((f) => { f.selected = f.id === 'dvr' || f.id === 'power'; }); });
+actions.applyFixes('');
+await settle();
+{
+  const r = getState().fixResults;
+  assert.equal(r.dvr?.result, 'applied');
+  assert.equal(r.power?.result, 'failed');
+  assert.ok(Number.isFinite(r.dvr.at) && r.dvr.at > 0);
+  assert.deepEqual(JSON.parse(store.get('frameforge.fixResults')), r, 'saved for the next start');
+}
+calls();
+win.applyResult = null;
+actions.undoAll('');
+await settle();
+assert.deepEqual(getState().fixResults, {}, 'Undo all clears the chips');
+assert.equal(store.get('frameforge.fixResults'), '{}');
+calls();
+update((s) => { s.busy = null; });
 
 // 9. A failed check after a change adds a line, and keeps what the change did.
 win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: ['Restart to finish.'] };

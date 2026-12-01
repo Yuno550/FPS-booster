@@ -3,7 +3,7 @@
 //! screens fall back to sample data.
 
 use frameforge_core::runs::TestRun;
-use frameforge_core::model::{ApplyReport, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
+use frameforge_core::model::{ApplyReport, CompatChoice, GameModeReport, GpuChoice, LiveStats, ScanReport, UndoReport};
 use serde::Serialize;
 
 pub use frameforge_core::startup::StartupStatus;
@@ -16,7 +16,7 @@ pub struct PresentMonStatus {
 }
 
 pub const SUPPORTED: bool = false;
-const ONLY_WINDOWS: &str = "FrameForge can only check and fix Windows PCs.";
+const ONLY_WINDOWS: &str = "TweakHawk can only check and fix Windows PCs.";
 
 pub fn scan() -> Result<ScanReport, String> {
     Err(ONLY_WINDOWS.into())
@@ -34,7 +34,7 @@ pub fn own_usage() -> Option<frameforge_core::footprint::Usage> {
     None
 }
 
-pub fn apply(_ids: &[String], _startup: &[String]) -> Result<ApplyReport, String> {
+pub fn apply(_ids: &[String], _startup: &[String], _tasks: &[String], _recycle: Option<u64>) -> Result<ApplyReport, String> {
     Err(ONLY_WINDOWS.into())
 }
 
@@ -86,6 +86,14 @@ pub fn driver_put_back(_key: &str, _laptop: bool, _low_end: bool) -> Result<Appl
     Err(ONLY_WINDOWS.into())
 }
 
+pub fn change_history() -> Vec<frameforge_core::history::HistoryRow> {
+    Vec::new()
+}
+
+pub fn export_recovery() -> Result<frameforge_core::recovery::RecoveryReport, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
 pub fn running_games(_exes: &[String]) -> Vec<String> {
     Vec::new()
 }
@@ -111,6 +119,18 @@ pub fn gpu_choices() -> Result<Vec<String>, String> {
 }
 
 pub fn remove_gpu_choice(_path: &str) -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn compat_choices() -> Result<Vec<CompatChoice>, String> {
+    Ok(vec![])
+}
+
+pub fn remove_compat_choice(_path: &str) -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn set_compat_flags(_exe: &str, _fullscreen_off: bool, _dpi: bool) -> Result<CompatChoice, String> {
     Err(ONLY_WINDOWS.into())
 }
 
