@@ -156,6 +156,12 @@ export interface Throttle {
   amdHotspotMax: number | null;
   gpuTempMax: number | null;
   gpuUseAvg: number | null;
+  // Tests saved before the CPU speed limit was read have none of these.
+  /** Seconds Windows' CPU speed limit was read, and how many it was below full speed. */
+  cpuLimitSamples?: number;
+  cpuLimited?: number;
+  /** The lowest it went, in percent of the CPU's normal speed. */
+  cpuLimitMin?: number | null;
 }
 
 export interface ThrottleNote {
@@ -174,7 +180,7 @@ export interface RunTags {
 
 /** One thing that lined up with hitches in a test (see core/src/autopsy.rs). */
 export interface AutopsyFinding {
-  kind: 'heat' | 'power' | 'vramFull' | 'vramJump' | 'cpu' | 'disk';
+  kind: 'heat' | 'power' | 'vramFull' | 'vramJump' | 'cpu' | 'disk' | 'gpu' | 'started' | 'cpuLimit';
   title: string;
   detail: string;
   /** Hitches it lined up with. */
@@ -196,7 +202,7 @@ export interface Autopsy {
 export interface FpsRun {
   /** Made by the app when it saves the test. */
   id: string;
-  /** "Baseline", "After Max FPS", or what the person typed. */
+  /** "Baseline", "After Most fps", or what the person typed. */
   name: string;
   date: string;
   game: string;
@@ -299,7 +305,7 @@ export interface PlanItem {
   place?: string;
 }
 
-/** Max FPS, Balanced or Best Quality (see core/src/gpu.rs). */
+/** Most fps, Balanced or Best looks (see core/src/gpu.rs). */
 export interface PresetCard {
   id: string;
   name: string;
@@ -634,6 +640,10 @@ export interface AppState {
   scan: { phase: Phase; found: Check[] };
   /** Home shows the problems first. This opens the checks that passed too. */
   showAllChecks: boolean;
+  /** Home's "More details": background apps, passed checks and the saved good setup. */
+  showHomeMore: boolean;
+  /** Home shows the 5 biggest problems until this is on. */
+  showAllProblems: boolean;
   fixes: Fix[];
   bench: { phase: Phase; progress: number; game: number };
   games: GameResult[];

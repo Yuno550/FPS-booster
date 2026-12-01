@@ -120,6 +120,71 @@ pub fn gpu_scheduling(raw: Option<u32>, failed: Option<&str>) -> Verdict {
     }
 }
 
+/// Where a Fast Startup row says it came from when a policy requires it.
+pub const FAST_STARTUP_REQUIRED: &str = "Required by a policy on this PC (Require use of fast startup)";
+
+/// True when Fast Startup is on because a policy requires it, so turning
+/// off the local switch would change nothing.
+pub fn fast_startup_required(v: &Verdict) -> bool {
+    v.is_on() && v.source == FAST_STARTUP_REQUIRED
+}
+
+/// Fast Startup. It needs hibernation, so when hibernation is off (its own
+/// switch, Windows' default for it, or no hibernation file) Fast Startup is
+/// Off whatever HiberbootEnabled says. Then the "Require use of fast
+/// startup" policy: 1 means it's on whatever the local switch says
+/// (Microsoft: when the policy is disabled or not set, the local setting is
+/// used). Otherwise the local HiberbootEnabled decides: 1 on, 0 off. Not
+/// set, an odd value or a blocked read is Unknown.
+pub fn fast_startup(
+    hiberboot: Option<u32>,
+    policy: Option<u32>,
+    hibernate: Option<u32>,
+    hibernate_default: Option<u32>,
+    hiber_file: Option<bool>,
+    failed: Option<&str>,
+) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    if hibernate == Some(0) || (hibernate.is_none() && hibernate_default == Some(0)) {
+        return Verdict::off("Hibernation is off in Windows' settings, so Fast Startup can't run");
+    }
+    if hiber_file == Some(false) {
+        return Verdict::off("Windows' power settings show no hibernation file, so Fast Startup can't run");
+    }
+    match policy {
+        Some(1) => return Verdict::on(FAST_STARTUP_REQUIRED),
+        Some(0) | None => {}
+        Some(n) => {
+            return Verdict::unknown(format!("Couldn't verify: the Fast Startup policy has an unexpected value ({n})"), REGISTRY)
+        }
+    }
+    match hiberboot {
+        Some(1) => Verdict::on(REGISTRY),
+        Some(0) => Verdict::off(REGISTRY),
+        Some(n) => Verdict::unknown(format!("Couldn't verify: Windows reports an unexpected value ({n})"), REGISTRY),
+        None => Verdict::unknown("Couldn't verify: Fast Startup's switch isn't set", "Not set"),
+    }
+}
+
+/// Days of uptime from which the Uptime row suggests a clean restart.
+pub const LONG_UPTIME_DAYS: u64 = 7;
+
+/// Uptime in words: "3 days, 4 hours", "5 hours, 12 minutes", "8 minutes".
+pub fn uptime_text(ms: u64) -> String {
+    let mins = ms / 60_000;
+    let (d, h, m) = (mins / 1440, mins / 60 % 24, mins % 60);
+    let unit = |n: u64, one: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
+    if d > 0 {
+        format!("{}, {}", unit(d, "day"), unit(h, "hour"))
+    } else if h > 0 {
+        format!("{}, {}", unit(h, "hour"), unit(m, "minute"))
+    } else {
+        unit(m, "minute")
+    }
+}
+
 /// "Optimizations for windowed games". None when this Windows doesn't have
 /// the switch. Missing = on from 24H2, off on 22H2 and 23H2.
 pub fn windowed(saved: Option<bool>, build: u32, failed: Option<&str>) -> Option<Verdict> {
@@ -214,7 +279,12 @@ pub fn source_for(area: &str) -> Option<&'static str> {
         "Screen max" => "Read from your screen's own list of modes and Windows' display settings",
         "PCIe lanes" | "Resizable BAR" => "Read from the graphics card's driver",
         "Memory Integrity" => "Read from Windows' security status",
-        "Connection" => "Read from your network adapters",
+        "Connection" | "Cable speed" => "Read from your network adapters",
+        "Wi-Fi signal" | "Wi-Fi band" => "Read from Windows' Wi-Fi list",
+        "Game drives" | "Game drive space" => "Read from Steam, Epic and Xbox app libraries and your drives",
+        "CPU slowdowns" => "Read from Windows' event log, last 7 days",
+        "Scheduled updaters" => "Read from Task Scheduler",
+        "Uptime" => "Read live from Windows' uptime counter",
         "Widgets" | "Tips and ads" => REGISTRY,
         "X3D driver" | "Xbox Game Bar" => "Read from your installed drivers and apps",
         _ => return None,
@@ -263,6 +333,8 @@ mod tests {
             usb_suspend(None, why),
             animations(None, None, None, why),
             switch_default_on(None, 0, why),
+            fast_startup(Some(1), None, Some(1), None, Some(true), why),
+            fast_startup(None, None, None, None, None, why),
         ] {
             assert!(v.is_unknown(), "{v:?}");
             assert!(matches!(&v.state, SettingState::Unknown { reason } if reason.contains("access denied")));
@@ -283,6 +355,58 @@ mod tests {
         assert!(background_recording(Some(1), &by_policy).is_off());
         assert!(background_recording(None, &capture(None, None, None, None)).is_off());
         assert!(background_recording(Some(1), &capture(None, None, None, None)).is_on());
+    }
+
+    #[test]
+    fn fast_startup_follows_hibernation_and_never_guesses() {
+        assert!(fast_startup(Some(1), None, Some(1), Some(1), Some(true), None).is_on());
+        assert!(fast_startup(Some(1), None, None, None, None, None).is_on(), "the switch alone is enough when hibernation wasn't read");
+        assert!(fast_startup(Some(0), None, Some(1), None, Some(true), None).is_off());
+        // Hibernation off means Fast Startup can't run, whatever its switch says.
+        let hib_off = fast_startup(Some(1), None, Some(0), Some(1), Some(true), None);
+        assert!(hib_off.is_off() && hib_off.source.contains("Hibernation is off"), "{hib_off:?}");
+        assert!(fast_startup(Some(1), None, None, Some(0), None, None).is_off(), "Windows' default for hibernation is off");
+        assert!(fast_startup(Some(1), None, Some(1), Some(0), None, None).is_on(), "a saved switch wins over the default");
+        let no_file = fast_startup(Some(1), None, Some(1), None, Some(false), None);
+        assert!(no_file.is_off() && no_file.source.contains("hibernation file"));
+        // Not set, or a value we don't know, is never Off.
+        assert!(fast_startup(None, None, Some(1), None, Some(true), None).is_unknown());
+        assert!(fast_startup(None, None, None, None, None, None).is_unknown());
+        assert!(fast_startup(Some(5), None, None, None, None, None).is_unknown());
+        // A blocked read is Unknown even when hibernation reads as off.
+        assert!(fast_startup(None, None, Some(0), None, None, Some("access denied")).is_unknown());
+        assert_eq!(source_for("Uptime"), Some("Read live from Windows' uptime counter"));
+    }
+
+    #[test]
+    fn a_policy_that_requires_fast_startup_wins_over_the_local_switch() {
+        // Policy 1: on, even with the local switch at 0 or not set.
+        for local in [Some(0), Some(1), None] {
+            let v = fast_startup(local, Some(1), Some(1), None, Some(true), None);
+            assert!(v.is_on() && fast_startup_required(&v), "{local:?}");
+            assert_eq!(v.source, FAST_STARTUP_REQUIRED);
+        }
+        // Policy 0 or not set: the local switch decides, and it's not "required".
+        let local_on = fast_startup(Some(1), Some(0), Some(1), None, Some(true), None);
+        assert!(local_on.is_on() && !fast_startup_required(&local_on));
+        assert!(fast_startup(Some(0), Some(0), Some(1), None, Some(true), None).is_off());
+        // An odd policy value is never guessed either way.
+        assert!(fast_startup(Some(0), Some(7), Some(1), None, Some(true), None).is_unknown());
+        // Hibernation off still means Fast Startup can't run, policy or not.
+        assert!(fast_startup(Some(1), Some(1), Some(0), None, None, None).is_off());
+        // A blocked read (the policy's included) is Unknown, never Off.
+        assert!(fast_startup(Some(0), None, Some(1), None, None, Some("access denied")).is_unknown());
+    }
+
+    #[test]
+    fn uptime_reads_like_a_person_would_say_it() {
+        assert_eq!(uptime_text(0), "0 minutes");
+        assert_eq!(uptime_text(60_000), "1 minute");
+        assert_eq!(uptime_text(8 * 60_000 + 59_999), "8 minutes");
+        assert_eq!(uptime_text((5 * 60 + 12) * 60_000), "5 hours, 12 minutes");
+        assert_eq!(uptime_text(61 * 60_000), "1 hour, 1 minute");
+        assert_eq!(uptime_text((24 * 60 + 60) * 60_000), "1 day, 1 hour");
+        assert_eq!(uptime_text(((9 * 24) + 4) * 3_600_000), "9 days, 4 hours");
     }
 
     #[test]

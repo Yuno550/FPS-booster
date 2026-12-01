@@ -38,6 +38,7 @@ const ORDER: &[&str] = &[
     "mouse",
     "usb-suspend",
     "hags",
+    "fast-startup",
     "startup",
     "temp",
     "shader-cache",
@@ -79,6 +80,7 @@ pub fn apply(ids: &[String], startup_ids: &[String]) -> Result<ApplyReport, Stri
             "mouse" => fix_mouse(&mut backup),
             "usb-suspend" => fix_usb_suspend(&mut backup),
             "hags" => fix_hags(&mut backup, admin),
+            "fast-startup" => fix_fast_startup(&mut backup, admin),
             "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
             "shader-cache" => fix_shader_cache(),
@@ -119,6 +121,7 @@ fn title(id: &str) -> &'static str {
         "mouse" => "Enhance pointer precision",
         "usb-suspend" => "USB selective suspend",
         "hags" => "GPU scheduling",
+        "fast-startup" => "Fast Startup",
         "startup" => "Startup apps",
         "temp" => "Temp files",
         "shader-cache" => "Shader caches",
@@ -345,6 +348,47 @@ fn fix_hags(backup: &mut Backup, admin: bool) -> FixResult {
     Ok(Some(
         "GPU scheduling turns on after you restart your PC. Play the same game as before and compare, and Undo if it feels worse.".into(),
     ))
+}
+
+/// Optional: Fast Startup off, so Shut down fully restarts Windows. One
+/// value for the whole PC (HiberbootEnabled 1 -> 0), so it needs
+/// administrator and never asks for it. Hibernation itself is left alone.
+/// Windows is read again first, with the same rule the scan uses, so a
+/// switch that changed since the scan is never written blind. When a policy
+/// requires Fast Startup, the local switch would change nothing, so it's
+/// left alone and the policy is never touched.
+fn fix_fast_startup(backup: &mut Backup, admin: bool) -> FixResult {
+    let failed = [
+        (SESSION_POWER, "HiberbootEnabled"),
+        (SYSTEM_POLICY, "HiberbootEnabled"),
+        (POWER_CONTROL, "HibernateEnabled"),
+        (POWER_CONTROL, "HibernateEnabledDefault"),
+    ]
+    .iter()
+    .find_map(|(path, name)| reg::read_error(path, name));
+    let now = frameforge_core::state::fast_startup(
+        reg::read_u32(SESSION_POWER, "HiberbootEnabled"),
+        reg::read_u32(SYSTEM_POLICY, "HiberbootEnabled"),
+        reg::read_u32(POWER_CONTROL, "HibernateEnabled"),
+        reg::read_u32(POWER_CONTROL, "HibernateEnabledDefault"),
+        power::hiber_file(),
+        failed.as_deref(),
+    );
+    if frameforge_core::state::fast_startup_required(&now) {
+        return Err("a policy on this PC requires Fast Startup, so FrameForge left it alone".into());
+    }
+    if now.is_off() {
+        return unchanged("Fast Startup was already off.");
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say whether Fast Startup is on, so nothing changed".into());
+    }
+    if !admin {
+        return Err("needs FrameForge running as administrator".into());
+    }
+    // Backed up first, then written and read back from Windows.
+    set_targets(backup, "fast-startup")?;
+    Ok(Some("Fast Startup is off. Your next Shut down fully restarts Windows and your drivers.".into()))
 }
 
 /// Turns off only the startup apps the person picked, the same way Task

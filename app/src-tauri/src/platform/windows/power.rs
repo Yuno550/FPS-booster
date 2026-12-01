@@ -63,6 +63,40 @@ extern "system" {
     fn PowerSetActiveScheme(root: *mut c_void, scheme: *const Guid) -> u32;
 }
 
+// --- Hibernation and uptime (read only) -------------------------------------
+
+#[link(name = "powrprof")]
+extern "system" {
+    /// Fills SYSTEM_POWER_CAPABILITIES. Returns non-zero when it worked.
+    fn GetPwrCapabilities(caps: *mut c_void) -> u8;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetTickCount64() -> u64;
+}
+
+/// Whether Windows can hibernate and has a hibernation file, which Fast
+/// Startup needs (SystemS4 and HiberFilePresent). None if Windows won't say.
+pub fn hiber_file() -> Option<bool> {
+    // SYSTEM_POWER_CAPABILITIES is 76 bytes. A larger buffer, aligned for
+    // its numbers, is always safe, and only two of its first bytes are read:
+    // SystemS4 (byte 6) and HiberFilePresent (byte 8), both BOOLEANs.
+    let mut buf = [0u32; 32];
+    let ok = unsafe { GetPwrCapabilities(buf.as_mut_ptr().cast()) };
+    if ok == 0 {
+        return None;
+    }
+    let bytes: Vec<u8> = buf.iter().flat_map(|w| w.to_ne_bytes()).collect();
+    Some(bytes[6] != 0 && bytes[8] != 0)
+}
+
+/// Milliseconds since Windows last started. Shut down with Fast Startup on
+/// doesn't reset it.
+pub fn uptime_ms() -> Option<u64> {
+    Some(unsafe { GetTickCount64() })
+}
+
 fn guid(text: &str) -> Option<Guid> {
     let (data1, data2, data3, data4) = parse::guid_parts(text)?;
     Some(Guid { data1, data2, data3, data4 })

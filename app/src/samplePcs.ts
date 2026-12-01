@@ -60,7 +60,7 @@ export const samplePcs: Record<string, SamplePc> = {
     presets: {
       gpu: "NVIDIA GeForce RTX 4060 Laptop GPU", vendor: 'nvidia', features: ["Reflex", "DLSS", "Frame Generation"], refreshHz: 60, maxRefreshHz: 144, canApply: true, builtIn: false, cannotApply: "", recommended: "balanced", reason: "Low latency, with a cap just under your 144 Hz screen so it stays smooth and cooler.",
       presets: [
-        { id: "maxfps", name: "Max FPS", summary: "Lowest latency and the most frames. For shooters and slower PCs. Some tearing is possible.",
+        { id: "maxfps", name: "Most fps", summary: "Lowest latency and the most frames. For shooters and slower PCs. Some tearing is possible.",
           auto: [{ label: "Screen refresh rate", value: "144 Hz (now 60 Hz)", why: "Your screen can show more frames than Windows is sending it.", source: "NVIDIA system latency guide", place: "Windows display settings (\\\\.\\DISPLAY1)" },
           { label: "Power management mode", value: "Prefer maximum performance", why: "Keeps GPU clocks up instead of dropping them between frames. Uses more power, even on the desktop.", source: "NVIDIA Control Panel help", key: "nv-power", place: "NVIDIA driver, global profile (setting 0x1057EB71)" },
           { label: "Low Latency Mode", value: "On", why: "Keeps at most one frame waiting for the GPU, which cuts lag when the GPU is busy. Games with Reflex replace this automatically.", source: "NVIDIA system latency guide", key: "nv-latency", place: "NVIDIA driver, global profile (setting 0x007BA09E)" },
@@ -89,7 +89,7 @@ export const samplePcs: Record<string, SamplePc> = {
           { label: "In-game V-Sync", value: "Off", why: "Game V-Sync adds the most lag. Leave it off unless you see tearing you hate.", source: "Blur Busters G-SYNC 101" },
           { label: "Display mode", value: "Fullscreen (borderless is fine in DX12 games)", why: "Exclusive fullscreen has the lowest latency in older DX11 games.", source: "Blur Busters G-SYNC 101" },
           { label: "Mouse polling rate", value: "1000 Hz (in your mouse app)", why: "125 Hz adds up to about 3 ms of delay on average.", source: "NVIDIA system latency guide" }] },
-        { id: "quality", name: "Best Quality", summary: "Sharper textures and no tearing. For single-player games. A little more latency.",
+        { id: "quality", name: "Best looks", summary: "Sharper textures and no tearing. For single-player games. A little more latency.",
           auto: [{ label: "Screen refresh rate", value: "144 Hz (now 60 Hz)", why: "Your screen can show more frames than Windows is sending it.", source: "NVIDIA system latency guide", place: "Windows display settings (\\\\.\\DISPLAY1)" },
           { label: "Low Latency Mode", value: "Off (the game decides)", why: "Left to the game, so Frame Generation and Reflex work as designed.", source: "NVIDIA system latency guide", key: "nv-latency", place: "NVIDIA driver, global profile (setting 0x007BA09E)" },
           { label: "Texture filtering quality", value: "High quality", why: "The sharpest textures, for a small fps cost.", source: "NVIDIA Control Panel help", key: "nv-texture", place: "NVIDIA driver, global profile (setting 0x00CE2691)" },
@@ -130,6 +130,8 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Connection", status: 'good', detail: "Online with a cable", penalty: 0 },
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 2, tip: "Matters most on weaker PCs (fix available)" },
       { area: "Windowed games", status: 'good', detail: "Optimizations for windowed games are on", penalty: 0 },
+      // A policy requires Fast Startup here, so no turn-off fix is offered.
+      { area: "Fast Startup", status: 'info', detail: "On, required by a policy on this PC", penalty: 0, state: { kind: 'on' }, source: "Required by a policy on this PC (Require use of fast startup)", tip: "A policy on this PC (Require use of fast startup) keeps Fast Startup on, so FrameForge leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start." },
     ],
     fixes: withPreview([
       { id: "refresh", title: "Set your screen to 144 Hz", why: "It runs at 60 Hz now, so you only see 60 frames a second however many your PC makes.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 10, selected: true },
@@ -165,6 +167,8 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 6, tip: "Switch to best performance (fix available)" },
       { area: "Windowed games", status: 'warn', detail: "Optimizations for windowed games are off", penalty: 2, tip: "Lowers input lag in borderless and windowed games (fix available)" },
       { area: "Transparency", status: 'warn', detail: "See-through taskbar and menus are on", penalty: 2, tip: "Turn off (fix available)" },
+      { area: "Fast Startup", status: 'info', detail: "Off, because hibernation is off", penalty: 0, state: { kind: 'off' }, source: "Hibernation is off in Windows' settings, so Fast Startup can't run" },
+      { area: "Uptime", status: 'info', detail: "Running for 2 hours, 15 minutes, as Windows counts it", penalty: 0, source: "Read live from Windows' uptime counter" },
     ],
     fixes: withPreview([
       { id: "power", title: "Switch power plan to High performance", why: "Keeps your CPU at full speed instead of saving power. On a laptop this drains the battery faster.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 15, selected: true },
@@ -174,13 +178,13 @@ export const samplePcs: Record<string, SamplePc> = {
       { id: "transparency", title: "Turn off transparency effects", why: "Makes the taskbar and menus solid. Saves a little GPU work.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 2, selected: true },
       { id: "battery-saver", title: "Turn off battery saver while you play", why: "It lowers CPU speed and pauses background work.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 8, howTo: "Click the battery icon on the taskbar and turn off Battery saver (Energy saver on Windows 11). Or open Settings > System > Power & battery.", selected: false },
       { id: "laptop-cool", title: "Keep your laptop cool and plugged in", why: "Laptops slow themselves down when they get hot, and most of all with built-in graphics.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "Play on a hard, flat surface (not a bed or lap) so the vents can breathe, and keep the charger in. If your laptop has its own app with a power mode, pick Performance.", selected: false },
-      { id: "built-in-games", title: "Game settings for built-in graphics", why: "With no graphics card, the biggest fps gains come from the game's own settings.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the GPU presets screen.", selected: false },
+      { id: "built-in-games", title: "Game settings for built-in graphics", why: "With no graphics card, the biggest fps gains come from the game's own settings.", risk: 'safe', undoable: true, needsAdmin: false, infoOnly: true, gain: 0, howTo: "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the Graphics mode screen.", selected: false },
     ]),
     kind: "Laptop", device: 'laptop', builtIn: true, twoGpus: false,
     presets: {
       gpu: "Intel(R) Iris(R) Xe Graphics", vendor: 'intel', features: [], refreshHz: 60, maxRefreshHz: 60, canApply: false, builtIn: true, cannotApply: "Intel's built-in graphics has no driver settings that add fps, so FrameForge doesn't change any. Most of the fps comes from the game settings below and the fixes on the Fixes screen.", recommended: "maxfps", reason: "Built-in graphics shares power and memory with the CPU, so every frame counts more than extra sharpness.",
       presets: [
-        { id: "maxfps", name: "Max FPS", summary: "Lowest latency and the most frames. For shooters and slower PCs. Some tearing is possible.",
+        { id: "maxfps", name: "Most fps", summary: "Lowest latency and the most frames. For shooters and slower PCs. Some tearing is possible.",
           auto: [],
           inGame: [
           { label: "Resolution", value: "1280x720, or your screen's resolution with XeSS or FSR on Performance", why: "Fewer pixels is the biggest fps gain on built-in graphics. Upscaling keeps text sharp.", source: "Intel graphics gaming support" },
@@ -200,7 +204,7 @@ export const samplePcs: Record<string, SamplePc> = {
           { label: "In-game V-Sync", value: "Off", why: "Game V-Sync adds the most lag. Leave it off unless you see tearing you hate.", source: "Blur Busters G-SYNC 101" },
           { label: "Display mode", value: "Fullscreen (borderless is fine in DX12 games)", why: "Exclusive fullscreen has the lowest latency in older DX11 games.", source: "Blur Busters G-SYNC 101" },
           { label: "Mouse polling rate", value: "1000 Hz (in your mouse app)", why: "125 Hz adds up to about 3 ms of delay on average.", source: "NVIDIA system latency guide" }] },
-        { id: "quality", name: "Best Quality", summary: "Sharper textures and no tearing. For single-player games. A little more latency.",
+        { id: "quality", name: "Best looks", summary: "Sharper textures and no tearing. For single-player games. A little more latency.",
           auto: [],
           inGame: [
           { label: "Resolution", value: "Your screen's resolution with XeSS or FSR on Quality", why: "Fewer pixels is the biggest fps gain on built-in graphics. Upscaling keeps text sharp.", source: "Intel graphics gaming support" },

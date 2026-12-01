@@ -37,7 +37,7 @@ globalThis.__TAURI__ = {
         if (win.failApply) throw new Error('driver said no');
         if (win.partial) {
           win.preset = null;
-          return { applied: ['Low Latency Mode: On'], problems: ["Shader Cache Size: the NVIDIA driver didn't keep this setting."], notes: ["Some settings didn't take, so Max FPS isn't marked as on. Apply it again to retry, or use Undo to put everything back."] };
+          return { applied: ['Low Latency Mode: On'], problems: ["Shader Cache Size: the NVIDIA driver didn't keep this setting."], notes: ["Some settings didn't take, so Most fps isn't marked as on. Apply it again to retry, or use Undo to put everything back."] };
         }
         win.preset = args.id;
         return { applied: ['GPU settings'], problems: [], notes: [] };
@@ -74,7 +74,7 @@ const calls = () => win.calls.splice(0);
 await tick();
 assert.deepEqual(calls(), []);
 
-// 2. Game starts: Max FPS and Game mode on, once.
+// 2. Game starts: Most fps and Game mode on, once.
 win.running = ['cs2.exe'];
 await tick();
 assert.deepEqual(calls(), ['apply maxfps', 'gameMode true']);
@@ -105,7 +105,7 @@ await tick();
 assert.deepEqual(calls(), ['apply balanced', 'gameMode false']);
 assert.equal(getState().presets.applied, 'balanced');
 
-// 5. You pick Best Quality mid-game: closing keeps it.
+// 5. You pick Best looks mid-game: closing keeps it.
 win.running = ['cs2.exe'];
 await tick();
 calls();
@@ -227,7 +227,7 @@ assert.equal(getState().presets.applied, undefined, 'a part-applied preset is no
 assert.equal(getState().presets.hasBackup, true, 'Undo preset shows without waiting for a check');
 assert.ok(win.panelReads > 0, 'the driver panel shows the new values');
 assert.equal(getState().notice.tone, 'bad');
-assert.ok(getState().notice.lines.some((l) => l.includes('Undo on the Presets screen')));
+assert.ok(getState().notice.lines.some((l) => l.includes('Undo on the Graphics mode screen')));
 win.partial = false;
 win.running = [];
 await tick();

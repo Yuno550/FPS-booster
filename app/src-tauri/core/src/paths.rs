@@ -35,6 +35,15 @@ pub const DIRECTX_GLOBAL: &str = "DirectXUserGlobalSettings";
 pub const MOUSE: &str = r"HKCU:\Control Panel\Mouse";
 /// AMD's 3D V-Cache driver, which parks the slower cores in games. Read only.
 pub const X3D_DRIVER: &str = r"HKLM:\SYSTEM\CurrentControlSet\Services\amd3dvcache";
+/// Fast Startup's switch (HiberbootEnabled: 1 = on, 0 = off). The one
+/// machine-wide value the "Turn off Fast Startup" fix changes.
+pub const SESSION_POWER: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power";
+/// Group Policy's "Require use of fast startup" (HiberbootEnabled: 1 =
+/// required). When set to 1 it wins over SESSION_POWER. Read only, never written.
+pub const SYSTEM_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System";
+/// Hibernation's own switches (HibernateEnabled, HibernateEnabledDefault).
+/// Read only, never written.
+pub const POWER_CONTROL: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Power";
 /// Memory Integrity's on/off switch. Only read, never written.
 pub const MEMORY_INTEGRITY: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
 

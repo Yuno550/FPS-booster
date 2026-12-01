@@ -13,6 +13,11 @@
     and ads) change only your own settings, the same ones FrameForge's app
     changes. Overlays and RGB apps are listed, never closed.
 
+    Fast Startup and uptime are read only. Turning Fast Startup off is an
+    optional fix that needs admin: it changes one value (HiberbootEnabled,
+    1 to 0), saved first like every other fix, and -Undo puts it back.
+    Hibernation itself is never changed.
+
     Each setting reads as On, Off or Couldn't verify, by the same rules as
     FrameForge's app. A setting that isn't set means Windows' own default,
     never Off. One Windows wouldn't let the script read shows as [ ?? ],
@@ -328,6 +333,14 @@ $script:UndoMachineKeys = @(
 # (core/src/preview.rs). Never a service, Defender, Windows Update or DiagTrack.
 $script:ExplorerAdvancedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 $script:SearchKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'
+# Fast Startup's switch (HiberbootEnabled: 1 = on, 0 = off), and
+# hibernation's own switches, which are only read, never written.
+$script:SessionPowerKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
+$script:PowerControlKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power'
+# Group Policy's "Require use of fast startup" (HiberbootEnabled: 1 = required).
+# When it's 1 it wins over the local switch. Read only, never written.
+$script:SystemPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
+$script:FastStartupRequired = 'Required by a policy on this PC (Require use of fast startup)'
 $script:SearchPolicyKey = 'HKCU:\Software\Policies\Microsoft\Windows\Explorer'
 $script:TipsValues = @(
     @{ Path = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Name = 'SystemPaneSuggestionsEnabled' },
@@ -438,6 +451,82 @@ function Get-GpuSchedulingState($Read) {
     return New-State 'Unknown' $script:FromSettings "Couldn't verify: Windows reports an unexpected value ($($Read.Value))"
 }
 
+# Fast Startup. It needs hibernation, so with hibernation off (its own
+# switch, Windows' default for it, or no hibernation file) it is Off whatever
+# HiberbootEnabled says. Then the "Require use of fast startup" policy: 1
+# means it's on whatever the local switch says (Microsoft: when the policy is
+# disabled or not set, the local setting is used). Otherwise the local
+# HiberbootEnabled decides: 1 on, 0 off. Not set, an odd value or a blocked
+# read is Unknown, never Off.
+function Get-FastStartupState($Hiberboot, $Policy, $Hibernate, $HibernateDefault, $HiberFile) {
+    $why = Get-FirstError @($Hiberboot, $Policy, $Hibernate, $HibernateDefault)
+    if ($why) { return Get-BlockedState $why }
+    $hibOff = ($null -ne $Hibernate.Value -and $Hibernate.Value -eq 0)
+    $defaultOff = ($null -eq $Hibernate.Value -and $null -ne $HibernateDefault.Value -and $HibernateDefault.Value -eq 0)
+    if ($hibOff -or $defaultOff) { return New-State 'Off' "Hibernation is off in Windows' settings, so Fast Startup can't run" }
+    if ($HiberFile -eq $false) { return New-State 'Off' "Windows' power settings show no hibernation file, so Fast Startup can't run" }
+    if ($null -ne $Policy.Value) {
+        if ($Policy.Value -eq 1) { return New-State 'On' $script:FastStartupRequired }
+        if ($Policy.Value -ne 0) { return New-State 'Unknown' $script:FromSettings "Couldn't verify: the Fast Startup policy has an unexpected value ($($Policy.Value))" }
+    }
+    if ($null -eq $Hiberboot.Value) { return New-State 'Unknown' 'Not set' "Couldn't verify: Fast Startup's switch isn't set" }
+    if ($Hiberboot.Value -eq 1) { return New-State 'On' $script:FromSettings }
+    if ($Hiberboot.Value -eq 0) { return New-State 'Off' $script:FromSettings }
+    return New-State 'Unknown' $script:FromSettings "Couldn't verify: Windows reports an unexpected value ($($Hiberboot.Value))"
+}
+
+# Fast Startup as Windows has it now: the local switch, the policy and
+# hibernation, all read fresh.
+function Get-FastStartupNow {
+    return Get-FastStartupState (Read-RegSetting $script:SessionPowerKey 'HiberbootEnabled') (Read-RegSetting $script:SystemPolicyKey 'HiberbootEnabled') (Read-RegSetting $script:PowerControlKey 'HibernateEnabled') (Read-RegSetting $script:PowerControlKey 'HibernateEnabledDefault') (Test-HiberFile)
+}
+
+# Windows' own uptime counter and power capabilities, read only. Add-Type
+# compiles two plain Windows calls; if that isn't allowed here, both answer
+# $null and the rows say so instead of guessing.
+function Initialize-NativePower {
+    if ('FrameForge.NativePower' -as [type]) { return }
+    $sig = @'
+[DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
+[DllImport("powrprof.dll")] public static extern byte GetPwrCapabilities([Out] byte[] caps);
+'@
+    Add-Type -Namespace FrameForge -Name NativePower -MemberDefinition $sig -ErrorAction Stop
+}
+
+# Milliseconds since Windows last started (GetTickCount64). Shut down with
+# Fast Startup on doesn't reset it.
+function Get-UptimeMs {
+    try {
+        Initialize-NativePower
+        return [long][FrameForge.NativePower]::GetTickCount64()
+    }
+    catch { return $null }
+}
+
+# Whether Windows can hibernate and has a hibernation file (SystemS4, byte 6,
+# and HiberFilePresent, byte 8, of SYSTEM_POWER_CAPABILITIES, 76 bytes).
+function Test-HiberFile {
+    try {
+        Initialize-NativePower
+        $caps = New-Object byte[] 128
+        if ([FrameForge.NativePower]::GetPwrCapabilities($caps) -eq 0) { return $null }
+        return ($caps[6] -ne 0 -and $caps[8] -ne 0)
+    }
+    catch { return $null }
+}
+
+# Uptime in words: "3 days, 4 hours", "5 hours, 12 minutes", "8 minutes".
+function Format-Uptime([long]$Ms) {
+    $mins = [long][math]::Floor($Ms / 60000)
+    $d = [long][math]::Floor($mins / 1440)
+    $h = [long][math]::Floor($mins / 60) % 24
+    $m = $mins % 60
+    $unit = { param([long]$n, [string]$one) if ($n -eq 1) { "1 $one" } else { "$n $($one)s" } }
+    if ($d -gt 0) { return ('{0}, {1}' -f (& $unit $d 'day'), (& $unit $h 'hour')) }
+    if ($h -gt 0) { return ('{0}, {1}' -f (& $unit $h 'hour'), (& $unit $m 'minute')) }
+    return (& $unit $m 'minute')
+}
+
 # Animations and shadows. "Let Windows choose" (not set) means on.
 function Get-AnimationsState($Vfx, $MinAnimate, $Taskbar) {
     $why = Get-FirstError @($Vfx, $MinAnimate, $Taskbar)
@@ -466,6 +555,7 @@ function Get-CheckSource([string]$Area) {
         '^(Background CPU|Top RAM users|Background|Overlays and RGB apps)$' { return 'Measured over 2 seconds' }
         '^(Disk space|Drive type|Temp files|Shader caches)$' { return 'Read from your drives' }
         '^(Widgets|Tips and ads)$' { return $script:FromSettings }
+        '^Uptime$' { return "Read live from Windows' uptime counter" }
     }
     return $null
 }
@@ -515,10 +605,12 @@ function Test-UndoMayWrite([string]$Path) {
 
 # Single machine-wide values the app changes, with the values each may hold:
 # hardware-accelerated GPU scheduling (HwSchMode: 1 = off, 2 = on), from its
-# opt-in trial. Only that value in that key, never the key as a whole. The
-# app's Undo uses the same list.
+# opt-in trial, and Fast Startup (HiberbootEnabled: 0 = off, 1 = on), from its
+# optional fix. Only those values in those keys, never the keys as a whole.
+# The app's Undo uses the same list.
 $script:UndoMachineValues = @(
-    @{ Key = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Allowed = @(1, 2) }
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Allowed = @(1, 2) },
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power'; Name = 'HiberbootEnabled'; Allowed = @(0, 1) }
 )
 
 # The policy values in your own account that FrameForge sets (as
@@ -1270,6 +1362,38 @@ function Invoke-Scan {
         $checks.Add((New-UnknownCheck 'GPU scheduling' $hags)) | Out-Null
     }
 
+    # --- Fast Startup and uptime (read only; turning it off is optional) ---
+    $fast = Get-FastStartupNow
+    # A policy that requires Fast Startup wins over the local switch, so the
+    # fix isn't offered then: turning off the local switch would change nothing.
+    $fastRequired = ($fast.State -eq 'On' -and $fast.Source -eq $script:FastStartupRequired)
+    $scan.FastStartupOn = ($fast.State -eq 'On' -and -not $fastRequired)
+    if ($fastRequired) {
+        $checks.Add((New-Check 'Fast Startup' 'Info' 'On, required by a policy on this PC' 0 'A policy on this PC (Require use of fast startup) keeps Fast Startup on, so this script leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start.' $fast)) | Out-Null
+    }
+    elseif ($scan.FastStartupOn) {
+        $checks.Add((New-Check 'Fast Startup' 'Info' 'Fast Startup is on' 0 "Shut down saves Windows' core and drivers to disk so your PC starts faster. Restart always does a full, clean start. This script can turn it off (optional fix, needs admin)." $fast)) | Out-Null
+    }
+    elseif ($fast.State -eq 'Off') {
+        $fastDetail = if ($fast.Source -match 'hibernation') { 'Off, because hibernation is off' } else { 'Fast Startup is off' }
+        $checks.Add((New-Check 'Fast Startup' 'Info' $fastDetail 0 '' $fast)) | Out-Null
+    }
+    else {
+        $checks.Add((New-UnknownCheck 'Fast Startup' $fast)) | Out-Null
+    }
+    $uptimeMs = Get-UptimeMs
+    if ($null -ne $uptimeMs) {
+        $uptimeTip = ''
+        if ([long][math]::Floor($uptimeMs / 86400000) -ge 7) {
+            $uptimeTip = if ($fastRequired) {
+                "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start."
+            } elseif ($scan.FastStartupOn) {
+                "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start, or turn off Fast Startup below."
+            } else { 'A Restart now and then gives Windows and your drivers a clean start.' }
+        }
+        $checks.Add((New-Check 'Uptime' 'Info' "Running for $(Format-Uptime $uptimeMs), as Windows counts it" 0 $uptimeTip)) | Out-Null
+    }
+
     # --- GPU and driver age -----------------------------------------------
     $scan.HasDedicatedGpu = $false
     try {
@@ -1649,6 +1773,9 @@ function Get-FixList($Scan) {
     if ($Scan.TipsOn) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'tips'; Title = 'Turn off Windows tips, suggestions and ads'; Why = 'Stops suggested apps in Start, tips pop-ups and the advertising ID. Your own settings only.'; Admin = $false; Undoable = $true })
     }
+    if ($Scan.FastStartupOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'fast-startup'; Title = 'Turn off Fast Startup (optional, needs admin)'; Why = 'Shut down will then fully restart Windows and your drivers, the same as Restart does. Your PC may take a few seconds longer to start. Hibernation itself stays as it is. Takes effect the next time you shut down.'; Admin = $true; Undoable = $true })
+    }
     if ($Scan.TempBytes -gt 50MB) {
         $mb = [math]::Round($Scan.TempBytes / 1MB)
         [void]$fixes.Add([pscustomobject]@{ Id = 'temp'; Title = "Clean $mb MB of old files in your temp folder"; Why = 'Only files older than 1 day in your own temp folder. This one CAN''T be undone, but apps don''t need these files.'; Admin = $false; Undoable = $false })
@@ -1662,7 +1789,7 @@ function Get-FixList($Scan) {
 $script:FixArea = @{
     power = 'Power plan'; gamemode = 'Game Mode'; dvr = 'Game Bar capture'; startup = 'Startup apps'
     vfx = 'Visual effects'; transparency = 'Transparency'; bgapps = 'Background apps'
-    widgets = 'Widgets'; tips = 'Tips and ads'; temp = 'Temp files'
+    widgets = 'Widgets'; tips = 'Tips and ads'; temp = 'Temp files'; 'fast-startup' = 'Fast Startup'
 }
 
 # Every name -Ignore understands (the report's row names).
@@ -1671,7 +1798,7 @@ $script:CheckAreas = @(
     'RAM size', 'RAM speed', 'RAM', 'RAM channels', 'CPU', 'Startup apps', 'Background CPU', 'Top RAM users',
     'Background', 'Overlays and RGB apps', 'Disk space', 'Drive type', 'Temp files', 'Shader caches',
     'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
-    'Widgets', 'Tips and ads'
+    'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime'
 )
 
 function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
@@ -1748,6 +1875,18 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
         }
         'tips' {
             foreach ($t in $script:TipsValues) { Set-RegValue $t.Path $t.Name 0 'DWord' }
+        }
+        'fast-startup' {
+            # One machine-wide value, so admin only. Read again right before,
+            # with the same rule as the scan, so nothing is written blind.
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            $now = Get-FastStartupNow
+            if ($now.State -eq 'On' -and $now.Source -eq $script:FastStartupRequired) { throw 'a policy on this PC requires Fast Startup, so this script left it alone' }
+            if ($now.State -eq 'Off') { Write-Host '    Fast Startup was already off.' -ForegroundColor DarkGray; return }
+            if ($now.State -ne 'On') { throw "Windows wouldn't say whether Fast Startup is on, so nothing changed" }
+            # Backed up first, then written and read back.
+            Set-RegValue $script:SessionPowerKey 'HiberbootEnabled' 0 'DWord'
+            Write-Host '    Fast Startup is off. Your next Shut down fully restarts Windows and your drivers.' -ForegroundColor DarkGray
         }
         'temp' {
             $root = Get-SafeTempRoot       # check the folder again right before deleting

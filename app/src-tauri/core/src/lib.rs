@@ -7,7 +7,7 @@
 //! - `backup` : remembers originals and plans the Undo.
 //! - `busy`   : counts changes running now, so Quit can wait for them.
 //! - `device` : desktop, laptop or gaming laptop, and built-in graphics.
-//! - `gpu`    : NVIDIA / AMD presets (Max FPS, Balanced, Best Quality).
+//! - `gpu`    : NVIDIA / AMD presets (Most fps, Balanced, Best looks).
 //! - `gpu_backup` : old driver values, so a preset can be undone.
 //! - `driver_panel` : NVIDIA Control Panel and AMD Software settings, one at a time.
 //! - `temp`   : the careful temp folder cleanup.
@@ -20,6 +20,9 @@
 //! - `cpu_heat` : CPU heat from a monitor app you already run (HWiNFO...).
 //! - `usb`    : the USB port finder (which port your mouse and keyboard are in).
 //! - `hw`     : PCIe lanes, Resizable BAR and Ryzen X3D chips (read only).
+//! - `library`: game drives: where launchers keep games, HDD or SSD, free room.
+//! - `link`   : the cable's speed and duplex, Wi-Fi signal and band (read only).
+//! - `tasks`  : other companies' updaters that Task Scheduler starts (read only).
 //! - `edid`   : a screen's own modes and refresh range.
 //! - `paths`  : the registry places FrameForge reads and changes.
 //! - `preview`: "What will this change?" before a fix runs.
@@ -47,6 +50,8 @@ pub mod fps;
 pub mod gpu;
 pub mod gpu_backup;
 pub mod hw;
+pub mod library;
+pub mod link;
 pub mod live;
 pub mod model;
 pub mod noise;
@@ -58,6 +63,7 @@ pub mod rules;
 pub mod runs;
 pub mod startup;
 pub mod state;
+pub mod tasks;
 pub mod temp;
 pub mod usb;
 

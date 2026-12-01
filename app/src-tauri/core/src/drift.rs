@@ -194,6 +194,7 @@ pub fn fix_area(id: &str) -> Option<&'static str> {
         "hags" => "GPU scheduling",
         "windowed" => "Windowed games",
         "usb-suspend" => "USB power saving",
+        "fast-startup" => "Fast Startup",
         _ => return None,
     })
 }

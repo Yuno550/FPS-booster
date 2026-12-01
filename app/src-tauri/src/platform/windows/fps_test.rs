@@ -404,12 +404,18 @@ fn advice_inputs() -> runs::AdviceInputs {
     }
 }
 
-/// Counter paths for the once-a-second snapshots: video memory in use, and
-/// each program's CPU time and read and write bytes (files and network).
-const SNAPSHOT_COUNTERS: [&str; 3] = [
+/// Counter paths for the once-a-second snapshots: video memory in use, each
+/// program's CPU time and read and write bytes (files and network), each
+/// program's use of the graphics card, its process id and how long it has
+/// run, and how far Windows held the CPU below its normal speed.
+const SNAPSHOT_COUNTERS: [&str; 7] = [
     r"\GPU Adapter Memory(*)\Dedicated Usage",
     r"\Process(*)\% Processor Time",
     r"\Process(*)\IO Data Bytes/sec",
+    r"\GPU Engine(*)\Utilization Percentage",
+    r"\Process(*)\ID Process",
+    r"\Process(*)\Elapsed Time",
+    r"\Processor Information(_Total)\% Performance Limit",
 ];
 
 /// The busiest program in one counter's list, other than the game and
@@ -428,8 +434,9 @@ fn busiest(list: Option<Vec<(String, f64)>>, game: &str, scale: f64) -> Option<L
 
 /// Reads the graphics card once a second until `stop` is set: NVIDIA's
 /// slowdown reasons, AMD's hotspot heat, and Windows' own GPU use and heat,
-/// plus a snapshot for the stutter autopsy (video memory and the busiest
-/// other programs). Only reads; a reading the PC doesn't have is skipped.
+/// plus a snapshot for the stutter autopsy (video memory, the busiest other
+/// programs, programs that just started, and Windows' CPU speed limit).
+/// Only reads; a reading the PC doesn't have is skipped.
 pub(super) fn sample(stop: &AtomicBool, game: &str) -> (Throttle, Vec<Snapshot>) {
     let mut t = Throttle::default();
     let mut snaps: Vec<Snapshot> = Vec::new();
@@ -483,6 +490,18 @@ pub(super) fn sample(stop: &AtomicBool, game: &str) -> (Throttle, Vec<Snapshot>)
                 .map(|b| b / 1_048_576.0);
             snap.top_cpu = busiest(c.values(1), game, cores);
             snap.top_disk = busiest(c.values(2), game, 1_048_576.0);
+            if let (Some(engines), Some(pids)) = (c.values(3), c.values(4)) {
+                snap.top_gpu = autopsy::gpu_user(&engines, &pids, game);
+            }
+            // The first snapshot would list everything that started just
+            // before the test, so it's left out.
+            if !snaps.is_empty() {
+                snap.started = c.values(5).map(|e| autopsy::just_started(&e, game)).unwrap_or_default();
+            }
+            if let Some(limit) = c.values(6).and_then(|v| v.into_iter().map(|(_, p)| p).find(|p| p.is_finite())) {
+                t.add_cpu_limit(limit);
+                snap.cpu_limit_pct = Some(limit);
+            }
         }
         snaps.push(snap);
     }

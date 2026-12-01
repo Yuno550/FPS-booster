@@ -12,7 +12,7 @@
 /// One engine in an instance name, without the program id:
 /// `luid_0x00000000_0x0000C3B5_phys_0_eng_3`. Two engines of the same type
 /// stay apart, so their use is never added together.
-fn engine(instance: &str) -> Option<&str> {
+pub(crate) fn engine(instance: &str) -> Option<&str> {
     let start = instance.find("luid_")?;
     let eng = instance.find("_eng_")?;
     let end = instance.rfind("_engtype_")?;

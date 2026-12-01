@@ -94,3 +94,55 @@ export function trendChart(scores: number[], labels: string[]): SafeHtml {
       })}
     </svg>`;
 }
+
+/**
+ * A smooth line through a few points, for the Before & After card. Each point
+ * is one real test, so the line only bends between them, it adds no data.
+ * The curve is a Catmull-Rom spline turned into Bezier segments, with flat
+ * ends so two points make a soft S instead of a straight ramp.
+ */
+export function smoothLine(values: number[], id: string): SafeHtml {
+  const w = 240;
+  const h = 64;
+  const pad = 6;
+  if (values.length < 2) return html``;
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  // The band covers at least a quarter of the top value, so a 6% gain looks
+  // like a gentle rise, not a wall. The line shows the change honestly.
+  const span = Math.max(hi - lo, hi * 0.25) || 1;
+  const pts = values.map((v, i) => ({
+    x: (i / (values.length - 1)) * w,
+    // Equal values sit in the middle instead of on the floor.
+    y: hi === lo ? h / 2 : h - pad - ((v - lo) / span) * (h - pad * 2),
+  }));
+  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    // Flat at both ends.
+    const c1y = i === 0 ? p1.y : p1.y + (p2.y - p0.y) / 6;
+    const c2y = i + 1 === pts.length - 1 ? p2.y : p2.y - (p3.y - p1.y) / 6;
+    const c1x = p1.x + (p2.x - p0.x) / 6 + (i === 0 ? (p2.x - p1.x) / 6 : 0);
+    const c2x = p2.x - (p3.x - p1.x) / 6 - (i + 1 === pts.length - 1 ? (p2.x - p1.x) / 6 : 0);
+    d += ` C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+  }
+  return html`
+    <svg class="smooth-line" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#3FB8F2" stop-opacity="0.32"/>
+          <stop offset="1" stop-color="#3FB8F2" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="${id}-stroke" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#3FB8F2" stop-opacity="0.55"/>
+          <stop offset="1" stop-color="#8FDBFF"/>
+        </linearGradient>
+      </defs>
+      <path d="${`${d} L${w},${h} L0,${h} Z`}" fill="url(#${id}-fill)"/>
+      <path class="smooth-line-glow" d="${d}" fill="none" stroke="#3FB8F2" stroke-width="6" stroke-opacity="0.18" vector-effect="non-scaling-stroke" stroke-linecap="round"/>
+      <path d="${d}" fill="none" stroke="url(#${id}-stroke)" stroke-width="2.25" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+}

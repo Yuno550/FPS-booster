@@ -15,7 +15,7 @@ export const samplePresets: PresetsInfo = {
   recommended: 'balanced',
   reason: 'Low latency, with a cap just under your 144 Hz screen so it stays smooth and cooler.',
   presets: [
-    { id: "maxfps", name: "Max FPS", summary: "Lowest latency and the most frames. For shooters and slower PCs. Some tearing is possible.",
+    { id: "maxfps", name: "Most fps", summary: "Lowest latency and the most frames. For shooters and slower PCs. Some tearing is possible.",
       auto: [
         { label: "Screen refresh rate", value: "144 Hz (now 60 Hz)", why: "Your screen can show more frames than Windows is sending it.", source: "NVIDIA system latency guide", place: "Windows display settings (\\\\.\\DISPLAY1)" },
         { label: "Power management mode", value: "Prefer maximum performance", why: "Keeps GPU clocks up instead of dropping them between frames. Uses more power, even on the desktop.", source: "NVIDIA Control Panel help", key: "nv-power", place: "NVIDIA driver, global profile (setting 0x1057EB71)" },
@@ -44,7 +44,7 @@ export const samplePresets: PresetsInfo = {
         { label: "In-game V-Sync", value: "Off", why: "Game V-Sync adds the most lag. Leave it off unless you see tearing you hate.", source: "Blur Busters G-SYNC 101" },
         { label: "Display mode", value: "Fullscreen (borderless is fine in DX12 games)", why: "Exclusive fullscreen has the lowest latency in older DX11 games.", source: "Blur Busters G-SYNC 101" },
         { label: "Mouse polling rate", value: "1000 Hz (in your mouse app)", why: "125 Hz adds up to about 3 ms of delay on average.", source: "NVIDIA system latency guide" }] },
-    { id: "quality", name: "Best Quality", summary: "Sharper textures and no tearing. For single-player games. A little more latency.",
+    { id: "quality", name: "Best looks", summary: "Sharper textures and no tearing. For single-player games. A little more latency.",
       auto: [
         { label: "Screen refresh rate", value: "144 Hz (now 60 Hz)", why: "Your screen can show more frames than Windows is sending it.", source: "NVIDIA system latency guide", place: "Windows display settings (\\\\.\\DISPLAY1)" },
         { label: "Low Latency Mode", value: "Off (the game decides)", why: "Left to the game, so Frame Generation and Reflex work as designed.", source: "NVIDIA system latency guide", key: "nv-latency", place: "NVIDIA driver, global profile (setting 0x007BA09E)" },

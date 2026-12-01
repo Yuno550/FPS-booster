@@ -165,6 +165,9 @@ struct Facts {
     usb_suspend_on: bool,
     /// HwSchMode as read: 1 = supported but off, 2 = on.
     hags_now: Option<u32>,
+    /// Fast Startup is on (HiberbootEnabled = 1, hibernation not off) and no
+    /// policy requires it, so the local switch is what counts.
+    fast_startup_on: bool,
     /// Bytes in shader caches older than a day (0 = none or not checked).
     shader_bytes: u64,
 }
@@ -694,6 +697,15 @@ pub fn build_report(r: &Readings) -> ScanReport {
         Err(e) => checks.push(could_not_read("Disk space", e)),
     }
 
+    // --- Game drives: where launchers keep games --------------------------
+    match &r.game_drives {
+        Ok(drives) => {
+            let windows_drive = r.disk.as_ref().map(|d| d.drive.clone()).unwrap_or_else(|_| "C:".into());
+            checks.extend(crate::library::checks(drives, &windows_drive));
+        }
+        Err(e) => checks.push(could_not_read("Game drives", e)),
+    }
+
     // --- Temp files --------------------------------------------------------
     let mut temp_bytes = 0;
     match &r.temp_bytes {
@@ -824,7 +836,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         _ => kind.label().to_string(),
     };
     let type_tip = match kind {
-        DeviceKind::Desktop if built_in => "No graphics card, so the fixes focus on freeing up CPU and RAM. GPU presets has game settings for built-in graphics",
+        DeviceKind::Desktop if built_in => "No graphics card, so the fixes focus on freeing up CPU and RAM. the Graphics mode screen has game settings for built-in graphics",
         DeviceKind::Laptop => "Laptop advice is on: plug in to play, and the fixes focus on freeing up CPU and RAM",
         DeviceKind::GamingLaptop => "Gaming laptop advice is on: plug in to play, and make games use the graphics card",
         DeviceKind::Desktop => "",
@@ -967,6 +979,32 @@ pub fn build_report(r: &Readings) -> ScanReport {
         )),
         NetworkKind::Wired => checks.push(Check::new("Connection", Status::Good, "Online with a cable", 0, "")),
         NetworkKind::Unknown => {}
+    }
+
+    checks.extend(crate::link::checks(r.network, r.ethernet.as_ref(), r.wifi.as_ref()));
+
+    // --- CPU slowdowns Windows logged ------------------------------------------
+    // Info only: Intel says event 37 doesn't by itself mean a hardware fault.
+    match r.cpu_limit_events {
+        Some(0) => checks.push(Check::new("CPU slowdowns", Status::Good, "Windows logged no firmware slowdown of the CPU in the last 7 days", 0, "")),
+        Some(n) => checks.push(Check::new(
+            "CPU slowdowns",
+            Status::Info,
+            if n == 1 {
+                "Windows logged 1 time in the last 7 days that firmware held the CPU below its normal speed".to_string()
+            } else {
+                format!("Windows logged {n} times in the last 7 days that firmware held the CPU below its normal speed")
+            },
+            0,
+            "Usually heat or a power limit, or a laptop on battery. It isn't a fault by itself. An fps test shows whether it happens while you play",
+        )),
+        None => {}
+    }
+
+    // --- Scheduled updaters ------------------------------------------------------
+    match &r.scheduled_tasks {
+        Ok(tasks) => checks.extend(crate::tasks::checks(tasks)),
+        Err(e) => checks.push(could_not_read("Scheduled updaters", e)),
     }
 
     // --- Visual effects, transparency, background apps ----------------------
@@ -1140,6 +1178,57 @@ pub fn build_report(r: &Readings) -> ScanReport {
         checks.push(Check::unknown("USB power saving", &usb));
     }
 
+    // --- Fast Startup and uptime (read only; the fix is optional) ----------
+    let fast = state::fast_startup(
+        r.hiberboot,
+        r.hiberboot_policy,
+        r.hibernate_enabled,
+        r.hibernate_default,
+        r.hiber_file,
+        state::failed(&r.unreadable, "fastStartup"),
+    );
+    let fast_startup_on = fast.is_on();
+    // A policy that requires Fast Startup wins over the local switch, so
+    // turning that off would change nothing: no fix is offered then.
+    let fast_required = state::fast_startup_required(&fast);
+    if fast_required {
+        checks.push(Check::new(
+            "Fast Startup",
+            Status::Info,
+            "On, required by a policy on this PC",
+            0,
+            "A policy on this PC (Require use of fast startup) keeps Fast Startup on, so FrameForge leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start.",
+        ).with(&fast));
+    } else if fast_startup_on {
+        checks.push(Check::new(
+            "Fast Startup",
+            Status::Info,
+            "Fast Startup is on",
+            0,
+            "Shut down saves Windows' core and drivers to disk so your PC starts faster. Restart always does a full, clean start. You can turn it off in Fixes (optional).",
+        ).with(&fast));
+    } else if fast.is_off() {
+        let hibernation_off = fast.source.to_lowercase().contains("hibernation");
+        let detail = if hibernation_off { "Off, because hibernation is off" } else { "Fast Startup is off" };
+        checks.push(Check::new("Fast Startup", Status::Info, detail, 0, "").with(&fast));
+    } else {
+        checks.push(Check::unknown("Fast Startup", &fast));
+    }
+    if let Some(ms) = r.uptime_ms {
+        let long = ms / 86_400_000 >= state::LONG_UPTIME_DAYS;
+        let tip = match (long, fast_startup_on) {
+            (true, true) if fast_required => {
+                "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start."
+            }
+            (true, true) => {
+                "With Fast Startup on, Shut down doesn't fully restart Windows: it saves Windows' core and drivers and loads them back, so this keeps counting. Restart gives a clean start, or turn off Fast Startup in Fixes."
+            }
+            (true, false) => "A Restart now and then gives Windows and your drivers a clean start.",
+            _ => "",
+        };
+        checks.push(Check::new("Uptime", Status::Info, format!("Running for {}, as Windows counts it", state::uptime_text(ms)), 0, tip));
+    }
+
     // Every row says how it was checked.
     for c in checks.iter_mut() {
         if c.source.is_none() {
@@ -1186,6 +1275,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         mouse_accel_on,
         usb_suspend_on,
         hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
+        fast_startup_on: fast_startup_on && !fast_required,
         shader_bytes,
     };
     let presets = crate::gpu::presets_info(r, &gpu_name, low_end);
@@ -1489,6 +1579,20 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         h.needs_admin = true;
         fixes.push(h);
     }
+    if f.fast_startup_on {
+        // Optional: it trades a few seconds at start-up for a full start on
+        // every Shut down. No points, and no FPS claim.
+        let mut s = fix(
+            "fast-startup",
+            "Turn off Fast Startup".into(),
+            "Shut down will then fully restart Windows and your drivers, the same as Restart does. Your PC may take a few seconds longer to start. Hibernation itself stays as it is.",
+            Risk::Moderate,
+            0,
+        );
+        s.selected = false;
+        s.needs_admin = true;
+        fixes.push(s);
+    }
 
     // "Do it yourself" fixes: the app explains, you make the change.
     if let Some(days) = f.driver_old_days {
@@ -1601,7 +1705,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Game settings for built-in graphics".into(),
             "With no graphics card, the biggest fps gains come from the game's own settings.".into(),
             0,
-            "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the GPU presets screen.",
+            "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the Graphics mode screen.",
         ));
     }
     if f.x3d_plan_wrong {
@@ -2280,13 +2384,13 @@ mod tests {
     fn every_area_the_rules_can_emit_has_a_source() {
         // Rows built from a setting's verdict carry their own source with
         // `.with`; every other row needs an entry in `state::source_for`.
-        const FROM_A_VERDICT: [&str; 9] = [
-            "Background apps", "GPU scheduling", "Game Bar capture", "Game Mode", "Mouse",
+        const FROM_A_VERDICT: [&str; 10] = [
+            "Background apps", "Fast Startup", "GPU scheduling", "Game Bar capture", "Game Mode", "Mouse",
             "Transparency", "USB power saving", "Visual effects", "Windowed games",
         ];
-        let src = include_str!("rules.rs");
-        let body = &src[..src.find("#[cfg(test)]").unwrap()];
         let mut found = 0;
+        for src in [include_str!("rules.rs"), include_str!("library.rs"), include_str!("link.rs"), include_str!("tasks.rs")] {
+        let body = &src[..src.find("#[cfg(test)]").unwrap()];
         for kind in ["Check::new(", "Check::unknown("] {
             for (at, _) in body.match_indices(kind) {
                 let rest = body[at + kind.len()..].trim_start();
@@ -2299,10 +2403,90 @@ mod tests {
                 );
             }
         }
+        }
         assert!(found > 30, "the scan of rules.rs found only {found} rows");
-        for area in ["Shader caches", "Screen max", "Screen cable", "Other screens"] {
+        for area in ["Shader caches", "Screen max", "Screen cable", "Other screens", "Uptime"] {
             assert!(state::source_for(area).is_some(), "{area}");
         }
+    }
+
+    #[test]
+    fn fast_startup_and_uptime_rows_and_the_optional_fix() {
+        let day = 86_400_000;
+        let mut r = gaming_pc();
+        r.hiberboot = Some(1);
+        r.hibernate_enabled = Some(1);
+        r.hiber_file = Some(true);
+        r.uptime_ms = Some(9 * day + 4 * 3_600_000);
+        let rep = build_report(&r);
+        let fs = check(&rep, "Fast Startup");
+        assert_eq!((fs.status, fs.penalty, fs.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        assert!(fs.source.is_some());
+        let up = check(&rep, "Uptime");
+        assert_eq!((up.status, up.penalty), (Status::Info, 0));
+        assert!(up.detail.contains("9 days, 4 hours"), "{}", up.detail);
+        let tip = up.tip.as_deref().unwrap();
+        assert!(tip.contains("Shut down doesn't fully restart") && tip.contains("Restart gives a clean start"), "{tip}");
+        assert_eq!(up.source.as_deref(), state::source_for("Uptime"));
+
+        // The fix: Optional group, not picked, needs admin, no points, no FPS claim.
+        let f = find(&rep, "fast-startup").expect("fix offered when Fast Startup is on");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain, f.trial, f.info_only), (Risk::Moderate, false, true, 0, false, false));
+        assert!(f.undoable);
+        assert_eq!(f.restart.as_deref(), Some("Next time you shut down"));
+        assert!(!f.why.to_lowercase().contains("fps"));
+        assert_eq!(rep.score, build_report(&gaming_pc()).score, "Fast Startup and uptime never cost points");
+
+        // A short uptime has no tip; a long one with Fast Startup off gets the plain one.
+        r.uptime_ms = Some(2 * day);
+        assert!(check(&build_report(&r), "Uptime").tip.is_none());
+        r.uptime_ms = Some(8 * day);
+        r.hiberboot = Some(0);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Fast Startup").detail, "Fast Startup is off");
+        assert!(check(&rep, "Uptime").tip.as_deref().unwrap().starts_with("A Restart now and then"));
+        assert!(find(&rep, "fast-startup").is_none(), "nothing to turn off");
+
+        // Hibernation off: Fast Startup is Off, never reported On, and no fix.
+        r.hiberboot = Some(1);
+        r.hibernate_enabled = Some(0);
+        let rep = build_report(&r);
+        let fs = check(&rep, "Fast Startup");
+        assert_eq!((fs.state.clone(), fs.detail.as_str()), (Some(SettingState::Off), "Off, because hibernation is off"));
+        assert!(find(&rep, "fast-startup").is_none());
+
+        // A blocked read is Unknown: no points, no tip, no fix, never Off.
+        r.hibernate_enabled = Some(1);
+        r.unreadable = vec![("fastStartup".into(), "access denied".into())];
+        let rep = build_report(&r);
+        let fs = check(&rep, "Fast Startup");
+        assert_eq!((fs.status, fs.penalty, fs.tip.clone()), (Status::Unknown, 0, None));
+        assert!(fs.detail.contains("access denied"));
+        assert!(find(&rep, "fast-startup").is_none());
+
+        // A policy that requires Fast Startup: On, says why, and no fix,
+        // because turning off the local switch would change nothing.
+        r.unreadable.clear();
+        r.hiberboot = Some(0);
+        r.hiberboot_policy = Some(1);
+        r.uptime_ms = Some(8 * day);
+        let rep = build_report(&r);
+        let fs = check(&rep, "Fast Startup");
+        assert_eq!((fs.status, fs.penalty, fs.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        assert_eq!(fs.detail, "On, required by a policy on this PC");
+        assert_eq!(fs.source.as_deref(), Some(state::FAST_STARTUP_REQUIRED));
+        assert!(find(&rep, "fast-startup").is_none(), "no fix that a policy would override");
+        let tip = check(&rep, "Uptime").tip.clone().unwrap();
+        assert!(!tip.contains("Fixes"), "{tip}");
+        // A policy at 0 leaves the local switch in charge, fix and all.
+        r.hiberboot = Some(1);
+        r.hiberboot_policy = Some(0);
+        assert!(find(&build_report(&r), "fast-startup").is_some());
+        r.hiberboot_policy = None;
+
+        // No uptime reading: no row, rather than a guess.
+        r.uptime_ms = None;
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "Uptime"));
     }
 
     #[test]
@@ -2887,5 +3071,42 @@ mod tests {
         assert!(by("Corsair iCUE5 Software").noisy);
         assert!(!by("Corsair iCUE5 Software").selected, "noisy alone never picks an app");
         assert!(!by("MyTool").noisy);
+    }
+
+    #[test]
+    fn the_research_rows_show_up_with_their_sources() {
+        let mut r = gaming_pc();
+        r.network = NetworkKind::WiFi;
+        r.wifi = Some(crate::link::WifiReading { rssi_dbm: Some(-75), freq_khz: Some(2_437_000), also_on_5ghz: true, ..Default::default() });
+        r.game_drives = Ok(vec![crate::library::LibraryDrive {
+            drive: "D:".into(),
+            stores: vec!["Steam".into()],
+            games: 4,
+            media: MediaType::Hdd,
+            free_bytes: Some(5 << 30),
+            size_bytes: Some(1000 << 30),
+        }]);
+        r.cpu_limit_events = Some(12);
+        r.scheduled_tasks = Ok(crate::tasks::parse("\\\tx\tReady\tC:\\a\\GoogleUpdate.exe\tLogon"));
+        let before = build_report(&gaming_pc()).score;
+        let rep = build_report(&r);
+        for area in ["Game drives", "Game drive space", "Wi-Fi signal", "Wi-Fi band", "CPU slowdowns", "Scheduled updaters"] {
+            let c = rep.checks.iter().find(|c| c.area == area).unwrap_or_else(|| panic!("{area} missing"));
+            assert!(c.source.is_some(), "{area} says how it was checked");
+        }
+        let lost = crate::library::HDD_PENALTY + crate::library::SPACE_PENALTY + crate::link::WEAK_PENALTY + crate::link::BAND_PENALTY;
+        assert_eq!(before.saturating_sub(rep.score), lost, "CPU slowdowns and updaters cost nothing");
+        let cpu = rep.checks.iter().find(|c| c.area == "CPU slowdowns").unwrap();
+        assert_eq!(cpu.status, Status::Info);
+        assert!(cpu.detail.contains("12 times"));
+
+        let mut r = gaming_pc();
+        r.game_drives = Err("access denied".into());
+        r.scheduled_tasks = Err("timed out".into());
+        r.cpu_limit_events = Some(0);
+        let rep = build_report(&r);
+        assert_eq!(rep.checks.iter().find(|c| c.area == "Game drives").unwrap().status, Status::Unknown);
+        assert_eq!(rep.checks.iter().find(|c| c.area == "Scheduled updaters").unwrap().status, Status::Unknown);
+        assert_eq!(rep.checks.iter().find(|c| c.area == "CPU slowdowns").unwrap().status, Status::Good);
     }
 }

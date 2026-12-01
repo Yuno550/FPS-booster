@@ -12,7 +12,9 @@ globalThis.localStorage = {
 globalThis.window = { setInterval() { return 1; }, clearInterval() {} };
 
 const dist = process.argv[2];
-const { initialState, sampleChecks, sampleFixes } = await import(`${dist}/js/mock.js`);
+const { initialState: mockState, sampleChecks, sampleFixes } = await import(`${dist}/js/mock.js`);
+// Home keeps these under More details, so open it.
+const initialState = () => ({ ...mockState(), showHomeMore: true });
 const { samplePcs } = await import(`${dist}/js/samplePcs.js`);
 const { renderHome } = await import(`${dist}/js/views/home.js`);
 const { renderFixes } = await import(`${dist}/js/views/fixes.js`);
@@ -74,6 +76,8 @@ assert.equal(area(x.scan.found, 'Variable refresh').status, 'info');
 assert.equal(area(x.scan.found, 'PCIe lanes').status, 'warn');
 assert.ok(x.fixes.some((f) => f.id === 'pcie-slot'));
 x.showAllChecks = true;
+x.showHomeMore = true;
+x.showAllProblems = true;
 out = renderHome(x).value;
 for (const name of ['X3D driver', 'Screen max', 'Variable refresh', 'PCIe lanes']) assert.ok(out.includes(name), `${name} shows`);
 assert.ok(x.lastScan.score < 100 && x.lastScan.score > 0);

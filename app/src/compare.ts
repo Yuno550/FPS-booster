@@ -24,6 +24,7 @@ const FIX_KEYS: Record<string, TextKey> = {
   'usb-suspend': 'name.fix.usbSuspend',
   widgets: 'name.fix.widgets',
   tips: 'name.fix.tips',
+  'fast-startup': 'name.fix.fastStartup',
 };
 
 /** Changes smaller than this (percent) are within normal run-to-run noise. */
@@ -46,7 +47,7 @@ export interface Comparison {
   /** One plain sentence: what B did next to A. */
   summary: string;
   lines: CompareLine[];
-  /** What was set differently, like "GPU preset: none → Max FPS". */
+  /** What was set differently, like "GPU preset: none → Most fps". */
   settings: string[];
   /** Reasons the numbers may not compare fairly. */
   warnings: string[];
@@ -152,12 +153,17 @@ export function compareRuns(a: FpsRun, b: FpsRun): Comparison {
 }
 
 /** The pair to show when none is picked: the first and latest test of the
- *  latest game. Null with fewer than two tests. */
+ *  most recent game tested twice or more, the same pair as Home's Before &
+ *  After card, so a single test of a new game never lines up against a
+ *  different game. With no game tested twice, the last two tests. Null with
+ *  fewer than two tests. */
 export function defaultPair(runs: FpsRun[]): [FpsRun, FpsRun] | null {
   if (runs.length < 2) return null;
-  const latest = runs[runs.length - 1];
-  const first = runs.find((r) => r.game === latest.game && r.id !== latest.id) ?? runs[runs.length - 2];
-  return [first, latest];
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const first = runs.find((r) => r.game === runs[i].game);
+    if (first && first.id !== runs[i].id) return [first, runs[i]];
+  }
+  return [runs[runs.length - 2], runs[runs.length - 1]];
 }
 
 /** The picked pair, falling back to the default for a pick that's gone. */

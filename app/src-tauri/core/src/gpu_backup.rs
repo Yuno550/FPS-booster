@@ -4,9 +4,9 @@
 //! to the script's backup.json. The PowerShell script doesn't know about
 //! driver settings, so mixing them into its file could confuse it.
 //!
-//! Same rule as backup.json: the FIRST original is kept. Apply Max FPS, then
+//! Same rule as backup.json: the FIRST original is kept. Apply Most fps, then
 //! Balanced, then Undo, and you get the values from before FrameForge, not the
-//! Max FPS ones.
+//! Most fps ones.
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -257,8 +257,8 @@ impl GpuBackup {
     }
 
     /// Driver settings the last preset changed that the next one won't.
-    /// They go back to their originals first, so switching from Max FPS to
-    /// Balanced doesn't leave Max FPS's power setting behind.
+    /// They go back to their originals first, so switching from Most fps to
+    /// Balanced doesn't leave Most fps's power setting behind.
     /// Settings changed by hand in the driver panel stay as the user set them.
     /// The refresh rate is never "stale": the top rate is right for every preset.
     pub fn stale(&self, next: &[Change]) -> Vec<Restore> {
@@ -473,7 +473,7 @@ mod tests {
     fn switching_presets_restores_what_the_new_one_skips() {
         let gpu = detect("NVIDIA GeForce RTX 3070");
         let mut b = GpuBackup::new();
-        // Max FPS changed power, low latency, textures, vsync, cap, refresh.
+        // Most fps changed power, low latency, textures, vsync, cap, refresh.
         for c in plan(Preset::MaxFps, &gpu, None).changes {
             if let Change::Nvidia { id, .. } = c {
                 b.record_nvidia(id, false, 0);

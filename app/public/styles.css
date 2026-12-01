@@ -1,9 +1,11 @@
 /* FrameForge styles.
  *
- * The look: dark glass.
- *   - A near-black stage (#02070A) with a soft blue light from the top and a
- *     faint pink one from the bottom corner, plus a little film grain so the
- *     dark doesn't band.
+ * The look: bright glass on a lit stage.
+ *   - A deep blue stage that starts from your near-black (#02070A) and is lit
+ *     by colored lights: blue from the top, pink from the bottom right, a warm
+ *     orange from the bottom left and a little teal in the middle. A touch of
+ *     film grain stops the gradients from banding. (Nov 27: made brighter, the
+ *     old stage read as too dark and gloomy.)
  *   - Panels are frosted glass: a see-through fill, a thin rim that is
  *     brighter on top, and a faint inner light along the top edge.
  *   - The active screen tab is a raised glass pill with a beam of light above.
@@ -37,28 +39,28 @@
 
   /* Surfaces, darkest to lightest */
   --bg: #02070a;        /* your near-black */
-  --sidebar: rgba(4, 12, 17, 0.72);
-  --surface: #0a1318;   /* solid stand-in for glass, for small things */
-  --surface-hover: #101c23;
-  --surface-press: #15242c;
-  --line: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.12);
+  --sidebar: rgba(8, 26, 36, 0.72);
+  --surface: #0f2029;   /* solid stand-in for glass, for small things */
+  --surface-hover: #16303b;
+  --surface-press: #1b3946;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.17);
   /* Edges of things you type in or switch: 3:1 on the page, as WCAG asks. */
   --line-input: rgba(255, 255, 255, 0.38);
 
   /* Glass: a see-through fill and a rim that's brighter on top. */
-  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.018));
-  --glass-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.03));
-  --rim: linear-gradient(180deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.05) 45%, rgba(255, 255, 255, 0.025));
-  --rim-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0.04));
+  --glass: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04));
+  --glass-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
+  --rim: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.1) 45%, rgba(255, 255, 255, 0.05));
+  --rim-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.14) 45%, rgba(255, 255, 255, 0.07));
   --rim-blue: linear-gradient(180deg, rgba(99, 198, 245, 0.85), rgba(2, 151, 222, 0.35) 55%, rgba(2, 151, 222, 0.15));
-  --inner-light: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --lift: 0 12px 32px -20px rgba(0, 0, 0, 0.9);
+  --inner-light: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --lift: 0 18px 40px -22px rgba(0, 4, 8, 0.85);
 
   /* Text. Contrast is measured against --surface. */
-  --text: #f2f3f5;
-  --text-2: #a5adb6;   /* 7:1 */
-  --text-3: #808a94;   /* 4.8:1, hints only */
+  --text: #fcffff;      /* your white */
+  --text-2: #bccad3;   /* 8:1 */
+  --text-3: #9aabb7;   /* 6:1, hints only */
 
   /* Meaning colors */
   --blue: #3fb8f2;     /* lighter shade of #0297DE so it's readable on dark */
@@ -99,11 +101,14 @@
 html, body { height: 100%; }
 body {
   margin: 0;
-  /* The stage: blue light from the top, a little pink from the bottom right. */
+  /* The stage: blue light from the top, pink and warm orange from the bottom
+     corners, a little teal in the middle, over a deep blue that fades down. */
   background:
-    radial-gradient(1000px 520px at 50% -220px, rgba(2, 151, 222, 0.17), transparent 70%),
-    radial-gradient(760px 520px at 105% 115%, rgba(216, 57, 149, 0.08), transparent 70%),
-    radial-gradient(600px 420px at -10% 60%, rgba(2, 151, 222, 0.05), transparent 70%),
+    radial-gradient(1200px 640px at 50% -260px, rgba(2, 151, 222, 0.38), transparent 70%),
+    radial-gradient(900px 600px at 108% 112%, rgba(216, 57, 149, 0.3), transparent 70%),
+    radial-gradient(760px 520px at -8% 108%, rgba(252, 115, 77, 0.16), transparent 70%),
+    radial-gradient(700px 460px at 30% 55%, rgba(0, 190, 210, 0.1), transparent 70%),
+    linear-gradient(180deg, #0b2533 0%, #081a25 45%, #061219 100%),
     var(--bg);
   background-attachment: fixed;
   color: var(--text);
@@ -443,11 +448,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .card-sub { color: var(--text-2); font-size: var(--t-sm); }
 .card-actions { margin-top: auto; padding-top: var(--s-2); display: flex; gap: var(--s-2); }
 .card-foot { margin-top: auto; }
-.score-card { align-items: center; text-align: center; }
 .score-number { text-shadow: 0 0 22px rgba(99, 198, 245, 0.3); }
-.score-card .card-title { align-self: flex-start; }
-.card-ring { transition: opacity 0.3s var(--ease); }
-.card-ring.is-dim { opacity: 0.35; }
 
 /* ---------- Fixes ---------- */
 
@@ -813,3 +814,146 @@ select.field option { background: var(--surface); color: var(--text); }
    window is hidden. */
 .quiet *, .quiet *::before, .quiet *::after { animation: none !important; transition: none !important; }
 .status-paused { color: var(--text-2); }
+
+/* ---------- Easier Home: one big button, three steps, More details ---------- */
+
+/* The top of Home: the score ring next to the title and one big button. */
+.hero {
+  justify-content: flex-start; align-items: center; gap: var(--s-8);
+  padding: var(--s-6) var(--s-8); border-radius: 20px;
+  background: var(--glass); box-shadow: inset 0 0 0 1px var(--line-strong), var(--lift);
+}
+.hero h1 { font-size: var(--t-xl); }
+.hero-ring { flex: none; transition: opacity 0.3s var(--ease); }
+.hero-ring.is-dim { opacity: 0.35; }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin: var(--s-4) 0 var(--s-2); }
+.btn-big { height: 48px; padding: 0 var(--s-6); font-size: var(--t-md); font-weight: 600; }
+
+/* Check, Fix, Test a game. */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); }
+.step {
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-3);
+  padding: var(--s-4); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line);
+}
+.step-text { flex: 1; min-width: 0; }
+.step-title { font-weight: 600; overflow-wrap: anywhere; }
+.step-sub { color: var(--text-2); font-size: var(--t-sm); margin-top: 2px; overflow-wrap: anywhere; }
+.step-n {
+  flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
+  font-size: var(--t-sm); font-weight: 700; box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.step.is-done .step-n { background: var(--green); color: #032013; box-shadow: none; }
+.step.is-next { box-shadow: inset 0 0 0 1px rgba(63, 184, 242, 0.6); }
+.step.is-next .step-n { background: var(--blue); color: var(--blue-ink); box-shadow: none; }
+.step .btn { margin-left: auto; }
+
+/* How much a problem matters, in words. */
+.impact { white-space: nowrap; }
+.impact-big { color: var(--orange); background: rgba(252, 115, 77, 0.12); }
+.impact-some { color: var(--pink); background: rgba(242, 125, 190, 0.12); }
+.impact-small { color: var(--text-2); background: rgba(255, 255, 255, 0.06); }
+
+/* More details: a heading button that opens the extras. */
+.more-toggle {
+  display: inline-flex; align-items: center; gap: var(--s-2); border: 0; background: none; padding: var(--s-1) 0;
+  color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+}
+.more-toggle:hover { color: var(--blue); }
+.more-icon { width: 16px; height: 16px; transform: rotate(90deg); transition: transform 0.2s var(--ease); }
+.more-icon.is-open { transform: rotate(-90deg); }
+#more-body { display: grid; gap: var(--s-6); margin-top: var(--s-3); }
+
+/* Undo everything, always in the top bar. */
+.top-undo { margin-right: var(--s-2); }
+
+/* Back to Settings, above the USB ports title. */
+.back-link { display: inline-block; margin-bottom: var(--s-2); }
+
+@media (max-width: 900px) {
+  .steps { grid-template-columns: 1fr; }
+  .hero { padding: var(--s-5); gap: var(--s-5); }
+}
+@media (max-width: 600px) {
+  .hero { align-items: center; text-align: center; }
+  .hero-actions { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { .more-icon { transition: none; } }
+
+/* ---------- Brighter and livelier (Nov 27) ---------- */
+
+/* The top of Home glows: blue light behind the score, a little pink at the
+   far corner, so the first thing you see feels alive, not grey. */
+.hero {
+  position: relative; overflow: hidden;
+  background:
+    radial-gradient(340px 260px at 104px 50%, rgba(2, 151, 222, 0.32), transparent 70%),
+    radial-gradient(460px 240px at 100% 110%, rgba(216, 57, 149, 0.2), transparent 70%),
+    var(--glass) padding-box,
+    var(--rim) border-box;
+  border: 1px solid transparent;
+  box-shadow: var(--inner-light), var(--lift);
+}
+.hero h1 { font-size: 32px; letter-spacing: -0.015em; }
+.hero .lead { color: #dbe7ee; max-width: 560px; }
+.hero .hint { color: var(--text-2); }
+.hero-ring .ring-track { stroke: rgba(255, 255, 255, 0.14); }
+.hero-ring .ring-arc { filter: drop-shadow(0 0 10px var(--glow-blue)); }
+.hero-ring .score-number { font-size: 40px; text-shadow: 0 0 26px rgba(99, 198, 245, 0.45); }
+.btn-big.btn-primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 14px 34px -10px rgba(2, 151, 222, 1); }
+.btn-big.btn-primary::before, .btn-big.btn-primary::after { border-radius: calc(var(--radius-small) + 2px); }
+
+/* Steps: the next one lights up blue, finished ones turn green. */
+.step { background: rgba(255, 255, 255, 0.04); transition: box-shadow 0.2s var(--ease), background 0.2s var(--ease); }
+.step.is-next {
+  background: linear-gradient(180deg, rgba(2, 151, 222, 0.2), rgba(2, 151, 222, 0.06));
+  box-shadow: inset 0 0 0 1px rgba(99, 198, 245, 0.55), 0 10px 28px -16px rgba(2, 151, 222, 0.9);
+}
+.step.is-next .step-n { box-shadow: 0 0 12px var(--glow-blue); }
+.step.is-done { background: rgba(76, 195, 138, 0.07); box-shadow: inset 0 0 0 1px rgba(76, 195, 138, 0.3); }
+.step.is-done .step-n { box-shadow: 0 0 10px rgba(76, 195, 138, 0.55); }
+
+/* Each Home card gets a soft light of its own color in its top corner. */
+.cards .card { position: relative; overflow: hidden; }
+.cards .card::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(260px 160px at 100% 0%, var(--card-light, rgba(2, 151, 222, 0.16)), transparent 70%);
+}
+.cards .card > * { position: relative; }
+.cards .card:nth-child(1) { --card-light: rgba(216, 57, 149, 0.18); }
+.cards .card:nth-child(2) { --card-light: rgba(252, 115, 77, 0.15); }
+
+/* Before & After FPS: big numbers, a colored badge and a smooth line. */
+.card-fps { --card-light: rgba(0, 200, 210, 0.2); }
+.fps-value { font-size: 34px; line-height: 1.15; gap: 0 var(--s-3); text-shadow: none; }
+.fps-before { color: var(--text-2); }
+.fps-after { color: var(--text); text-shadow: 0 0 24px rgba(99, 198, 245, 0.45); }
+.fps-value .card-arrow { font-size: 24px; }
+.fps-value .card-unit { font-size: var(--t-md); color: var(--text-2); }
+.fps-badge {
+  flex: none; padding: 3px 10px; border-radius: 999px;
+  font-size: var(--t-sm); font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.fps-up { color: #7fe0b0; background: rgba(76, 195, 138, 0.16); box-shadow: inset 0 0 0 1px rgba(76, 195, 138, 0.5), 0 0 16px -4px rgba(76, 195, 138, 0.6); }
+.fps-down { color: #ffa98f; background: rgba(252, 115, 77, 0.14); box-shadow: inset 0 0 0 1px rgba(252, 115, 77, 0.5); }
+.fps-same { color: var(--text-2); background: rgba(255, 255, 255, 0.07); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.fps-line { margin: var(--s-2) calc(var(--s-4) * -1) 0; height: 64px; }
+.smooth-line { display: block; width: 100%; height: 100%; }
+.fps-empty { color: var(--text-2); font-size: var(--t-lg); }
+
+/* Problem rows: a thin color mark on the left by how much it matters. */
+.list > li:has(.impact-big)::before,
+.list > li:has(.impact-some)::before {
+  content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0;
+  background: var(--orange); box-shadow: 0 0 10px rgba(252, 115, 77, 0.6);
+}
+.list > li:has(.impact-some)::before { background: var(--pink); box-shadow: 0 0 10px rgba(216, 57, 149, 0.6); }
+.impact-big { box-shadow: inset 0 0 0 1px rgba(252, 115, 77, 0.45); }
+.impact-some { box-shadow: inset 0 0 0 1px rgba(242, 125, 190, 0.45); }
+
+/* Lists and panels: a touch more light on hover so they feel pressable. */
+.row-link:hover, .list > li:hover { background: rgba(255, 255, 255, 0.03); }
+.group-title { letter-spacing: 0.005em; }
+.topnav ul { background: rgba(0, 10, 16, 0.4); }
+
+@media (prefers-reduced-motion: reduce) { .step { transition: none; } }
+.problems-more { justify-self: start; padding: var(--s-1) var(--s-1) 0; }

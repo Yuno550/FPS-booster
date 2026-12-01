@@ -143,7 +143,7 @@ export function loadFpsRuns(): FpsRun[] {
 }
 
 const KINDS = ['gpu', 'cpu', 'vsync', 'cap', 'mixed', 'unknown'] as const;
-const FINDINGS = ['heat', 'power', 'vramFull', 'vramJump', 'cpu', 'disk'] as const;
+const FINDINGS = ['heat', 'power', 'vramFull', 'vramJump', 'cpu', 'disk', 'gpu', 'started', 'cpuLimit'] as const;
 const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const str = (s: unknown): s is string => typeof s === 'string';
 
@@ -181,6 +181,11 @@ function cleanRun(raw: unknown, index: number): FpsRun | null {
       nvSamples: n(t.nvSamples), nvThermal: n(t.nvThermal), nvPowerCap: n(t.nvPowerCap), nvBattery: n(t.nvBattery), nvPowerCable: n(t.nvPowerCable),
       amdHotspotMax: opt(t.amdHotspotMax), gpuTempMax: opt(t.gpuTempMax), gpuUseAvg: opt(t.gpuUseAvg),
     };
+    if (num(t.cpuLimitSamples) && num(t.cpuLimited)) {
+      run.throttle.cpuLimitSamples = t.cpuLimitSamples;
+      run.throttle.cpuLimited = t.cpuLimited;
+      run.throttle.cpuLimitMin = opt(t.cpuLimitMin);
+    }
   }
   if (Array.isArray(r.throttleNotes)) {
     run.throttleNotes = r.throttleNotes

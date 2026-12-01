@@ -26,6 +26,10 @@ fn t(setting: &'static str, path: &'static str, name: &'static str, new: RegData
 pub const HAGS_ON: u32 = 2;
 pub const HAGS_OFF: u32 = 1;
 
+/// HiberbootEnabled: 1 = Fast Startup on, 0 = off.
+pub const FAST_STARTUP_ON: u32 = 1;
+pub const FAST_STARTUP_OFF: u32 = 0;
+
 /// The HAGS value the trial switches to: the other one from now.
 pub fn hags_target(now: Option<u32>) -> Option<u32> {
     match now {
@@ -95,6 +99,8 @@ pub fn registry_targets(id: &str, x3d: bool, hags_now: Option<u32>) -> Vec<RegTa
             t("Advertising ID", ADVERTISING, "Enabled", Dword(0)),
             t("Tailored experiences", PRIVACY, "TailoredExperiencesWithDiagnosticDataEnabled", Dword(0)),
         ],
+        // Only ever 1 -> 0. Hibernation itself is left as it is.
+        "fast-startup" => vec![t("Fast Startup", SESSION_POWER, "HiberbootEnabled", Dword(FAST_STARTUP_OFF))],
         "hags" => match hags_target(hags_now) {
             Some(new) => vec![t("Hardware-accelerated GPU scheduling", GRAPHICS, "HwSchMode", Dword(new))],
             None => vec![],
@@ -180,6 +186,7 @@ pub fn restart_for(id: &str) -> Option<&'static str> {
         "widgets" => Some("Sign out and back in"),
         "startup" => Some("Next time Windows starts"),
         "hags" => Some("Restart your PC"),
+        "fast-startup" => Some("Next time you shut down"),
         _ => None,
     }
 }
@@ -325,5 +332,44 @@ mod tests {
         assert_eq!(restart_for("widgets"), Some("Sign out and back in"));
         assert_eq!(restart_for("tips"), None);
         assert_eq!(restart_for("transparency"), None);
+        assert_eq!(restart_for("fast-startup"), Some("Next time you shut down"));
+    }
+
+    #[test]
+    fn fast_startup_sets_one_machine_value_and_undo_puts_it_back() {
+        let all = targets_for("fast-startup", false, None, true);
+        assert_eq!(all, targets_for("fast-startup", false, None, false), "no extra admin-only values");
+        assert_eq!(all.len(), 1);
+        let tg = &all[0];
+        assert_eq!((tg.path, tg.name, &tg.new), (SESSION_POWER, "HiberbootEnabled", &RegData::Dword(FAST_STARTUP_OFF)));
+        assert!(all.iter().all(|t| t.path != POWER_CONTROL), "hibernation itself is never changed");
+
+        // The preview shows it as it is now and as it will be.
+        let lines = registry_changes(&all, |_, _| Some(RegData::Dword(FAST_STARTUP_ON)));
+        assert_eq!(lines[0].place, r"HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power\HiberbootEnabled");
+        assert_eq!((lines[0].now.as_str(), lines[0].new.as_str()), ("1", "0"));
+        assert_eq!(registry_changes(&all, |_, _| None)[0].now, "Not set (Windows default)");
+
+        // Backup, then Undo: a saved 1 goes back to 1, a missing value is
+        // deleted again, and both are writes Undo is allowed to make.
+        use crate::backup::{Backup, UndoStep};
+        for before in [Some(RegData::Dword(FAST_STARTUP_ON)), None] {
+            let mut b = Backup::new("PC");
+            assert!(b.record_registry(tg.path, tg.name, before.as_ref()));
+            assert!(!b.record_registry(tg.path, tg.name, Some(&tg.new)), "the original is never overwritten");
+            let steps = b.undo_steps();
+            assert_eq!(steps.len(), 1);
+            match (&steps[0], &before) {
+                (UndoStep::SetRegistry { path, name, data, .. }, Some(old)) => {
+                    assert_eq!((path.as_str(), name.as_str(), data), (tg.path, tg.name, old));
+                    assert!(crate::parse::undo_may_write_value(path, name, Some(data)));
+                }
+                (UndoStep::DeleteRegistry { path, name, .. }, None) => {
+                    assert_eq!((path.as_str(), name.as_str()), (tg.path, tg.name));
+                    assert!(crate::parse::undo_may_write_value(path, name, None));
+                }
+                other => panic!("unexpected undo step {other:?}"),
+            }
+        }
     }
 }

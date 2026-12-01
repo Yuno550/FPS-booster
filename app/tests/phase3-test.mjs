@@ -52,16 +52,16 @@ const run = (over) => ({
 // --- The A/B diff ----------------------------------------------------------
 {
   const a = run({ id: 'a', name: 'Baseline' });
-  const b = run({ id: 'b', name: 'After Max FPS', avgFps: 110, low1Fps: 54, low01Fps: 40.5, stutterSpikes: 15, tags: { preset: 'maxfps', driver: '1.0', fixes: ['gamemode', 'power'] } });
+  const b = run({ id: 'b', name: 'After Most fps', avgFps: 110, low1Fps: 54, low01Fps: 40.5, stutterSpikes: 15, tags: { preset: 'maxfps', driver: '1.0', fixes: ['gamemode', 'power'] } });
   const c = compareRuns(a, b);
   const by = Object.fromEntries(c.lines.map((l) => [l.label, l]));
   assert.deepEqual(by['Average fps'], { label: 'Average fps', a: '100', b: '110', change: '+10%', verdict: 'better' });
   assert.deepEqual(by['1% low fps'], { label: '1% low fps', a: '60', b: '54', change: '-10%', verdict: 'worse' });
-  assert.equal(by['0.1% low fps'].verdict, 'close', 'a 1% change is too close to call');
+  assert.equal(by['Worst stutters (0.1% low fps)'].verdict, 'close', 'a 1% change is too close to call');
   assert.equal(by['Stutter spikes per minute'].verdict, 'better', 'fewer spikes is better');
   assert.equal(by['Stutter spikes per minute'].change, '-50%');
-  assert.equal(c.summary, 'After Max FPS averaged 10% more fps than Baseline, and its 1% low was 10% lower.');
-  assert.deepEqual(c.settings, ['GPU preset: none → Max FPS', 'Fixes on in B only: Game Mode, High performance power plan']);
+  assert.equal(c.summary, 'After Most fps averaged 10% more fps than Baseline, and its 1% low was 10% lower.');
+  assert.deepEqual(c.settings, ['Graphics mode: none → Most fps', 'Fixes on in B only: Game Mode, High performance power plan']);
   assert.deepEqual(c.warnings, [], 'same game, length and driver: nothing to warn about');
   // B against A the other way round flips the words.
   assert.ok(compareRuns(b, a).settings.includes('Fixes on in A only: Game Mode, High performance power plan'));
@@ -71,7 +71,7 @@ const run = (over) => ({
   const c = compareRuns(run({ id: 'a', name: 'A1' }), run({ id: 'b', name: 'B1', avgFps: 102.5, low1Fps: 61 }));
   assert.equal(CLOSE_PCT, 3);
   assert.equal(c.summary, 'Too close to call: B1 and A1 are within 3% of each other.');
-  assert.deepEqual(c.settings, ['Same preset and fixes in both tests.']);
+  assert.deepEqual(c.settings, ['Same graphics mode and fixes in both tests.']);
 }
 {
   // Spikes compare per minute: 30 in 60 s and 15 in 30 s are the same rate.
@@ -112,12 +112,12 @@ const run = (over) => ({
 
   const r = (preset, fixes = []) => ({ ...nextResult, tags: { preset, driver: null, fixes } });
   assert.equal(nameForRun([], r(null), ''), 'Baseline');
-  assert.equal(nameForRun(runs, r('maxfps'), ''), 'After Max FPS');
+  assert.equal(nameForRun(runs, r('maxfps'), ''), 'After Most fps');
   assert.equal(nameForRun(runs, r(null, ['gamemode']), ''), 'After fixes');
   assert.equal(nameForRun(runs, r(null), ''), 'Test 3');
   assert.equal(nameForRun(runs, r('maxfps'), '  Night   run  '), 'Night run');
-  const named = [run({ id: '1', name: 'After Max FPS' }), run({ id: '2', name: 'After Max FPS (2)' })];
-  assert.equal(nameForRun(named, r('maxfps'), ''), 'After Max FPS (3)', 'a repeat name gets a number');
+  const named = [run({ id: '1', name: 'After Most fps' }), run({ id: '2', name: 'After Most fps (2)' })];
+  assert.equal(nameForRun(named, r('maxfps'), ''), 'After Most fps (3)', 'a repeat name gets a number');
   assert.equal(nameForRun(named, { ...r('maxfps'), game: 'valorant.exe' }, ''), 'Baseline', 'names count per game');
   assert.equal(newRunId([run({ id: 'run-d' })], 'd'), 'run-d-2');
 }
@@ -126,7 +126,7 @@ const run = (over) => ({
 {
   kept.set('frameforge.fpsRuns', JSON.stringify([
     { date: '2026-11-01T10:00:00Z', game: 'cs2.exe', frames: 6000, seconds: 60, avgFps: 90, low1Fps: 50, low01Fps: 30 },
-    { ...nextResult, id: 'new', name: 'After Max FPS', date: '2026-11-02T10:00:00Z' },
+    { ...nextResult, id: 'new', name: 'After Most fps', date: '2026-11-02T10:00:00Z' },
     { ...nextResult, id: 'odd', name: 'Odd', date: '2026-11-03T10:00:00Z', stutterSpikes: 'many', diagnosis: { kind: 'weird', title: 'T', detail: 'D' }, throttleNotes: [{ level: 'loud', text: 'x' }, 7], tags: { preset: 3, fixes: ['gamemode', 4] } },
     { date: '2026-11-04T10:00:00Z', game: 'cs2.exe', frames: 'lots', seconds: 60, avgFps: 1, low1Fps: 1, low01Fps: 1 },
   ]));
@@ -134,7 +134,7 @@ const run = (over) => ({
   assert.equal(runs.length, 3, 'only the broken test is dropped');
   assert.ok(runs[0].id.startsWith('saved-0-') && runs[0].name === 'Test', 'an old test gets an id and a name');
   assert.equal(runs[0].stutterSpikes, undefined);
-  assert.deepEqual(runs[1], { ...nextResult, id: 'new', name: 'After Max FPS', date: '2026-11-02T10:00:00Z' }, 'a new test comes back whole');
+  assert.deepEqual(runs[1], { ...nextResult, id: 'new', name: 'After Most fps', date: '2026-11-02T10:00:00Z' }, 'a new test comes back whole');
   assert.equal(runs[2].stutterSpikes, undefined, 'a bad number is dropped');
   assert.equal(runs[2].diagnosis.kind, 'unknown');
   assert.deepEqual(runs[2].throttleNotes, []);
@@ -149,17 +149,20 @@ const run = (over) => ({
   for (const r of sampleFpsRuns()) assert.ok(r.id && r.name && r.tags && r.diagnosis, `${r.id} is a full sample`);
   let out = renderResults(s).value;
   assert.ok(out.includes('Compare two tests') && out.includes('Sample tests, to show how they look.'));
-  // Default pair: the latest game (witcher3.exe) has one test, so the one before it.
-  assert.ok(out.includes('<option value="sample-2" selected>') && out.includes('<option value="sample-3" selected>'));
-  assert.ok(out.includes('different games (cs2.exe and witcher3.exe)'));
+  // Default pair: the latest game (witcher3.exe) has one test, so the newest
+  // game tested twice (cs2.exe), the same pair as Home's Before & After card.
+  assert.ok(out.includes('<option value="sample-1" selected>') && out.includes('<option value="sample-2" selected>'));
+  assert.ok(!out.includes('different games (cs2.exe and witcher3.exe)'));
+  s.compare = { a: 'sample-2', b: 'sample-3' };
+  assert.ok(renderResults(s).value.includes('different games (cs2.exe and witcher3.exe)'), 'picking two games still warns');
   s.compare = { a: 'sample-1', b: 'sample-2' };
   out = renderResults(s).value;
-  assert.ok(out.includes('After Max FPS averaged 6% more fps than Baseline, and its 1% low was 10% higher.'));
-  assert.ok(out.includes('<caption class="sr-only">Baseline (A) and After Max FPS (B)</caption>'), 'the table is named for screen readers');
+  assert.ok(out.includes('After Most fps averaged 6% more fps than Baseline, and its 1% low was 10% higher.'));
+  assert.ok(out.includes('<caption class="sr-only">Baseline (A) and After Most fps (B)</caption>'), 'the table is named for screen readers');
   assert.ok(out.includes('<th scope="row">Stutter spikes per minute</th>') && out.includes('-45% · Better'), 'words, not only colour');
-  assert.ok(out.includes('GPU preset: none → Max FPS'));
+  assert.ok(out.includes('Graphics mode: none → Most fps'));
   assert.ok(out.includes('The graphics card is likely the limit.') && out.includes('at its power limit for 52 of 60 seconds'));
-  assert.ok(out.includes('Preset: Max FPS · 3 fixes on · driver 32.0.15.6094'));
+  assert.ok(out.includes('Graphics mode: Most fps · 3 fixes on · driver 32.0.15.6094'));
   assert.ok(out.includes('data-action="deleteFpsRun" data-arg="sample-1"') && out.includes('aria-label="Remove Baseline, cs2.exe"'));
   // A rough guess says so, and a warning note is read out as one.
   s.fpsRuns[0].diagnosis.rough = true;
@@ -207,17 +210,17 @@ let s = getState();
 assert.equal(s.fpsTest, 'idle');
 assert.equal(s.fpsRuns.length, 2);
 const saved = s.fpsRuns[1];
-assert.equal(saved.name, 'After Max FPS', 'named from the preset that was on');
+assert.equal(saved.name, 'After Most fps', 'named from the preset that was on');
 assert.ok(saved.id.startsWith('run-') && saved.date);
 assert.deepEqual(saved.tags, nextResult.tags);
 assert.deepEqual(s.compare, { a: '', b: '' }, 'the new test shows next to the first one');
-assert.equal(s.notice.title, 'After Max FPS, cs2.exe: 150 fps average');
+assert.equal(s.notice.title, 'After Most fps, cs2.exe: 150 fps average');
 assert.deepEqual(s.notice.lines, ['Worst 1%: 96 fps, from 9000 frames.', 'The CPU or the game is likely the limit.']);
 const stored = JSON.parse(kept.get('frameforge.fpsRuns'));
 assert.equal(stored.length, 2);
 assert.ok(!JSON.stringify(stored).match(/DESKTOP-|\\\\Users\\\\|PCI\\\\VEN/), 'nothing that names the PC is saved');
 let out = renderResults(s).value;
-assert.ok(out.includes('After Max FPS averaged 50% more fps than Baseline'));
+assert.ok(out.includes('After Most fps averaged 50% more fps than Baseline'));
 
 // A typed name wins and the box empties.
 update((st) => { st.drafts.fpsName = 'Night run'; });

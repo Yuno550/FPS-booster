@@ -199,7 +199,7 @@ pub struct ScanReport {
     pub pc: PcInfo,
     pub looks_low_end: bool,
     pub is_admin: bool,
-    /// Max FPS / Balanced / Best Quality for this GPU (see gpu.rs).
+    /// Most fps / Balanced / Best looks for this GPU (see gpu.rs).
     pub presets: crate::gpu::PresetsInfo,
     /// Desktop, laptop or gaming laptop.
     pub device: crate::device::DeviceKind,
@@ -420,6 +420,21 @@ pub struct Readings {
     pub historical_capture: Option<u32>,
     pub dvr_store: Option<u32>,
     pub gpu_scheduling: Option<u32>,
+    /// Milliseconds since Windows last started, from GetTickCount64. With
+    /// Fast Startup on, Shut down doesn't reset it. None = not read.
+    pub uptime_ms: Option<u64>,
+    /// Fast Startup's switch, HiberbootEnabled: 1 = on, 0 = off.
+    pub hiberboot: Option<u32>,
+    /// The "Require use of fast startup" policy (HiberbootEnabled under
+    /// Policies): 1 = required, whatever the local switch says.
+    pub hiberboot_policy: Option<u32>,
+    /// Hibernation's switch, HibernateEnabled: 0 = hibernation is off.
+    pub hibernate_enabled: Option<u32>,
+    /// Windows' own default for it, HibernateEnabledDefault.
+    pub hibernate_default: Option<u32>,
+    /// Windows' power capabilities say a hibernation file is there
+    /// (GetPwrCapabilities: SystemS4 and HiberFilePresent). None = not read.
+    pub hiber_file: Option<bool>,
     pub gpus: Result<Vec<GpuReading>, String>,
     pub ram: Result<RamReading, String>,
     pub cores: u32,
@@ -477,6 +492,19 @@ pub struct Readings {
     /// Only read on dual-CCD Ryzen X3D chips.
     pub x3d_driver: Option<bool>,
     pub network: NetworkKind,
+    /// The cable connection's speed and duplex, when on a cable.
+    pub ethernet: Option<crate::link::EthernetReading>,
+    /// The Wi-Fi network's signal and band, when on Wi-Fi.
+    pub wifi: Option<crate::link::WifiReading>,
+    /// Drives that hold Steam, Epic or Xbox app games, measured. Ok(empty) =
+    /// no launcher library found.
+    pub game_drives: Result<Vec<crate::library::LibraryDrive>, String>,
+    /// Times in the last 7 days Windows logged that firmware held the CPU
+    /// below its normal speed (Kernel-Processor-Power event 37). None = the
+    /// event log wasn't read.
+    pub cpu_limit_events: Option<u32>,
+    /// Other companies' scheduled tasks (not under \Microsoft\).
+    pub scheduled_tasks: Result<Vec<crate::tasks::ScheduledTask>, String>,
     /// The NVIDIA or AMD driver library loaded, so presets can be applied.
     pub gpu_api_found: bool,
     /// Preset id from the GPU backup file, if one is applied.
@@ -501,6 +529,12 @@ impl Readings {
             historical_capture: None,
             dvr_store: None,
             gpu_scheduling: None,
+            uptime_ms: None,
+            hiberboot: None,
+            hiberboot_policy: None,
+            hibernate_enabled: None,
+            hibernate_default: None,
+            hiber_file: None,
             gpus: Err("not read".into()),
             ram: Err("not read".into()),
             cores: 8,
@@ -531,6 +565,11 @@ impl Readings {
             game_bar_app: None,
             x3d_driver: None,
             network: NetworkKind::Unknown,
+            ethernet: None,
+            wifi: None,
+            game_drives: Ok(Vec::new()),
+            cpu_limit_events: None,
+            scheduled_tasks: Ok(Vec::new()),
             gpu_api_found: false,
             preset_applied: None,
             gpu_backup_held: false,

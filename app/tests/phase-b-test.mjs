@@ -76,7 +76,8 @@ const run = (over) => ({
 // --- 3. The Compare panel: keep, unfair, revert and "not your newest test" -
 {
   const s = initialState();
-  // Default pair is sample-2 (cs2) vs sample-3 (witcher3): not the same game.
+  // sample-2 (cs2) vs sample-3 (witcher3): not the same game.
+  s.compare = { a: 'sample-2', b: 'sample-3' };
   let o = renderResults(s).value;
   assert.ok(o.includes('Can&#39;t tell if it helped.'));
   assert.ok(!o.includes('data-action="revertChanges"'));
@@ -130,7 +131,7 @@ const run = (over) => ({
   const n = getState().notice;
   assert.equal(n.title, 'Preview: nothing was changed');
   assert.ok(n.lines[0].startsWith('In the app, this puts back: '));
-  assert.ok(n.lines[0].includes('GPU preset'));
+  assert.ok(n.lines[0].includes('graphics mode'));
   assert.equal(getState().busy, null);
 
   update((s) => { s.notice = null; s.fpsRuns[1].avgFps = 110; });

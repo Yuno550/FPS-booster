@@ -9,7 +9,7 @@ use frameforge_core::temp;
 
 use wmi::WMIConnection;
 
-use super::{apply_now, display, files, pcie, power, presets, registry as reg, wmi_reads};
+use super::{apply_now, display, events, files, games, pcie, power, presets, registry as reg, sched, wlan, wmi_reads};
 
 // Registry places, written the script's way (shared with the core).
 pub use frameforge_core::paths::*;
@@ -239,6 +239,9 @@ pub fn read_all() -> Readings {
         .unwrap_or(0) as i64;
     let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4);
     let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    // Task Scheduler takes a few seconds to list its tasks, so it runs while
+    // the rest is read.
+    let tasks = std::thread::spawn(sched::read);
     let media = wmi_reads::drive_media(&drive);
     let admin = is_admin();
 
@@ -276,6 +279,13 @@ pub fn read_all() -> Readings {
     let historical_capture = noted_u32("capture", GAMEDVR, "HistoricalCaptureEnabled", &mut unreadable);
     let dvr_store = noted_u32("capture", GAMECONFIG, "GameDVR_Enabled", &mut unreadable);
     let gpu_scheduling = noted_u32("hags", GRAPHICS, "HwSchMode", &mut unreadable);
+    // Fast Startup and hibernation, read only. Any of these blocked makes
+    // Fast Startup Unknown, never Off. The policy, when set to 1, wins over
+    // the local switch.
+    let hiberboot = noted_u32("fastStartup", SESSION_POWER, "HiberbootEnabled", &mut unreadable);
+    let hiberboot_policy = noted_u32("fastStartup", SYSTEM_POLICY, "HiberbootEnabled", &mut unreadable);
+    let hibernate_enabled = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabled", &mut unreadable);
+    let hibernate_default = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabledDefault", &mut unreadable);
     let visual_fx = noted_u32("visualFx", VISUAL_FX, "VisualFXSetting", &mut unreadable);
     let min_animate = noted_text("visualFx", WINDOW_METRICS, "MinAnimate", &mut unreadable);
     let taskbar_animations = noted_u32("visualFx", EXPLORER_ADVANCED, "TaskbarAnimations", &mut unreadable);
@@ -288,10 +298,16 @@ pub fn read_all() -> Readings {
         reg::read_u32(GAMEDVR_POLICY_MACHINE, "AllowGameDVR").or_else(|| reg::read_u32(GAMEDVR_POLICY_USER, "AllowGameDVR"));
     // What Windows is running now, not only what's saved.
     let mouse_accel_live = apply_now::mouse_accel().map(|v| v[2] != 0);
+    let build = windows_build();
+    let (network, ethernet) = wmi_reads::network();
+    // From Windows 11 24H2 on, reading Wi-Fi details asks the person for
+    // location access. A scan shouldn't pop that up, so Wi-Fi is only read
+    // on older versions. The cable reading has no such prompt.
+    let wifi = if network == frameforge_core::model::NetworkKind::WiFi && build < frameforge_core::state::WIN11_24H2 { wlan::read() } else { None };
 
     Readings {
         computer_name: std::env::var("COMPUTERNAME").unwrap_or_default(),
-        windows_build: windows_build(),
+        windows_build: build,
         device: frameforge_core::device::DeviceReading {
             chassis_types: wmi.as_ref().map(wmi_reads::chassis_types).unwrap_or_default(),
             has_battery: wmi.as_ref().map(wmi_reads::has_battery).unwrap_or(false),
@@ -305,6 +321,12 @@ pub fn read_all() -> Readings {
         historical_capture,
         dvr_store,
         gpu_scheduling,
+        uptime_ms: power::uptime_ms(),
+        hiberboot,
+        hiberboot_policy,
+        hibernate_enabled,
+        hibernate_default,
+        hiber_file: power::hiber_file(),
         gpus,
         ram: with_wmi(&wmi, wmi_reads::ram),
         cores,
@@ -344,7 +366,12 @@ pub fn read_all() -> Readings {
         game_bar_app: x3d.then(game_bar_installed).flatten(),
         // Every service key has a Type. Only asked on the chips that need it.
         x3d_driver: x3d.then(|| reg::read_u32(X3D_DRIVER, "Type").is_some()),
-        network: wmi_reads::network(),
+        network,
+        ethernet,
+        wifi,
+        game_drives: Ok(games::read(&wmi)),
+        cpu_limit_events: events::cpu_limit_events(),
+        scheduled_tasks: tasks.join().unwrap_or_else(|_| Err("Task Scheduler's list couldn't be read".into())),
         gpu_api_found: presets::driver_found(&gpu_name),
         preset_applied: files::applied_preset(),
         gpu_backup_held: files::load_gpu_backup().is_ok_and(|b| b.preset_held()),

@@ -19,7 +19,7 @@ assert.ok(out.includes('Open tools folder') && !out.includes('Before and after')
 s.presentMon = { found: 'PresentMon-2.6.0-x64.exe', folder: 'C:\\x' };
 s.fpsRuns = [
   { id: 'r1', name: 'Baseline', date: '2026-11-24T10:00:00Z', game: 'cs2.exe', frames: 6000, seconds: 60, avgFps: 140.4, low1Fps: 80.2, low01Fps: 60 },
-  { id: 'r2', name: 'After Max FPS', date: '2026-11-24T11:00:00Z', game: 'cs2.exe', frames: 7000, seconds: 60, avgFps: 160.6, low1Fps: 95.1, low01Fps: 70 },
+  { id: 'r2', name: 'After Most fps', date: '2026-11-24T11:00:00Z', game: 'cs2.exe', frames: 7000, seconds: 60, avgFps: 160.6, low1Fps: 95.1, low01Fps: 70 },
 ];
 s.drafts.fpsGame = '<script>x</script>';
 out = renderResults(s).value;
@@ -35,7 +35,7 @@ assert.ok(!out.includes('profile-gpu-'), 'no graphics card switch on a one-GPU P
 s.twoGpus = true;
 s.settings.profiles[0].graphicsCard = true;
 out = renderPresets(s).value;
-assert.ok(out.includes('data-key="profile-gpu-cs2.exe"') && out.includes('Max FPS, Game mode and the graphics card'), 'two GPUs: the switch shows');
+assert.ok(out.includes('data-key="profile-gpu-cs2.exe"') && out.includes('Most fps, Game mode and the graphics card'), 'two GPUs: the switch shows');
 // A card FrameForge can't set driver presets on (Intel Arc): profiles still
 // show for the graphics card switch, without preset buttons.
 s.real = true;
@@ -80,23 +80,24 @@ s.real = false;
 // no app ticked, and one fix is "1 safe fix".
 {
   const f = initialState();
-  const lead = () => renderHome(f).value.match(/<p class="lead">([^<]*)</)[1];
+  const lead = () => renderHome(f).value.match(/data-key="home-fixes">([^<]*)</)[1];
   const startup = { id: 'startup', title: 'Turn off startup apps', why: 'w', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 4, selected: true,
     apps: [{ id: 'HKCU:\\Run|A', name: 'A', command: '', needsAdmin: false, usuallySafe: true, selected: false }] };
   const power = { id: 'power', title: 'Power plan', why: 'w', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 5, selected: true };
   f.fixes = [power, startup];
   f.lastScan.score = 50;
-  assert.equal(lead(), '1 safe fix could add about 5 points.', 'no app ticked: Startup apps not counted');
+  assert.equal(lead(), 'Fix 1 safe thing', 'no app ticked: Startup apps not counted');
   const plan = renderFixes(f).value;
   assert.ok(plan.includes('>1 fix<'), 'the Fixes plan says the same');
   startup.apps[0].selected = true;
-  assert.equal(lead(), '2 safe fixes could add about 9 points.');
+  assert.equal(lead(), 'Fix 2 safe things');
 }
 
 // Home in the real app: the graphics card box shows only once Windows counts it.
 {
   const h = initialState();
   h.real = true;
+  h.showHomeMore = true; // the live numbers sit under More details
   h.live.cpu = [12]; h.live.ramUsed = [6.1]; h.live.ramTotal = 16; h.live.gpu = []; h.live.gpuTemp = []; h.live.cpuTemp = [];
   let home = renderHome(h).value;
   assert.ok(home.includes('data-live="cpu"') && !home.includes('data-live="gpu"'), 'no GPU box before a reading');
@@ -115,15 +116,23 @@ s.real = false;
   // Before and after: never the sample fps in the real app, only real tests.
   h.fpsRuns = [];
   home = renderHome(h).value;
-  assert.ok(!home.includes('Before and after') && !home.includes('sample numbers') && home.includes('cards-3'), 'no fps card before a real test');
+  assert.ok(home.includes('Before &amp; After FPS') && home.includes('No tests yet') && !home.includes('sample numbers') && !home.includes('fps-badge'), 'an empty fps card before a real test');
   h.fpsRuns = [{ date: '2026-11-24T10:00:00Z', game: 'cs2.exe', frames: 6000, seconds: 60, avgFps: 140.4, low1Fps: 80, low01Fps: 60 }];
   home = renderHome(h).value;
-  assert.ok(home.includes('Before and after') && home.includes('140 <span class="card-unit">fps') && home.includes('cs2.exe, your latest test'), 'one real test');
-  assert.ok(!home.includes('class="delta"'), 'one test: nothing to compare');
+  assert.ok(home.includes('<span class="fps-after">140</span> <span class="card-unit">fps') && home.includes('cs2.exe, one test so far'), 'one real test');
+  assert.ok(!home.includes('fps-badge') && !home.includes('smooth-line'), 'one test: nothing to compare');
   h.fpsRuns.push({ date: '2026-11-24T11:00:00Z', game: 'valorant.exe', frames: 6000, seconds: 60, avgFps: 200, low1Fps: 90, low01Fps: 70 },
     { date: '2026-11-24T12:00:00Z', game: 'cs2.exe', frames: 7000, seconds: 60, avgFps: 161, low1Fps: 95, low01Fps: 70 });
   home = renderHome(h).value;
-  assert.ok(home.includes('cs2.exe, first test and latest') && home.includes('+15%') && !home.includes('cards-3'), 'first and latest of the same game');
+  assert.ok(home.includes('cs2.exe, your first test and your latest') && home.includes('fps-badge fps-up') && home.includes('+15%') && home.includes('smooth-line'), 'first and latest of the same game');
+  assert.ok(!home.includes('sample numbers'), 'real tests are never called samples');
+  h.fpsRuns.push({ date: '2026-11-24T13:00:00Z', game: 'cs2.exe', frames: 7000, seconds: 60, avgFps: 143, low1Fps: 95, low01Fps: 70 });
+  home = renderHome(h).value;
+  assert.ok(home.includes('fps-badge fps-same') && home.includes('+2%'), 'under 3% is about the same, not green');
+  h.fpsRuns.push({ date: '2026-11-24T14:00:00Z', game: 'cs2.exe', frames: 7000, seconds: 60, avgFps: 120, low1Fps: 70, low01Fps: 50 });
+  home = renderHome(h).value;
+  assert.ok(home.includes('fps-badge fps-down') && home.includes('-15%') && home.includes('Fewer fps than your first test'), 'a drop is said plainly, from 140.4 not 140, as Results says it');
+
   // Game mode switch while busy: aria-disabled, so it keeps focus.
   h.busy = 'gameMode';
   home = renderHome(h).value;
