@@ -11,8 +11,13 @@ export const languages: { code: string; name: string; texts: Texts }[] = [
 
 let current: Texts = en;
 
+/** How numbers and dates are written. English for now; it goes with the
+ *  language when another one is added. */
+export let LOCALE = 'en-US';
+
 export function setLanguage(code: string): void {
   current = languages.find((l) => l.code === code)?.texts ?? en;
+  LOCALE = current === en ? 'en-US' : code;
 }
 
 /** Fills {name}-style blanks in `text` from `vars`. A blank with no value

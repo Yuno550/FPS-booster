@@ -77,7 +77,7 @@ Both need secrets only the project owner should hold, so they aren't in the code
 
 ## The PowerShell script
 
-`fps-booster.ps1` does the check and fixes from the command line, with the same backup file as the app, so either one can undo the other's changes.
+`fps-booster.ps1` does the check and fixes from the command line, with the same backup file as the app, so either one can undo the other's fixes. GPU presets, driver panel changes and Game mode's background apps are put back only by the app's Undo; the script's `-Undo` says so when any are waiting.
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
@@ -89,7 +89,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 | `-ScanOnly` | Check and show the report. No questions, no changes. |
 | (none) | Check, then offer fixes with a `y/n` for each one. |
 | `-LowEnd` | Also offers visual effects, transparency and background app fixes, and prints in-game tips for weaker hardware. |
-| `-Undo` | Restores every setting saved in the backup file. |
+| `-Undo` | Restores every setting saved in the backup file (not GPU presets or Game mode's background apps: use the app's Undo for those). |
 | `-BackupPath <file>` | Use a different backup file. |
 
 Temp file cleanup is the one fix that can't be undone. It only removes files older than a day from your own temp folder, and it asks first.

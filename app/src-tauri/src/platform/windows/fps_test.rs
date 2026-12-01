@@ -120,7 +120,7 @@ pub(super) fn signature(exe: &Path) -> Result<String, String> {
             } catch { } finally { $store.Close() } \
         }; \
         if ($built -and $trusted -and $root.Subject -eq $root.Issuer) { 'MachineRoot' } else { 'NoMachineRoot' }";
-    let out = Command::new(super::restore::powershell())
+    let out = super::sys::plain_env(&mut Command::new(super::restore::powershell()))
         .args(["-NoProfile", "-NonInteractive", "-Command", CHECK])
         .env("FRAMEFORGE_CHECK", exe)
         // PowerShell 7 points this at its own modules, which Windows
@@ -273,7 +273,10 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     // is the file that runs (see RunFolder).
     let run_dir = RunFolder::new()?;
     let copy = run_dir.0.join("PresentMon.exe");
-    let bytes = std::fs::read(&exe).map_err(|e| format!("Couldn't read PresentMon from the tools folder: {e}"))?;
+    let bytes = std::fs::File::open(&exe)
+        .map_err(|e| e.to_string())
+        .and_then(|f| fps::read_capped(f, fps::MAX_EXE_BYTES))
+        .map_err(|e| format!("Couldn't read PresentMon from the tools folder: {e}"))?;
     std::fs::write(&copy, bytes).map_err(|e| format!("Couldn't copy PresentMon to run it: {e}"))?;
     check_signed(&copy)?;
     let csv = run_dir.0.join("frames.csv");
@@ -335,7 +338,7 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
         }
     };
     let (throttle, snapshots) = stop_sampler();
-    let text = std::fs::read(&csv).map(|b| fps::csv_text(&b)).map_err(|_| {
+    let text = std::fs::File::open(&csv).map_err(|e| e.to_string()).and_then(|f| fps::read_capped(f, fps::MAX_CSV_BYTES)).map(|b| fps::csv_text(&b)).map_err(|_| {
         if status.success() {
             "PresentMon didn't save any frames. Keep the game in front while the test runs.".to_string()
         } else {

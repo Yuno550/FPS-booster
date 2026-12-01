@@ -214,11 +214,24 @@ impl GpuBackup {
     }
 
     /// Everything Undo should put back, driver settings first, screen last.
+    /// Only what FrameForge itself could have saved (see `drop_unknown`).
     pub fn restore_steps(&self) -> Vec<Restore> {
-        let mut steps: Vec<Restore> = self.nvidia.iter().cloned().map(Restore::Nvidia).collect();
+        let mut steps: Vec<Restore> = self.nvidia.iter().filter(|s| nv::frameforge_changes(s.id)).cloned().map(Restore::Nvidia).collect();
         steps.extend(self.amd.iter().cloned().map(Restore::Amd));
-        steps.extend(self.display.iter().cloned().map(Restore::Display));
+        steps.extend(self.display.iter().filter(|d| display_ok(d)).cloned().map(Restore::Display));
         steps
+    }
+
+    /// Removes entries FrameForge never writes: an NVIDIA setting it doesn't
+    /// change, or a screen entry that isn't a real display and refresh rate.
+    /// gpu-backup.json can be edited by any program you run, and Undo runs
+    /// as administrator, so those are dropped instead of put "back".
+    /// Returns how many were dropped.
+    pub fn drop_unknown(&mut self) -> usize {
+        let before = self.nvidia.len() + self.display.len();
+        self.nvidia.retain(|s| nv::frameforge_changes(s.id));
+        self.display.retain(display_ok);
+        before - self.nvidia.len() - self.display.len()
     }
 
     /// Marks a setting as changed by hand in the driver panel.
@@ -298,6 +311,18 @@ impl GpuBackup {
     }
 
     /// Drops one entry after it was put back.
+    /// A step read before `match_moved_amd`, with its GPU id changed to the
+    /// one it moved to, so `forget` finds the entry under its new id.
+    pub fn moved_step(step: &Restore, moved: &[(String, String)]) -> Restore {
+        let mut step = step.clone();
+        if let Restore::Amd(s) = &mut step {
+            if let Some((_, new)) = moved.iter().find(|(old, _)| *old == s.gpu) {
+                s.gpu = new.clone();
+            }
+        }
+        step
+    }
+
     pub fn forget(&mut self, step: &Restore) {
         match step {
             Restore::Nvidia(s) => {
@@ -316,6 +341,13 @@ impl GpuBackup {
             self.preset = None;
         }
     }
+}
+
+/// A screen entry FrameForge could have saved: a \\.\DISPLAYn device and
+/// a refresh rate a monitor can run at.
+fn display_ok(d: &DisplaySaved) -> bool {
+    let n = d.device.strip_prefix(r"\\.\DISPLAY").unwrap_or("");
+    !n.is_empty() && n.len() <= 3 && n.bytes().all(|b| b.is_ascii_digit()) && (24..=1000).contains(&d.hz)
 }
 
 #[cfg(test)]
@@ -402,6 +434,39 @@ mod tests {
         assert!(b.record_display("\\\\.\\DISPLAY1", 60));
         assert!(!b.record_display("\\\\.\\DISPLAY1", 144));
         assert_eq!(b.restore_steps().len(), 4);
+    }
+
+    #[test]
+    fn put_back_after_a_gpu_id_change_clears_the_entry() {
+        let mut b = GpuBackup::new();
+        b.record_amd("old", AmdSetting::AntiLag, false, None);
+        b.name_amd_gpu("old", "Radeon RX 7800 XT");
+        // Read before the ids are matched, as the driver panel does.
+        let step = b.restore_steps().remove(0);
+        let moved = b.match_moved_amd(&[("new".into(), "Radeon RX 7800 XT".into())]);
+        assert_eq!(moved, vec![("old".to_string(), "new".to_string())]);
+        b.forget(&step);
+        assert_eq!(b.amd.len(), 1, "the old step no longer matches");
+        b.forget(&GpuBackup::moved_step(&step, &moved));
+        assert!(b.amd.is_empty(), "the moved step does");
+    }
+
+    #[test]
+    fn undo_writes_only_what_frameforge_changes() {
+        let mut b = GpuBackup::new();
+        b.record_nvidia(nv::VSYNC, true, nv::VSYNC_APP);
+        b.record_nvidia(nv::THREADED, true, nv::THREADED_AUTO);
+        // Planted: a driver setting FrameForge never touches, and screens
+        // that aren't a display or a real refresh rate.
+        b.record_nvidia(0x1234_5678, true, 1);
+        b.record_display("\\\\.\\DISPLAY1", 144);
+        b.record_display("\\\\.\\DISPLAY2", 0);
+        b.record_display("C:\\x", 60);
+        assert_eq!(b.restore_steps().len(), 3, "VSync, Threaded, DISPLAY1");
+        assert_eq!(b.drop_unknown(), 3);
+        assert_eq!(b.nvidia.len(), 2);
+        assert_eq!(b.display.len(), 1);
+        assert_eq!(b.drop_unknown(), 0);
     }
 
     #[test]

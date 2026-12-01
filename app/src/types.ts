@@ -283,6 +283,8 @@ export interface Notice {
   tone: 'good' | 'bad';
   title: string;
   lines: string[];
+  /** One button on the notice, like "Undo" after removing a test. */
+  undo?: { label: string; action: string };
 }
 
 /** One line on a preset card, like "Low Latency Mode: On", with why and where it comes from. */

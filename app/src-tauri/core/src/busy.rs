@@ -39,9 +39,57 @@ impl Drop for BusyGuard<'_> {
     }
 }
 
+/// Lets one piece of work run at a time (an fps test): a second one is
+/// told to wait instead of running beside it.
+pub struct OneAtATime(std::sync::atomic::AtomicBool);
+
+/// Held while that one piece of work runs.
+pub struct OneGuard<'a>(&'a OneAtATime);
+
+impl OneAtATime {
+    pub const fn new() -> OneAtATime {
+        OneAtATime(std::sync::atomic::AtomicBool::new(false))
+    }
+
+    /// None when one is already running.
+    pub fn try_take(&self) -> Option<OneGuard<'_>> {
+        self.0
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| OneGuard(self))
+    }
+}
+
+impl Default for OneAtATime {
+    fn default() -> OneAtATime {
+        OneAtATime::new()
+    }
+}
+
+impl Drop for OneGuard<'_> {
+    fn drop(&mut self) {
+        self.0 .0.store(false, Ordering::SeqCst);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_one_fps_test_runs_at_a_time() {
+        static ONE: OneAtATime = OneAtATime::new();
+        let first = ONE.try_take();
+        assert!(first.is_some());
+        assert!(ONE.try_take().is_none(), "a second one waits");
+        drop(first);
+        assert!(ONE.try_take().is_some(), "free again once the first ends");
+        let _ = std::panic::catch_unwind(|| {
+            let _g = ONE.try_take();
+            panic!("boom");
+        });
+        assert!(ONE.try_take().is_some(), "a panic still frees it");
+    }
 
     /// Regression: tray Quit exited in the middle of a change. Quit now asks
     /// this count, which must go back to idle on every way out of the work.

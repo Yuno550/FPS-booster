@@ -23,9 +23,32 @@ use frameforge_core::parse;
 
 use super::sys;
 
+/// %LOCALAPPDATA%\FpsBooster, asked of Windows itself (the LOCALAPPDATA
+/// setting only if Windows won't say). Refused when it, or the folder it's
+/// in, is a link or junction: run as administrator, FrameForge would
+/// otherwise write and delete wherever another program pointed it.
 pub fn folder() -> Result<PathBuf, String> {
-    let local = std::env::var("LOCALAPPDATA").map_err(|_| "Windows didn't say where your app data folder is.".to_string())?;
-    Ok(PathBuf::from(local).join("FpsBooster"))
+    let local = sys::known_folder(&sys::FOLDERID_LOCAL_APP_DATA)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute()))
+        .ok_or_else(|| "Windows didn't say where your app data folder is.".to_string())?;
+    let dir = local.join("FpsBooster");
+    if is_link(&local) || is_link(&dir) {
+        return Err(r"%LOCALAPPDATA%\FpsBooster is a link to somewhere else, so FrameForge left it alone. Delete the link and try again.".into());
+    }
+    Ok(dir)
+}
+
+/// One of FrameForge's files as it shows in a message: no user name, just
+/// %LOCALAPPDATA%\FpsBooster\name (people paste these into bug reports).
+fn shown(path: &Path) -> String {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    parse::app_file_shown(&name)
+}
+
+/// True for a link or junction (the thing itself, not what it points to).
+fn is_link(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    fs::symlink_metadata(path).is_ok_and(|m| parse::is_reparse_point(m.file_attributes()))
 }
 
 pub fn backup_path() -> Result<PathBuf, String> {
@@ -41,7 +64,12 @@ fn now_secs() -> u64 {
 /// old file whole instead of an empty or half-written one.
 fn write_safely(path: &Path, text: &str) -> std::io::Result<()> {
     let tmp = path.with_extension("json.tmp");
-    let mut file = fs::File::create(&tmp)?;
+    // A left-over temp file, or a link put in its place, is removed rather
+    // than opened, and the new one must be brand new.
+    if fs::symlink_metadata(&tmp).is_ok() {
+        fs::remove_file(&tmp)?;
+    }
+    let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     drop(file);
@@ -115,7 +143,7 @@ pub fn load_backup() -> Result<Backup, String> {
     serde_json::from_str(text).map_err(|_| {
         format!(
             "The backup file at {} can't be read, so nothing was changed. Move or rename it to start fresh.",
-            path.display()
+            shown(&path)
         )
     })
 }
@@ -169,7 +197,7 @@ pub fn read_game_mode_plan() -> Result<Option<PowerPlan>, String> {
     }
     let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
     let plan: PowerPlan = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|_| format!("The Game mode file at {} can't be read. Delete it to reset.", path.display()))?;
+        .map_err(|_| format!("The Game mode file at {} can't be read. Delete it to reset.", shown(&path)))?;
     Ok(Some(plan))
 }
 
@@ -227,7 +255,7 @@ pub fn load_gpu_backup() -> Result<GpuBackup, String> {
     serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| {
         format!(
             "The GPU backup file at {} can't be read, so nothing was changed. Move or rename it to start fresh.",
-            path.display()
+            shown(&path)
         )
     })
 }
@@ -266,7 +294,7 @@ pub fn load_calm() -> Result<CalmState, String> {
     }
     let text = fs::read_to_string(&path).map_err(|e| format!("Could not open the background apps file: {e}"))?;
     serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|_| format!("The background apps file at {} can't be read. Restart the apps listed in it, then delete it.", path.display()))
+        .map_err(|_| format!("The background apps file at {} can't be read. Restart the apps listed in it, then delete it.", shown(&path)))
 }
 
 /// Saved the same safe way as backup.json.

@@ -57,6 +57,7 @@ pub fn scan() -> Result<ScanReport, String> {
 /// Saves what a fresh scan finds as "My Known-Good Setup". Changes nothing
 /// in Windows: the scan only reads, and the copy is FrameForge's own file.
 pub fn save_known_good() -> Result<frameforge_core::drift::KnownGoodInfo, String> {
+    let _lock = files::lock_backup()?;
     let r = scan::read_all();
     let report = frameforge_core::build_report(&r);
     let known = frameforge_core::drift::snapshot(&report, files::now());
@@ -65,6 +66,7 @@ pub fn save_known_good() -> Result<frameforge_core::drift::KnownGoodInfo, String
 }
 
 pub fn forget_known_good() -> Result<(), String> {
+    let _lock = files::lock_backup()?;
     files::clear_known_good()
 }
 
@@ -220,6 +222,11 @@ pub fn startup_status() -> Result<StartupStatus, String> {
 /// Turns "Start with Windows" on (after saving the old value) or off, then reads it back.
 pub fn set_startup(on: bool) -> Result<StartupStatus, String> {
     startup::set(on)
+}
+
+/// Run first thing: later DLL loads skip the current folder and PATH.
+pub fn safe_dll_search() {
+    sys::safe_dll_search();
 }
 
 /// True when no other FrameForge runs. Otherwise shows that one's window.

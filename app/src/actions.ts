@@ -17,7 +17,7 @@ import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { isBusy } from './busy.js';
 import { restorableFixes, shownFixes, shownScore } from './format.js';
 import { getState, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
-import type { Fix, Notice, Route, Settings } from './types.js';
+import type { AppState, Fix, Notice, Route, Settings } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'results', 'settings'];
 let scanTimer: number | undefined;
@@ -44,6 +44,8 @@ function panelFacts(): { laptop: boolean; lowEnd: boolean } {
   return { laptop: /laptop/i.test(s.pc.kind), lowEnd: s.lowEnd };
 }
 let benchTimer: number | undefined;
+/** The last fps test removed, with where it was, for the notice's Undo. */
+let removedRun: { run: AppState['fpsRuns'][number]; at: number; a: boolean; b: boolean } | null = null;
 
 /**
  * Real scan. `note` and `fixesApplied` go into the score history.
@@ -375,7 +377,13 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!getState().real) return;
     backend
       .presentMonStatus()
-      .then((p) => update((s) => { s.presentMon = p; }))
+      // Says what it found either way, so pressing Check again is never silent.
+      .then((p) => update((s) => {
+        s.presentMon = p;
+        s.notice = p.found
+          ? { tone: 'good', title: t('notice.presentMonFound'), lines: [] }
+          : { tone: 'bad', title: t('notice.presentMonMissing'), lines: [t('results.setup.step2')] };
+      }))
       .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.couldntLookForPresentmon'), lines: [errorText(e)] }; }));
   },
 
@@ -423,13 +431,28 @@ export const actions: Record<string, (arg: string) => void> = {
     const s0 = getState();
     const run = s0.fpsRuns.find((r) => r.id === arg);
     if (!run) return;
+    removedRun = { run, at: s0.fpsRuns.indexOf(run), a: s0.compare.a === arg, b: s0.compare.b === arg };
     update((s) => {
       s.fpsRuns = s.fpsRuns.filter((r) => r.id !== arg);
       if (s.compare.a === arg) s.compare.a = '';
       if (s.compare.b === arg) s.compare.b = '';
-      s.notice = { tone: 'good', title: t('notice.runRemoved', { name: run.name, game: run.game }), lines: [] };
+      s.notice = { tone: 'good', title: t('notice.runRemoved', { name: run.name, game: run.game }), lines: [], undo: { label: t('notice.undoRemove'), action: 'undoRemoveRun' } };
     });
     if (s0.real) saveFpsRuns();
+  },
+
+  /** Undo on the "Removed" notice: the test comes back where it was. */
+  undoRemoveRun() {
+    const back = removedRun;
+    removedRun = null;
+    if (!back || getState().fpsRuns.some((r) => r.id === back.run.id)) return;
+    update((s) => {
+      s.fpsRuns.splice(Math.min(back.at, s.fpsRuns.length), 0, back.run);
+      if (back.a && !s.compare.a) s.compare.a = back.run.id;
+      if (back.b && !s.compare.b) s.compare.b = back.run.id;
+      s.notice = { tone: 'good', title: t('notice.runRestored', { name: back.run.name, game: back.run.game }), lines: [] };
+    });
+    if (getState().real) saveFpsRuns();
   },
 
   /** "Compare two tests": which test is A, and which is B. */

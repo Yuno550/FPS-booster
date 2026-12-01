@@ -4,12 +4,12 @@
 // Two numbers matter for fps:
 //   Average fps = how smooth it is most of the time.
 //   1% low      = the worst moments. Higher means less stutter.
-import { t } from '../i18n/index.js';
+import { LOCALE, t } from '../i18n/index.js';
 import { isBusy } from '../busy.js';
 import { frameTimeChart, trendChart } from '../components/charts.js';
 import { dateTime, percentChange, shortDate } from '../format.js';
 import { frameTimes } from '../mock.js';
-import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, pickedPair, PRESET_NAMES, presetName, proofFor } from '../compare.js';
+import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, pickedPair, presetName, proofFor } from '../compare.js';
 import type { Verdict } from '../compare.js';
 import type { TextKey } from '../i18n/en.js';
 import { html, SafeHtml } from '../ui.js';
@@ -19,7 +19,7 @@ function bigCompare(label: string, before: number, after: number): SafeHtml {
   return html`
     <div class="compare">
       <p class="stat-label">${label}</p>
-      <p class="compare-nums"><span class="before">${before}</span><span class="arrow" aria-hidden="true">→</span><span>${after}</span><span class="stat-unit">${t('results.fps')}</span></p>
+      <p class="compare-nums"><span class="before">${before}</span><span class="arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span><span>${after}</span><span class="stat-unit">${t('results.fps')}</span></p>
       <span class="delta">${percentChange(before, after)}</span>
     </div>`;
 }
@@ -100,7 +100,7 @@ function proofBlock(s: AppState, a: FpsRun, b: FpsRun): SafeHtml {
   const latest = s.fpsRuns[s.fpsRuns.length - 1]?.id === b.id;
   const backTo = p.presetBackTo ? html`<p class="row-sub">${t('proof.presetBack', { name: presetName(p.presetBackTo) })}</p>` : '';
   if (p.verdict === 'unfair') {
-    return html`<div class="proof proof-unfair" role="note"><p><strong>${t('proof.unfairTitle')}</strong> ${t('proof.unfairBody', { n: FEW_FRAMES.toLocaleString('en-US') })}</p></div>`;
+    return html`<div class="proof proof-unfair" role="note"><p><strong>${t('proof.unfairTitle')}</strong> ${t('proof.unfairBody', { n: FEW_FRAMES.toLocaleString(LOCALE) })}</p></div>`;
   }
   if (p.verdict === 'keep') {
     return html`<div class="proof proof-keep" role="note"><p><strong>${t('proof.keepTitle')}</strong> ${t('proof.keepBody', { pct: CLOSE_PCT })}</p></div>`;
@@ -130,9 +130,9 @@ function comparePanel(s: AppState): SafeHtml {
       <h2 class="group-title" id="ab-title">${t('results.compare')}</h2>
       <div class="panel">
         <div class="ab-picks">
-          <label class="ab-pick"><span class="stat-label">A</span>
+          <label class="ab-pick"><span class="stat-label">${t('results.a')}</span>
             <select class="field" data-change="pickRunA" data-key="ab-a" aria-label="${t('results.testA')}">${newestFirst.map((r) => runOption(r, a))}</select></label>
-          <label class="ab-pick"><span class="stat-label">B</span>
+          <label class="ab-pick"><span class="stat-label">${t('results.b')}</span>
             <select class="field" data-change="pickRunB" data-key="ab-b" aria-label="${t('results.testB')}">${newestFirst.map((r) => runOption(r, b))}</select></label>
         </div>
         <p class="ab-summary">${c.summary}</p>
@@ -140,7 +140,7 @@ function comparePanel(s: AppState): SafeHtml {
         ${c.lines.length ? html`
           <table class="ab-table">
             <caption class="sr-only">${t('results.caption', { a: a.name, b: b.name })}</caption>
-            <thead><tr><th scope="col"></th><th scope="col">A</th><th scope="col">B</th><th scope="col">${t('results.change')}</th></tr></thead>
+            <thead><tr><th scope="col"></th><th scope="col">${t('results.a')}</th><th scope="col">${t('results.b')}</th><th scope="col">${t('results.change')}</th></tr></thead>
             <tbody>
               ${c.lines.map((l) => html`
                 <tr>
@@ -180,7 +180,7 @@ function autopsyBlock(r: FpsRun): SafeHtml {
 function runDetails(r: FpsRun): SafeHtml {
   const bits: string[] = [];
   if (r.tags) {
-    bits.push(t('results.tag.preset', { name: r.tags.preset ? PRESET_NAMES[r.tags.preset] ?? r.tags.preset : t('results.tag.noPreset') }));
+    bits.push(t('results.tag.preset', { name: r.tags.preset ? presetName(r.tags.preset) : t('results.tag.noPreset') }));
     bits.push(r.tags.fixes.length === 1 ? t('results.tag.oneFix') : t('results.tag.manyFixes', { n: r.tags.fixes.length }));
     if (r.tags.driver) bits.push(t('results.tag.driver', { version: r.tags.driver }));
   }
@@ -286,7 +286,7 @@ export function renderResults(s: AppState): SafeHtml {
       ${scans.length === 0
         ? html`<p class="group-note">${t('results.noScans')}</p>`
         : html`<div class="panel">${trendChart(s.history.map((h) => h.score), s.history.map((h) => shortDate(h.date)))}</div>`}
-      <ul class="list">
+      ${scans.length === 0 ? '' : html`<ul class="list">
         ${scans.map((h, i) => {
           const prev = scans[i + 1];
           const diff = prev ? h.score - prev.score : 0;
@@ -302,6 +302,6 @@ export function renderResults(s: AppState): SafeHtml {
                 : html`<span class="delta delta-none">${t('results.first')}</span>`}
             </li>`;
         })}
-      </ul>
+      </ul>`}
     </section>`;
 }

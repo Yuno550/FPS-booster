@@ -22,7 +22,7 @@ fn powercfg_exe() -> PathBuf {
 }
 
 fn powercfg(args: &[&str]) -> Result<String, String> {
-    let out = Command::new(powercfg_exe())
+    let out = super::sys::plain_env(&mut Command::new(powercfg_exe()))
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .output()

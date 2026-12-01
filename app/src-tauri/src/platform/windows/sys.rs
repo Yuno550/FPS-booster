@@ -477,6 +477,45 @@ pub fn known_folder(id: &Guid) -> Option<PathBuf> {
     folder.filter(|p| p.is_absolute())
 }
 
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn SetDefaultDllDirectories(flags: u32) -> i32;
+}
+
+/// LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: the app's folder, System32 and folders
+/// added on purpose. Not the current folder and not PATH.
+const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x1000;
+
+/// From now on, DLLs loaded later (by FrameForge, Tauri or WebView2) come
+/// only from the app's folder and System32. Best effort: on failure Windows
+/// keeps its usual search, as before.
+#[cfg(windows)]
+pub fn safe_dll_search() {
+    // Safety: takes a plain number and changes only where this process looks.
+    unsafe {
+        SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    }
+}
+
+/// Starts `cmd` with only the plain Windows settings (see
+/// parse::child_env_keep), and PATH, SystemRoot and windir from Windows'
+/// own folders, so nothing set by whatever started FrameForge loads into a
+/// program it runs as administrator.
+#[cfg(windows)]
+pub fn plain_env(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    cmd.env_clear();
+    for (name, value) in std::env::vars_os() {
+        if name.to_str().is_some_and(frameforge_core::parse::child_env_keep) {
+            cmd.env(name, value);
+        }
+    }
+    let win = windows_folder();
+    let sys32 = system32();
+    let path = format!("{};{};{}", sys32.display(), win.display(), sys32.join(r"WindowsPowerShell\v1.0").display());
+    cmd.env("SystemRoot", &win).env("windir", &win).env("PATH", path)
+}
+
 /// For deleting a temp file through an open handle (see temp_clean.rs).
 pub const DELETE: u32 = 0x0001_0000;
 pub const FILE_READ_ATTRIBUTES: u32 = 0x0080;

@@ -4,27 +4,26 @@
 // Only measured numbers go in. A change under 3% is "too close to call",
 // because two runs of the same game on the same settings differ by about
 // that much anyway.
-import { t } from './i18n/index.js';
+import { LOCALE, t } from './i18n/index.js';
+import type { TextKey } from './i18n/en.js';
 import type { FpsRun, FpsTestResult } from './types.js';
 
-// The preset and fix names match the names the Rust side shows, so they stay
-// as they are here.
+// The preset and fix names are in en.ts, so a new language changes them too.
+const PRESET_KEYS: Record<string, TextKey> = { maxfps: 'name.preset.maxfps', balanced: 'name.preset.balanced', quality: 'name.preset.quality' };
 
-export const PRESET_NAMES: Record<string, string> = { maxfps: 'Max FPS', balanced: 'Balanced', quality: 'Best Quality' };
-
-export const FIX_NAMES: Record<string, string> = {
-  power: 'High performance power plan',
-  gamemode: 'Game Mode',
-  dvr: 'Xbox Game Bar capture off',
-  windowed: 'Windowed game optimizations',
-  vfx: 'Visual effects for speed',
-  transparency: 'Transparency off',
-  hags: 'GPU scheduling',
-  bgapps: 'Background Store apps off',
-  mouse: 'Pointer precision off',
-  'usb-suspend': 'USB selective suspend off',
-  widgets: 'Widgets and web search off',
-  tips: 'Tips and ads off',
+const FIX_KEYS: Record<string, TextKey> = {
+  power: 'name.fix.power',
+  gamemode: 'name.fix.gamemode',
+  dvr: 'name.fix.dvr',
+  windowed: 'name.fix.windowed',
+  vfx: 'name.fix.vfx',
+  transparency: 'name.fix.transparency',
+  hags: 'name.fix.hags',
+  bgapps: 'name.fix.bgapps',
+  mouse: 'name.fix.mouse',
+  'usb-suspend': 'name.fix.usbSuspend',
+  widgets: 'name.fix.widgets',
+  tips: 'name.fix.tips',
 };
 
 /** Changes smaller than this (percent) are within normal run-to-run noise. */
@@ -53,8 +52,8 @@ export interface Comparison {
   warnings: string[];
 }
 
-export const fixName = (id: string) => FIX_NAMES[id] ?? id;
-export const presetName = (id: string | null | undefined) => (id ? PRESET_NAMES[id] ?? id : t('compare.noPreset'));
+export const fixName = (id: string) => (Object.prototype.hasOwnProperty.call(FIX_KEYS, id) ? t(FIX_KEYS[id]) : id);
+export const presetName = (id: string | null | undefined) => (id ? (Object.prototype.hasOwnProperty.call(PRESET_KEYS, id) ? t(PRESET_KEYS[id]) : id) : t('compare.noPreset'));
 
 /** Stutter spikes per minute, so tests of different lengths compare. */
 export function spikesPerMinute(r: FpsRun): number | undefined {
@@ -118,7 +117,7 @@ function warningsFor(a: FpsRun, b: FpsRun): string[] {
   const db = b.tags?.driver;
   if (da && db && da !== db) out.push(t('compare.driverChanged', { a: da, b: db }));
   if (Math.min(a.frames, b.frames) < FEW_FRAMES) {
-    out.push(t('compare.fewFrames', { n: FEW_FRAMES.toLocaleString('en-US') }));
+    out.push(t('compare.fewFrames', { n: FEW_FRAMES.toLocaleString(LOCALE) }));
   }
   if (!a.tags || !b.tags || a.stutterSpikes === undefined || b.stutterSpikes === undefined) {
     out.push(t('compare.olderTest'));

@@ -2,7 +2,7 @@
 // Top to bottom it answers: How is my PC? What should I do? Is it working?
 // Rule we follow (from Apple's design guide): one main button per screen,
 // show the problems first, hide the rest until asked.
-import { t } from '../i18n/index.js';
+import { LOCALE, t } from '../i18n/index.js';
 import { isBusy } from '../busy.js';
 import type { Tone } from '../components/charts.js';
 import { statusMark, toggle } from '../components/controls.js';
@@ -78,7 +78,7 @@ function checkRow(c: Check, ignored = false): SafeHtml {
     <li class="row ${ignored ? 'row-ignored' : ''}">
       <div class="row-text">
         <p class="row-title">${c.area}</p>
-        <p class="row-sub">${(c.tip ?? c.detail).replace(' (fix available)', '')}</p>
+        <p class="row-sub">${(c.tip ?? c.detail).replace(FIX_AVAILABLE, '')}</p>
         ${c.source ? html`<p class="row-note">${t('home.howChecked', { source: c.source })}</p>` : ''}
       </div>
       ${statusMark(c.status)}
@@ -88,6 +88,10 @@ function checkRow(c: Check, ignored = false): SafeHtml {
         : ''}
     </li>`;
 }
+
+// The check text comes from the Rust side in English, and ends like this when
+// the Fixes screen has a fix for it. A match pattern, not shown text.
+const FIX_AVAILABLE = ' (fix available)';
 
 /** Title, one line under it, and the buttons on the right. Changes with the check. */
 function head(s: AppState): SafeHtml {
@@ -102,7 +106,7 @@ function head(s: AppState): SafeHtml {
           <p class="lead">${t('home.idle.lead')}</p>
         </div>
         <div class="head-actions">
-          <button class="btn btn-primary" data-action="startScan" data-key="home-scan">${t('home.scan')}</button>
+          <button class="btn btn-primary" data-action="startScan" data-key="home-scan" ${isBusy(s) ? html`aria-disabled="true"` : ''}>${t('home.scan')}</button>
         </div>
       </header>`;
   }
@@ -118,7 +122,7 @@ function head(s: AppState): SafeHtml {
           <h1>${t('home.running.title')}</h1>
           <p class="lead">${s.real
             ? t('home.running.real')
-            : t('home.running.sample', { area: current.area.toLowerCase(), done: found.length, total })}</p>
+            : t('home.running.sample', { area: current.area, done: found.length, total })}</p>
           ${s.real
             ? html`<div class="progress progress-busy" role="progressbar" aria-label="${t('home.running.label')}"><span></span></div>`
             : html`<div class="progress" role="progressbar" aria-label="${t('home.running.progress')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span data-w="${pct}"></span></div>`}
@@ -139,7 +143,7 @@ function head(s: AppState): SafeHtml {
           : t('home.done.nothing')}</p>
       </div>
       <div class="head-actions">
-        <button class="btn" data-action="startScan" data-key="home-scan">${t('home.scanAgain')}</button>
+        <button class="btn" data-action="startScan" data-key="home-scan" ${isBusy(s) ? html`aria-disabled="true"` : ''}>${t('home.scanAgain')}</button>
         ${recommended.length > 0 ? html`<button class="btn btn-primary" data-action="go" data-arg="fixes" data-key="home-fixes">${t('home.seeFixes')}</button>` : ''}
       </div>
     </header>`;
@@ -217,9 +221,9 @@ function resultsCard(s: AppState): SafeHtml {
       <article class="card">
         <p class="card-title">${t('home.results.title')}</p>
         <p class="card-value">${compare
-          ? html`${before} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> ${after} <span class="card-unit">fps</span>
+          ? html`${before} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> ${after} <span class="card-unit">${t('unit.fps')}</span>
             <span class="delta">${percentChange(before, after)}</span>`
-          : html`${after} <span class="card-unit">fps</span>`}</p>
+          : html`${after} <span class="card-unit">${t('unit.fps')}</span>`}</p>
         <p class="card-sub">${t(compare ? 'home.results.compare' : 'home.results.latest', { game: latest.game })}</p>
         <div class="card-actions">
           <button class="btn btn-small" data-action="go" data-arg="results" data-key="home-results">${t('home.results.see')}</button>
@@ -230,7 +234,7 @@ function resultsCard(s: AppState): SafeHtml {
   return html`
     <article class="card">
       <p class="card-title">${t('home.results.title')}</p>
-      <p class="card-value">${avg('before')} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> ${avg('after')} <span class="card-unit">fps</span>
+      <p class="card-value">${avg('before')} <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> ${avg('after')} <span class="card-unit">${t('unit.fps')}</span>
         <span class="delta">${percentChange(avg('before'), avg('after'))}</span></p>
       <p class="card-sub">${t('home.results.sample', { n: s.games.length })}</p>
       <div class="card-actions">
@@ -289,7 +293,7 @@ function sourceRow(x: NoiseSource): SafeHtml {
         ${x.apps.length ? html`<p class="row-meta">${t('home.noise.running', { apps: x.apps.join(', ') })}</p>` : ''}
       </div>
       ${x.fix
-        ? html`<button class="btn btn-small" data-action="go" data-arg="fixes" data-key="noise-${x.id}">${t('home.noise.seeFix')}</button>`
+        ? html`<button class="btn btn-small" data-action="go" data-arg="fixes" data-key="noise-${x.id}" aria-label="${t('home.noise.seeFixFor', { name: t(SOURCE_TITLE[x.id] ?? 'home.noise.src.cloud') })}">${t('home.noise.seeFix')}</button>`
         : html`<span class="tag">${t('home.noise.info')}</span>`}
     </li>`;
 }
@@ -313,7 +317,7 @@ function noiseCard(s: AppState): SafeHtml {
             ${n.top.map((a) => html`
               <li class="row">
                 <div class="row-text"><p class="row-title">${a.name}</p></div>
-                <span class="row-value">${t('home.noise.app', { ram: a.ramMb.toLocaleString('en-US'), cpu: a.cpu.toFixed(1) })}</span>
+                <span class="row-value">${t('home.noise.app', { ram: a.ramMb.toLocaleString(LOCALE), cpu: a.cpu.toFixed(1) })}</span>
               </li>`)}
           </ul>`
         : ''}

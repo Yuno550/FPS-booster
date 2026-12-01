@@ -87,8 +87,12 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
     Write-Host 'Open the normal Windows PowerShell (in the Start menu, "Windows PowerShell", not the one marked x86) and run it again.' -ForegroundColor Red
     return
 }
+# Your app data folder, asked of Windows itself like the app does, not read
+# from the LOCALAPPDATA setting, which any program you run can change.
+$script:LocalAppData = [Environment]::GetFolderPath('LocalApplicationData')
+if ([string]::IsNullOrEmpty($script:LocalAppData)) { $script:LocalAppData = $env:LOCALAPPDATA }
 if ([string]::IsNullOrEmpty($BackupPath)) {
-    $BackupPath = Join-Path $env:LOCALAPPDATA 'FpsBooster\backup.json'
+    $BackupPath = Join-Path $script:LocalAppData 'FpsBooster\backup.json'
 }
 # A full path, so the .NET file calls below (which don't know PowerShell's
 # current folder) use the same file as everything else.
@@ -160,8 +164,12 @@ $script:BackupEntries = New-Object System.Collections.ArrayList
 $script:BackupIds = @{}
 $script:GuidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 
+# powercfg by its full path in the real System32 (asked of Windows), so a
+# powercfg.exe or .bat in the current folder or on PATH never runs instead.
+$script:PowerCfg = Join-Path ([Environment]::GetFolderPath('System')) 'powercfg.exe'
+
 # The FrameForge app keeps its Game mode file next to the backup.
-$script:GameModePath = Join-Path $env:LOCALAPPDATA 'FpsBooster\gamemode.json'
+$script:GameModePath = Join-Path $script:LocalAppData 'FpsBooster\gamemode.json'
 
 # The app reads and writes these files as UTF-8 without the invisible "BOM"
 # mark. Windows PowerShell 5.1 reads a file without that mark as the old
@@ -177,11 +185,29 @@ function Read-JsonFile([string]$Path) {
 
 # Writes the whole file next to the real one, makes sure it's on the disk,
 # then swaps it in. A crash halfway can't leave a half-written backup.
+# Run as administrator, the script must never follow a link or junction
+# that another program put in your own app data folder, or it could write
+# over or move a file somewhere only administrators may change.
+function Assert-NoLink([string]$Path) {
+    if ([string]::IsNullOrEmpty($Path)) { return }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($item -and ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        throw "$(Split-Path -Leaf $Path) is a link to somewhere else, so nothing was written. Delete the link and try again."
+    }
+}
+
 function Write-FileSafely([string]$Path, [string]$Text) {
-    [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $Path))
+    $folder = Split-Path -Parent $Path
+    # The folder and the one it's in, the same two the app checks.
+    Assert-NoLink (Split-Path -Parent $folder)
+    Assert-NoLink $folder
+    [void][System.IO.Directory]::CreateDirectory($folder)
     $tmp = "$Path.script.tmp"
+    Assert-NoLink $Path
+    # A left-over temp file (or a link in its place) is removed, not opened.
+    if (Test-Path -LiteralPath $tmp) { Assert-NoLink $tmp; Remove-Item -LiteralPath $tmp -Force }
     $bytes = $script:Utf8NoBom.GetBytes($Text)
-    $stream = [System.IO.File]::Open($tmp, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+    $stream = [System.IO.File]::Open($tmp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
     try {
         $stream.Write($bytes, 0, $bytes.Length)
         $stream.Flush($true)
@@ -446,13 +472,43 @@ function Get-CheckSource([string]$Area) {
 
 # Whether Undo may write this key. The backup file sits in a folder any
 # program you run can edit, and -Undo may run as administrator, so a planted
-# machine-wide entry must never be written. Your own (HKCU) keys are fine:
-# any program you run can already change those.
+# machine-wide entry must never be written. Your own (HKCU) keys are fine,
+# since any program you run can already change those, except your policy
+# keys: only administrators may write there (see Test-UndoMayWriteEntry).
+# The app's Undo uses the same rules (core/src/parse.rs).
+$script:UserPolicyRoots = @('Software\Policies', 'Software\Microsoft\Windows\CurrentVersion\Policies')
+
+# No empty part (a doubled or leading backslash), so a path can't be spelled
+# two ways to slip past the lists here.
+function Test-PlainKey([string]$Rest) {
+    $rest = $Rest.TrimEnd('\')
+    if ($rest -eq '') { return $false }
+    foreach ($part in $rest.Split('\')) { if ($part.Trim() -eq '') { return $false } }
+    return $true
+}
+
+function Test-UserPolicyKey([string]$Rest) {
+    $rest = $Rest.TrimEnd('\')
+    foreach ($root in $script:UserPolicyRoots) {
+        if ($rest -ieq $root -or $rest.StartsWith("$root\", [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
+function Test-StartupSwitchKey([string]$Rest) {
+    $rest = $Rest.TrimEnd('\')
+    foreach ($k in $script:UndoMachineKeys) { if ($rest -ieq $k) { return $true } }
+    return $false
+}
+
 function Test-UndoMayWrite([string]$Path) {
-    if ($Path -match '^HKCU:\\') { return $true }
+    if ($Path -match '^HKCU:\\(.*)$') {
+        $rest = $Matches[1]
+        return ((Test-PlainKey $rest) -and -not (Test-UserPolicyKey $rest))
+    }
     if ($Path -match '^HKLM:\\(.*)$') {
-        $rest = $Matches[1].TrimEnd('\')
-        foreach ($k in $script:UndoMachineKeys) { if ($rest -ieq $k) { return $true } }
+        $rest = $Matches[1]
+        return ((Test-PlainKey $rest) -and (Test-StartupSwitchKey $rest))
     }
     return $false
 }
@@ -465,15 +521,15 @@ $script:UndoMachineValues = @(
     @{ Key = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Allowed = @(1, 2) }
 )
 
-# Whether Undo may put this one backup entry back: a key from the list above,
-# or one value from UndoMachineValues with a value it normally holds (or
-# deleted, when it wasn't there before).
-function Test-UndoMayWriteEntry($Entry) {
-    $path = [string]$Entry.Path
-    if (Test-UndoMayWrite $path) { return $true }
-    if ($path -notmatch '^HKLM:\\(.*)$') { return $false }
-    $rest = $Matches[1].TrimEnd('\')
-    foreach ($v in $script:UndoMachineValues) {
+# The policy values in your own account that FrameForge sets (as
+# administrator only): web suggestions in Start search, 0 = shown, 1 = hidden.
+$script:UndoUserPolicyValues = @(
+    @{ Key = 'Software\Policies\Microsoft\Windows\Explorer'; Name = 'DisableSearchBoxSuggestions'; Allowed = @(0, 1) }
+)
+
+function Test-ListedValue($List, [string]$Rest, $Entry) {
+    $rest = $Rest.TrimEnd('\')
+    foreach ($v in $List) {
         if ($rest -ine $v.Key -or ([string]$Entry.Name) -ine $v.Name) { continue }
         if ($Entry.Existed -eq $false) { return $true }
         if ([string]$Entry.Kind -cne 'DWord') { return $false }
@@ -481,6 +537,31 @@ function Test-UndoMayWriteEntry($Entry) {
         return ($v.Allowed -contains [int]$n)
     }
     return $false
+}
+
+# Whether Undo may put this one backup entry back. Your own keys: yes, but in
+# your policy keys only the values FrameForge sets. Machine-wide: a startup
+# switch only back to "on" (FrameForge only ever turns apps off, so Undo never
+# needs to turn one off), and single values from UndoMachineValues with a
+# value they normally hold (or deleted, when it wasn't there before).
+function Test-UndoMayWriteEntry($Entry) {
+    $path = [string]$Entry.Path
+    if ($path -match '^HKCU:\\(.*)$') {
+        $rest = $Matches[1]
+        if (-not (Test-PlainKey $rest)) { return $false }
+        if (-not (Test-UserPolicyKey $rest)) { return $true }
+        return (Test-ListedValue $script:UndoUserPolicyValues $rest $Entry)
+    }
+    if ($path -notmatch '^HKLM:\\(.*)$') { return $false }
+    $rest = $Matches[1]
+    if (-not (Test-PlainKey $rest)) { return $false }
+    if (Test-StartupSwitchKey $rest) {
+        if ($Entry.Existed -eq $false) { return $true }
+        if ([string]$Entry.Kind -cne 'Binary') { return $false }
+        try { $bytes = ConvertFrom-BackupValue -Kind 'Binary' -Value $Entry.Value } catch { return $false }
+        return ($bytes.Length -gt 0 -and ($bytes[0] -band 1) -eq 0)
+    }
+    return (Test-ListedValue $script:UndoMachineValues $rest $Entry)
 }
 
 # Power plan settings Undo may put back, with the values each may hold:
@@ -549,6 +630,33 @@ function Remove-RegValueChecked([string]$Path, [string]$Name) {
         try { $key.DeleteValue($Name, $false) } finally { $key.Close() }
     }
     if (Test-RegValuePresent -Path $Path -Name $Name) { throw "Windows didn't remove $Path\$Name" }
+}
+
+# DirectX keeps several graphics settings in one text, like
+# "SwapEffectUpgradeEnable=1;AutoHDREnable=1;". Undo puts back only the
+# entries FrameForge sets, read against the text as it is now, so a setting
+# changed since (Auto HDR, say) isn't undone with it. Same as the app.
+# Returns the text to write, or $null to delete the value.
+$script:DirectXUser = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+$script:DirectXKeysFrameForgeSets = @('SwapEffectUpgradeEnable', 'GpuPreference')
+function Merge-DirectXUndo([AllowNull()][string]$Now, [AllowNull()][string]$Saved, [bool]$Existed) {
+    $parts = New-Object System.Collections.ArrayList
+    foreach ($p in ("$Now" -split ';')) { if ($p.Trim()) { [void]$parts.Add($p) } }
+    $savedParts = @("$Saved" -split ';' | Where-Object { $_.Trim() })
+    foreach ($key in $script:DirectXKeysFrameForgeSets) {
+        $old = $savedParts | Where-Object { ($_ -split '=', 2)[0].Trim() -eq $key } | Select-Object -First 1
+        $at = -1
+        for ($i = $parts.Count - 1; $i -ge 0; $i--) {
+            if (($parts[$i] -split '=', 2)[0].Trim() -eq $key) { $parts.RemoveAt($i); $at = $i }
+        }
+        if ($old) {
+            $entry = "$key=$((($old -split '=', 2)[1]).Trim())"
+            if ($at -ge 0) { $parts.Insert($at, $entry) } else { [void]$parts.Add($entry) }
+        }
+    }
+    $text = ($parts | ForEach-Object { "$_;" }) -join ''
+    if (-not $text -and -not $Existed) { return $null }
+    return $text
 }
 
 function Test-WholeNumber($n) { return ($n -is [int] -or $n -is [long]) }
@@ -624,14 +732,14 @@ function Set-RegValue([string]$Path, [string]$Name, $Value, [string]$Kind) {
 # --- Power plan ------------------------------------------------------------
 
 function Get-ActivePowerGuid {
-    $out = powercfg /getactivescheme | Out-String
+    $out = & $script:PowerCfg /getactivescheme | Out-String
     return [regex]::Match($out, $script:GuidRx).Value.ToLower()
 }
 
 # Switches plan, then asks Windows which plan is active. Throws unless it took.
 function Switch-PowerPlanChecked([string]$Guid) {
     if ($Guid -notmatch "^$($script:GuidRx)$") { throw "'$Guid' is not a power plan id" }
-    powercfg /setactive $Guid | Out-Null
+    & $script:PowerCfg /setactive $Guid | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "powercfg could not switch to $Guid" }
     if ((Get-ActivePowerGuid) -ne $Guid.ToLower()) { throw "Windows didn't switch the power plan to $Guid" }
 }
@@ -653,7 +761,7 @@ $script:BalancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
 
 # The power plans Windows lists, or $null when powercfg can't list them.
 function Get-PowerPlanList {
-    try { $out = @(powercfg /list) } catch { return $null }
+    try { $out = @(& $script:PowerCfg /list) } catch { return $null }
     if ($LASTEXITCODE -ne 0) { return $null }
     $plans = New-Object System.Collections.ArrayList
     foreach ($line in $out) {
@@ -677,7 +785,21 @@ function Update-GameModePlan([string]$Guid, [string]$Name) {
     Write-FileSafely -Path $script:GameModePath -Text $json
 }
 
+# What only the FrameForge app can put back: GPU driver settings and the
+# refresh rate (gpu-backup.json), and the background apps Game mode calmed
+# (calm.json). -Undo says so instead of leaving them unmentioned.
+function Show-AppOnlyUndo {
+    $dir = Split-Path -Parent $script:GameModePath
+    if (Test-Path -LiteralPath (Join-Path $dir 'gpu-backup.json')) {
+        Write-Host '  [NOTE] GPU preset and driver panel changes are still saved. Open FrameForge and use Undo all to put them back.' -ForegroundColor Yellow
+    }
+    if (Test-Path -LiteralPath (Join-Path $dir 'calm.json')) {
+        Write-Host "  [NOTE] Game mode is still on in FrameForge. Turn it off there to put your background apps back." -ForegroundColor Yellow
+    }
+}
+
 function Invoke-Undo {
+    Show-AppOnlyUndo
     if (-not (Test-Path -LiteralPath $BackupPath)) {
         Write-Host "  No backup found at $BackupPath, so there is nothing to undo." -ForegroundColor Yellow
         return
@@ -750,7 +872,15 @@ function Invoke-Undo {
                 if ($e.Existed -isnot [bool]) {
                     throw "the backup doesn't say whether the value was there before"
                 }
-                if ($e.Existed) {
+                if ($path -eq $script:DirectXUser -and (-not $e.Existed -or [string]$e.Kind -eq 'String')) {
+                    $saved = $null
+                    if ($e.Existed) { $saved = ConvertFrom-BackupValue -Kind 'String' -Value $e.Value }
+                    $now = Get-RegValue -Path $path -Name ([string]$e.Name)
+                    $merged = Merge-DirectXUndo -Now ([string]$now) -Saved $saved -Existed ([bool]$e.Existed)
+                    if ($null -eq $merged) { Remove-RegValueChecked -Path $path -Name ([string]$e.Name) }
+                    else { Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $merged -Kind 'String' }
+                }
+                elseif ($e.Existed) {
                     $value = ConvertFrom-BackupValue -Kind ([string]$e.Kind) -Value $e.Value
                     Write-RegValueChecked -Path $path -Name ([string]$e.Name) -Value $value -Kind ([string]$e.Kind)
                 }
@@ -786,13 +916,21 @@ function Invoke-Undo {
                     Write-Host "  [NOTE] ${label}: that power plan isn't on this PC any more, so there was nothing to put back." -ForegroundColor Yellow
                     continue
                 }
-                powercfg /setacvalueindex $scheme $sub $set $value | Out-Null
+                & $script:PowerCfg /setacvalueindex $scheme $sub $set $value | Out-Null
                 if ($LASTEXITCODE -ne 0) { throw "powercfg could not change $label" }
                 # A plan's new values are used once it's switched on again.
                 if ((Get-ActivePowerGuid) -eq $scheme) { Switch-PowerPlanChecked $scheme }
                 # Windows keeps a changed setting here, so read it back.
                 $now = Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$scheme\$sub\$set" 'ACSettingIndex'
-                if ($null -ne $now -and $now -ne $value) { throw "Windows still shows $now for $label" }
+                if ($null -eq $now) {
+                    # Not in the registry: ask powercfg. A value that can't be
+                    # read at all isn't "back", so the entry is kept.
+                    $q = (& $script:PowerCfg /query $scheme $sub $set | Out-String)
+                    $m = [regex]::Match($q, '(?im)^\s*Current AC Power Setting Index:\s*0x([0-9a-f]+)')
+                    if ($m.Success) { $now = [Convert]::ToInt64($m.Groups[1].Value, 16) }
+                }
+                if ($null -eq $now) { throw "Windows didn't say what $label is now, so it stays in the backup" }
+                if ($now -ne $value) { throw "Windows still shows $now for $label" }
                 Write-Host "  [ OK ] $label back to $value" -ForegroundColor Green
             }
             else { throw 'unknown kind of entry' }
@@ -806,6 +944,8 @@ function Invoke-Undo {
     if ($notRestored.Count -eq 0) {
         # Keep the old file with a timestamp instead of deleting it.
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        Assert-NoLink (Split-Path -Parent $BackupPath)
+        Assert-NoLink $BackupPath
         Move-Item -LiteralPath $BackupPath -Destination "$BackupPath.restored-$stamp" -Force
         Write-Host ''
         Write-Host '  Everything is back to how it was. Sign out and back in so visual changes show.' -ForegroundColor Green
@@ -1033,14 +1173,14 @@ function Invoke-Scan {
     $scan.PowerTarget = $null
     try {
         $plans = @()
-        foreach ($line in (powercfg /list)) {
+        foreach ($line in (& $script:PowerCfg /list)) {
             $m = [regex]::Match($line, $guidRx)
             if ($m.Success) {
                 $nameMatch = [regex]::Match($line, '\(([^)]*)\)')
                 $plans += [pscustomobject]@{ Guid = $m.Value.ToLower(); Name = $nameMatch.Groups[1].Value }
             }
         }
-        $activeGuid = [regex]::Match((powercfg /getactivescheme | Out-String), $guidRx).Value.ToLower()
+        $activeGuid = [regex]::Match((& $script:PowerCfg /getactivescheme | Out-String), $guidRx).Value.ToLower()
         # No plan id means nothing to go back to, so no power fix is offered.
         if ($activeGuid -notmatch "^$guidRx$") { throw "Windows didn't say which power plan is active" }
         $active = $plans | Where-Object { $_.Guid -eq $activeGuid } | Select-Object -First 1

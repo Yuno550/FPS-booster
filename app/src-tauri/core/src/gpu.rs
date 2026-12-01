@@ -365,6 +365,12 @@ pub mod nv {
         matches!(id, POWER_MODE | LOW_LATENCY | TEXTURE_QUALITY | VSYNC | FRAME_CAP | REFRESH)
     }
 
+    /// True for every setting FrameForge ever changes, presets and driver
+    /// panel both. Undo writes nothing else, whatever gpu-backup.json says.
+    pub fn frameforge_changes(id: u32) -> bool {
+        preset_managed(id) || matches!(id, SHADER_CACHE_SIZE | THREADED)
+    }
+
     /// Plain name for the UI and the Undo list.
     pub fn name(id: u32) -> &'static str {
         match id {

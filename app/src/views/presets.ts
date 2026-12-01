@@ -278,8 +278,8 @@ function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
               <p class="row-title">${g.exe}${s.activeProfile === g.exe ? html` <span class="tag tag-on">${t('presets.running')}</span>` : ''}</p>
               <p class="row-sub">${what(g)}</p>
             </div>
-            ${toggle({ on: g.gameMode, label: t('presets.profileGm', { exe: g.exe }), action: 'toggleProfileGameMode', arg: g.exe, key: `profile-gm-${g.exe}` })}
-            ${s.twoGpus ? toggle({ on: g.graphicsCard === true, label: t('presets.profileGpu', { exe: g.exe }), action: 'toggleProfileGpu', arg: g.exe, key: `profile-gpu-${g.exe}` }) : ''}
+            <span class="switch-cap"><span aria-hidden="true">${t('presets.capGameMode')}</span>${toggle({ on: g.gameMode, label: t('presets.profileGm', { exe: g.exe }), action: 'toggleProfileGameMode', arg: g.exe, key: `profile-gm-${g.exe}` })}</span>
+            ${s.twoGpus ? html`<span class="switch-cap"><span aria-hidden="true">${t('presets.capGpu')}</span>${toggle({ on: g.graphicsCard === true, label: t('presets.profileGpu', { exe: g.exe }), action: 'toggleProfileGpu', arg: g.exe, key: `profile-gpu-${g.exe}` })}</span>` : ''}
             <button class="link" data-action="removeProfile" data-arg="${g.exe}" data-key="profile-rm-${g.exe}" aria-label="${t('presets.removeLabel', { exe: g.exe })}">${t('presets.remove')}</button>
           </li>`)}
         </ul>` : ''}

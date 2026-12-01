@@ -24,7 +24,9 @@ function meta(f: Fix): SafeHtml {
     : ''}</p>`;
 }
 
-/** The short badge for what a fix needs before it shows. */
+/** The short badge for what a fix needs before it shows. The fix's restart
+ *  text comes from the Rust side in English, so these patterns match that
+ *  text; the badge itself comes from en.ts. */
 export function restartBadge(restart: string): string {
   if (/restart your pc/i.test(restart)) return t('fixes.badge.reboot');
   if (/sign out/i.test(restart)) return t('fixes.badge.signOut');
@@ -114,7 +116,7 @@ export function renderFixes(s: AppState): SafeHtml {
       <header class="page-head">
         <div class="head-text">
           <h1>${t('fixes.title')}</h1>
-          <p class="lead">${s.scan.phase === 'running' ? t('fixes.leadEmptyChecking') : t('fixes.leadEmpty')}</p>
+          <p class="lead">${s.scan.phase === 'running' ? t('fixes.leadEmptyChecking') : s.scan.phase === 'done' ? t('fixes.leadEmptyDone') : t('fixes.leadEmpty')}</p>
         </div>
         ${s.scan.phase === 'running' ? '' : html`<div class="head-actions"><button class="btn btn-primary" data-action="startScan" data-key="fixes-scan">${t('fixes.scan')}</button></div>`}
       </header>`;

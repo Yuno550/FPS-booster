@@ -128,6 +128,8 @@ pub fn set_startup(_on: bool) -> Result<StartupStatus, String> {
     Err(ONLY_WINDOWS.into())
 }
 
+pub fn safe_dll_search() {}
+
 pub fn claim_single_instance() -> bool {
     true
 }

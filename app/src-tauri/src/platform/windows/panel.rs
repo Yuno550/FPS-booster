@@ -347,7 +347,8 @@ pub fn put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, S
                 let Some(g) = same_gpu(&gpus, gpu) else { continue };
                 amd.adlx.write(g, feature(x.setting), State { on: x.on, value: x.value })?;
                 if amd_took(amd.adlx.read(g, feature(x.setting))?, x.setting, x.on, x.value) {
-                    back.push(step.clone());
+                    // Under its new id, or forget wouldn't find it.
+                    back.push(GpuBackup::moved_step(step, &moved));
                 }
             }
             drop(gpus);

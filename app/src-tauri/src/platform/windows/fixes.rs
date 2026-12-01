@@ -462,11 +462,30 @@ fn fix_shader_cache() -> FixResult {
 /// Undoes the fixes and the GPU preset. One part failing never stops the
 /// other: each error goes into `left`, so the person sees what stayed.
 pub fn undo_all() -> Result<UndoReport, String> {
+    use frameforge_core::backup::{UndoPart, UNDO_ALL_ORDER};
     let mut report = UndoReport {
         nothing_to_undo: true,
         ..UndoReport::default()
     };
-    for (part, result) in [("Fixes", undo_backup_file()), ("GPU preset", presets::undo())] {
+    for part in UNDO_ALL_ORDER {
+        let (name, result) = match part {
+            UndoPart::GameMode => {
+                // Game mode's power plan (gamemode.json) and the background
+                // apps it calmed (calm.json). An empty calm file still means
+                // Game mode is on, so removing it is a change.
+                if !game_mode_is_on() {
+                    continue;
+                }
+                let result = game_mode(false, false, false, None).map(|r| UndoReport {
+                    restored: r.restored,
+                    notes: [r.note, "Game mode is off now.".to_string()].into_iter().filter(|n| !n.is_empty()).collect(),
+                    ..UndoReport::default()
+                });
+                ("Game mode", result)
+            }
+            UndoPart::Fixes => ("Fixes", undo_backup_file()),
+            UndoPart::GpuPreset => ("GPU preset", presets::undo()),
+        };
         match result {
             Ok(r) => {
                 report.restored += r.restored;
@@ -476,30 +495,8 @@ pub fn undo_all() -> Result<UndoReport, String> {
                 report.nothing_to_undo = report.nothing_to_undo && r.nothing_to_undo;
             }
             Err(e) => {
-                report.left.push(format!("{part}: {e}"));
+                report.left.push(format!("{name}: {e}"));
                 report.nothing_to_undo = false;
-            }
-        }
-    }
-    // Background apps Game mode calmed, if it is still on.
-    // An empty calm file (Game mode on with nothing to calm) restores nothing,
-    // but it is Game mode's "on" mark, so removing it can still turn Game
-    // mode off. Then it is a change, so the screen reads Game mode again.
-    if calm::is_on() {
-        match calm::stop() {
-            Ok(0) => {
-                if !game_mode_is_on() {
-                    report.nothing_to_undo = false;
-                    report.notes.push("Game mode is off now.".into());
-                }
-            }
-            Ok(n) => {
-                report.nothing_to_undo = false;
-                report.restored += n as u32;
-            }
-            Err(e) => {
-                report.nothing_to_undo = false;
-                report.left.push(format!("Background apps: {e}"));
             }
         }
     }
@@ -534,6 +531,21 @@ pub fn gpu_choices() -> Result<Vec<String>, String> {
     Ok(frameforge_core::backup::gpu_choice_paths(&files::load_backup()?))
 }
 
+/// A DirectX settings text goes back entry by entry: only what FrameForge
+/// set, read against the value as it is now, so a setting changed since
+/// (Auto HDR, say) isn't undone with it.
+fn with_directx_merged(step: UndoStep) -> UndoStep {
+    let target = match &step {
+        UndoStep::SetRegistry { path, name, .. } | UndoStep::DeleteRegistry { path, name, .. } if path.eq_ignore_ascii_case(DIRECTX_USER) => {
+            Some((path.clone(), name.clone()))
+        }
+        _ => None,
+    };
+    let Some((path, name)) = target else { return step };
+    let now = reg::read_text(&path, &name);
+    frameforge_core::backup::merge_directx(step, now.as_deref())
+}
+
 /// Puts one program's graphics choice back to how it was before FrameForge,
 /// and drops it from the backup. Only for a program FrameForge set.
 pub fn remove_gpu_choice(exe_path: &str) -> Result<(), String> {
@@ -543,7 +555,7 @@ pub fn remove_gpu_choice(exe_path: &str) -> Result<(), String> {
         return Err("FrameForge didn't set that program, so it was left alone".into());
     };
     let id = frameforge_core::backup::registry_id(DIRECTX_USER, &name);
-    match backup.undo_steps().into_iter().find(|s| s.id() == id) {
+    match backup.undo_step_for(DIRECTX_USER, &name).map(with_directx_merged) {
         Some(UndoStep::SetRegistry { path, name, data, .. }) => reg::restore(&path, &name, &data)?,
         Some(UndoStep::DeleteRegistry { path, name, .. }) => reg::delete(&path, &name)?,
         Some(UndoStep::Broken { reason, .. }) => return Err(reason),
@@ -622,6 +634,7 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
     }
 
     for step in backup.undo_steps() {
+        let step = with_directx_merged(step);
         if chosen.as_ref().is_some_and(|ids| !ids.iter().any(|i| i == step.id())) {
             continue;
         }

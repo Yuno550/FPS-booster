@@ -278,33 +278,53 @@ const UNDO_MACHINE_KEYS: [&str; 3] = [
 
 /// Whether Undo may write this key. backup.json sits in a folder any program
 /// you run can edit, and Undo may run as administrator, so a planted
-/// machine-wide entry must never be written. Your own (HKCU) keys are fine:
-/// any program you run can already change those.
+/// machine-wide entry must never be written. Your own (HKCU) keys are fine,
+/// since any program you run can already change those, except your policy
+/// keys: only administrators may write there (see `undo_may_write_value`).
 pub fn undo_may_write(path: &str) -> bool {
     match split_reg_path(path) {
-        Some((Hive::CurrentUser, _)) => true,
-        Some((Hive::LocalMachine, rest)) => {
-            let rest = rest.trim_end_matches('\\');
-            UNDO_MACHINE_KEYS.iter().any(|k| k.eq_ignore_ascii_case(rest))
-        }
+        Some((Hive::CurrentUser, rest)) => plain_key(rest) && !user_policy_key(rest),
+        Some((Hive::LocalMachine, rest)) => plain_key(rest) && startup_switch_key(rest),
         None => false,
     }
+}
+
+/// No empty part (a doubled or leading backslash), so a path can't be
+/// spelled two ways to slip past the lists here.
+fn plain_key(rest: &str) -> bool {
+    let rest = rest.trim_end_matches('\\');
+    !rest.is_empty() && rest.split('\\').all(|part| !part.trim().is_empty())
+}
+
+fn startup_switch_key(rest: &str) -> bool {
+    let rest = rest.trim_end_matches('\\');
+    UNDO_MACHINE_KEYS.iter().any(|k| k.eq_ignore_ascii_case(rest))
+}
+
+/// Your own policy keys. Windows lets only administrators write these, so
+/// a planted backup entry there could change what an administrator decided.
+const USER_POLICY_ROOTS: [&str; 2] = [r"Software\Policies", r"Software\Microsoft\Windows\CurrentVersion\Policies"];
+
+fn user_policy_key(rest: &str) -> bool {
+    let rest = rest.trim_end_matches('\\').to_ascii_lowercase();
+    USER_POLICY_ROOTS.iter().any(|root| {
+        let root = root.to_ascii_lowercase();
+        rest == root || rest.starts_with(&format!("{root}\\"))
+    })
 }
 
 /// Machine-wide values Undo may write, one by one, with the values each may
 /// take. Hardware-accelerated GPU scheduling: 1 = off, 2 = on.
 const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 1] = [(r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2])];
 
-/// Whether Undo may put this value back (`data`) or delete it (None). Like
-/// `undo_may_write`, plus single machine-wide values FrameForge changes,
-/// only with a value they normally hold.
-pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
-    if undo_may_write(path) {
-        return true;
-    }
-    let Some((Hive::LocalMachine, rest)) = split_reg_path(path) else { return false };
+/// The policy values in your own account that FrameForge sets (as
+/// administrator only), with the values each may take: web suggestions in
+/// Start search, 0 = shown, 1 = hidden.
+const UNDO_USER_POLICY_VALUES: [(&str, &str, &[u32]); 1] = [(r"Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", &[0, 1])];
+
+fn listed_value(list: &[(&str, &str, &[u32])], rest: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
     let rest = rest.trim_end_matches('\\');
-    UNDO_MACHINE_VALUES.iter().any(|(k, n, allowed)| {
+    list.iter().any(|(k, n, allowed)| {
         k.eq_ignore_ascii_case(rest)
             && n.eq_ignore_ascii_case(name)
             && match data {
@@ -313,6 +333,30 @@ pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup:
                 Some(_) => false,
             }
     })
+}
+
+/// Whether Undo may put this value back (`data`) or delete it (None).
+/// Your own keys: yes, but in your policy keys only the values FrameForge
+/// sets. Machine-wide: a startup switch only back to "on" (FrameForge only
+/// ever turns apps off, so Undo never needs to turn one off), and single
+/// values FrameForge changes, only with a value they normally hold.
+pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
+    match split_reg_path(path) {
+        Some((Hive::CurrentUser, rest)) if plain_key(rest) => {
+            !user_policy_key(rest) || listed_value(&UNDO_USER_POLICY_VALUES, rest, name, data)
+        }
+        Some((Hive::LocalMachine, rest)) if plain_key(rest) => {
+            if startup_switch_key(rest) {
+                return match data {
+                    None => true,
+                    Some(crate::backup::RegData::Binary(b)) => !b.is_empty() && startup_enabled(Some(b)),
+                    Some(_) => false,
+                };
+            }
+            listed_value(&UNDO_MACHINE_VALUES, rest, name, data)
+        }
+        _ => false,
+    }
 }
 
 /// A GUID's parts the way Windows lays it out (data1, data2, data3, data4),
@@ -405,6 +449,38 @@ pub fn with_directx_setting(settings: Option<&str>, key: &str, value: &str) -> S
     out
 }
 
+/// The same text without one entry.
+pub fn without_directx_setting(settings: &str, key: &str) -> String {
+    settings
+        .split(';')
+        .filter(|p| !p.trim().is_empty())
+        .filter(|p| !p.split_once('=').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key)))
+        .map(|p| format!("{p};"))
+        .collect()
+}
+
+/// The entries FrameForge itself sets in DirectX's settings texts.
+pub const DIRECTX_KEYS_FRAMEFORGE_SETS: &[&str] = &["SwapEffectUpgradeEnable", "GpuPreference"];
+
+/// Undo for one of DirectX's settings texts. `now` is the text today and
+/// `saved` the one from before FrameForge (None: there was no value). Only
+/// FrameForge's own entries go back to how they were; anything Windows or
+/// you changed since (Auto HDR, say) stays. None means delete the value.
+pub fn directx_undo(now: Option<&str>, saved: Option<&str>) -> Option<String> {
+    let mut out = now.unwrap_or("").to_string();
+    for key in DIRECTX_KEYS_FRAMEFORGE_SETS {
+        out = match directx_setting(saved, key) {
+            Some(v) => with_directx_setting(Some(&out), key, v),
+            None => without_directx_setting(&out, key),
+        };
+    }
+    if out.is_empty() && saved.is_none() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
 /// "Optimizations for windowed games": Some(true) on, Some(false) off,
 /// None when Windows has no setting saved yet.
 pub fn windowed_optimizations(settings: Option<&str>) -> Option<bool> {
@@ -417,8 +493,127 @@ pub fn variable_refresh(settings: Option<&str>) -> Option<bool> {
     directx_setting(settings, "VRROptimizeEnable").map(|v| v == "1")
 }
 
+/// How one of FrameForge's files is named in a message, without the
+/// user's own folder (and so their Windows user name) in it.
+pub fn app_file_shown(name: &str) -> String {
+    format!(r"%LOCALAPPDATA%\FpsBooster\{name}")
+}
+
+/// Caps a list the screens send in: at most `items` entries, each at most
+/// `len` letters. Longer entries are dropped, not cut, so a cut name can't
+/// turn into another one.
+pub fn capped(list: Vec<String>, items: usize, len: usize) -> Vec<String> {
+    list.into_iter().filter(|s| s.chars().count() <= len).take(items).collect()
+}
+
+/// The settings a program FrameForge starts as administrator (Windows
+/// PowerShell, powercfg) keeps from FrameForge's own. Everything else is
+/// left out: COR_PROFILER, DOTNET_* and the like make .NET load a DLL of
+/// someone else's choosing into it. PATH, SystemRoot and windir are set
+/// from Windows' own folders instead.
+pub fn child_env_keep(name: &str) -> bool {
+    const KEEP: &[&str] = &[
+        "ALLUSERSPROFILE", "APPDATA", "COMPUTERNAME", "ComSpec", "HOMEDRIVE", "HOMEPATH",
+        "LOCALAPPDATA", "NUMBER_OF_PROCESSORS", "OS", "PATHEXT", "PROCESSOR_ARCHITECTURE",
+        "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "PUBLIC",
+        "SystemDrive", "TEMP", "TMP", "USERDOMAIN", "USERNAME", "USERPROFILE",
+    ];
+    KEEP.iter().any(|k| k.eq_ignore_ascii_case(name))
+}
+
+/// FILE_ATTRIBUTE_REPARSE_POINT: a link or junction. FrameForge's own
+/// folder and files must never be one (see files::folder).
+pub fn is_reparse_point(attributes: u32) -> bool {
+    attributes & 0x400 != 0
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn directx_undo_puts_back_only_frameforges_entries() {
+        use super::directx_undo;
+        // Auto HDR was turned on after the fix: it stays.
+        assert_eq!(
+            directx_undo(Some("SwapEffectUpgradeEnable=1;AutoHDREnable=1;"), Some("SwapEffectUpgradeEnable=0;")).as_deref(),
+            Some("SwapEffectUpgradeEnable=0;AutoHDREnable=1;")
+        );
+        // No value before: FrameForge's entry goes, the rest stays.
+        assert_eq!(directx_undo(Some("GpuPreference=2;AutoHDREnable=1;"), None).as_deref(), Some("AutoHDREnable=1;"));
+        // No value before and nothing else since: the value is deleted.
+        assert_eq!(directx_undo(Some("GpuPreference=2;"), None), None);
+        // The saved text had no GpuPreference: it's removed, not left at 2.
+        assert_eq!(directx_undo(Some("VRROptimizeEnable=0;GpuPreference=2;"), Some("VRROptimizeEnable=1;")).as_deref(), Some("VRROptimizeEnable=0;"));
+    }
+
+    #[test]
+    fn a_list_from_the_screens_is_capped() {
+        let many: Vec<String> = (0..500).map(|i| format!("fix{i}")).collect();
+        assert_eq!(super::capped(many, 64, 100).len(), 64);
+        let long = vec!["a".repeat(101), "power".into()];
+        assert_eq!(super::capped(long, 64, 100), vec!["power".to_string()]);
+    }
+
+    #[test]
+    fn a_child_program_doesnt_get_a_profiler_or_path() {
+        for bad in ["COR_ENABLE_PROFILING", "COR_PROFILER", "COR_PROFILER_PATH", "CORECLR_PROFILER", "DOTNET_STARTUP_HOOKS", "PATH", "PSModulePath", "SystemRoot", "windir"] {
+            assert!(!super::child_env_keep(bad), "{bad}");
+        }
+        assert!(super::child_env_keep("TEMP"));
+        assert!(super::child_env_keep("userprofile"));
+    }
+
+    #[test]
+    fn a_file_in_a_message_has_no_user_name() {
+        assert_eq!(super::app_file_shown("backup.json"), r"%LOCALAPPDATA%\FpsBooster\backup.json");
+    }
+
+    #[test]
+    fn a_junction_or_link_is_spotted() {
+        assert!(super::is_reparse_point(0x10 | 0x400), "junction (folder + reparse)");
+        assert!(super::is_reparse_point(0x400 | 0x20));
+        assert!(!super::is_reparse_point(0x10), "plain folder");
+        assert!(!super::is_reparse_point(0x20 | 0x80), "plain file");
+    }
+
+    #[test]
+    fn undo_leaves_your_policy_keys_alone() {
+        use super::{undo_may_write, undo_may_write_value};
+        use crate::backup::RegData;
+        let explorer = r"HKCU:\Software\Policies\Microsoft\Windows\Explorer";
+        assert!(!undo_may_write(explorer), "the key as a whole is off limits");
+        assert!(undo_may_write_value(explorer, "DisableSearchBoxSuggestions", Some(&RegData::Dword(0))));
+        assert!(undo_may_write_value(explorer, "DisableSearchBoxSuggestions", None));
+        assert!(!undo_may_write_value(explorer, "DisableSearchBoxSuggestions", Some(&RegData::Dword(7))));
+        assert!(!undo_may_write_value(explorer, "NoRun", Some(&RegData::Dword(0))), "another policy");
+        for planted in [
+            r"HKCU:\Software\Policies\Microsoft\Windows\System",
+            r"hkcu:\software\policies",
+            r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\System",
+            r"HKCU:\Software\\Policies\Microsoft\Windows\Explorer",
+            r"HKCU:\\Software\Policies\Microsoft\Windows\Explorer",
+        ] {
+            assert!(!undo_may_write_value(planted, "DisableTaskMgr", Some(&RegData::Dword(0))), "{planted}");
+            assert!(!undo_may_write_value(planted, "DisableTaskMgr", None), "{planted}");
+        }
+        assert!(undo_may_write_value(r"HKCU:\Software\PoliciesNot\X", "A", Some(&RegData::Dword(1))), "a look-alike name is a plain key");
+        assert!(undo_may_write_value(r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", Some(&RegData::Dword(1))));
+    }
+
+    #[test]
+    fn undo_only_turns_startup_apps_back_on() {
+        use super::{startup_disabled_bytes, undo_may_write_value};
+        use crate::backup::RegData;
+        let run = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        let on = vec![2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert!(undo_may_write_value(run, "SomeApp", Some(&RegData::Binary(on))));
+        assert!(undo_may_write_value(run, "SomeApp", None), "deleting means on");
+        assert!(!undo_may_write_value(run, "SecurityHealth", Some(&RegData::Binary(startup_disabled_bytes(1)))), "never off");
+        assert!(!undo_may_write_value(run, "SomeApp", Some(&RegData::Binary(vec![]))));
+        assert!(!undo_may_write_value(run, "SomeApp", Some(&RegData::Dword(2))));
+        let user_run = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        assert!(undo_may_write_value(user_run, "SomeApp", Some(&RegData::Binary(startup_disabled_bytes(1)))), "your own: any value");
+    }
+
     #[test]
     fn undo_writes_only_known_machine_keys() {
         use super::undo_may_write;

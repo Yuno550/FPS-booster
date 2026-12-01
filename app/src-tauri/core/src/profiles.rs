@@ -11,7 +11,8 @@ pub fn normalize_exe(input: &str) -> Option<String> {
     let name = name.rsplit(['\\', '/']).next().unwrap_or(name).trim().to_lowercase();
     let stem = name.strip_suffix(".exe")?;
     let ok = !stem.is_empty()
-        && name.len() <= 100
+        // Letters, not bytes, the same as the app's screens count them.
+        && name.chars().count() <= 100
         && stem.chars().all(|c| c.is_alphanumeric() || " ._-+()[]".contains(c));
     ok.then_some(name)
 }
@@ -30,6 +31,13 @@ pub fn running_games(running: &[String], wanted: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_names_count_letters_like_the_screens_do() {
+        let cyrillic = format!("{}.exe", "и".repeat(96));
+        assert_eq!(normalize_exe(&cyrillic).as_deref(), Some(cyrillic.as_str()), "100 letters, 196 bytes");
+        assert_eq!(normalize_exe(&format!("{}.exe", "и".repeat(97))), None);
+    }
 
     #[test]
     fn cleans_up_names() {
