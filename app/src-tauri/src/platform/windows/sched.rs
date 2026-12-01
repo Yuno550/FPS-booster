@@ -13,18 +13,42 @@ use std::time::{Duration, Instant};
 use frameforge_core::tasks::{self, ScheduledTask, MAX_LIST_BYTES};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-/// Get-ScheduledTask takes a few seconds on a PC with many tasks.
-const TIMEOUT: Duration = Duration::from_secs(20);
+/// Reading Task Scheduler can take several seconds on a busy PC, and more
+/// while Windows is starting up.
+const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// One line per task: path, name, state, the first action's program, and
-/// what starts it, split by tabs.
+/// what starts it, split by tabs. Reads Task Scheduler itself (its
+/// Schedule.Service object) and never opens Windows' own \Microsoft\
+/// folder, which holds hundreds of tasks. Get-ScheduledTask read them all
+/// and ran past the time limit on GitHub's Windows machine (Dec 1 test). A
+/// folder or task that can't be read is skipped, not the whole list. The
+/// state and trigger words match Get-ScheduledTask's.
 const LIST: &str = r#"$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\*' } | ForEach-Object {
-  $a = @($_.Actions | Where-Object { $_.Execute }) | Select-Object -First 1
-  $t = (@($_.Triggers) | Where-Object { $_ } | ForEach-Object { $_.CimClass.CimClassName -replace '^MSFT_Task', '' -replace 'Trigger$', '' }) -join ','
-  $exe = if ($a) { [string]$a.Execute } else { '' }
-  "{0}`t{1}`t{2}`t{3}`t{4}" -f $_.TaskPath, $_.TaskName, $_.State, $exe, $t
+$states = @{ 0 = 'Unknown'; 1 = 'Disabled'; 2 = 'Queued'; 3 = 'Ready'; 4 = 'Running' }
+$kinds = @{ 0 = 'Event'; 1 = 'Time'; 2 = 'Daily'; 3 = 'Weekly'; 4 = 'Monthly'; 5 = 'MonthlyDOW'; 6 = 'Idle'; 7 = 'Registration'; 8 = 'Boot'; 9 = 'Logon'; 11 = 'SessionStateChange' }
+$svc = New-Object -ComObject Schedule.Service
+$svc.Connect()
+$todo = New-Object System.Collections.Stack
+$todo.Push($svc.GetFolder('\'))
+while ($todo.Count -gt 0) {
+  $f = $todo.Pop()
+  $fp = if ($f.Path -eq '\') { '\' } else { [string]$f.Path + '\' }
+  if ($fp -like '\Microsoft\*') { continue }
+  try { foreach ($sub in @($f.GetFolders(0))) { $todo.Push($sub) } } catch { }
+  try { $list = @($f.GetTasks(1)) } catch { continue }
+  foreach ($t in $list) {
+    try {
+      $d = $t.Definition
+      $exe = ''
+      foreach ($a in @($d.Actions)) { if ($a.Type -eq 0 -and $a.Path) { $exe = [string]$a.Path; break } }
+      $tr = (@($d.Triggers) | ForEach-Object { $k = $kinds[[int]$_.Type]; if ($k) { $k } else { 'Other' } }) -join ','
+      $st = $states[[int]$t.State]
+      if (-not $st) { $st = 'Unknown' }
+      "{0}`t{1}`t{2}`t{3}`t{4}" -f $fp, [string]$t.Name, $st, $exe, $tr
+    } catch { }
+  }
 }"#;
 
 /// Finds one task by its exact folder and name, which come in through the

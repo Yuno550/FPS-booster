@@ -1259,6 +1259,17 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
     let mut report = UndoReport::default();
     let mut keep: Vec<String> = Vec::new();
     let mut restored_ids: Vec<String> = Vec::new();
+    // Plans TweakHawk added itself (like its Ultimate Performance copy). A
+    // USB or Wi-Fi setting changed on one of them has nothing to put back
+    // once Undo removes the plan, so that needs no note.
+    let own_plans: Vec<String> = backup
+        .undo_steps()
+        .iter()
+        .filter_map(|s| match s {
+            UndoStep::DeletePlanCopy { guid, .. } => Some(guid.to_lowercase()),
+            _ => None,
+        })
+        .collect();
     let chosen = only.map(|fixes| frameforge_core::runs::entries_to_revert(&backup, fixes));
     if let Some(ids) = &chosen {
         if ids.is_empty() {
@@ -1307,7 +1318,9 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
                 // and trying on every Undo would never finish the backup.
                 let gone = power::read().is_ok_and(|now| !now.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(scheme)));
                 if gone {
-                    report.notes.push(format!("{label}: that power plan isn't on this PC any more, so there was nothing to put back."));
+                    if !own_plans.contains(&scheme.to_lowercase()) {
+                        report.notes.push(format!("{label}: that power plan isn't on this PC any more, so there was nothing to put back."));
+                    }
                     continue;
                 }
                 power::write_ac(scheme, subgroup, setting, *value)

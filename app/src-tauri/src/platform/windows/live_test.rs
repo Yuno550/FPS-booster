@@ -1405,10 +1405,16 @@ fn live_new_fixes_since_nov26_apply_then_undo() {
     ]);
     println!("test task made: {made_task}, state {:?}", test_task_state());
     let task_id = format!("{TASK_FOLDER}{TASK_NAME}");
-    let offered = super::sched::read()
-        .map(|t| frameforge_core::tasks::task_offer(&t).iter().any(|x| frameforge_core::tasks::task_id(x) == task_id))
+    let read_started = Instant::now();
+    let listed = super::sched::read();
+    println!("task list read in {:?}: {:?}", read_started.elapsed(), listed.as_ref().map(|t| t.len()));
+    let offered = listed
+        .as_ref()
+        .map(|t| frameforge_core::tasks::task_offer(t).iter().any(|x| frameforge_core::tasks::task_id(x) == task_id))
         .unwrap_or(false);
-    if made_task && !offered {
+    if let Err(e) = &listed {
+        findings.push(format!("Task Scheduler's list couldn't be read: {e}"));
+    } else if made_task && !offered {
         findings.push("the scheduled task fix doesn't offer a plain third-party task".into());
     }
 
@@ -1432,11 +1438,14 @@ fn live_new_fixes_since_nov26_apply_then_undo() {
             findings.push(format!("{} has no On/Off/Unknown state or no How we checked", c.area));
         }
     }
-    for area in ["Uptime", "Scheduled tasks"] {
+    for area in ["Uptime", "Scheduled updaters"] {
         match scan_before.checks.iter().find(|c| c.area == area) {
             Some(c) => println!("  before: {} {:?} {}", c.area, c.status, c.detail),
             None => println!("  before: no {area} row"),
         }
+    }
+    if let Some(c) = scan_before.checks.iter().find(|c| c.area == "Scheduled updaters" && c.status == Status::Unknown) {
+        findings.push(format!("the scan couldn't read Task Scheduler: {}", c.detail));
     }
 
     let ids: Vec<String> = [
