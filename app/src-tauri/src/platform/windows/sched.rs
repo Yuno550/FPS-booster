@@ -1,5 +1,5 @@
-//! Other companies' scheduled tasks, through Windows PowerShell's
-//! ScheduledTasks module. Reading lists them. The only changes are turning
+//! Other companies' scheduled tasks, read and changed through Task
+//! Scheduler's own Schedule.Service object, from Windows PowerShell. Reading lists them. The only changes are turning
 //! one task off that the person picked, and turning it back on for Undo:
 //! nothing is ever deleted, created, run or stopped. Windows' own tasks
 //! (under \Microsoft\) are left out here, and core/src/tasks.rs decides
@@ -14,8 +14,9 @@ use frameforge_core::tasks::{self, ScheduledTask, MAX_LIST_BYTES};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Reading Task Scheduler can take several seconds on a busy PC, and more
-/// while Windows is starting up.
-const TIMEOUT: Duration = Duration::from_secs(30);
+/// while Windows is starting up. The list took 19 seconds on GitHub's
+/// Windows machine (Dec 1).
+const TIMEOUT: Duration = Duration::from_secs(40);
 
 /// One line per task: path, name, state, the first action's program, and
 /// what starts it, split by tabs. Reads Task Scheduler itself (its
@@ -54,23 +55,42 @@ while ($todo.Count -gt 0) {
 /// Finds one task by its exact folder and name, which come in through the
 /// environment and never as part of the command, so a task's name can't
 /// change what runs. Then turns it off or on, or only reads it, and says
-/// its state after: "Ready", "Disabled"... or "gone".
+/// its state after: "Ready", "Disabled"... or "gone". Asks Task Scheduler
+/// for that one task by name, like the list does, so there's exactly one
+/// answer. (The old Get-ScheduledTask version handed back its one-item list
+/// unwrapped, so its "exactly one" count check failed on GitHub's Windows
+/// machine, Dec 1, and the fix left the task alone.) Only "not
+/// found" counts as gone; any other error, like access denied, stops here.
 const ONE: &str = r#"$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+$states = @{ 0 = 'Unknown'; 1 = 'Disabled'; 2 = 'Queued'; 3 = 'Ready'; 4 = 'Running' }
 $p = [string]$env:FF_TASK_PATH
 $n = [string]$env:FF_TASK_NAME
-function Find-Task { @(Get-ScheduledTask -TaskPath $p -ErrorAction SilentlyContinue | Where-Object { $_.TaskPath -eq $p -and $_.TaskName -eq $n }) }
-$found = Find-Task
-if ($found.Count -eq 0) { 'gone'; exit 0 }
-if ($found.Count -ne 1) { exit 3 }
+if (-not $p.StartsWith('\') -or -not $p.EndsWith('\') -or $n.Length -eq 0) { exit 4 }
+$fp = if ($p -eq '\') { '\' } else { $p.TrimEnd('\') }
+$svc = New-Object -ComObject Schedule.Service
+$svc.Connect()
+function Find-Task {
+  try { return $svc.GetFolder($fp).GetTask($n) } catch {
+    $e = $_.Exception
+    while ($e.InnerException) { $e = $e.InnerException }
+    if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) { return $null }
+    throw
+  }
+}
+$t = Find-Task
+if ($null -eq $t) { 'gone'; exit 0 }
 switch ($env:FF_TASK_ACTION) {
-  'off' { $null = $found[0] | Disable-ScheduledTask }
-  'on' { $null = $found[0] | Enable-ScheduledTask }
+  'off' { $t.Enabled = $false }
+  'on' { $t.Enabled = $true }
   'read' { }
   default { exit 4 }
 }
-$now = Find-Task
-if ($now.Count -eq 0) { 'gone' } else { [string]$now[0].State }"#;
+$t = Find-Task
+if ($null -eq $t) { 'gone' } else {
+  $st = $states[[int]$t.State]
+  if ($st) { $st } else { 'Unknown' }
+}"#;
 
 /// Runs a script in Windows PowerShell, with a time limit and a size limit
 /// on what it prints.
@@ -112,7 +132,7 @@ fn run(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
     let bytes = reader.join().map_err(|_| "couldn't read Task Scheduler's answer".to_string())?;
     if !status.success() {
         return Err(match status.code() {
-            Some(3) => "Task Scheduler has more than one task by that name, so it was left alone".into(),
+            Some(4) => "that isn't a task TweakHawk turns off or on, so it was left alone".into(),
             _ => "Task Scheduler didn't answer".into(),
         });
     }
