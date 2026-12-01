@@ -76,7 +76,7 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
   on.real = true;
   on.isAdmin = false;
   const locked = renderFixes(on).value;
-  assert.ok(locked.includes('Open FrameForge as admin to change it.'));
+  assert.ok(locked.includes('Open TweakHawk as admin to change it.'));
 
   const esc = initialState();
   const f = esc.fixes.find((x) => x.id === 'sched-tasks');

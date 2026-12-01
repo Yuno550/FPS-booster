@@ -3,7 +3,7 @@
 //!
 //! The presets (gpu.rs) change a whole set at once. This panel shows each
 //! setting with the value the driver holds right now, a few choices and the
-//! one FrameForge suggests, and lets you pick. Same rules as the presets:
+//! one TweakHawk suggests, and lets you pick. Same rules as the presets:
 //! the old value is saved before anything changes, every change is read back
 //! from the driver, and Undo puts it all back.
 //!
@@ -50,7 +50,7 @@ pub struct Setting {
     pub source: Source,
     pub target: Target,
     pub choices: Vec<Choice>,
-    /// The choice FrameForge suggests for this PC.
+    /// The choice TweakHawk suggests for this PC.
     pub suggested: &'static str,
     /// NVIDIA only: what the driver uses when the global profile doesn't
     /// hold the setting at all.
@@ -169,7 +169,7 @@ fn nvidia(pc: PcFacts) -> Vec<Setting> {
         label: nv::name(nv::FRAME_CAP),
         why: match cap {
             Some(c) => format!("A cap at {c} fps, 3 under your screen's top rate, keeps G-SYNC on and stops frames piling up, which is lower lag than running into V-Sync. Off gives every frame the GPU can make."),
-            None => "FrameForge couldn't read your screen's refresh rate, so it doesn't suggest a cap.".into(),
+            None => "TweakHawk couldn't read your screen's refresh rate, so it doesn't suggest a cap.".into(),
         },
         source: Source::BlurBusters,
         target: Target::Nvidia(nv::FRAME_CAP),
@@ -229,7 +229,7 @@ fn nvidia(pc: PcFacts) -> Vec<Setting> {
             choices: vec![nvc("100gb", "100 GB", SHADER_100_GB), nvc("unlimited", "Unlimited", SHADER_UNLIMITED)],
             suggested: "100gb",
             // The driver's own default is left as "Driver default": the header
-            // doesn't say its unit, so FrameForge never writes it.
+            // doesn't say its unit, so TweakHawk never writes it.
             default: None,
         },
         Setting {
@@ -301,7 +301,7 @@ fn amd(gpu: &GpuCaps, pc: PcFacts) -> Vec<Setting> {
         label: AmdSetting::FrameCap.name(),
         why: match cap {
             Some(fps) => format!("A cap at {fps} fps, 3 under your screen's top rate, keeps FreeSync on and the GPU cooler. Off gives every frame the GPU can make."),
-            None => "FrameForge couldn't read your screen's refresh rate, so it doesn't suggest a cap.".into(),
+            None => "TweakHawk couldn't read your screen's refresh rate, so it doesn't suggest a cap.".into(),
         },
         source: Source::BlurBusters,
         target: Target::Amd(AmdSetting::FrameCap),
@@ -389,7 +389,7 @@ pub struct PanelRow {
     pub now: Option<String>,
     /// The value now, in words, like "Off (driver default)" or "120 fps".
     pub now_text: String,
-    /// FrameForge changed it and holds the old value, so "Put back" works.
+    /// TweakHawk changed it and holds the old value, so "Put back" works.
     pub changed: bool,
     /// False when this GPU or driver doesn't have the setting.
     pub supported: bool,

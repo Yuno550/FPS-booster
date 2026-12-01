@@ -1,4 +1,4 @@
-//! Registry places FrameForge reads or changes, written the script's way
+//! Registry places TweakHawk reads or changes, written the script's way
 //! (`HKCU:\...`). Kept here so the fix list, the "What will this change?"
 //! preview and the Windows code all name the same places.
 
@@ -25,7 +25,7 @@ pub const ADVERTISING: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\
 /// "Tailored experiences": tips and offers based on diagnostic data.
 pub const PRIVACY: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Privacy";
 /// Your own Explorer policies. Only administrators can write under
-/// HKCU\Software\Policies, so FrameForge only sets this when it runs as one.
+/// HKCU\Software\Policies, so TweakHawk only sets this when it runs as one.
 pub const EXPLORER_POLICY: &str = r"HKCU:\Software\Policies\Microsoft\Windows\Explorer";
 /// DirectX's own settings, where Settings > Graphics keeps "Optimizations
 /// for windowed games" and each game's graphics card choice.

@@ -3,7 +3,7 @@
 //! Before any change, the ORIGINAL value goes into a backup list, and the
 //! list is saved to disk before the change happens. If a setting is changed
 //! twice (say you run the fixes again next week), the first original is
-//! kept, so Undo always goes back to how the PC was before FrameForge.
+//! kept, so Undo always goes back to how the PC was before TweakHawk.
 //!
 //! The file layout matches the PowerShell script's backup.json exactly
 //! (same names, same `HKCU:\...` paths). So the script's `-Undo` can undo
@@ -38,7 +38,7 @@ impl RegData {
     /// Turns the raw bytes Windows hands back into a typed value.
     /// `code` is Windows' own type number (REG_SZ = 1, REG_DWORD = 4...).
     /// Text in the registry is UTF-16: two bytes per character.
-    /// Returns None for types FrameForge never needs.
+    /// Returns None for types TweakHawk never needs.
     pub fn from_raw(code: u32, bytes: &[u8]) -> Option<RegData> {
         let units = |b: &[u8]| -> Vec<u16> { b.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect() };
         let utf16 = |b: &[u8]| -> String {
@@ -221,7 +221,7 @@ pub struct Backup {
     pub entries: Vec<Entry>,
 }
 
-/// The programs FrameForge set to run on the graphics card (Settings >
+/// The programs TweakHawk set to run on the graphics card (Settings >
 /// Display > Graphics > High performance), by their full path, from the
 /// backup. Windows' own global DirectX entry isn't one.
 pub fn gpu_choice_paths(backup: &Backup) -> Vec<String> {
@@ -234,7 +234,7 @@ pub fn gpu_choice_paths(backup: &Backup) -> Vec<String> {
         .collect()
 }
 
-/// The programs FrameForge added compatibility flags to (fullscreen
+/// The programs TweakHawk added compatibility flags to (fullscreen
 /// optimizations off, high DPI override), by their full path, from the backup.
 pub fn compat_choice_paths(backup: &Backup) -> Vec<String> {
     backup
@@ -245,7 +245,7 @@ pub fn compat_choice_paths(backup: &Backup) -> Vec<String> {
         .collect()
 }
 
-/// The flags FrameForge added to one program's compatibility line that are
+/// The flags TweakHawk added to one program's compatibility line that are
 /// on it now (`now` is the line as Windows has it today). Empty when the
 /// backup has no readable entry for it.
 pub fn compat_flags_added(backup: &Backup, exe_path: &str, now: Option<&str>) -> Vec<String> {
@@ -271,7 +271,7 @@ pub enum UndoStep {
         name: String,
         data: RegData,
     },
-    /// The value didn't exist before FrameForge, so remove it.
+    /// The value didn't exist before TweakHawk, so remove it.
     DeleteRegistry {
         id: String,
         path: String,
@@ -300,7 +300,7 @@ pub enum UndoStep {
     Hibernate {
         id: String,
     },
-    /// The Ultimate Performance plan FrameForge added: switch to `back_to`
+    /// The Ultimate Performance plan TweakHawk added: switch to `back_to`
     /// if the copy is the active plan, then delete that copy. Only ever a
     /// plan named Ultimate Performance that isn't Windows' own hidden one.
     DeletePlanCopy {
@@ -334,7 +334,7 @@ impl UndoStep {
 pub const POWER_ID: &str = "powerplan";
 
 /// The hibernation entry's id. There's only ever one: it says hibernation
-/// was on before FrameForge turned it off.
+/// was on before TweakHawk turned it off.
 pub const HIBERNATE_ID: &str = "hibernate";
 
 /// The Ultimate Performance copy's entry id. Only ever one.
@@ -438,7 +438,7 @@ impl Backup {
     }
 
     /// Remembers that another company's scheduled task was on, before
-    /// turning it off. Only a task FrameForge may turn back on is recorded.
+    /// turning it off. Only a task TweakHawk may turn back on is recorded.
     /// Returns true if this is new, meaning the file must be saved first.
     pub fn record_task(&mut self, path: &str, name: &str) -> bool {
         let id = task_entry_id(path, name);
@@ -476,7 +476,7 @@ impl Backup {
         true
     }
 
-    /// Remembers the Ultimate Performance copy FrameForge made, and the plan
+    /// Remembers the Ultimate Performance copy TweakHawk made, and the plan
     /// that was on just before, so Undo can switch back and delete the copy.
     pub fn record_plan_copy(&mut self, copy: &str, back_to: &str, back_label: &str) -> bool {
         if self.has(PLAN_COPY_ID) {
@@ -522,7 +522,7 @@ impl Backup {
         if ok {
             Some(step)
         } else {
-            left_alone("the saved entry isn't the setting FrameForge changed, so it was left alone")
+            left_alone("the saved entry isn't the setting TweakHawk changed, so it was left alone")
         }
     }
 
@@ -556,9 +556,9 @@ fn step_for(e: &Entry) -> UndoStep {
             let (Some(path), Some(name)) = (&e.path, &e.name) else {
                 return broken("the saved registry path is missing");
             };
-            // Only the two parts of the registry FrameForge ever changes.
+            // Only the two parts of the registry TweakHawk ever changes.
             if crate::parse::split_reg_path(path).is_none() {
-                return broken("the saved registry path isn't one FrameForge uses");
+                return broken("the saved registry path isn't one TweakHawk uses");
             }
             // The app and the script both write the id from the path and
             // name. One that doesn't match was edited by something else,
@@ -603,7 +603,7 @@ fn step_for(e: &Entry) -> UndoStep {
                 return broken("the saved power setting is missing a part");
             };
             let Some((_, _, max)) = UNDO_POWER_SETTINGS.iter().find(|(g, s, _)| *g == subgroup && *s == setting) else {
-                return broken("the saved power setting isn't one FrameForge changes");
+                return broken("the saved power setting isn't one TweakHawk changes");
             };
             match &e.value {
                 Some(BackupValue::Number(n)) if (0..=*max as i64).contains(n) => UndoStep::PowerSetting {
@@ -622,10 +622,10 @@ fn step_for(e: &Entry) -> UndoStep {
                 return broken("the saved scheduled task is missing its name");
             };
             let full = format!("{path}{name}");
-            // Only a task FrameForge may turn off: never Windows' own, never a
+            // Only a task TweakHawk may turn off: never Windows' own, never a
             // name with wildcards. The id must match, like a registry entry.
             if crate::tasks::split_task_id(&full) != Some((path.as_str(), name.as_str())) {
-                return broken("the saved scheduled task isn't one FrameForge turns off");
+                return broken("the saved scheduled task isn't one TweakHawk turns off");
             }
             if !e.id.eq_ignore_ascii_case(&task_entry_id(path, name)) {
                 return broken("the saved entry's name doesn't match its scheduled task");
@@ -667,7 +667,7 @@ fn step_for(e: &Entry) -> UndoStep {
 }
 
 /// Turns a step that would write back a whole DirectX settings text into
-/// one that puts back only FrameForge's entries (see parse::directx_undo).
+/// one that puts back only TweakHawk's entries (see parse::directx_undo).
 /// `now` is that value as it is today. Other steps come back as they are.
 pub fn merge_directx(step: UndoStep, now: Option<&str>) -> UndoStep {
     let (id, path, name, saved) = match &step {
@@ -685,7 +685,7 @@ pub fn merge_directx(step: UndoStep, now: Option<&str>) -> UndoStep {
 }
 
 /// Turns a step that would write back a whole compatibility line into one
-/// that takes off only FrameForge's flags (see parse::layers_undo).
+/// that takes off only TweakHawk's flags (see parse::layers_undo).
 pub fn merge_layers(step: UndoStep, now: Option<&str>) -> UndoStep {
     let (id, path, name, saved) = match &step {
         UndoStep::SetRegistry { id, path, name, data: RegData::Str(s) } => (id.clone(), path.clone(), name.clone(), Some(s.clone())),
@@ -718,7 +718,7 @@ pub enum UndoPart {
 
 /// Undo all's order. Game mode goes first: it puts back the plan from just
 /// before Game mode (which may be a fix's plan), then the fixes put back
-/// the plan from before FrameForge, so that's the one that stays.
+/// the plan from before TweakHawk, so that's the one that stays.
 pub const UNDO_ALL_ORDER: [UndoPart; 3] = [UndoPart::GameMode, UndoPart::Fixes, UndoPart::GpuPreset];
 
 #[cfg(test)]
@@ -777,23 +777,23 @@ mod tests {
     #[test]
     fn a_planted_entry_cant_aim_start_with_windows_at_hklm() {
         // The id says the Run key, the path says somewhere else.
-        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "FrameForge"), IFEO, "Debugger", "cmd.exe")], ..Default::default() };
+        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "TweakHawk"), IFEO, "Debugger", "cmd.exe")], ..Default::default() };
         assert!(matches!(b.undo_steps()[0], UndoStep::Broken { .. }), "Undo all leaves it alone too");
-        assert!(matches!(b.undo_step_for(RUN, "FrameForge"), Some(UndoStep::Broken { .. })));
+        assert!(matches!(b.undo_step_for(RUN, "TweakHawk"), Some(UndoStep::Broken { .. })));
     }
 
     #[test]
     fn a_second_entry_for_the_same_value_is_left_alone() {
-        let id = registry_id(RUN, "FrameForge");
-        let b = Backup { entries: vec![reg_entry(&id, RUN, "FrameForge", "a"), reg_entry(&id, RUN, "FrameForge", "b")], ..Default::default() };
-        assert!(matches!(b.undo_step_for(RUN, "FrameForge"), Some(UndoStep::Broken { .. })));
+        let id = registry_id(RUN, "TweakHawk");
+        let b = Backup { entries: vec![reg_entry(&id, RUN, "TweakHawk", "a"), reg_entry(&id, RUN, "TweakHawk", "b")], ..Default::default() };
+        assert!(matches!(b.undo_step_for(RUN, "TweakHawk"), Some(UndoStep::Broken { .. })));
     }
 
     #[test]
     fn a_matching_entry_is_put_back() {
-        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "FrameForge"), RUN, "FrameForge", "\"C:\\x.exe\"")], ..Default::default() };
-        match b.undo_step_for(RUN, "FrameForge") {
-            Some(UndoStep::SetRegistry { path, name, .. }) => assert!(path == RUN && name == "FrameForge"),
+        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "TweakHawk"), RUN, "TweakHawk", "\"C:\\x.exe\"")], ..Default::default() };
+        match b.undo_step_for(RUN, "TweakHawk") {
+            Some(UndoStep::SetRegistry { path, name, .. }) => assert!(path == RUN && name == "TweakHawk"),
             other => panic!("expected a restore, got {other:?}"),
         }
         assert_eq!(b.undo_step_for(RUN, "Other"), None, "nothing saved for another value");

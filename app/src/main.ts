@@ -25,7 +25,7 @@ import type { AppState, Notice, Route } from './types.js';
 import { APP_VERSION } from './version.js';
 
 /** The app's name. It's also in src-tauri/tauri.conf.json. */
-export const APP_NAME = 'FrameForge';
+export const APP_NAME = 'TweakHawk';
 
 interface Screen {
   label: TextKey;

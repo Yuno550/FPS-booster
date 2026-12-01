@@ -127,7 +127,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
 {
   update((x) => { Object.assign(x, initialState()); x.real = false; });
   actions.askUndoAll();
-  assert.equal(getState().notice.title, 'Put back every change FrameForge made?');
+  assert.equal(getState().notice.title, 'Put back every change TweakHawk made?');
   assert.equal(getState().notice.undo, undefined, 'the preview offers nothing to run');
   update((x) => { x.real = true; x.notice = null; x.busy = null; });
   actions.askUndoAll();

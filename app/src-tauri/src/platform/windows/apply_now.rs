@@ -32,7 +32,7 @@ pub fn set_animations(on: bool) -> bool {
 pub fn tell_windows(area: &str) {
     let text = wide(area);
     let mut result = 0usize;
-    // A timeout and "skip hung windows", so one frozen app can't freeze FrameForge.
+    // A timeout and "skip hung windows", so one frozen app can't freeze TweakHawk.
     unsafe {
         SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, text.as_ptr(), SMTO_ABORTIFHUNG, 2000, &mut result);
     }
@@ -57,7 +57,7 @@ pub fn set_mouse_accel(values: [i32; 3]) -> bool {
     ok != 0
 }
 
-/// SystemParametersInfo's Accessibility calls, in the order FrameForge keeps
+/// SystemParametersInfo's Accessibility calls, in the order TweakHawk keeps
 /// the three features (Sticky, Filter, Toggle Keys): (get, set, struct size
 /// in bytes). Each struct starts with its size, then its dwFlags; FILTERKEYS
 /// has four more numbers after that, which are read and written back as

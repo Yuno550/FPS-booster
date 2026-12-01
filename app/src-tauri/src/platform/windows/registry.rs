@@ -177,7 +177,7 @@ pub fn set_with_backup(backup: &mut Backup, path: &str, name: &str, data: RegDat
     // A value of a type we can't store would be saved as "wasn't there", and
     // Undo would then delete it. Leave such a value alone instead.
     if current.is_none() && open(path).is_some_and(|k| k.get_raw_value(name).is_ok()) {
-        return Err(format!("{path}\\{name} holds a kind of value FrameForge can't back up, so it was left alone."));
+        return Err(format!("{path}\\{name} holds a kind of value TweakHawk can't back up, so it was left alone."));
     }
     if backup.record_registry(path, name, current.as_ref()) {
         files::save_backup(backup)?;
@@ -187,7 +187,7 @@ pub fn set_with_backup(backup: &mut Backup, path: &str, name: &str, data: RegDat
 
 fn friendly(path: &str, e: std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::PermissionDenied {
-        format!("Windows said no to changing {path}. Try running FrameForge as administrator.")
+        format!("Windows said no to changing {path}. Try running TweakHawk as administrator.")
     } else {
         format!("Could not change {path}: {e}")
     }

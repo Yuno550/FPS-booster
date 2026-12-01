@@ -7,7 +7,7 @@
 //! with it on a busy PC:
 //! https://devblogs.microsoft.com/performance-diagnostics/reduce-process-interference-with-task-manager-efficiency-mode/
 //!
-//! FrameForge also gives those apps a very low memory priority, so when RAM
+//! TweakHawk also gives those apps a very low memory priority, so when RAM
 //! runs short Windows pages them out before the game. When RAM is already
 //! tight as Game mode turns on, it trims their memory once. Never on a timer:
 //! cleaners that empty memory every few seconds cause stutter.
@@ -57,7 +57,7 @@ pub fn is_calm_app(name: &str) -> bool {
 }
 
 /// The browsers on the list. They're only calmed when a game profile turned
-/// Game mode on, because then FrameForge knows the game isn't in a browser.
+/// Game mode on, because then TweakHawk knows the game isn't in a browser.
 /// From the Home switch, someone may be about to play a browser game.
 pub const BROWSERS: &[&str] = &["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"];
 
@@ -175,12 +175,12 @@ pub fn trim_on(fsutil: &str) -> Option<bool> {
 }
 
 /// Whether Home should offer to put Game mode's changes back at start.
-/// FrameForge leaves a mark holding its process id while it runs and removes
+/// TweakHawk leaves a mark holding its process id while it runs and removes
 /// it when it closes normally. A mark from another run that isn't running
 /// any more means that run ended without closing (a crash, a power cut,
 /// Task Manager). Only then, and only while Game mode is still on, is there
 /// something to put back. `still_running`: the mark's process is a
-/// FrameForge running now, like a second window.
+/// TweakHawk running now, like a second window.
 pub fn needs_recovery(mark: Option<u32>, own_pid: u32, still_running: bool, game_mode_on: bool) -> bool {
     mark.is_some_and(|pid| pid != own_pid) && !still_running && game_mode_on
 }
@@ -272,6 +272,7 @@ mod tests {
             "dwm.exe",
             "svchost.exe",
             "frameforge.exe",
+            "tweakhawk.exe",
             "overwolf.exe",
             "gameoverlayui.exe",
             "rtss.exe",

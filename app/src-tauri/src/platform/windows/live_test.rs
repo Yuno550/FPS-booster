@@ -4,7 +4,7 @@
 //!
 //!     cargo test -- --ignored --test-threads=1 --nocapture
 //!
-//! Don't run them on your own PC unless you're fine with FrameForge's fixes
+//! Don't run them on your own PC unless you're fine with TweakHawk's fixes
 //! being applied and then undone there.
 //!
 //! Each test puts back what it changed, and checks that Undo put back
@@ -24,7 +24,7 @@ use super::{apply_now, calm, files, power, registry as reg, sys};
 const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 const RUN: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED_RUN: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const TEST_APP: &str = "FrameForgeLiveTestApp";
+const TEST_APP: &str = "TweakHawkLiveTestApp";
 
 /// Where the test writes the scan results for a person to read (CI uploads it).
 fn out_dir() -> Option<PathBuf> {
@@ -262,7 +262,7 @@ fn live_compatibility_flags_for_a_running_program() {
     let list = super::compat_choices().expect("list");
     assert!(list.iter().any(|c| c.path.eq_ignore_ascii_case(&path) && c.flags.len() == 2), "listed: {list:?}");
 
-    // Put back takes off only FrameForge's two.
+    // Put back takes off only TweakHawk's two.
     super::remove_compat_choice(&path).expect("put back");
     assert_eq!(reg::read_text(APPCOMPAT_LAYERS, &path).as_deref(), Some("~ RUNASINVOKER"));
     assert!(super::compat_choices().expect("list again").is_empty());
@@ -307,7 +307,7 @@ fn live_use_graphics_card_for_a_running_program() {
     // The game list shows it, and Remove puts only that one back.
     let list = super::gpu_choices().expect("list the games");
     assert!(list.iter().any(|p| p.eq_ignore_ascii_case(&first.path)), "listed: {list:?}");
-    assert!(super::remove_gpu_choice(r"C:\Not\Set\By\FrameForge.exe").is_err(), "only programs FrameForge set");
+    assert!(super::remove_gpu_choice(r"C:\Not\Set\By\TweakHawk.exe").is_err(), "only programs TweakHawk set");
     super::remove_gpu_choice(&first.path).expect("remove it");
     assert_eq!(reg::read(DIRECTX_USER, &first.path), before, "Windows' own choice is back");
     assert!(super::gpu_choices().expect("list again").is_empty());
@@ -655,7 +655,7 @@ fn live_calm_background_apps_and_put_them_back() {
     assert!(!calm::is_on());
 
     // Running but out of reach (a protected Windows program here, like an
-    // app run as administrator when FrameForge isn't): kept for next time,
+    // app run as administrator when TweakHawk isn't): kept for next time,
     // never dropped as if it had closed.
     let mut csrss = None;
     super::processes::each(|name, pid| {
@@ -844,7 +844,7 @@ fn live_gpu_heat_reads_or_says_none() {
 // --- CPU heat from a monitor app ---------------------------------------------
 //
 // No monitor app runs on GitHub's machine, so these put stand-in data where
-// HWiNFO and LibreHardwareMonitor put theirs, check FrameForge reads it, and
+// HWiNFO and LibreHardwareMonitor put theirs, check TweakHawk reads it, and
 // take it away again.
 
 #[link(name = "kernel32")]
@@ -1015,14 +1015,14 @@ fn live_hardware_reads_only() {
 
 /// "Start with Windows": on saves the old value first and reads it back,
 /// off puts it back, and both Undo all and `fps-booster.ps1 -Undo` take it
-/// off again. The scan never offers to turn FrameForge's own line off.
+/// off again. The scan never offers to turn TweakHawk's own line off.
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_start_with_windows_on_off_and_undo() {
     use frameforge_core::backup::registry_id;
     use frameforge_core::startup::{run_command, RUN_KEY, RUN_NAME};
 
-    assert!(reg::read(RUN_KEY, RUN_NAME).is_none(), "the runner starts without FrameForge in its Run list");
+    assert!(reg::read(RUN_KEY, RUN_NAME).is_none(), "the runner starts without TweakHawk in its Run list");
     let exe = std::env::current_exe().expect("own path").display().to_string();
     let id = registry_id(RUN_KEY, RUN_NAME);
 
@@ -1317,5 +1317,5 @@ fn live_own_usage_reads_this_process() {
     println!("second: {second:?}");
     let cpu = second.cpu.expect("a second reading has a CPU number");
     assert!((0.0..=100.0).contains(&cpu), "{second:?}");
-    assert!(frameforge_core::footprint::tooltip(Some(&second)).starts_with("FrameForge: "));
+    assert!(frameforge_core::footprint::tooltip(Some(&second)).starts_with("TweakHawk: "));
 }

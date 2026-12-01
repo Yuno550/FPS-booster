@@ -3,7 +3,7 @@
 //!
 //! None of this is ping. A worn cable that drops to 100 Mbps or half duplex,
 //! or a weak Wi-Fi signal that has to resend, shows up as lag spikes and
-//! packet loss that no Windows setting fixes. So FrameForge only reads and
+//! packet loss that no Windows setting fixes. So TweakHawk only reads and
 //! explains: it changes no adapter setting.
 //!
 //! The Windows side reads the cable's speed and duplex from MSFT_NetAdapter,
@@ -166,7 +166,7 @@ pub fn checks(network: NetworkKind, ethernet: Option<&EthernetReading>, wifi: Op
                     BAND_PENALTY,
                     "2.4 GHz is shared with more neighbours and devices, so ping jumps more. Pick the 5 GHz network in Windows, or set the adapter's Preferred Band to 5 GHz in Device Manager",
                 )),
-                Some(Band::G24) => out.push(Check::new("Wi-Fi band", Status::Info, "On 2.4 GHz. FrameForge didn't see your network on 5 GHz", 0, "")),
+                Some(Band::G24) => out.push(Check::new("Wi-Fi band", Status::Info, "On 2.4 GHz. TweakHawk didn't see your network on 5 GHz", 0, "")),
                 Some(b) => out.push(Check::new("Wi-Fi band", Status::Good, format!("On {}", b.label()), 0, "")),
                 None => {}
             }

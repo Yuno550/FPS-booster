@@ -268,7 +268,7 @@ pub fn split_reg_path(path: &str) -> Option<(Hive, &str)> {
     Some((hive, rest))
 }
 
-/// The only machine-wide (HKLM) keys FrameForge or the script ever change:
+/// The only machine-wide (HKLM) keys TweakHawk or the script ever change:
 /// the on/off switches for startup apps.
 const UNDO_MACHINE_KEYS: [&str; 3] = [
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
@@ -325,7 +325,7 @@ const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 4] = [
     (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings", "DownloadMode", DO_MODES),
 ];
 
-/// The policy values in your own account that FrameForge sets (as
+/// The policy values in your own account that TweakHawk sets (as
 /// administrator only), with the values each may take: web suggestions in
 /// Start search, 0 = shown, 1 = hidden; the older Copilot sidebar, 0 = on,
 /// 1 = off; Recall snapshots, 0 = allowed, 1 = not saved.
@@ -359,7 +359,7 @@ pub fn hotkey_armed(flags: u32) -> bool {
 
 /// The switches with only the shortcut turned off. None when there's
 /// nothing to do: the shortcut is already off, or the feature is running
-/// (you use it, so FrameForge leaves it alone).
+/// (you use it, so TweakHawk leaves it alone).
 pub fn hotkey_cleared(flags: u32) -> Option<u32> {
     hotkey_armed(flags).then_some(flags & !ACCESS_HOTKEY)
 }
@@ -378,10 +378,10 @@ fn listed_value(list: &[(&str, &str, &[u32])], rest: &str, name: &str, data: Opt
 }
 
 /// Whether Undo may put this value back (`data`) or delete it (None).
-/// Your own keys: yes, but in your policy keys only the values FrameForge
-/// sets. Machine-wide: a startup switch only back to "on" (FrameForge only
+/// Your own keys: yes, but in your policy keys only the values TweakHawk
+/// sets. Machine-wide: a startup switch only back to "on" (TweakHawk only
 /// ever turns apps off, so Undo never needs to turn one off), and single
-/// values FrameForge changes, only with a value they normally hold.
+/// values TweakHawk changes, only with a value they normally hold.
 pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
     match split_reg_path(path) {
         Some((Hive::CurrentUser, rest)) if plain_key(rest) => {
@@ -501,12 +501,12 @@ pub fn without_directx_setting(settings: &str, key: &str) -> String {
         .collect()
 }
 
-/// The entries FrameForge itself sets in DirectX's settings texts.
+/// The entries TweakHawk itself sets in DirectX's settings texts.
 pub const DIRECTX_KEYS_FRAMEFORGE_SETS: &[&str] = &["SwapEffectUpgradeEnable", "GpuPreference"];
 
 /// Undo for one of DirectX's settings texts. `now` is the text today and
-/// `saved` the one from before FrameForge (None: there was no value). Only
-/// FrameForge's own entries go back to how they were; anything Windows or
+/// `saved` the one from before TweakHawk (None: there was no value). Only
+/// TweakHawk's own entries go back to how they were; anything Windows or
 /// you changed since (Auto HDR, say) stays. None means delete the value.
 pub fn directx_undo(now: Option<&str>, saved: Option<&str>) -> Option<String> {
     let mut out = now.unwrap_or("").to_string();
@@ -527,10 +527,10 @@ pub fn directx_undo(now: Option<&str>, saved: Option<&str>) -> Option<String> {
 pub const LAYER_FULLSCREEN_OFF: &str = "DISABLEDXMAXIMIZEDWINDOWEDMODE";
 /// "Override high DPI scaling behavior: Application" on the Compatibility tab.
 pub const LAYER_DPI_APP: &str = "HIGHDPIAWARE";
-/// The only compatibility flags FrameForge ever adds, or takes away on Undo.
+/// The only compatibility flags TweakHawk ever adds, or takes away on Undo.
 pub const LAYER_FLAGS_FRAMEFORGE_SETS: &[&str] = &[LAYER_FULLSCREEN_OFF, LAYER_DPI_APP];
 /// The other two answers to the high DPI question (System, System
-/// (Enhanced)). With one of them on the line, yours stays and FrameForge
+/// (Enhanced)). With one of them on the line, yours stays and TweakHawk
 /// adds no DPI flag.
 const LAYER_DPI_OTHERS: &[&str] = &["DPIUNAWARE", "GDIDPISCALING"];
 
@@ -565,7 +565,7 @@ pub fn with_layer_flags(now: Option<&str>, want: &[&str]) -> (String, Vec<String
     (words.join(" "), added)
 }
 
-/// The FrameForge flags on the line now that weren't on the saved one.
+/// The TweakHawk flags on the line now that weren't on the saved one.
 pub fn layer_flags_added(now: Option<&str>, saved: Option<&str>) -> Vec<String> {
     let before = layer_words(saved);
     layer_words(now)
@@ -577,7 +577,7 @@ pub fn layer_flags_added(now: Option<&str>, saved: Option<&str>) -> Vec<String> 
 }
 
 /// Undo for one compatibility line. `now` is the line today and `saved` the
-/// one from before FrameForge. Only the flags FrameForge added come off,
+/// one from before TweakHawk. Only the flags TweakHawk added come off,
 /// read against the line as it is now: whatever else is on it (yours, a
 /// game's installer's) stays, and the saved text itself is never written
 /// back. None means delete the value: no flag is left on it.
@@ -603,7 +603,7 @@ pub fn variable_refresh(settings: Option<&str>) -> Option<bool> {
     directx_setting(settings, "VRROptimizeEnable").map(|v| v == "1")
 }
 
-/// How one of FrameForge's files is named in a message, without the
+/// How one of TweakHawk's files is named in a message, without the
 /// user's own folder (and so their Windows user name) in it.
 pub fn app_file_shown(name: &str) -> String {
     format!(r"%LOCALAPPDATA%\FpsBooster\{name}")
@@ -616,8 +616,8 @@ pub fn capped(list: Vec<String>, items: usize, len: usize) -> Vec<String> {
     list.into_iter().filter(|s| s.chars().count() <= len).take(items).collect()
 }
 
-/// The settings a program FrameForge starts as administrator (Windows
-/// PowerShell, powercfg) keeps from FrameForge's own. Everything else is
+/// The settings a program TweakHawk starts as administrator (Windows
+/// PowerShell, powercfg) keeps from TweakHawk's own. Everything else is
 /// left out: COR_PROFILER, DOTNET_* and the like make .NET load a DLL of
 /// someone else's choosing into it. PATH, SystemRoot and windir are set
 /// from Windows' own folders instead.
@@ -631,7 +631,7 @@ pub fn child_env_keep(name: &str) -> bool {
     KEEP.iter().any(|k| k.eq_ignore_ascii_case(name))
 }
 
-/// FILE_ATTRIBUTE_REPARSE_POINT: a link or junction. FrameForge's own
+/// FILE_ATTRIBUTE_REPARSE_POINT: a link or junction. TweakHawk's own
 /// folder and files must never be one (see files::folder).
 pub fn is_reparse_point(attributes: u32) -> bool {
     attributes & 0x400 != 0
@@ -647,7 +647,7 @@ mod tests {
             directx_undo(Some("SwapEffectUpgradeEnable=1;AutoHDREnable=1;"), Some("SwapEffectUpgradeEnable=0;")).as_deref(),
             Some("SwapEffectUpgradeEnable=0;AutoHDREnable=1;")
         );
-        // No value before: FrameForge's entry goes, the rest stays.
+        // No value before: TweakHawk's entry goes, the rest stays.
         assert_eq!(directx_undo(Some("GpuPreference=2;AutoHDREnable=1;"), None).as_deref(), Some("AutoHDREnable=1;"));
         // No value before and nothing else since: the value is deleted.
         assert_eq!(directx_undo(Some("GpuPreference=2;"), None), None);
@@ -962,13 +962,13 @@ mod tests {
         let (kept, dpi) = with_layer_flags(Some("~ GDIDPISCALING DPIUNAWARE"), &[LAYER_DPI_APP]);
         assert_eq!(kept, "~ GDIDPISCALING DPIUNAWARE");
         assert!(dpi.is_empty());
-        // Only FrameForge's flags are ever added, whatever is asked.
+        // Only TweakHawk's flags are ever added, whatever is asked.
         assert!(with_layer_flags(None, &["RUNASADMIN"]).1.is_empty());
 
         // Undo: ours come off, yours and ones added since stay.
         assert_eq!(layers_undo(Some("~ RUNASADMIN DISABLEDXMAXIMIZEDWINDOWEDMODE WIN8RTM"), Some("~ RUNASADMIN")).as_deref(), Some("~ RUNASADMIN WIN8RTM"));
         assert_eq!(layers_undo(Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE HIGHDPIAWARE"), None), None, "nothing left: delete");
-        // A flag that was there before FrameForge stays.
+        // A flag that was there before TweakHawk stays.
         assert_eq!(layers_undo(Some("~ HIGHDPIAWARE DISABLEDXMAXIMIZEDWINDOWEDMODE"), Some("~ HIGHDPIAWARE")).as_deref(), Some("~ HIGHDPIAWARE"));
         // The saved text is never written back, whatever it says.
         assert_eq!(layers_undo(Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE"), Some("~ RUNASADMIN")), None);

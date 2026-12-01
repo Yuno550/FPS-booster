@@ -294,7 +294,7 @@ fn words(kind: &str, name: &str, value: f64, total: f64, n: usize, all: usize) -
         ),
         "gpu" => (
             format!("{name} used the graphics card"),
-            format!("It used up to {value:.0}% of the graphics card {near}. Video in a browser, overlays and recording apps are common. FrameForge never closes apps: close it yourself if you don't need it while you play."),
+            format!("It used up to {value:.0}% of the graphics card {near}. Video in a browser, overlays and recording apps are common. TweakHawk never closes apps: close it yourself if you don't need it while you play."),
         ),
         "started" => (
             format!("{name} started"),
@@ -306,7 +306,7 @@ fn words(kind: &str, name: &str, value: f64, total: f64, n: usize, all: usize) -
         ),
         "cpu" => (
             format!("{name} was busy"),
-            format!("It used up to {value:.0}% of the CPU {near}. FrameForge never closes apps: close it yourself if you don't need it while you play."),
+            format!("It used up to {value:.0}% of the CPU {near}. TweakHawk never closes apps: close it yourself if you don't need it while you play."),
         ),
         _ => (
             format!("{name} was reading or writing"),

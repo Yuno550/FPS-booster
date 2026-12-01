@@ -16,7 +16,7 @@ pub struct RegTarget {
     pub path: &'static str,
     pub name: &'static str,
     pub new: RegData,
-    /// Set only when the value is already there, so FrameForge never makes
+    /// Set only when the value is already there, so TweakHawk never makes
     /// a value Windows doesn't keep on this PC. The preview skips it then.
     pub only_if_set: bool,
 }
@@ -165,7 +165,7 @@ pub fn hotkey_places() -> [(&'static str, &'static str); 3] {
     [(ACCESS_STICKY, "Flags"), (ACCESS_FILTER, "Flags"), (ACCESS_TOGGLE, "Flags")]
 }
 
-/// Extra values a fix sets only when FrameForge runs as administrator,
+/// Extra values a fix sets only when TweakHawk runs as administrator,
 /// because Windows lets only administrators write there. Never HKLM.
 pub fn admin_targets(id: &str) -> Vec<RegTarget> {
     match id {
@@ -180,7 +180,7 @@ pub fn admin_targets(id: &str) -> Vec<RegTarget> {
 }
 
 /// Everything a fix sets on this PC: its list, plus the administrator-only
-/// values when FrameForge runs as one. The preview and the Windows code
+/// values when TweakHawk runs as one. The preview and the Windows code
 /// both use this, so they can't drift apart.
 pub fn targets_for(id: &str, x3d: bool, hags_now: Option<u32>, admin: bool) -> Vec<RegTarget> {
     let mut v = registry_targets(id, x3d, hags_now);

@@ -2,7 +2,7 @@
 //   Most fps      = lowest latency, most frames
 //   Balanced     = low latency with a frame cap just under the refresh rate
 //   Best looks = sharper and no tearing
-// The check picks one for your PC. FrameForge saves your old settings before
+// The check picks one for your PC. TweakHawk saves your old settings before
 // it changes anything, and Undo puts them back.
 import { t } from '../i18n/index.js';
 import { isBusy } from '../busy.js';
@@ -234,7 +234,7 @@ function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
 }
 
-/** Games Windows runs on the graphics card because FrameForge said so,
+/** Games Windows runs on the graphics card because TweakHawk said so,
  *  each with a way to put Windows' own choice back. */
 function gpuChoiceList(s: AppState): SafeHtml {
   if (s.gpuChoices.length === 0) return html``;
@@ -254,8 +254,8 @@ function gpuChoiceList(s: AppState): SafeHtml {
     </ul>`;
 }
 
-/** Games FrameForge added Compatibility flags to, each with Put back, which
- *  takes off only what FrameForge added. */
+/** Games TweakHawk added Compatibility flags to, each with Put back, which
+ *  takes off only what TweakHawk added. */
 function compatChoiceList(s: AppState): SafeHtml {
   if (s.compatChoices.length === 0) return html``;
   const busy = isBusy(s);

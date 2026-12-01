@@ -58,7 +58,7 @@ export interface TaskChoice {
   program: string;
   /** What starts it, in words. */
   when: string;
-  /** The updater's name, when FrameForge knows it. */
+  /** The updater's name, when TweakHawk knows it. */
   updater?: string;
   selected: boolean;
 }
@@ -163,10 +163,10 @@ export interface GameProfile {
   dpiOverride?: boolean;
 }
 
-/** One game's Compatibility flags FrameForge added (see core/src/model.rs). */
+/** One game's Compatibility flags TweakHawk added (see core/src/model.rs). */
 export interface CompatChoice {
   path: string;
-  /** The flags FrameForge added that are on it now. */
+  /** The flags TweakHawk added that are on it now. */
   flags: string[];
 }
 
@@ -288,7 +288,7 @@ export interface GameGuide {
 export interface Settings {
   /** Browser preview only. In the app, Windows' startup list is the truth (AppState.startup). */
   startWithWindows: boolean;
-  /** Closing the window keeps FrameForge running in the tray (game profiles keep working). */
+  /** Closing the window keeps TweakHawk running in the tray (game profiles keep working). */
   closeToTray: boolean;
   scanOnLaunch: boolean;
   restorePoint: boolean;
@@ -311,7 +311,7 @@ export type Phase = 'idle' | 'running' | 'done';
 
 /** "Start with Windows" as Windows has it, from the Rust side. */
 export interface StartupStatus {
-  /** Windows' startup list starts this copy of FrameForge. */
+  /** Windows' startup list starts this copy of TweakHawk. */
   on: boolean;
   /** The list starts another copy (an older folder). */
   otherCopy: boolean;
@@ -352,7 +352,7 @@ export interface PresetCard {
   id: string;
   name: string;
   summary: string;
-  /** What FrameForge changes for you. */
+  /** What TweakHawk changes for you. */
   auto: PlanItem[];
   /** What you set yourself inside each game. */
   inGame: PlanItem[];
@@ -400,7 +400,7 @@ export interface ScanReport {
   drift?: Drift;
 }
 
-/** What FrameForge itself uses, with its WebView2 processes (core/src/footprint.rs). */
+/** What TweakHawk itself uses, with its WebView2 processes (core/src/footprint.rs). */
 export interface OwnUsage {
   ramMb: number;
   /** Percent of the whole CPU. Missing on the first reading. */
@@ -431,7 +431,7 @@ export interface Drift {
   fixes: string[];
   /** The GPU preset to apply again. */
   preset?: string;
-  /** Changed rows FrameForge only explains. */
+  /** Changed rows TweakHawk only explains. */
   explainOnly: number;
 }
 
@@ -456,7 +456,7 @@ export interface NoiseSource {
 
 /** The Background noise card: what runs besides Windows itself. */
 export interface BackgroundNoise {
-  /** Programs running besides Windows' own and FrameForge. null: couldn't read. */
+  /** Programs running besides Windows' own and TweakHawk. null: couldn't read. */
   count: number | null;
   top: NoisyApp[];
   sources: NoiseSource[];
@@ -627,7 +627,7 @@ export interface PanelRow {
   now?: string;
   /** The value now in words, like "Off (driver default)" or "117 fps". */
   nowText: string;
-  /** FrameForge changed it and holds the old value. */
+  /** TweakHawk changed it and holds the old value. */
   changed: boolean;
   /** False when this card or driver doesn't have it. */
   supported: boolean;
@@ -698,9 +698,9 @@ export interface AppState {
   notOfferedOpen: boolean;
   /** The last run closed without turning Game mode off (a crash or power cut). */
   needsRecovery: boolean;
-  /** Games Windows runs on the graphics card because FrameForge set it (program paths). */
+  /** Games Windows runs on the graphics card because TweakHawk set it (program paths). */
   gpuChoices: string[];
-  /** Games FrameForge added Compatibility flags to, with Put back. */
+  /** Games TweakHawk added Compatibility flags to, with Put back. */
   compatChoices: CompatChoice[];
   /** Which part of Settings is showing ('general', 'safety', ...). */
   settingsArea: SettingsArea;
@@ -727,7 +727,7 @@ export interface AppState {
   knownGood: KnownGoodInfo | null;
   drift: Drift | null;
   driftOpen: boolean;
-  /** FrameForge's own RAM and CPU, for the status bar. */
+  /** TweakHawk's own RAM and CPU, for the status bar. */
   own: OwnUsage | null;
   /** The Background noise card. null before a check. */
   noise: BackgroundNoise | null;

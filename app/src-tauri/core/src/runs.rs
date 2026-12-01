@@ -81,10 +81,10 @@ impl Throttle {
 pub const CPU_HELD_BELOW: f64 = 98.0;
 
 /// The start of each fps test's own folder name:
-/// FrameForge-PresentMon-<process id>-<nanoseconds since 1970>.
-pub const RUN_FOLDER_PREFIX: &str = "FrameForge-PresentMon-";
+/// TweakHawk-PresentMon-<process id>-<nanoseconds since 1970>.
+pub const RUN_FOLDER_PREFIX: &str = "TweakHawk-PresentMon-";
 
-/// A test folder left behind when FrameForge was closed in the middle of a
+/// A test folder left behind when TweakHawk was closed in the middle of a
 /// test: one of ours (by its exact name) made over an hour ago. A test runs
 /// for 5 and a half minutes at most, so a running one is never this old.
 pub fn stale_run_folder(name: &str, now_nanos: u128) -> bool {
@@ -161,10 +161,10 @@ pub fn throttle_notes(t: &Throttle) -> Vec<ThrottleNote> {
     if t.nv_samples == 0 {
         if let Some(h) = t.amd_hotspot_max {
             out.push(note(format!(
-                "The hottest spot on the AMD card reached {h:.0} °C. AMD's driver doesn't say whether it slowed down, so FrameForge can't tell."
+                "The hottest spot on the AMD card reached {h:.0} °C. AMD's driver doesn't say whether it slowed down, so TweakHawk can't tell."
             )));
         } else if let Some(c) = t.gpu_temp_max {
-            out.push(note(format!("The graphics card's hottest reading was {c:.0} °C. Its driver doesn't report slowdowns to FrameForge.")));
+            out.push(note(format!("The graphics card's hottest reading was {c:.0} °C. Its driver doesn't report slowdowns to TweakHawk.")));
         }
     }
     out
@@ -250,7 +250,7 @@ pub fn diagnose(r: &FpsResult, t: &Throttle, refresh_hz: Option<f64>) -> Diagnos
             return diag("cpu", "The CPU or the game is likely the limit", format!("Windows showed the graphics card only {u:.0}% in use. This is a rough guess: a newer PresentMon gives a better answer."), true);
         }
     }
-    diag("unknown", "FrameForge can't tell the limit", "PresentMon didn't record how busy the graphics card was. PresentMon 2.0 or newer records it.".into(), false)
+    diag("unknown", "TweakHawk can't tell the limit", "PresentMon didn't record how busy the graphics card was. PresentMon 2.0 or newer records it.".into(), false)
 }
 
 /// What the PC was set to during a test. No PC name, user name, path or
@@ -262,7 +262,7 @@ pub struct RunTags {
     pub preset: Option<String>,
     /// The graphics driver version, as Windows reports it.
     pub driver: Option<String>,
-    /// The fixes FrameForge has applied and not undone, by id.
+    /// The fixes TweakHawk has applied and not undone, by id.
     pub fixes: Vec<String>,
 }
 
@@ -322,7 +322,7 @@ pub fn advice(d: &Diagnosis, r: &FpsResult, pc: &AdviceInputs) -> Vec<String> {
         }
         "gpu" => {
             if let Some((w, max)) = pc.narrow_pcie {
-                out.push(format!("The graphics card runs on x{w} of its x{max} lanes. Check it sits in the top slot all the way in. FrameForge never changes this."));
+                out.push(format!("The graphics card runs on x{w} of its x{max} lanes. Check it sits in the top slot all the way in. TweakHawk never changes this."));
             }
             out.push("Lower the resolution or graphics settings, or turn on DLSS, FSR or XeSS in the game.".into());
         }
@@ -384,7 +384,7 @@ pub const REVERTABLE_FIXES: [&str; 20] = [
     "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan",
 ];
 
-/// Each fix FrameForge has applied and not undone, with the backup entries
+/// Each fix TweakHawk has applied and not undone, with the backup entries
 /// that belong to it. A fix counts when the backup holds the original of at
 /// least one setting it changes.
 pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
@@ -644,7 +644,7 @@ mod tests {
         assert!(!format!("{tags:?}").contains("PC\""));
     }
 
-    /// Regression: closing FrameForge during a test left its folder behind.
+    /// Regression: closing TweakHawk during a test left its folder behind.
     #[test]
     fn only_our_old_test_folders_are_stale() {
         let hour = 3_600_000_000_000u128;
@@ -652,9 +652,9 @@ mod tests {
         let made = |ago: u128| format!("{RUN_FOLDER_PREFIX}1234-{}", now - ago);
         assert!(stale_run_folder(&made(2 * hour), now));
         assert!(!stale_run_folder(&made(10 * 60 * 1_000_000_000), now), "a test that may still run");
-        assert!(!stale_run_folder("FrameForge-PresentMon-1234-", now));
-        assert!(!stale_run_folder("FrameForge-PresentMon-12x4-1", now));
-        assert!(!stale_run_folder("FrameForge-PresentMon-1-2-3", now));
+        assert!(!stale_run_folder("TweakHawk-PresentMon-1234-", now));
+        assert!(!stale_run_folder("TweakHawk-PresentMon-12x4-1", now));
+        assert!(!stale_run_folder("TweakHawk-PresentMon-1-2-3", now));
         assert!(!stale_run_folder("MyGame-1234-1", now), "not ours");
         assert!(!stale_run_folder(&made(2 * hour).to_lowercase(), now), "exact name only");
     }

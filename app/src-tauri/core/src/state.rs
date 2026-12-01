@@ -51,7 +51,7 @@ pub fn failed<'a>(unreadable: &'a [(String, String)], id: &str) -> Option<&'a st
 }
 
 pub fn blocked(why: &str) -> Verdict {
-    Verdict::unknown(format!("Couldn't verify: {why}"), "Windows wouldn't let FrameForge read this")
+    Verdict::unknown(format!("Couldn't verify: {why}"), "Windows wouldn't let TweakHawk read this")
 }
 
 const REGISTRY: &str = "Read from Windows' settings";
@@ -188,7 +188,7 @@ pub fn hibernation(hibernate: Option<u32>, hibernate_default: Option<u32>, hiber
 }
 
 /// The graphics card's interrupt mode, from its MSISupported value. Read
-/// only: FrameForge never changes device settings.
+/// only: TweakHawk never changes device settings.
 pub fn gpu_msi(msi: Option<u32>, failed: Option<&str>) -> Verdict {
     if let Some(why) = failed {
         return blocked(why);
@@ -216,7 +216,7 @@ pub fn delivery_mode(policy: Option<u32>, settings: Option<u32>, config: Option<
     policy.or(settings).or(config)
 }
 
-/// True when a policy decides Delivery Optimization's sharing, so FrameForge
+/// True when a policy decides Delivery Optimization's sharing, so TweakHawk
 /// leaves it alone.
 pub fn delivery_policy_managed(v: &Verdict) -> bool {
     v.source == DO_FROM_POLICY

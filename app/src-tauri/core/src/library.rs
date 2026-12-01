@@ -307,7 +307,7 @@ pub fn checks(drives: &[LibraryDrive], windows_drive: &str) -> Vec<Check> {
             Status::Warn,
             format!("On a hard drive (HDD): {}", and_list(&hdd)),
             HDD_PENALTY,
-            "Hard drives load slowly and can stutter in big open-world games. Move the games you play most to an SSD: Steam, Epic and the Xbox app each have a Move option for a game. FrameForge doesn't move games",
+            "Hard drives load slowly and can stutter in big open-world games. Move the games you play most to an SSD: Steam, Epic and the Xbox app each have a Move option for a game. TweakHawk doesn't move games",
         ));
     } else if !ssd.is_empty() {
         out.push(Check::new(

@@ -10,12 +10,12 @@
     everything back.
 
     Each fix applied and each -Undo is also added to a change history
-    (%LOCALAPPDATA%\FpsBooster\history.json), the same one FrameForge shows
+    (%LOCALAPPDATA%\FpsBooster\history.json), the same one TweakHawk shows
     in Settings > History. It holds no PC name or user name, and it's only a
     record: nothing is ever put back from it.
 
     Calm Windows fixes (Widgets and web results in Start search, Windows tips
-    and ads) change only your own settings, the same ones FrameForge's app
+    and ads) change only your own settings, the same ones TweakHawk's app
     changes. Overlays and RGB apps are listed, never closed, and so are other
     optimizers and game boosters (named only, never changed or removed).
 
@@ -51,7 +51,7 @@
     asks a second time with its size and is left alone if it grew since.
 
     Each setting reads as On, Off or Couldn't verify, by the same rules as
-    FrameForge's app. A setting that isn't set means Windows' own default,
+    TweakHawk's app. A setting that isn't set means Windows' own default,
     never Off. One Windows wouldn't let the script read shows as [ ?? ],
     costs no points and gets no fix. Under each row, "how:" says how it was
     checked.
@@ -81,11 +81,11 @@
 .PARAMETER Ignore
     Checks to leave out of the score, by name, like "Game Mode" or
     "Visual effects". They're listed apart, and no fix is offered for them.
-    The same idea as Ignore in FrameForge's app, for this run only.
+    The same idea as Ignore in TweakHawk's app, for this run only.
 
 .PARAMETER BackupPath
     Where the backup JSON lives. Default: %LOCALAPPDATA%\FpsBooster\backup.json
-    FrameForge's recovery kit (Settings > Safety) passes its own copy here
+    TweakHawk's recovery kit (Settings > Safety) passes its own copy here
     when the live backup is gone.
 
 .EXAMPLE
@@ -209,7 +209,7 @@ $script:GuidRx = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0
 # powercfg.exe or .bat in the current folder or on PATH never runs instead.
 $script:PowerCfg = Join-Path ([Environment]::GetFolderPath('System')) 'powercfg.exe'
 
-# The FrameForge app keeps its Game mode file next to the backup.
+# The TweakHawk app keeps its Game mode file next to the backup.
 $script:GameModePath = Join-Path $script:LocalAppData 'FpsBooster\gamemode.json'
 
 # The app reads and writes these files as UTF-8 without the invisible "BOM"
@@ -267,8 +267,9 @@ function Write-FileSafely([string]$Path, [string]$Text) {
     }
 }
 
-# --- Taking turns with the FrameForge app -----------------------------------
-# The app holds a lock named Local\FrameForgeBackup while it changes
+# --- Taking turns with the TweakHawk app -----------------------------------
+# The app holds a lock named Local\FrameForgeBackup (its name from before
+# the rename to TweakHawk, kept so both share one lock) while it changes
 # backup.json or the Game mode files. This script takes the same lock from
 # loading the backup until the last save, so the two never write over each
 # other's originals.
@@ -326,7 +327,7 @@ function Exit-FilesLock {
 }
 
 function Write-LockBusy {
-    Write-Host '  The FrameForge app is changing settings right now, so this script stopped before changing anything.' -ForegroundColor Yellow
+    Write-Host '  The TweakHawk app is changing settings right now, so this script stopped before changing anything.' -ForegroundColor Yellow
     Write-Host '  Let it finish (or close it), then run this again.' -ForegroundColor Yellow
 }
 
@@ -350,7 +351,7 @@ function Save-Backup {
     Write-FileSafely -Path $BackupPath -Text ($data | ConvertTo-Json -Depth 6)
 }
 
-# --- Change history (Settings > History in the FrameForge app) --------------
+# --- Change history (Settings > History in the TweakHawk app) --------------
 # Each fix this script applies, and each -Undo, is added to the end of
 # history.json next to the app's backup, under the same lock. Only the newest
 # 500 are kept. No PC name and no user name go in: a folder in your profile
@@ -430,12 +431,12 @@ function Save-History {
         }
         $all = @($old) + @($script:NewHistory.ToArray())
         if ($all.Count -gt 500) { $all = @($all[($all.Count - 500)..($all.Count - 1)]) }
-        $data = [pscustomobject][ordered]@{ Tool = 'FrameForge'; Version = 1; Entries = $all }
+        $data = [pscustomobject][ordered]@{ Tool = 'TweakHawk'; Version = 1; Entries = $all }
         Write-FileSafely -Path $script:HistoryPath -Text ($data | ConvertTo-Json -Depth 4)
         $script:NewHistory.Clear()
     }
     catch {
-        Write-Host "  The changes worked, but the history in FrameForge's Settings couldn't be saved: $($_.Exception.Message)" -ForegroundColor DarkGray
+        Write-Host "  The changes worked, but the history in TweakHawk's Settings couldn't be saved: $($_.Exception.Message)" -ForegroundColor DarkGray
     }
 }
 
@@ -446,7 +447,7 @@ function Save-History {
 # The kinds of value this script can save and put back.
 $script:RegKinds = @('String', 'ExpandString', 'Binary', 'DWord', 'MultiString', 'QWord')
 
-# The only machine-wide (HKLM) keys FrameForge or this script ever change:
+# The only machine-wide (HKLM) keys TweakHawk or this script ever change:
 # the on/off switches for startup apps. The app's Undo uses the same list.
 $script:UndoMachineKeys = @(
     'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
@@ -454,7 +455,7 @@ $script:UndoMachineKeys = @(
     'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder'
 )
 
-# Calm Windows: your own switches only, the same ones FrameForge's app sets
+# Calm Windows: your own switches only, the same ones TweakHawk's app sets
 # (core/src/preview.rs). Never a service, Defender, DiagTrack or a Windows Update setting.
 $script:ExplorerAdvancedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 $script:SearchKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'
@@ -578,7 +579,7 @@ function Split-RegPath([string]$Path) {
 }
 
 # --- On, Off or Couldn't verify ----------------------------------------------
-# The same rules as FrameForge's app (core/src/state.rs). A missing value
+# The same rules as TweakHawk's app (core/src/state.rs). A missing value
 # isn't Off: it means Windows' own default for this build. A value Windows
 # wouldn't let us read is "Couldn't verify", never a guess.
 
@@ -715,11 +716,11 @@ function Get-DeliveryNow {
 # first, then the switches, then (Filter Keys only) four timings that are
 # read and written back as they were.
 function Initialize-NativeAccess {
-    if ('FrameForge.NativeAccess' -as [type]) { return }
+    if ('TweakHawk.NativeAccess' -as [type]) { return }
     $sig = @'
 [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern int SystemParametersInfo(uint action, uint param, [In, Out] uint[] data, uint flags);
 '@
-    Add-Type -Namespace FrameForge -Name NativeAccess -MemberDefinition $sig -ErrorAction Stop
+    Add-Type -Namespace TweakHawk -Name NativeAccess -MemberDefinition $sig -ErrorAction Stop
 }
 
 # The whole struct for shortcut $i, or $null if Windows wouldn't say.
@@ -729,7 +730,7 @@ function Get-AccessStruct([int]$I) {
         $a = $script:AccessShortcuts[$I]
         $buf = New-Object 'uint32[]' 6
         $buf[0] = [uint32]$a.Size
-        if ([FrameForge.NativeAccess]::SystemParametersInfo([uint32]$a.Get, [uint32]$a.Size, $buf, 0) -eq 0) { return $null }
+        if ([TweakHawk.NativeAccess]::SystemParametersInfo([uint32]$a.Get, [uint32]$a.Size, $buf, 0) -eq 0) { return $null }
         return , $buf
     }
     catch { return $null }
@@ -753,7 +754,7 @@ function Set-AccessLive([int]$I, [long]$Flags) {
     $a = $script:AccessShortcuts[$I]
     $buf[0] = [uint32]$a.Size
     $buf[1] = [uint32]$Flags
-    try { return ([FrameForge.NativeAccess]::SystemParametersInfo([uint32]$a.Set, [uint32]$a.Size, $buf, 2) -ne 0) }
+    try { return ([TweakHawk.NativeAccess]::SystemParametersInfo([uint32]$a.Set, [uint32]$a.Size, $buf, 2) -ne 0) }
     catch { return $false }
 }
 
@@ -900,12 +901,12 @@ function Get-FastStartupNow {
 # compiles two plain Windows calls; if that isn't allowed here, both answer
 # $null and the rows say so instead of guessing.
 function Initialize-NativePower {
-    if ('FrameForge.NativePower' -as [type]) { return }
+    if ('TweakHawk.NativePower' -as [type]) { return }
     $sig = @'
 [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
 [DllImport("powrprof.dll")] public static extern byte GetPwrCapabilities([Out] byte[] caps);
 '@
-    Add-Type -Namespace FrameForge -Name NativePower -MemberDefinition $sig -ErrorAction Stop
+    Add-Type -Namespace TweakHawk -Name NativePower -MemberDefinition $sig -ErrorAction Stop
 }
 
 # Milliseconds since Windows last started (GetTickCount64). Shut down with
@@ -913,7 +914,7 @@ function Initialize-NativePower {
 function Get-UptimeMs {
     try {
         Initialize-NativePower
-        return [long][FrameForge.NativePower]::GetTickCount64()
+        return [long][TweakHawk.NativePower]::GetTickCount64()
     }
     catch { return $null }
 }
@@ -924,7 +925,7 @@ function Test-HiberFile {
     try {
         Initialize-NativePower
         $caps = New-Object byte[] 128
-        if ([FrameForge.NativePower]::GetPwrCapabilities($caps) -eq 0) { return $null }
+        if ([TweakHawk.NativePower]::GetPwrCapabilities($caps) -eq 0) { return $null }
         return ($caps[6] -ne 0 -and $caps[8] -ne 0)
     }
     catch { return $null }
@@ -1036,7 +1037,7 @@ $script:UndoMachineValues = @(
     @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'; Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) }
 )
 
-# The policy values in your own account that FrameForge sets (as
+# The policy values in your own account that TweakHawk sets (as
 # administrator only): web suggestions in Start search, 0 = shown, 1 = hidden;
 # the older Copilot sidebar, 0 = on, 1 = off; Recall snapshots, 0 = allowed,
 # 1 = not saved.
@@ -1059,8 +1060,8 @@ function Test-ListedValue($List, [string]$Rest, $Entry) {
 }
 
 # Whether Undo may put this one backup entry back. Your own keys: yes, but in
-# your policy keys only the values FrameForge sets. Machine-wide: a startup
-# switch only back to "on" (FrameForge only ever turns apps off, so Undo never
+# your policy keys only the values TweakHawk sets. Machine-wide: a startup
+# switch only back to "on" (TweakHawk only ever turns apps off, so Undo never
 # needs to turn one off), and single values from UndoMachineValues with a
 # value they normally hold (or deleted, when it wasn't there before).
 function Test-UndoMayWriteEntry($Entry) {
@@ -1157,16 +1158,16 @@ function Remove-RegValueChecked([string]$Path, [string]$Name) {
 
 # DirectX keeps several graphics settings in one text, like
 # "SwapEffectUpgradeEnable=1;AutoHDREnable=1;". Undo puts back only the
-# entries FrameForge sets, read against the text as it is now, so a setting
+# entries TweakHawk sets, read against the text as it is now, so a setting
 # changed since (Auto HDR, say) isn't undone with it. Same as the app.
 # Returns the text to write, or $null to delete the value.
 $script:DirectXUser = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
-$script:DirectXKeysFrameForgeSets = @('SwapEffectUpgradeEnable', 'GpuPreference')
+$script:DirectXKeysTweakHawkSets = @('SwapEffectUpgradeEnable', 'GpuPreference')
 function Merge-DirectXUndo([AllowNull()][string]$Now, [AllowNull()][string]$Saved, [bool]$Existed) {
     $parts = New-Object System.Collections.ArrayList
     foreach ($p in ("$Now" -split ';')) { if ($p.Trim()) { [void]$parts.Add($p) } }
     $savedParts = @("$Saved" -split ';' | Where-Object { $_.Trim() })
-    foreach ($key in $script:DirectXKeysFrameForgeSets) {
+    foreach ($key in $script:DirectXKeysTweakHawkSets) {
         $old = $savedParts | Where-Object { ($_ -split '=', 2)[0].Trim() -eq $key } | Select-Object -First 1
         $at = -1
         for ($i = $parts.Count - 1; $i -ge 0; $i--) {
@@ -1188,12 +1189,12 @@ function Merge-DirectXUndo([AllowNull()][string]$Now, [AllowNull()][string]$Save
 # against the line as it is now. The saved text is never written back.
 # Returns the line to write, or $null to delete the value. Same as the app.
 $script:AppCompatLayers = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
-$script:LayerFlagsFrameForgeSets = @('DISABLEDXMAXIMIZEDWINDOWEDMODE', 'HIGHDPIAWARE')
+$script:LayerFlagsTweakHawkSets = @('DISABLEDXMAXIMIZEDWINDOWEDMODE', 'HIGHDPIAWARE')
 function Merge-LayersUndo([AllowNull()][string]$Now, [AllowNull()][string]$Saved) {
     $before = @("$Saved" -split '\s+' | Where-Object { $_ })
     $left = New-Object System.Collections.ArrayList
     foreach ($w in @("$Now" -split '\s+' | Where-Object { $_ })) {
-        $ours = $script:LayerFlagsFrameForgeSets -contains $w
+        $ours = $script:LayerFlagsTweakHawkSets -contains $w
         $wasThere = $before -contains $w
         if ($ours -and -not $wasThere) { continue }
         [void]$left.Add($w)
@@ -1319,7 +1320,7 @@ function Get-PowerPlanList {
     return , $plans.ToArray()
 }
 
-# While the FrameForge app's Game mode is on, gamemode.json holds the plan to
+# While the TweakHawk app's Game mode is on, gamemode.json holds the plan to
 # go back to when it turns off. Undo changes that too (the app's own Undo
 # does the same), or turning Game mode off later would switch away from the
 # plan Undo just put back.
@@ -1329,16 +1330,16 @@ function Update-GameModePlan([string]$Guid, [string]$Name) {
     Write-FileSafely -Path $script:GameModePath -Text $json
 }
 
-# What only the FrameForge app can put back: GPU driver settings and the
+# What only the TweakHawk app can put back: GPU driver settings and the
 # refresh rate (gpu-backup.json), and the background apps Game mode calmed
 # (calm.json). -Undo says so instead of leaving them unmentioned.
 function Show-AppOnlyUndo {
     $dir = Split-Path -Parent $script:GameModePath
     if (Test-Path -LiteralPath (Join-Path $dir 'gpu-backup.json')) {
-        Write-Host '  [NOTE] GPU preset and driver panel changes are still saved. Open FrameForge and use Undo all to put them back.' -ForegroundColor Yellow
+        Write-Host '  [NOTE] GPU preset and driver panel changes are still saved. Open TweakHawk and use Undo all to put them back.' -ForegroundColor Yellow
     }
     if (Test-Path -LiteralPath (Join-Path $dir 'calm.json')) {
-        Write-Host "  [NOTE] Game mode is still on in FrameForge. Turn it off there to put your background apps back." -ForegroundColor Yellow
+        Write-Host "  [NOTE] Game mode is still on in TweakHawk. Turn it off there to put your background apps back." -ForegroundColor Yellow
     }
 }
 
@@ -1402,10 +1403,10 @@ function Invoke-Undo {
                     throw "the saved registry path isn't one this script uses"
                 }
                 if (-not (Test-UndoMayWriteEntry $e)) {
-                    # Not a key FrameForge or this script changes, so something
+                    # Not a key TweakHawk or this script changes, so something
                     # else put it in the file. Skipped, and dropped from the
                     # backup, the same as the app's Undo.
-                    Write-Host "  [SKIP] $where is not a setting FrameForge changes, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $where is not a setting TweakHawk changes, so Undo left it alone." -ForegroundColor Yellow
                     continue
                 }
                 if ($path -like 'HKLM:*' -and -not $isAdmin) {
@@ -1462,7 +1463,7 @@ function Invoke-Undo {
                     if ($p.Subgroup -eq $sub -and $p.Setting -eq $set -and $value -ge 0 -and $value -le $p.Max) { $allowed = $true }
                 }
                 if (-not $allowed) {
-                    Write-Host "  [SKIP] $label is not a setting FrameForge changes, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $label is not a setting TweakHawk changes, so Undo left it alone." -ForegroundColor Yellow
                     continue
                 }
                 # A plan that's gone can't be put back, and trying on every
@@ -1492,9 +1493,9 @@ function Invoke-Undo {
             elseif ($e.Type -eq 'ScheduledTask') {
                 $path = [string]$e.Path
                 $name = [string]$e.Name
-                # Only a task FrameForge or this script turns off, saved as on.
+                # Only a task TweakHawk or this script turns off, saved as on.
                 if (-not (Test-TaskIdOk $path $name) -or [string]$e.Id -ne "task|$path$name" -or [string]$e.Kind -ne 'Enabled' -or $e.Value -ne 1) {
-                    Write-Host "  [SKIP] $($e.Id) is not a scheduled task FrameForge turns off, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $($e.Id) is not a scheduled task TweakHawk turns off, so Undo left it alone." -ForegroundColor Yellow
                     continue
                 }
                 if (-not $isAdmin) {
@@ -1518,7 +1519,7 @@ function Invoke-Undo {
                 # Only ever "it was on": Undo turns hibernation on and nothing
                 # else, through powercfg by its full path, then reads it back.
                 if ([string]$e.Id -cne 'hibernate' -or [string]$e.Kind -cne 'On' -or $e.Value -ne 1) {
-                    Write-Host "  [SKIP] $($e.Id) is not a hibernation entry FrameForge saved, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $($e.Id) is not a hibernation entry TweakHawk saved, so Undo left it alone." -ForegroundColor Yellow
                     continue
                 }
                 if (-not $isAdmin) {
@@ -1541,13 +1542,13 @@ function Invoke-Undo {
                 $exact = "^$($script:GuidRx)$"
                 $builtIn = @('a1841308-3541-4fab-bc81-f71556f20b4a', $script:BalancedGuid, '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'e9a42b02-d5df-448d-aa00-03f14749eb61')
                 if ([string]$e.Id -cne 'ultimate-copy' -or $copy -notmatch $exact -or $back -notmatch $exact -or $copy -eq $back -or $builtIn -contains $copy) {
-                    Write-Host "  [SKIP] $($e.Id) is not a power plan FrameForge added, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $($e.Id) is not a power plan TweakHawk added, so Undo left it alone." -ForegroundColor Yellow
                     continue
                 }
                 $plans = Get-PowerPlanList
                 if ($null -eq $plans) { throw "Windows didn't list the power plans" }
                 if (-not ($plans | Where-Object { $_.Guid -eq $copy })) {
-                    Write-Host "  [NOTE] The Ultimate Performance plan FrameForge added isn't on this PC any more, so there was nothing to remove." -ForegroundColor Yellow
+                    Write-Host "  [NOTE] The Ultimate Performance plan TweakHawk added isn't on this PC any more, so there was nothing to remove." -ForegroundColor Yellow
                     continue
                 }
                 $to = $plans | Where-Object { $_.Guid -eq $back } | Select-Object -First 1
@@ -1584,7 +1585,7 @@ function Invoke-Undo {
         Assert-NoLink (Split-Path -Parent $BackupPath)
         Assert-NoLink $BackupPath
         Move-Item -LiteralPath $BackupPath -Destination "$BackupPath.restored-$stamp" -Force
-        Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by FrameForge" 'Everything FrameForge changed is back to how it was' 'put-back'
+        Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by TweakHawk" 'Everything TweakHawk changed is back to how it was' 'put-back'
         Save-History
         Write-Host ''
         Write-Host '  Everything is back to how it was. Sign out and back in so visual changes show.' -ForegroundColor Green
@@ -1592,7 +1593,7 @@ function Invoke-Undo {
     else {
         $script:BackupEntries = $notRestored
         Save-Backup
-        Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by FrameForge" "$($notRestored.Count) setting(s) still need putting back" 'failed'
+        Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by TweakHawk" "$($notRestored.Count) setting(s) still need putting back" 'failed'
         Save-History
         Write-Host ''
         Write-Host "  $($notRestored.Count) setting(s) still need restoring. They are kept in the backup file." -ForegroundColor Yellow
@@ -1668,9 +1669,9 @@ function Get-StartupItems {
         if ($state -is [byte[]] -and $state.Length -ge 1) { $enabled = (($state[0] -band 1) -eq 0) }
         $text = "$($item.Name) $($item.Command)"
         $item | Add-Member -NotePropertyName Enabled     -NotePropertyValue $enabled
-        # FrameForge's own "Start with Windows" line is switched in the app, never offered here.
-        $isFrameForge = ($item.Scope -eq 'User') -and ($item.Name -eq 'FrameForge') -and ($item.Command -match '(?i)\\frameforge\.exe"?(\s|$)')
-        $item | Add-Member -NotePropertyName Protected   -NotePropertyValue (($text -match $ProtectedStartup) -or $isFrameForge)
+        # TweakHawk's own "Start with Windows" line is switched in the app, never offered here.
+        $isTweakHawk = ($item.Scope -eq 'User') -and ($item.Name -eq 'FrameForge') -and ($item.Command -match '(?i)\\(tweakhawk|frameforge)\.exe"?(\s|$)')
+        $item | Add-Member -NotePropertyName Protected   -NotePropertyValue (($text -match $ProtectedStartup) -or $isTweakHawk)
         $item | Add-Member -NotePropertyName UsuallySafe -NotePropertyValue ($text -match $UsuallySafeStartup)
     }
     return , $items.ToArray()
@@ -1684,7 +1685,7 @@ function Disable-StartupItem($Item) {
 }
 
 # ===========================================================================
-# 3b. SCHEDULED TASKS (other companies' only, the same rules as FrameForge)
+# 3b. SCHEDULED TASKS (other companies' only, the same rules as TweakHawk)
 #    Only tasks you say y to are turned off, and -Undo only turns them back
 #    on. Nothing is ever deleted, created, run or stopped.
 # ===========================================================================
@@ -1897,16 +1898,16 @@ function Format-Size([double]$Bytes) {
 # $null if Windows wouldn't say. Read only.
 function Get-RecycleBin {
     try {
-        if (-not ('FrameForge.NativeRecycle' -as [type])) {
+        if (-not ('TweakHawk.NativeRecycle' -as [type])) {
             $sig = @'
 [StructLayout(LayoutKind.Sequential, Pack = 8)] public struct Info { public uint Size; public long Bytes; public long Items; }
 [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHQueryRecycleBinW(string root, ref Info info);
 '@
-            Add-Type -Namespace FrameForge -Name NativeRecycle -MemberDefinition $sig -ErrorAction Stop
+            Add-Type -Namespace TweakHawk -Name NativeRecycle -MemberDefinition $sig -ErrorAction Stop
         }
-        $info = New-Object 'FrameForge.NativeRecycle+Info'
+        $info = New-Object 'TweakHawk.NativeRecycle+Info'
         $info.Size = [uint32][Runtime.InteropServices.Marshal]::SizeOf($info)
-        if ([FrameForge.NativeRecycle]::SHQueryRecycleBinW($null, [ref]$info) -lt 0) { return $null }
+        if ([TweakHawk.NativeRecycle]::SHQueryRecycleBinW($null, [ref]$info) -lt 0) { return $null }
         if ($info.Bytes -lt 0 -or $info.Items -lt 0) { return $null }
         return [pscustomobject]@{ Bytes = [long]$info.Bytes; Items = [long]$info.Items }
     }
@@ -2471,7 +2472,7 @@ function Invoke-Scan {
     }
 
     # --- Calm Windows: Widgets, tips and ads, overlays (read only) ----------
-    # The same switches FrameForge's app reads. A missing value means Windows'
+    # The same switches TweakHawk's app reads. A missing value means Windows'
     # default, which is on.
     # A value Windows wouldn't give is Couldn't verify, never "on".
     $calmRead = { param($list)
@@ -2963,7 +2964,7 @@ else {
     Write-Host '  apps installed "for all users" need admin; those get skipped.' -ForegroundColor DarkGray
 }
 Write-Host "  Backup file: $BackupPath" -ForegroundColor DarkGray
-Write-Host '  While the questions below are open, the FrameForge app can''t change settings.' -ForegroundColor DarkGray
+Write-Host '  While the questions below are open, the TweakHawk app can''t change settings.' -ForegroundColor DarkGray
 Write-Host ''
 
 # Held from loading the backup until the last fix, so the app can't change

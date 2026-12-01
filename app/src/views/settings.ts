@@ -106,7 +106,7 @@ function changeRow(s: AppState, c: ChangeRow): SafeHtml {
     </li>`;
 }
 
-/** Settings > History: every change FrameForge (or the script) made or put
+/** Settings > History: every change TweakHawk (or the script) made or put
  *  back, newest first. Put back runs the same checked Undo as the rest of
  *  the app. */
 function historyArea(s: AppState): SafeHtml {
@@ -245,8 +245,8 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
             ${info('settings.pc.storage', s.pc.storage)}
           </ul>
           <p class="group-note">${s.real
-            ? t('settings.version.real', { name: 'FrameForge', version: APP_VERSION })
-            : t('settings.version.preview', { name: 'FrameForge', version: APP_VERSION })}</p>
+            ? t('settings.version.real', { name: 'TweakHawk', version: APP_VERSION })
+            : t('settings.version.preview', { name: 'TweakHawk', version: APP_VERSION })}</p>
           <div class="report-row">
             <button class="btn" data-action="copyReport" data-key="copy-report" ${s.scan.found.length === 0 ? html`aria-disabled="true"` : ''}>${icon('copy')}<span>${t('settings.copyReport')}</span></button>
             <p class="hint">${t('settings.copyReport.sub')}</p>

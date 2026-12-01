@@ -2,12 +2,12 @@
 //! Scheduler starts by itself (when you sign in, every hour, every day). One
 //! that starts in the middle of a game can cause a hitch.
 //!
-//! The "Scheduled updaters" row only lists the updaters FrameForge knows by
+//! The "Scheduled updaters" row only lists the updaters TweakHawk knows by
 //! name. The "sched-tasks" fix lets the person turn off tasks they pick, one
 //! by one, and none is picked for them. Windows' own tasks (under
 //! \Microsoft\), security, driver, backup and anti-cheat tasks, and tasks
 //! that run a Windows program are never offered. Undo only ever turns a task
-//! back on: FrameForge never deletes, creates, runs or stops a task.
+//! back on: TweakHawk never deletes, creates, runs or stops a task.
 
 use crate::model::{Check, Status, TaskChoice};
 
@@ -74,7 +74,7 @@ const BY_FILE: &[(&str, &str)] = &[
 /// folder it's in.
 const BY_FOLDER: [(&str, &str, &str); 1] = [(r"\google\googleupdater\", "updater", "Google Update")];
 
-/// The updater's name, when the task starts one FrameForge knows.
+/// The updater's name, when the task starts one TweakHawk knows.
 pub fn updater_name(exe: &str) -> Option<&'static str> {
     let lower = exe.to_lowercase().replace('/', "\\");
     let file = lower.rsplit('\\').next().unwrap_or(&lower);
@@ -165,7 +165,7 @@ pub fn task_id(t: &ScheduledTask) -> String {
 }
 
 /// Splits a full task name into its folder and name, when it's one
-/// FrameForge may turn off or back on: a folder that starts and ends with
+/// TweakHawk may turn off or back on: a folder that starts and ends with
 /// "\", not Windows' own, and a plain name with no wildcard, quote, control
 /// character or "\". Anything else is None, so a damaged backup or a
 /// planted id can't aim at another task.
@@ -189,7 +189,7 @@ pub fn split_task_id(id: &str) -> Option<(&str, &str)> {
 }
 
 /// True when the task's program is one of Windows' own (cmd, rundll32,
-/// PowerShell...) or has no folder, so FrameForge can't tell what it does.
+/// PowerShell...) or has no folder, so TweakHawk can't tell what it does.
 fn runs_a_windows_program(exe: &str) -> bool {
     let lower = exe.trim().to_lowercase().replace('/', "\\");
     if !lower.contains('\\') {
@@ -203,7 +203,7 @@ fn runs_a_windows_program(exe: &str) -> bool {
     windows_dir
 }
 
-/// True when FrameForge never offers this task.
+/// True when TweakHawk never offers this task.
 fn is_protected_task(t: &ScheduledTask) -> bool {
     let text = format!("{} {} {}", t.path, t.name, t.exe);
     crate::parse::is_protected_startup(&t.name, &format!("{} {}", t.path, t.exe))
@@ -213,7 +213,7 @@ fn is_protected_task(t: &ScheduledTask) -> bool {
 
 /// The tasks the fix offers: on now (Ready or Running), not Windows' own,
 /// not protected, running a program outside Windows' folder, with a name
-/// FrameForge can turn off and back on exactly. At most `MAX_OFFER`, in the
+/// TweakHawk can turn off and back on exactly. At most `MAX_OFFER`, in the
 /// order Task Scheduler listed them.
 pub fn task_offer(tasks: &[ScheduledTask]) -> Vec<&ScheduledTask> {
     tasks

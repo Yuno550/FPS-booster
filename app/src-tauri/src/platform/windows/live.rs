@@ -8,7 +8,7 @@
 //!
 //! CPU heat: Windows has no safe way to ask for it. The apps that read it
 //! load a kernel driver (often WinRing0, which Microsoft Defender now flags
-//! as CVE-2020-14979), and FrameForge installs no drivers. So it is only
+//! as CVE-2020-14979), and TweakHawk installs no drivers. So it is only
 //! shown while HWiNFO or LibreHardwareMonitor is open, borrowed read-only
 //! from what they share (cpu_heat.rs). Windows' ACPI thermal zone
 //! (MSAcpi_ThermalZoneTemperature) is not used: it is usually a motherboard

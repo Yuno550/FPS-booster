@@ -41,7 +41,7 @@ pub fn read() -> Option<RecycleBin> {
 pub fn empty(confirmed: Option<u64>) -> Result<String, String> {
     let before = read().ok_or("Windows didn't say what's in the Recycle Bin, so it was left as it is")?;
     cleanup::recycle_bin_ok(confirmed, before.bytes)?;
-    // No Windows box of its own: the person already said yes in FrameForge,
+    // No Windows box of its own: the person already said yes in TweakHawk,
     // to this size.
     // Safety: no window, a null root (every drive) and plain flags.
     let hr = unsafe { SHEmptyRecycleBinW(std::ptr::null_mut(), std::ptr::null(), SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND) };

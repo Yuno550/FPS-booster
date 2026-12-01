@@ -62,7 +62,7 @@ pub fn scan() -> Result<ScanReport, String> {
 }
 
 /// Saves what a fresh scan finds as "My Known-Good Setup". Changes nothing
-/// in Windows: the scan only reads, and the copy is FrameForge's own file.
+/// in Windows: the scan only reads, and the copy is TweakHawk's own file.
 pub fn save_known_good() -> Result<frameforge_core::drift::KnownGoodInfo, String> {
     let _lock = files::lock_backup()?;
     let r = scan::read_all();
@@ -77,12 +77,12 @@ pub fn forget_known_good() -> Result<(), String> {
     files::clear_known_good()
 }
 
-/// FrameForge's own RAM and CPU, with its WebView2 processes. Only reads.
+/// TweakHawk's own RAM and CPU, with its WebView2 processes. Only reads.
 pub fn own_usage() -> Option<frameforge_core::footprint::Usage> {
     footprint::usage()
 }
 
-// Every action below that saves one of FrameForge's files holds the files
+// Every action below that saves one of TweakHawk's files holds the files
 // lock for the whole action, from the first load to the last save, so
 // another copy of the app or the script can't change a file in between.
 // The scan and the other reads don't take it.
@@ -170,7 +170,7 @@ pub fn driver_set(key: &str, choice: &str, laptop: bool, low_end: bool) -> Resul
     Ok(report)
 }
 
-/// Puts one driver panel setting back to how it was before FrameForge.
+/// Puts one driver panel setting back to how it was before TweakHawk.
 pub fn driver_put_back(key: &str, laptop: bool, low_end: bool) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
     let was = history::driver_now(key, laptop, low_end);
@@ -185,7 +185,7 @@ pub fn export_recovery() -> Result<frameforge_core::recovery::RecoveryReport, St
 }
 
 /// Settings > History: every change applied or put back, newest first.
-/// Only reads FrameForge's own files.
+/// Only reads TweakHawk's own files.
 pub fn change_history() -> Vec<frameforge_core::history::HistoryRow> {
     // Under the lock when it can be had, so a damaged file is only set aside
     // while nothing else writes it. If a change is running, it still reads.
@@ -193,7 +193,7 @@ pub fn change_history() -> Vec<frameforge_core::history::HistoryRow> {
     history::rows()
 }
 
-/// The games FrameForge set to run on the graphics card. Only reads.
+/// The games TweakHawk set to run on the graphics card. Only reads.
 pub fn gpu_choices() -> Result<Vec<String>, String> {
     fixes::gpu_choices()
 }
@@ -204,12 +204,12 @@ pub fn remove_gpu_choice(path: &str) -> Result<(), String> {
     fixes::remove_gpu_choice(path)
 }
 
-/// The games FrameForge added compatibility flags to. Only reads.
+/// The games TweakHawk added compatibility flags to. Only reads.
 pub fn compat_choices() -> Result<Vec<CompatChoice>, String> {
     fixes::compat_choices()
 }
 
-/// Takes FrameForge's compatibility flags off one game.
+/// Takes TweakHawk's compatibility flags off one game.
 pub fn remove_compat_choice(path: &str) -> Result<(), String> {
     let _lock = files::lock_backup()?;
     fixes::remove_compat_choice(path)
@@ -244,7 +244,7 @@ pub fn startup_check() -> bool {
     crashed
 }
 
-/// FrameForge is closing normally.
+/// TweakHawk is closing normally.
 pub fn clean_exit() {
     files::clear_running_mark();
 }
@@ -287,7 +287,7 @@ pub fn safe_dll_search() {
     sys::safe_dll_search();
 }
 
-/// True when no other FrameForge runs. Otherwise shows that one's window.
+/// True when no other TweakHawk runs. Otherwise shows that one's window.
 pub fn claim_single_instance() -> bool {
     instance::claim()
 }

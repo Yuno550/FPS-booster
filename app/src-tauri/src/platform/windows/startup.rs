@@ -1,4 +1,4 @@
-//! "Start with Windows": adds FrameForge to the current user's Run list, or
+//! "Start with Windows": adds TweakHawk to the current user's Run list, or
 //! takes it off. The line's text and what counts as ours are in
 //! `frameforge_core::startup`.
 //!
@@ -15,7 +15,7 @@ use super::{files, registry as reg};
 fn this_exe() -> Result<String, String> {
     std::env::current_exe()
         .map(|p| p.display().to_string())
-        .map_err(|e| format!("FrameForge couldn't find its own program file: {e}"))
+        .map_err(|e| format!("TweakHawk couldn't find its own program file: {e}"))
 }
 
 /// What the Run list says now. Only reads.
@@ -39,15 +39,15 @@ pub fn set(on: bool) -> Result<StartupStatus, String> {
     let now = status()?;
     if now.on != on {
         return Err(if on {
-            "Windows didn't keep FrameForge in its startup list.".into()
+            "Windows didn't keep TweakHawk in its startup list.".into()
         } else {
-            "Windows still has FrameForge in its startup list.".into()
+            "Windows still has TweakHawk in its startup list.".into()
         });
     }
     Ok(now)
 }
 
-/// Puts back what was there before FrameForge (from the backup), or, with
+/// Puts back what was there before TweakHawk (from the backup), or, with
 /// nothing saved, removes the line if it starts this copy. Never touches a
 /// line that starts another program.
 fn turn_off(exe: &str) -> Result<(), String> {

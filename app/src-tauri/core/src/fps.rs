@@ -81,7 +81,7 @@ fn split_row(line: &str) -> Vec<String> {
 /// in an older code page, say) becomes a stand-in character instead of
 /// failing the whole test, and the invisible "BOM" mark some tools put at
 /// the start is dropped so the first column's name still matches.
-/// The most FrameForge reads of PresentMon's CSV. Five minutes at 1,000 fps
+/// The most TweakHawk reads of PresentMon's CSV. Five minutes at 1,000 fps
 /// is about 45 MB, so a bigger file is something else, and reading it all
 /// could run the PC out of memory.
 pub const MAX_CSV_BYTES: u64 = 128 * 1024 * 1024;
@@ -94,7 +94,7 @@ pub fn read_capped(from: impl std::io::Read, max: u64) -> Result<Vec<u8>, String
     let mut bytes = Vec::new();
     from.take(max + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > max {
-        return Err(format!("the file is bigger than {} MB, so FrameForge didn't read it", max / (1024 * 1024)));
+        return Err(format!("the file is bigger than {} MB, so TweakHawk didn't read it", max / (1024 * 1024)));
     }
     Ok(bytes)
 }
@@ -122,7 +122,7 @@ pub fn parse_presentmon_frames(csv: &str, game: &str) -> Result<Vec<Frame>, Stri
     let time_col = FRAME_TIME_COLUMNS
         .iter()
         .find_map(|name| cols.iter().position(|c| c.eq_ignore_ascii_case(name)))
-        .ok_or("PresentMon's file has no frame time column. FrameForge needs PresentMon 2.")?;
+        .ok_or("PresentMon's file has no frame time column. TweakHawk needs PresentMon 2.")?;
     let app_col = cols.iter().position(|c| c.eq_ignore_ascii_case("Application"));
     let chain_col = cols.iter().position(|c| c.eq_ignore_ascii_case("SwapChainAddress"));
     let busy_col = GPU_BUSY_COLUMNS

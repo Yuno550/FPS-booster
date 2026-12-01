@@ -1,6 +1,6 @@
 # Security
 
-FrameForge changes Windows and graphics driver settings, so security reports matter.
+TweakHawk changes Windows and graphics driver settings, so security reports matter.
 
 ## Reporting a problem
 
@@ -10,10 +10,10 @@ Say what the problem is, how to make it happen, and which version you used. You'
 
 ## What counts
 
-- A way for a web page, file or other program to make FrameForge change settings without the person pressing a button
+- A way for a web page, file or other program to make TweakHawk change settings without the person pressing a button
 - A change that Undo can't put back, or a backup that can be lost or overwritten
-- FrameForge loading a driver library or other file from somewhere other than Windows' System32 folder
-- Anything that touches BIOS, Windows Defender or services, or that stops Windows Update. The one Windows Update setting FrameForge may change is the optional "stop sharing updates with other PCs" fix, which has a backup, a read-back and Undo
+- TweakHawk loading a driver library or other file from somewhere other than Windows' System32 folder
+- Anything that touches BIOS, Windows Defender or services, or that stops Windows Update. The one Windows Update setting TweakHawk may change is the optional "stop sharing updates with other PCs" fix, which has a backup, a read-back and Undo
 
 ## How the app protects itself
 

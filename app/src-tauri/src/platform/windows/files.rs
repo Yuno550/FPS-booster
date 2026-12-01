@@ -1,9 +1,9 @@
-//! The two small files FrameForge keeps, both in %LOCALAPPDATA%\FpsBooster:
+//! The two small files TweakHawk keeps, both in %LOCALAPPDATA%\FpsBooster:
 //! - backup.json   : every original value, for Undo. Same file the script uses.
 //! - gamemode.json : which power plan to go back to when Game mode turns off.
 //! - gpu-backup.json : old GPU driver settings and refresh rate, for Undo.
 //! - calm.json : background apps' values from before Game mode calmed them.
-//! - running.txt : FrameForge's process id while it runs (see `calm::needs_recovery`).
+//! - running.txt : TweakHawk's process id while it runs (see `calm::needs_recovery`).
 //! - known-good.json : "My Known-Good Setup", what a scan found when the PC played well (see `drift`).
 //! - history.json : every change applied or put back, for Settings > History (see `history`).
 //! - tools\ : where the person puts Intel's PresentMon for the fps test.
@@ -27,7 +27,7 @@ use super::sys;
 
 /// %LOCALAPPDATA%\FpsBooster, asked of Windows itself (the LOCALAPPDATA
 /// setting only if Windows won't say). Refused when it, or the folder it's
-/// in, is a link or junction: run as administrator, FrameForge would
+/// in, is a link or junction: run as administrator, TweakHawk would
 /// otherwise write and delete wherever another program pointed it.
 pub fn folder() -> Result<PathBuf, String> {
     let local = sys::known_folder(&sys::FOLDERID_LOCAL_APP_DATA)
@@ -35,12 +35,12 @@ pub fn folder() -> Result<PathBuf, String> {
         .ok_or_else(|| "Windows didn't say where your app data folder is.".to_string())?;
     let dir = local.join("FpsBooster");
     if is_link(&local) || is_link(&dir) {
-        return Err(r"%LOCALAPPDATA%\FpsBooster is a link to somewhere else, so FrameForge left it alone. Delete the link and try again.".into());
+        return Err(r"%LOCALAPPDATA%\FpsBooster is a link to somewhere else, so TweakHawk left it alone. Delete the link and try again.".into());
     }
     Ok(dir)
 }
 
-/// One of FrameForge's files as it shows in a message: no user name, just
+/// One of TweakHawk's files as it shows in a message: no user name, just
 /// %LOCALAPPDATA%\FpsBooster\name (people paste these into bug reports).
 fn shown(path: &Path) -> String {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -82,6 +82,8 @@ static BACKUP_LOCK: Mutex<()> = Mutex::new(());
 
 /// The same name the script uses, so the app and the script (and two copies
 /// of the app, one as administrator) take turns too.
+// Named before the rename to TweakHawk. Kept, so the app and any copy of
+// fps-booster.ps1 still share one lock.
 const LOCK_NAME: &str = r"Local\FrameForgeBackup";
 /// How long to wait for another copy to finish before saying it's busy.
 const LOCK_WAIT_MS: u32 = 15_000;
@@ -93,7 +95,7 @@ thread_local! {
     static HELD: Cell<u32> = const { Cell::new(0) };
 }
 
-/// Held while FrameForge loads and saves backup.json, gpu-backup.json,
+/// Held while TweakHawk loads and saves backup.json, gpu-backup.json,
 /// gamemode.json or calm.json. Both locks are always taken in the same order
 /// (this process's, then the shared one) and let go in the other order.
 pub struct FilesLock {
@@ -108,9 +110,9 @@ impl Drop for FilesLock {
     }
 }
 
-/// Hold this from loading one of FrameForge's files until the last save, so
+/// Hold this from loading one of TweakHawk's files until the last save, so
 /// two actions running at once (say a fix and an Undo, two copies of
-/// FrameForge, or the app and the script) can't write over each other's
+/// TweakHawk, or the app and the script) can't write over each other's
 /// originals. Taking it again on the same thread while it's held is fine.
 pub fn lock_backup() -> Result<FilesLock, String> {
     if HELD.with(Cell::get) > 0 {
@@ -121,11 +123,11 @@ pub fn lock_backup() -> Result<FilesLock, String> {
     // write_safely), so carry on.
     let inner = BACKUP_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let named = sys::NamedMutex::acquire(LOCK_NAME, LOCK_WAIT_MS).map_err(|e| match e {
-        sys::MutexError::Busy => "Another FrameForge window, or fps-booster.ps1, is changing settings right now, so nothing was changed. \
+        sys::MutexError::Busy => "Another TweakHawk window, or fps-booster.ps1, is changing settings right now, so nothing was changed. \
             Finish or close it, then try again."
             .to_string(),
         sys::MutexError::Failed(code) => {
-            format!("FrameForge couldn't take the lock that keeps its backup files safe (Windows error {code}), so nothing was changed.")
+            format!("TweakHawk couldn't take the lock that keeps its backup files safe (Windows error {code}), so nothing was changed.")
         }
     })?;
     HELD.with(|held| held.set(held.get() + 1));
@@ -233,7 +235,7 @@ pub fn set_running_mark() -> Result<(), String> {
     write_safely(&path, &std::process::id().to_string()).map_err(|e| e.to_string())
 }
 
-/// Removes the mark when FrameForge closes normally, only if it's this run's.
+/// Removes the mark when TweakHawk closes normally, only if it's this run's.
 pub fn clear_running_mark() {
     if running_mark() == Some(std::process::id()) {
         if let Ok(path) = running_path() {
@@ -272,7 +274,7 @@ pub fn save_gpu_backup(backup: &mut GpuBackup) -> Result<(), String> {
         return Ok(());
     }
     fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
-    backup.tool = "FrameForge".into();
+    backup.tool = "TweakHawk".into();
     backup.saved = parse::iso_utc(now_secs());
     let json = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
     write_safely(&path, &json).map_err(|e| format!("Could not save the GPU backup: {e}"))

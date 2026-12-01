@@ -1,8 +1,8 @@
-//! "Start with Windows": FrameForge's own line in the current user's Run
+//! "Start with Windows": TweakHawk's own line in the current user's Run
 //! list, and how to tell it from other apps' lines. Plain text work, so it's
 //! tested on any computer; the app in `src-tauri/src` reads and writes it.
 //!
-//! The line is `"C:\...\FrameForge.exe" --tray`. With `--tray` the window
+//! The line is `"C:\...\TweakHawk.exe" --tray`. With `--tray` the window
 //! starts hidden in the tray, so signing in to Windows stays quick.
 
 use crate::model::StartupItem;
@@ -12,8 +12,13 @@ use crate::model::StartupItem;
 pub const RUN_KEY: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager's on/off switch for lines in `RUN_KEY`.
 pub const APPROVED_KEY: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-/// The value's name in `RUN_KEY`.
+/// The value's name in `RUN_KEY`. Named before the rename to TweakHawk and
+/// kept: backups, Undo (here and in fps-booster.ps1) and the recovery kit
+/// all know this name. Task Manager shows the program's own name, not this.
 pub const RUN_NAME: &str = "FrameForge";
+/// The program's file names: TweakHawk.exe since the rename, frameforge.exe
+/// before it (and for a plain `cargo` build).
+pub const EXE_NAMES: [&str; 2] = ["tweakhawk.exe", "frameforge.exe"];
 /// Starts with the window hidden in the tray.
 pub const TRAY_ARG: &str = "--tray";
 
@@ -40,13 +45,13 @@ pub fn is_ours(command: &str, exe: &str) -> bool {
     command_exe(command).is_some_and(|p| p.eq_ignore_ascii_case(exe.trim()))
 }
 
-/// True when FrameForge was started from the Run list (`--tray`).
+/// True when TweakHawk was started from the Run list (`--tray`).
 pub fn started_in_tray<I: IntoIterator<Item = S>, S: AsRef<str>>(args: I) -> bool {
     args.into_iter().any(|a| a.as_ref().eq_ignore_ascii_case(TRAY_ARG))
 }
 
 /// What the one-copy-at-a-time check decides from Windows' answer when
-/// FrameForge opens its named mutex.
+/// TweakHawk opens its named mutex.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instance {
     /// No other copy: keep the mutex and run.
@@ -60,7 +65,7 @@ pub enum Instance {
 
 /// `got_handle`: Windows gave a handle. `error`: its last error right after.
 /// Access denied means the mutex is there but was made by a copy running
-/// as administrator without shared permissions (an older FrameForge), so
+/// as administrator without shared permissions (an older TweakHawk), so
 /// another copy is running.
 pub fn instance_verdict(got_handle: bool, error: u32) -> Instance {
     const ERROR_ACCESS_DENIED: u32 = 5;
@@ -72,13 +77,13 @@ pub fn instance_verdict(got_handle: bool, error: u32) -> Instance {
     }
 }
 
-/// FrameForge's own line, so the scan never offers to turn it off: the
+/// TweakHawk's own line, so the scan never offers to turn it off: the
 /// person switches it in Settings.
 pub fn is_frameforge(item: &StartupItem) -> bool {
     !item.machine
         && item.name.eq_ignore_ascii_case(RUN_NAME)
         && command_exe(&item.command).is_some_and(|p| {
-            p.rsplit(['\\', '/']).next().is_some_and(|f| f.eq_ignore_ascii_case("frameforge.exe"))
+            p.rsplit(['\\', '/']).next().is_some_and(|f| EXE_NAMES.iter().any(|n| f.eq_ignore_ascii_case(n)))
         })
 }
 
@@ -86,9 +91,9 @@ pub fn is_frameforge(item: &StartupItem) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct StartupStatus {
-    /// The Run list starts this copy of FrameForge.
+    /// The Run list starts this copy of TweakHawk.
     pub on: bool,
-    /// The Run list has a FrameForge line for another copy (an old folder).
+    /// The Run list has a TweakHawk line for another copy (an old folder).
     pub other_copy: bool,
     /// Task Manager's Startup tab has it switched off, so Windows skips it.
     pub off_in_task_manager: bool,
@@ -109,7 +114,7 @@ pub fn status(command: Option<&str>, approved: Option<&[u8]>, exe: &str) -> Star
 mod tests {
     use super::*;
 
-    const EXE: &str = r"C:\Users\Sam\AppData\Local\FrameForge\FrameForge.exe";
+    const EXE: &str = r"C:\Users\Sam\AppData\Local\TweakHawk\TweakHawk.exe";
 
     #[test]
     fn command_round_trips() {
@@ -127,8 +132,8 @@ mod tests {
         assert_eq!(command_exe(r"C:\Tools\app.exe -min"), Some(r"C:\Tools\app.exe"));
         assert_eq!(command_exe("  "), None);
         assert_eq!(command_exe("\"\""), None);
-        assert!(!is_ours(r#""C:\Old\FrameForge.exe" --tray"#, EXE));
-        assert!(!is_ours(r#""C:\Users\Sam\AppData\Local\FrameForge\FrameForge.exe.bak" --tray"#, EXE));
+        assert!(!is_ours(r#""C:\Old\TweakHawk.exe" --tray"#, EXE));
+        assert!(!is_ours(r#""C:\Users\Sam\AppData\Local\TweakHawk\TweakHawk.exe.bak" --tray"#, EXE));
     }
 
     #[test]
@@ -138,7 +143,7 @@ mod tests {
         assert_eq!(status(Some(&ours), None, EXE), StartupStatus { on: true, other_copy: false, off_in_task_manager: false });
         assert!(status(Some(&ours), Some(&[3, 0, 0, 0]), EXE).off_in_task_manager);
         assert!(!status(Some(&ours), Some(&[2, 0, 0, 0]), EXE).off_in_task_manager);
-        let old = status(Some(r#""D:\FrameForge\FrameForge.exe" --tray"#), None, EXE);
+        let old = status(Some(r#""D:\TweakHawk\TweakHawk.exe" --tray"#), None, EXE);
         assert!(!old.on && old.other_copy);
     }
 
@@ -151,11 +156,14 @@ mod tests {
             approved_key: APPROVED_KEY.into(),
             approved_bytes: None,
         };
-        assert!(is_frameforge(&item("FrameForge", &run_command(EXE), false)));
-        assert!(!is_frameforge(&item("FrameForge", r"C:\evil\other.exe", false)), "a line named FrameForge that starts something else");
-        assert!(!is_frameforge(&item("FrameForge", &run_command(EXE), true)), "all users: not ours");
+        assert!(is_frameforge(&item(RUN_NAME, &run_command(EXE), false)));
+        assert!(!is_frameforge(&item(RUN_NAME, r"C:\evil\other.exe", false)), "a line with our name that starts something else");
+        // A line from before the rename, starting the old program name, is ours too.
+        assert!(is_frameforge(&item(RUN_NAME, r#""C:\Users\Sam\AppData\Local\FrameForge\frameforge.exe" --tray"#, false)));
+        assert_eq!(RUN_NAME, "FrameForge", "kept so old backups and Undo still match");
+        assert!(!is_frameforge(&item(RUN_NAME, &run_command(EXE), true)), "all users: not ours");
         assert!(!is_frameforge(&item("Discord", r"C:\Discord\Update.exe", false)));
-        let items = [item("FrameForge", &run_command(EXE), false), item("Spotify", r"C:\Spotify\Spotify.exe", false)];
+        let items = [item(RUN_NAME, &run_command(EXE), false), item("Spotify", r"C:\Spotify\Spotify.exe", false)];
         let offered: Vec<_> = crate::rules::startup_offer(&items).iter().map(|i| i.name.clone()).collect();
         assert_eq!(offered, ["Spotify"]);
     }

@@ -110,7 +110,7 @@ const run = (over) => ({
   // Nothing changed between the tests: nothing to revert.
   s.fpsRuns = [run({ id: 'a' }), run({ id: 'b', avgFps: 101 })];
   o = renderResults(s).value;
-  assert.ok(o.includes('FrameForge changed nothing between these tests'));
+  assert.ok(o.includes('TweakHawk changed nothing between these tests'));
   assert.ok(!o.includes('data-action="revertChanges"'));
 }
 

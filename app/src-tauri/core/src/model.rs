@@ -179,7 +179,7 @@ pub struct TaskChoice {
     pub program: String,
     /// What starts it, in words ("When you sign in, Every day").
     pub when: String,
-    /// The updater's name, when it's one FrameForge knows.
+    /// The updater's name, when it's one TweakHawk knows.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub updater: Option<String>,
     pub selected: bool,
@@ -299,7 +299,7 @@ pub struct ScanReport {
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct BackgroundNoise {
-    /// Programs running besides Windows' own and FrameForge, each counted
+    /// Programs running besides Windows' own and TweakHawk, each counted
     /// once however many processes it has. None when the list couldn't be read.
     pub count: Option<u32>,
     /// The biggest ones, by RAM, then CPU. At most `noise::TOP`.
@@ -327,7 +327,7 @@ pub struct NoiseSource {
     /// The programs behind it that are running now, like "OneDrive".
     pub apps: Vec<String>,
     /// The fix that turns it down, when there is one. None = shown for
-    /// information only: FrameForge never closes these.
+    /// information only: TweakHawk never closes these.
     pub fix: Option<String>,
 }
 
@@ -341,14 +341,14 @@ pub struct GpuChoice {
     pub changed: bool,
 }
 
-/// One game's compatibility flags that FrameForge added (Compatibility tab:
+/// One game's compatibility flags that TweakHawk added (Compatibility tab:
 /// "Disable fullscreen optimizations", high DPI override "Application").
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct CompatChoice {
     /// Where the game is installed, like "C:\Games\old-game.exe".
     pub path: String,
-    /// The flags FrameForge added that are on it now, like
+    /// The flags TweakHawk added that are on it now, like
     /// "DISABLEDXMAXIMIZEDWINDOWEDMODE". Empty when they've since come off.
     pub flags: Vec<String>,
 }
@@ -467,7 +467,7 @@ pub struct DisplayReading {
 }
 
 /// Windows' Virtualization-based security and Memory Integrity, from
-/// Win32_DeviceGuard. Read only: FrameForge never changes either.
+/// Win32_DeviceGuard. Read only: TweakHawk never changes either.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DeviceGuardReading {
     pub vbs_running: bool,
@@ -600,7 +600,7 @@ pub struct Readings {
     pub crash_dump_bytes: Option<u64>,
     /// Bytes of files older than a week in Windows' own Temp folder
     /// (`C:\Windows\Temp`). None when it's missing, didn't pass the safety
-    /// check, or Windows wouldn't let FrameForge look inside.
+    /// check, or Windows wouldn't let TweakHawk look inside.
     pub windows_temp_bytes: Option<u64>,
     /// The launchers' web caches (see `cleanup::LAUNCHER_CACHES`), one per
     /// launcher that has any folder that passed the safety check.
@@ -800,7 +800,7 @@ pub struct UndoReport {
     pub notes: Vec<String>,
 }
 
-/// The result of switching FrameForge's Game mode on or off.
+/// The result of switching TweakHawk's Game mode on or off.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct GameModeReport {
@@ -829,7 +829,7 @@ pub struct LiveStats {
     pub gpu_temp: Option<f64>,
     /// CPU heat in degrees Celsius, only while a monitor app that reads it
     /// (HWiNFO, LibreHardwareMonitor) is open. Windows itself has no safe
-    /// source, and FrameForge installs no drivers. See cpu_heat.rs.
+    /// source, and TweakHawk installs no drivers. See cpu_heat.rs.
     pub cpu_temp: Option<f64>,
     /// The app the CPU heat came from, like "HWiNFO".
     pub cpu_temp_from: Option<String>,

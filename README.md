@@ -1,4 +1,4 @@
-# FrameForge (FPS-booster)
+# TweakHawk (FPS-booster)
 
 A free, open-source FPS booster for Windows. It checks your PC for the settings that cost fps, explains each one in plain words, and fixes them only with your OK. Every change is backed up first, and **Undo** puts it all back.
 
@@ -11,26 +11,26 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 - **Knows what kind of PC it is:** desktop, laptop or gaming laptop, and whether there's a graphics card at all. Laptops get battery, power mode and cooling advice. Gaming laptops get "make games use the graphics card". PCs with only built-in graphics get their own advice and in-game settings.
 - **Fixes with your OK:** pick the fixes you want. Old values are saved first, and Undo restores them. You can also make a Windows restore point first.
 - **See it before it changes:** every fix and GPU preset has **What will this change?**, which lists each registry value, power plan, power setting or driver setting it touches, as it is now and as it will be, and says when a fix needs a restart or sign-out. Opening it only reads.
-- **Mouse and USB:** opt-in, undoable fixes to turn off Enhance pointer precision (mouse acceleration) and USB selective suspend. The USB screen also warns when a 4000 or 8000 Hz mouse runs on a CPU with 12 threads or fewer. FrameForge can't change the mouse's own rate.
+- **Mouse and USB:** opt-in, undoable fixes to turn off Enhance pointer precision (mouse acceleration) and USB selective suspend. The USB screen also warns when a 4000 or 8000 Hz mouse runs on a CPU with 12 threads or fewer. TweakHawk can't change the mouse's own rate.
 - **Try it and test:** settings that help some PCs and hurt others, like hardware-accelerated GPU scheduling, are never picked for you. Turn one on, restart, run the fps test, and Undo if it's worse.
 - **GPU shader cache cleanup:** removes only cache files older than a day from DirectX's, NVIDIA's and AMD's own folders. Games rebuild them, and like temp files this can't be undone, so it's never picked for you.
-- **Checked, not assumed:** after each change, FrameForge reads the setting back from Windows (or the NVIDIA or AMD driver). A fix only counts as applied when Windows shows the new value. If it didn't take, the app says so. Undo is checked the same way.
+- **Checked, not assumed:** after each change, TweakHawk reads the setting back from Windows (or the NVIDIA or AMD driver). A fix only counts as applied when Windows shows the new value. If it didn't take, the app says so. Undo is checked the same way.
 - **Graphics mode (GPU presets):** Most fps, Balanced and Best looks for NVIDIA and AMD cards, applied for you and undoable.
 - **Game mode:** one switch before you play. It uses the fastest power plan and runs launchers and cloud sync apps in Windows' efficiency mode (browsers too when a game profile turns it on, so a browser game is never slowed), so the game gets the CPU first (Microsoft measured 14% to 76% faster response for the app in front on a busy PC). If RAM is tight, it also trims those apps' memory once. Chat, voice and music apps are left alone, and everything goes back when you turn it off.
-- **Game profiles:** turn a preset on when a game starts and back off when it closes. On laptops with built-in graphics and a graphics card, a profile can also make Windows run that game on the card. The Presets screen lists each game FrameForge set this way, with **Put back** for each one.
-- **Crash-safe Game mode:** if FrameForge closes without turning Game mode off (a crash or a power cut), it offers to put the power plan and background apps back next time it opens.
+- **Game profiles:** turn a preset on when a game starts and back off when it closes. On laptops with built-in graphics and a graphics card, a profile can also make Windows run that game on the card. The Presets screen lists each game TweakHawk set this way, with **Put back** for each one.
+- **Crash-safe Game mode:** if TweakHawk closes without turning Game mode off (a crash or a power cut), it offers to put the power plan and background apps back next time it opens.
 - **Real fps test:** average fps, 1% and 0.1% lows and stutter spikes (frames that took over twice as long as usual), measured with Intel's free PresentMon tool.
 - **Compare two tests:** name your tests (Baseline, After Most fps) and see them side by side. Changes under 3% are marked too close to call, and it warns when the game, test length or graphics driver differ.
 - **What held fps back:** with PresentMon 2, each test says whether the graphics card or the CPU was the likely limit, or vsync or a frame cap. During the test it also reads NVIDIA's heat and power slowdown reasons and the AMD card's hottest spot. Each test saves the preset, the fixes that were on and the driver version, never the PC's name.
-- **Start with Windows (optional):** off by default. Turning it on asks first, adds FrameForge to your own account's startup list (backed up, so Undo all takes it off) and starts it hidden in the tray.
-- **Tray icon:** open FrameForge, revert every change in one click, or quit. Turn on **Keep running in the tray when closed** so game profiles keep working with the window closed. Opening FrameForge a second time brings the open window forward.
+- **Start with Windows (optional):** off by default. Turning it on asks first, adds TweakHawk to your own account's startup list (backed up, so Undo all takes it off) and starts it hidden in the tray.
+- **Tray icon:** open TweakHawk, revert every change in one click, or quit. Turn on **Keep running in the tray when closed** so game profiles keep working with the window closed. Opening TweakHawk a second time brings the open window forward.
 - **Share game profiles:** **Copy to share** puts your profiles on the clipboard as short text with only game file names, presets and switches. **Add shared profiles** reads a friend's text, shows what it would add, and adds nothing until you press Add.
 - **Game guides** from the community, each with sources.
 
 ## How it's different from other FPS boosters
 
-- **It never closes your apps.** Some boosters end processes to "free up RAM", which can kill OBS, Discord or your game launcher mid-session. FrameForge only lowers background apps' priority while Game mode is on, then puts it back.
-- **No RAM cleaner on a timer.** Emptying memory every few seconds makes Windows load it all back and causes stutter. FrameForge trims once, only when RAM is actually tight.
+- **It never closes your apps.** Some boosters end processes to "free up RAM", which can kill OBS, Discord or your game launcher mid-session. TweakHawk only lowers background apps' priority while Game mode is on, then puts it back.
+- **No RAM cleaner on a timer.** Emptying memory every few seconds makes Windows load it all back and causes stutter. TweakHawk trims once, only when RAM is actually tight.
 - **It measures instead of promising.** Run the fps test before and after, and you see the real change, even when it's small.
 - **Everything comes back.** Each change is backed up first and Undo restores the exact old values.
 - **Only settings Windows documents.** No registry "debloat" packs, no network tweaks that do nothing, no disabled services.
@@ -46,11 +46,11 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 
 ## Install
 
-1. Open [Releases](../../releases) and download `FrameForge_x.y.z_x64-setup.exe`.
-2. Check the file against `SHA256SUMS.txt` on the same page if you like. In PowerShell, in the folder with the installer: `Get-FileHash .\FrameForge_x.y.z_x64-setup.exe -Algorithm SHA256` (or `certutil -hashfile file.exe SHA256` in Command Prompt). The code must match the one listed for that file. FrameForge's Settings > Safety shows the same steps.
+1. Open [Releases](../../releases) and download `TweakHawk_x.y.z_x64-setup.exe`.
+2. Check the file against `SHA256SUMS.txt` on the same page if you like. In PowerShell, in the folder with the installer: `Get-FileHash .\TweakHawk_x.y.z_x64-setup.exe -Algorithm SHA256` (or `certutil -hashfile file.exe SHA256` in Command Prompt). The code must match the one listed for that file. TweakHawk's Settings > Safety shows the same steps.
 3. Run it. The installer isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 
-Some fixes and the fps test need administrator: right-click FrameForge and pick **Run as administrator**.
+Some fixes and the fps test need administrator: right-click TweakHawk and pick **Run as administrator**.
 
 The original PowerShell script, `fps-booster.ps1`, is still here and does the check and fixes without the app. See [the script section](#the-powershell-script).
 

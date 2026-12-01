@@ -57,7 +57,7 @@ const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(
   assert.ok(out.includes('data-key="profile-fso-oldgame.exe"') && out.includes('data-key="profile-dpi-oldgame.exe"'), 'both switches on the row');
   assert.ok(out.includes('fullscreen optimizations off'), 'the row says what it does');
   assert.ok(out.includes('older DirectX 11 games') && !/\d+\s*%|more fps|fps boost/i.test(out.match(/The last two switches[^<]*/)[0]), 'no fps claim');
-  assert.ok(out.includes('Compatibility settings FrameForge added') && out.includes('data-action="removeCompatChoice"'), 'the list with Put back');
+  assert.ok(out.includes('Compatibility settings TweakHawk added') && out.includes('data-action="removeCompatChoice"'), 'the list with Put back');
   actions.toggleProfileDpi('oldgame.exe');
   assert.equal(getState().settings.profiles[0].dpiOverride, true);
   actions.toggleProfileFullscreen('oldgame.exe');
@@ -72,7 +72,7 @@ const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(
   assert.ok(!readFileSync(resolve('src', 'share.ts'), 'utf8').includes('fullscreenOff'));
 }
 
-// --- 3. The Windows side: only FrameForge's flags, backup, read-back ---------
+// --- 3. The Windows side: only TweakHawk's flags, backup, read-back ---------
 {
   const parse = core('parse.rs');
   assert.ok(parse.includes('pub const LAYER_FLAGS_FRAMEFORGE_SETS: &[&str] = &[LAYER_FULLSCREEN_OFF, LAYER_DPI_APP];'));
@@ -87,7 +87,7 @@ const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(
     ['read back', 'read_text(APPCOMPAT_LAYERS'],
   ]) assert.ok(set.includes(needle), what);
   const rm = between(fx, 'pub fn remove_compat_choice', 'fn undo_backup_file');
-  assert.ok(rm.includes('compat_choice_paths') && rm.includes('with_directx_merged'), 'Put back only for a game FrameForge set, flag by flag');
+  assert.ok(rm.includes('compat_choice_paths') && rm.includes('with_directx_merged'), 'Put back only for a game TweakHawk set, flag by flag');
   assert.ok(between(fx, 'fn with_directx_merged', 'pub fn remove_gpu_choice').includes('merge_layers'), 'Undo all goes flag by flag too');
   const backup = core('backup.rs');
   assert.ok(/pub fn merge_layers[\s\S]*layers_undo\(now, saved/.test(backup), 'Undo is worked out from the line as it is now');
@@ -134,7 +134,7 @@ const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(
 // --- 5. The script's -Undo knows both new kinds -------------------------------
 {
   const layers = between(ps, 'function Merge-LayersUndo', 'function Test-WholeNumber');
-  assert.ok(layers.includes("$script:LayerFlagsFrameForgeSets -contains $w") && layers.includes('return $null'));
+  assert.ok(layers.includes("$script:LayerFlagsTweakHawkSets -contains $w") && layers.includes('return $null'));
   assert.ok(/\$path -eq \$script:AppCompatLayers[\s\S]{0,400}Merge-LayersUndo/.test(ps), 'the Registry branch merges compatibility lines');
   const copy = between(ps, "elseif ($e.Type -eq 'PowerPlanCopy')", "else { throw 'unknown kind of entry' }");
   assert.ok(copy.includes("-cne 'ultimate-copy'") && copy.includes('$builtIn -contains $copy'), 'checked first');

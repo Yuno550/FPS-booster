@@ -38,7 +38,7 @@ const ps = read('fps-booster.ps1');
   // Making the file needs no new permission.
   assert.ok(build.includes('permissions:\n  contents: read'), 'the test build still only reads');
   assert.ok(!/contents: write/.test(build));
-  assert.ok(readme.includes('Get-FileHash .\\FrameForge_x.y.z_x64-setup.exe -Algorithm SHA256'));
+  assert.ok(readme.includes('Get-FileHash .\\TweakHawk_x.y.z_x64-setup.exe -Algorithm SHA256'));
   assert.ok(readme.includes('Settings > Safety'));
 }
 
@@ -49,7 +49,7 @@ const ps = read('fps-booster.ps1');
   const out = renderSettings(s).value;
   assert.ok(out.includes('Check your download'));
   assert.ok(out.includes('SHA256SUMS.txt'));
-  assert.ok(out.includes('Get-FileHash .\\FrameForge_*_x64-setup.exe -Algorithm SHA256'), 'the line to copy, backslash kept');
+  assert.ok(out.includes('Get-FileHash .\\TweakHawk_*_x64-setup.exe -Algorithm SHA256'), 'the line to copy, backslash kept');
 }
 
 // --- 3. Other optimizers: one Info row, no points, no fix ------------------

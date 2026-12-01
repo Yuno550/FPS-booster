@@ -1,6 +1,6 @@
-# Contributing to FrameForge
+# Contributing to TweakHawk
 
-Thanks for helping. FrameForge changes real settings on people's PCs, so the rules below matter more than code style.
+Thanks for helping. TweakHawk changes real settings on people's PCs, so the rules below matter more than code style.
 
 ## The safety rules
 

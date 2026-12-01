@@ -2,7 +2,7 @@
 //! Checkpoint-Computer. It's the supported way to make one, and it needs admin.
 //!
 //! Windows makes at most one restore point a day by default. When one already
-//! exists, that's fine: the fixes still have FrameForge's own backup and Undo.
+//! exists, that's fine: the fixes still have TweakHawk's own backup and Undo.
 
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -19,7 +19,7 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// folder ($PSHOME), and the command is called by its module-qualified name.
 const SCRIPT: &str = "$ErrorActionPreference = 'Stop'; \
     Import-Module ($PSHOME + '\\Modules\\Microsoft.PowerShell.Management\\Microsoft.PowerShell.Management.psd1'); \
-    Microsoft.PowerShell.Management\\Checkpoint-Computer -Description 'FrameForge: before fixes' -RestorePointType MODIFY_SETTINGS \
+    Microsoft.PowerShell.Management\\Checkpoint-Computer -Description 'TweakHawk: before fixes' -RestorePointType MODIFY_SETTINGS \
     -WarningVariable w -WarningAction SilentlyContinue; \
     if ($w) { 'SKIPPED' } else { 'MADE' }";
 
@@ -32,7 +32,7 @@ pub(super) fn powershell() -> PathBuf {
 /// Makes the restore point. Ok holds a note for the person.
 pub fn make() -> Result<String, String> {
     if !super::scan::is_admin() {
-        return Err("A restore point needs FrameForge to run as administrator. Right-click FrameForge and pick Run as administrator, or turn off \"Make a restore point first\" in Settings.".into());
+        return Err("A restore point needs TweakHawk to run as administrator. Right-click TweakHawk and pick Run as administrator, or turn off \"Make a restore point first\" in Settings.".into());
     }
     let out = super::sys::plain_env(&mut Command::new(powershell()))
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
@@ -47,7 +47,7 @@ pub fn make() -> Result<String, String> {
         return Ok("Made a Windows restore point first.".into());
     }
     if out.status.success() && stdout.contains("SKIPPED") {
-        return Ok("Windows already made a restore point in the last day, so it didn't make another. FrameForge's own backup still covers these fixes.".into());
+        return Ok("Windows already made a restore point in the last day, so it didn't make another. TweakHawk's own backup still covers these fixes.".into());
     }
     let why = String::from_utf8_lossy(&out.stderr)
         .lines()
@@ -56,7 +56,7 @@ pub fn make() -> Result<String, String> {
         .unwrap_or("no reason given")
         .to_string();
     if why.contains("not supported") {
-        return Err("This version of Windows can't make restore points (Windows Server can't, for example). Turn off \"Make a restore point first\" in Settings. FrameForge's own backup and Undo still cover every fix.".into());
+        return Err("This version of Windows can't make restore points (Windows Server can't, for example). Turn off \"Make a restore point first\" in Settings. TweakHawk's own backup and Undo still cover every fix.".into());
     }
     Err(format!(
         "Windows couldn't make a restore point ({why}). System Protection may be off for your Windows drive: turn it on in Control Panel > System > System Protection, or turn off \"Make a restore point first\" in Settings."

@@ -1,4 +1,4 @@
-//! The few Windows functions FrameForge calls directly, written out by hand
+//! The few Windows functions TweakHawk calls directly, written out by hand
 //! from Microsoft's docs (wingdi.h, winuser.h, libloaderapi.h). The structs
 //! are tested for size on any computer; the functions only exist on Windows.
 
@@ -123,7 +123,7 @@ impl ProcessEntry {
     }
 }
 
-/// PROCESS_MEMORY_COUNTERS_EX, for FrameForge's own memory in the status bar.
+/// PROCESS_MEMORY_COUNTERS_EX, for TweakHawk's own memory in the status bar.
 #[repr(C)]
 pub struct MemoryCounters {
     pub cb: u32,
@@ -334,7 +334,7 @@ extern "system" {
     ) -> i32;
 }
 
-/// Who may wait for FrameForge's lock: anyone signed in (the lock is in this
+/// Who may wait for TweakHawk's lock: anyone signed in (the lock is in this
 /// sign-in's own "Local" space, so that means your own programs), only to
 /// wait for it and let it go. Set on purpose so a copy running as
 /// administrator and one that isn't can both open it, whichever made it.
@@ -474,7 +474,7 @@ extern "system" {
 
 /// A folder by its Windows id, asked of Windows itself instead of read from
 /// settings like LOCALAPPDATA or USERPROFILE, which whatever started
-/// FrameForge could have changed. None if Windows won't say.
+/// TweakHawk could have changed. None if Windows won't say.
 #[cfg(windows)]
 pub fn known_folder(id: &Guid) -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
@@ -507,7 +507,7 @@ extern "system" {
 /// added on purpose. Not the current folder and not PATH.
 const LOAD_LIBRARY_SEARCH_DEFAULT_DIRS: u32 = 0x1000;
 
-/// From now on, DLLs loaded later (by FrameForge, Tauri or WebView2) come
+/// From now on, DLLs loaded later (by TweakHawk, Tauri or WebView2) come
 /// only from the app's folder and System32. Best effort: on failure Windows
 /// keeps its usual search, as before.
 #[cfg(windows)]
@@ -520,7 +520,7 @@ pub fn safe_dll_search() {
 
 /// Starts `cmd` with only the plain Windows settings (see
 /// parse::child_env_keep), and PATH, SystemRoot and windir from Windows'
-/// own folders, so nothing set by whatever started FrameForge loads into a
+/// own folders, so nothing set by whatever started TweakHawk loads into a
 /// program it runs as administrator.
 #[cfg(windows)]
 pub fn plain_env(cmd: &mut std::process::Command) -> &mut std::process::Command {
@@ -556,7 +556,7 @@ extern "system" {
 }
 
 /// The real System32 folder, from Windows itself and not the SystemRoot
-/// setting, which whatever started FrameForge could have changed. Windows'
+/// setting, which whatever started TweakHawk could have changed. Windows'
 /// own programs (powercfg, PowerShell, fsutil) run from here by full path.
 pub fn system32() -> PathBuf {
     ask_folder(GetSystemDirectoryW, r"C:\Windows\System32")

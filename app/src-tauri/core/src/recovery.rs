@@ -1,14 +1,14 @@
 //! The recovery kit: a folder you can keep, with what you need to put your
-//! settings back even if FrameForge won't open. Settings > Safety >
-//! Export recovery kit writes it to `Documents\FrameForge recovery`:
+//! settings back even if TweakHawk won't open. Settings > Safety >
+//! Export recovery kit writes it to `Documents\TweakHawk recovery`:
 //!
 //! - backup.json : a checked copy of your originals. Only entries that pass
-//!   Undo's own checks AND are a place FrameForge changes (one of the fixes,
+//!   Undo's own checks AND are a place TweakHawk changes (one of the fixes,
 //!   a startup app's switch, a game's graphics choice or compatibility
-//!   flags, FrameForge's own Start with Windows line) are copied. Anything else, such as an entry
+//!   flags, TweakHawk's own Start with Windows line) are copied. Anything else, such as an entry
 //!   another program planted, is left out and counted.
-//! - fps-booster.ps1 : the script, as built into this copy of FrameForge.
-//! - Undo-FrameForge.cmd : a fixed file that starts the script's -Undo.
+//! - fps-booster.ps1 : the script, as built into this copy of TweakHawk.
+//! - Undo-TweakHawk.cmd : a fixed file that starts the script's -Undo.
 //! - READ ME.txt : what it does and what it can't do.
 //!
 //! No code is made from your settings. The .cmd is the same text for
@@ -25,26 +25,26 @@ use crate::backup::{Backup, UndoStep};
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct RecoveryReport {
-    /// Where it is, without your user name: `Documents\FrameForge recovery`.
+    /// Where it is, without your user name: `Documents\TweakHawk recovery`.
     pub folder: String,
     /// Saved settings copied into it.
     pub kept: usize,
     /// Entries left out because they didn't pass the checks.
     pub skipped: usize,
-    /// True when FrameForge has GPU driver settings saved, which the kit
+    /// True when TweakHawk has GPU driver settings saved, which the kit
     /// can't put back.
     pub gpu_saved: bool,
 }
 
 /// The kit's folder name inside Documents.
-pub const FOLDER: &str = "FrameForge recovery";
+pub const FOLDER: &str = "TweakHawk recovery";
 
 /// Starts the script's Undo. If your live backup is still there, it uses
-/// that one (so FrameForge and the kit never disagree), and otherwise the
+/// that one (so TweakHawk and the kit never disagree), and otherwise the
 /// copy next to it. PowerShell by its full path, so a powershell.exe on
 /// PATH or in this folder never runs instead.
 pub const UNDO_CMD: &str = "@echo off\r
-rem FrameForge recovery kit: puts back the settings FrameForge or fps-booster.ps1 changed.\r
+rem TweakHawk recovery kit: puts back the settings TweakHawk or fps-booster.ps1 changed.\r
 rem This file is the same for everyone. It never changes and holds none of your settings.\r
 setlocal\r
 set \"PS=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\"\r
@@ -86,8 +86,8 @@ pub fn checked_backup(b: &Backup) -> (Backup, usize) {
     (out, skipped)
 }
 
-/// A place FrameForge changes that isn't one fix's list: a startup app's
-/// on/off switch, a game's graphics choice, FrameForge's own Run line.
+/// A place TweakHawk changes that isn't one fix's list: a startup app's
+/// on/off switch, a game's graphics choice, TweakHawk's own Run line.
 fn known_place(path: &str, name: &str) -> bool {
     let p = path.trim_end_matches('\\').to_lowercase();
     let approved = ["\\explorer\\startupapproved\\run", "\\explorer\\startupapproved\\run32", "\\explorer\\startupapproved\\startupfolder"];
@@ -101,23 +101,23 @@ fn known_place(path: &str, name: &str) -> bool {
 /// READ ME.txt, with the day it was made and what went in.
 pub fn readme(date: &str, kept: usize, skipped: usize, gpu_saved: bool) -> String {
     let mut t = String::new();
-    t.push_str("FrameForge recovery kit\r\n=======================\r\n\r\n");
+    t.push_str("TweakHawk recovery kit\r\n=======================\r\n\r\n");
     t.push_str(&format!("Made on {date} (UTC). It holds {kept} saved setting(s).\r\n\r\n"));
-    t.push_str("To put your Windows settings back to how they were before FrameForge:\r\n");
-    t.push_str("1. Close FrameForge if it's open.\r\n");
-    t.push_str("2. Double-click Undo-FrameForge.cmd.\r\n");
+    t.push_str("To put your Windows settings back to how they were before TweakHawk:\r\n");
+    t.push_str("1. Close TweakHawk if it's open.\r\n");
+    t.push_str("2. Double-click Undo-TweakHawk.cmd.\r\n");
     t.push_str("   Some settings need administrator rights: if it says so, right-click it and choose Run as administrator.\r\n\r\n");
-    t.push_str("It uses your current backup if FrameForge still has one, and the copy in this folder if not.\r\n");
+    t.push_str("It uses your current backup if TweakHawk still has one, and the copy in this folder if not.\r\n");
     t.push_str("If you apply more fixes later, export the kit again so the copy stays up to date.\r\n\r\n");
     t.push_str("What it can't do:\r\n");
-    t.push_str("- It can't put back GPU driver settings (presets and the driver panel) or your refresh rate. Open FrameForge and use Undo all for those.\r\n");
+    t.push_str("- It can't put back GPU driver settings (presets and the driver panel) or your refresh rate. Open TweakHawk and use Undo all for those.\r\n");
     t.push_str("- It can't bring back files a Clean up deleted.\r\n");
     if gpu_saved {
-        t.push_str("- FrameForge has GPU driver settings saved right now, so use its Undo all for those.\r\n");
+        t.push_str("- TweakHawk has GPU driver settings saved right now, so use its Undo all for those.\r\n");
     }
     if skipped > 0 {
         t.push_str(&format!(
-            "\r\n{skipped} entry(s) in your backup didn't pass FrameForge's checks (not a setting FrameForge changes, or damaged), so they were left out of this copy.\r\n"
+            "\r\n{skipped} entry(s) in your backup didn't pass TweakHawk's checks (not a setting TweakHawk changes, or damaged), so they were left out of this copy.\r\n"
         ));
     }
     t.push_str("\r\nNothing in this folder runs on its own, and nothing in it goes online.\r\n");
@@ -150,7 +150,7 @@ mod tests {
         let mut b = Backup::new("SAM-PC");
         b.saved = "2026-11-30T10:00:00".into();
         b.record_registry(r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", Some(&RegData::Dword(0)));
-        // A planted entry aimed at a key FrameForge never changes.
+        // A planted entry aimed at a key TweakHawk never changes.
         b.entries.push(Entry {
             id: r"reg|HKCU:\Software\Microsoft\Windows\CurrentVersion\Run|Evil".into(),
             kind_of_entry: "Registry".into(),
@@ -163,7 +163,7 @@ mod tests {
         });
         // A damaged one.
         b.entries.push(Entry { id: "x".into(), kind_of_entry: "Registry".into(), ..Entry::default() });
-        // Places FrameForge changes outside the fixes' own lists.
+        // Places TweakHawk changes outside the fixes' own lists.
         b.record_registry(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", "Discord", None);
         b.record_registry(crate::paths::DIRECTX_USER, r"C:\Games\g.exe", None);
         b.record_registry(crate::startup::RUN_KEY, crate::startup::RUN_NAME, None);

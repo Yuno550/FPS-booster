@@ -430,7 +430,7 @@ pub fn device_guard() -> Option<DeviceGuardReading> {
 
 /// Recall's optional Windows feature, InstallState: 1 = enabled, 2 =
 /// disabled, 3 = absent. Ok(None) = Windows has no such feature here. Read
-/// only; FrameForge never turns features on or off.
+/// only; TweakHawk never turns features on or off.
 pub fn recall_feature(conn: &WMIConnection) -> Result<Option<u32>, String> {
     let rows: Vec<OptionalFeature> = query(conn, "SELECT InstallState FROM Win32_OptionalFeature WHERE Name='Recall'")?;
     Ok(rows.into_iter().next().and_then(|r| r.install_state).and_then(|v| u32::try_from(v).ok()))

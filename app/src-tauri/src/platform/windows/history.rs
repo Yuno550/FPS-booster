@@ -218,12 +218,12 @@ pub fn after_undo_all(report: &mut UndoReport) {
         return;
     }
     let after = if report.left.is_empty() {
-        "Everything FrameForge changed is back to how it was".to_string()
+        "Everything TweakHawk changed is back to how it was".to_string()
     } else {
         format!("{} setting(s) still need putting back", report.left.len())
     };
     let status = if report.left.is_empty() { Status::PutBack } else { Status::Failed };
-    let before = format!("{} setting(s) changed by FrameForge", report.restored as usize + report.left.len());
+    let before = format!("{} setting(s) changed by TweakHawk", report.restored as usize + report.left.len());
     let e = entry(Kind::Fix, "all", "Undo all", &before, &after, status);
     undo_note(report, files::append_history(vec![e]));
 }

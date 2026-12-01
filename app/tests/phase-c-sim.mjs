@@ -139,13 +139,13 @@ assert.deepEqual(win.calls.splice(0), ['save']);
 s = getState();
 assert.equal(s.knownGood.savedAt, SAVED + 100);
 assert.equal(s.drift, null);
-assert.ok(s.notice.lines[0].startsWith('FrameForge saved what 24 checks found.'));
+assert.ok(s.notice.lines[0].startsWith('TweakHawk saved what 24 checks found.'));
 actions.forgetKnownGood('');
 await settle();
 assert.deepEqual(win.calls.splice(0), ['forget']);
 assert.equal(getState().knownGood, null);
 
-// 6. FrameForge's own usage comes from its own command.
+// 6. TweakHawk's own usage comes from its own command.
 assert.deepEqual(await backend.ownUsage(), { ramMb: 151, cpu: 0.4, processes: 5 });
 assert.deepEqual(win.calls.splice(0), ['own']);
 

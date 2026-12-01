@@ -1,7 +1,7 @@
 //! Stability and This PC rows: the page file, graphics driver resets,
 //! hardware errors, Secure Boot and the RAM in each slot. All of them only
 //! read, and none has a fix: each is set in Windows' own settings or in the
-//! PC's firmware (BIOS or UEFI), which FrameForge never touches. None costs
+//! PC's firmware (BIOS or UEFI), which TweakHawk never touches. None costs
 //! points, because none is a measured fps change.
 
 use crate::model::{Check, RamStick, Status};
@@ -14,7 +14,7 @@ pub const SECURE_BOOT: &str = "Secure Boot";
 pub const RAM_STICKS: &str = "RAM sticks";
 
 /// The steps to let Windows manage the page file again.
-pub const PAGE_FILE_STEPS: &str = "Big games can crash or freeze when Windows runs out of memory to hand out. FrameForge doesn't change this setting. To let Windows manage it: Settings > System > About > Advanced system settings > Performance Settings > Advanced > Virtual memory > Change, then tick Automatically manage paging file size for all drives and restart.";
+pub const PAGE_FILE_STEPS: &str = "Big games can crash or freeze when Windows runs out of memory to hand out. TweakHawk doesn't change this setting. To let Windows manage it: Settings > System > About > Advanced system settings > Performance Settings > Advanced > Virtual memory > Change, then tick Automatically manage paging file size for all drives and restart.";
 
 const GB: f64 = 1_073_741_824.0;
 
@@ -92,7 +92,7 @@ pub fn driver_resets_check(count: Option<u32>) -> Check {
             Status::Warn,
             if n == 1 { "Windows restarted the graphics driver once in the last 7 days".into() } else { format!("Windows restarted the graphics driver {n} times in the last 7 days") },
             0,
-            "It does this when the graphics card stops answering, and the game may freeze or crash. Common causes: a GPU overclock or undervolt, heat, or an old driver. Try the card at its stock settings and update the driver. FrameForge never changes overclock settings.",
+            "It does this when the graphics card stops answering, and the game may freeze or crash. Common causes: a GPU overclock or undervolt, heat, or an old driver. Try the card at its stock settings and update the driver. TweakHawk never changes overclock settings.",
         ),
     }
 }
@@ -100,7 +100,7 @@ pub fn driver_resets_check(count: Option<u32>) -> Check {
 /// WHEA-Logger events in the last 7 days: serious (event 18) and corrected
 /// (17 and 19).
 pub fn hardware_errors_check(counts: Option<(u32, u32)>) -> Check {
-    const TIP: &str = "Windows logged errors from the CPU, RAM or a PCIe device. They often come from an unstable overclock or memory profile (XMP or EXPO). To test, set those back to their defaults in your BIOS for a while. FrameForge never touches the BIOS, overclocking, XMP or EXPO.";
+    const TIP: &str = "Windows logged errors from the CPU, RAM or a PCIe device. They often come from an unstable overclock or memory profile (XMP or EXPO). To test, set those back to their defaults in your BIOS for a while. TweakHawk never touches the BIOS, overclocking, XMP or EXPO.";
     match counts {
         None => Check::unknown(HARDWARE_ERRORS, &Verdict::unknown("Windows' event log couldn't be read", "Read from Windows' event log")),
         Some((0, 0)) => Check::new(HARDWARE_ERRORS, Status::Good, "None in the last 7 days", 0, ""),
@@ -119,8 +119,8 @@ pub fn hardware_errors_check(counts: Option<(u32, u32)>) -> Check {
 /// UEFISecureBootEnabled (1 on). `uefi`: Some(false) for legacy BIOS mode.
 pub fn secure_boot_check(secure_boot: Option<u32>, uefi: Option<bool>) -> Check {
     const SOURCE: &str = "Read from Windows' boot settings";
-    const OFF: &str = "Some games' anti-cheat needs Secure Boot (Battlefield 6 does). It's turned on in your PC's UEFI settings, so FrameForge doesn't change it. If a game asks for it, follow your PC or motherboard maker's guide.";
-    const LEGACY: &str = "Some games' anti-cheat needs Secure Boot (Battlefield 6 does), and it needs UEFI mode. Moving a PC from legacy mode to UEFI can stop Windows starting unless its disk is converted first, so only do it with your PC or motherboard maker's guide. FrameForge never changes this.";
+    const OFF: &str = "Some games' anti-cheat needs Secure Boot (Battlefield 6 does). It's turned on in your PC's UEFI settings, so TweakHawk doesn't change it. If a game asks for it, follow your PC or motherboard maker's guide.";
+    const LEGACY: &str = "Some games' anti-cheat needs Secure Boot (Battlefield 6 does), and it needs UEFI mode. Moving a PC from legacy mode to UEFI can stop Windows starting unless its disk is converted first, so only do it with your PC or motherboard maker's guide. TweakHawk never changes this.";
     match (secure_boot, uefi) {
         (_, Some(false)) => Check::new(SECURE_BOOT, Status::Info, "Off: this PC starts in legacy BIOS mode", 0, LEGACY).from_source(SOURCE),
         (Some(1), _) => Check::new(SECURE_BOOT, Status::Good, "On (UEFI)", 0, "").from_source(SOURCE),
@@ -216,7 +216,7 @@ mod tests {
         for c in [driver_resets_check(Some(9)), hardware_errors_check(Some((5, 5)))] {
             assert_eq!(c.penalty, 0);
             let tip = c.tip.unwrap();
-            assert!(tip.contains("FrameForge never"), "{tip}");
+            assert!(tip.contains("TweakHawk never"), "{tip}");
         }
     }
 

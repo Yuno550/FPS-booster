@@ -109,7 +109,7 @@ pub fn read() -> Result<Vec<ScheduledTask>, String> {
 fn one(path: &str, name: &str, action: &str) -> Result<Option<String>, String> {
     let full = format!("{path}{name}");
     if tasks::split_task_id(&full) != Some((path, name)) {
-        return Err("that isn't a task FrameForge turns off or on, so it was left alone".into());
+        return Err("that isn't a task TweakHawk turns off or on, so it was left alone".into());
     }
     let text = run(ONE, &[("FF_TASK_PATH", path), ("FF_TASK_NAME", name), ("FF_TASK_ACTION", action)])?;
     let state = text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("").to_string();

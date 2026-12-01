@@ -1,6 +1,6 @@
 // Nov 30: stability and This PC. The page file, graphics driver resets,
 // hardware errors, Secure Boot and the RAM in each slot are read only: no
-// fix, no points, and the tips say FrameForge never changes them. The rules
+// fix, no points, and the tips say TweakHawk never changes them. The rules
 // are tested in app/src-tauri/core; this checks the preview, the names, and
 // that the Windows readers and the script only read.
 import assert from 'node:assert/strict';
@@ -59,7 +59,7 @@ const AREAS = {
   s.showAllChecks = true;
   s.showHomeMore = true;
   const page = renderHome(s).value.replace(/&#39;/g, "'");
-  assert.ok(page.includes('Secure Boot') && page.includes("so FrameForge doesn't change it"), 'the Secure Boot row shows with its tip');
+  assert.ok(page.includes('Secure Boot') && page.includes("so TweakHawk doesn't change it"), 'the Secure Boot row shows with its tip');
   assert.ok(page.includes("Read from Windows' boot settings"), 'with how it was checked');
   assert.ok(page.includes('RAM sticks'), 'the RAM sticks row shows');
 }
@@ -69,7 +69,7 @@ const AREAS = {
   assert.ok(!/penalty:\s*[1-9]/.test(stability), 'no row costs points');
   const strings = stability.split('#[cfg(test)]')[0].match(/"(?:[^"\\]|\\.)*"/g) ?? [];
   assert.ok(strings.length > 10 && !strings.some((x) => /\bfps\b/i.test(x)), 'no fps claim in what the rows say');
-  for (const word of ['never touches the BIOS, overclocking, XMP or EXPO', 'never changes overclock settings', "FrameForge doesn't change this setting", 'FrameForge never changes this']) {
+  for (const word of ['never touches the BIOS, overclocking, XMP or EXPO', 'never changes overclock settings', "TweakHawk doesn't change this setting", 'TweakHawk never changes this']) {
     assert.ok(stability.includes(word), `tip says: ${word}`);
   }
   assert.ok(!/reg::set|reg::delete|set_value|delete_value/.test(stability), 'the rules change nothing');

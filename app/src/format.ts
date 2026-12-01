@@ -152,7 +152,7 @@ export function gameModeNews(c: GameModeCounts | null): string {
   return '';
 }
 
-/** The Drift Guard fixes this check still offers. Only ones FrameForge
+/** The Drift Guard fixes this check still offers. Only ones TweakHawk
  *  makes and can undo: never startup picks, cleaners or explain-only steps. */
 export function restorableFixes(s: AppState): Fix[] {
   const ids = s.drift?.fixes ?? [];

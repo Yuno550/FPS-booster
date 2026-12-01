@@ -5,7 +5,7 @@
 // - Chips come from what Apply reported for each fix (its own read-back from
 //   Windows), kept on this PC so the date survives a restart. The backup file
 //   only has one time for the whole file, so it can't say when each fix ran.
-// - The list comes from the last check: every fix FrameForge knows, that this
+// - The list comes from the last check: every fix TweakHawk knows, that this
 //   check didn't offer, with its row's own result and words.
 import { t } from './i18n/index.js';
 import { FIX_AREAS, shortDate } from './format.js';
@@ -23,7 +23,7 @@ export const LISTED_FIXES = ['power', 'refresh', 'gamemode', 'dvr', 'windowed', 
 
 /** Why a fix isn't offered. `set`: the check found Windows already set that
  *  way. `notHere`: this PC doesn't have it, or the check only explains it.
- *  `unknown`: Windows didn't say. `yours`: the row has a problem FrameForge
+ *  `unknown`: Windows didn't say. `yours`: the row has a problem TweakHawk
  *  leaves to you (a policy, a Windows version it doesn't change). */
 export type NotOfferedKind = 'set' | 'notHere' | 'unknown' | 'yours';
 

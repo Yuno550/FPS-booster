@@ -273,7 +273,7 @@ export const actions: Record<string, (arg: string) => void> = {
       });
   },
 
-  /** Puts one driver setting back to how it was before FrameForge changed it. */
+  /** Puts one driver setting back to how it was before TweakHawk changed it. */
   putBackDriver(key) {
     const s0 = getState();
     const row = s0.driver.panel?.rows.find((r) => r.key === key);
@@ -844,7 +844,7 @@ export const actions: Record<string, (arg: string) => void> = {
       }));
   },
 
-  /** Puts back every setting FrameForge changed. Real app only. */
+  /** Puts back every setting TweakHawk changed. Real app only. */
   undoAll() {
     const s0 = getState();
     if (!s0.real || isBusy(s0)) return;
@@ -871,7 +871,7 @@ export const actions: Record<string, (arg: string) => void> = {
           }
         });
         if (!r.nothingToUndo) {
-          // Undo all puts back every fix FrameForge applied, so no "Applied"
+          // Undo all puts back every fix TweakHawk applied, so no "Applied"
           // chip is true any more.
           update((s) => { s.fixResults = {}; s.applyBanner = null; });
           saveFixResults();
@@ -892,7 +892,7 @@ export const actions: Record<string, (arg: string) => void> = {
           // check is running before anything else can start.
           // The check afterwards reads the driver panel again (Undo all puts it back too).
           await realScan(t('notice.undo'), 0, true);
-          // Undo all takes FrameForge off the startup list too, if it put
+          // Undo all takes TweakHawk off the startup list too, if it put
           // it there. Read after the check, so the check starts first.
           refreshStartup();
         }
@@ -1126,7 +1126,7 @@ export const actions: Record<string, (arg: string) => void> = {
     update((s) => { s.needsRecovery = false; });
   },
 
-  /** Puts Windows' own graphics choice back for one game FrameForge set. */
+  /** Puts Windows' own graphics choice back for one game TweakHawk set. */
   removeGpuChoice(path) {
     const s0 = getState();
     if (!s0.gpuChoices.includes(path) || isBusy(s0)) return;
@@ -1149,7 +1149,7 @@ export const actions: Record<string, (arg: string) => void> = {
       });
   },
 
-  /** Takes FrameForge's Compatibility flags off one game, nothing else. */
+  /** Takes TweakHawk's Compatibility flags off one game, nothing else. */
   removeCompatChoice(path) {
     const s0 = getState();
     if (!s0.compatChoices.some((c) => c.path === path) || isBusy(s0)) return;

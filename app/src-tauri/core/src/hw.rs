@@ -2,7 +2,7 @@
 //! Resizable BAR, and the Ryzen X3D chips that need Windows' Balanced plan.
 //!
 //! The Windows side measures (see `platform/windows/pcie.rs`); these rules
-//! say what the numbers mean. None of it is ever changed by FrameForge:
+//! say what the numbers mean. None of it is ever changed by TweakHawk:
 //! lanes, BAR and the BIOS are explained only.
 
 /// The graphics card's PCIe link, as Windows' device properties report it.
@@ -141,7 +141,7 @@ pub fn rebar_card(name: &str) -> RebarCard {
 /// Ryzen chips with 3D V-Cache on only one of their two core groups (CCDs).
 /// AMD's driver parks the other group in games, but only with Windows'
 /// Balanced plan and Game Bar knowing a game is running. High performance
-/// stops the parking, so FrameForge doesn't push it on these.
+/// stops the parking, so TweakHawk doesn't push it on these.
 const DUAL_CCD_X3D: [&str; 6] = ["7900X3D", "7950X3D", "9900X3D", "9950X3D", "7945HX3D", "9955HX3D"];
 
 pub fn is_dual_ccd_x3d(cpu_name: &str) -> bool {

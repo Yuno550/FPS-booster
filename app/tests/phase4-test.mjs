@@ -58,10 +58,10 @@ const settingsPage = (s) => { s.route = 'settings'; s.settingsArea = 'general'; 
   ];
   const text = exportProfiles(mine);
   const data = JSON.parse(text);
-  assert.equal(data.frameforge, 'profiles');
+  assert.equal(data.tweakhawk, 'profiles');
   assert.equal(data.version, 1);
   assert.deepEqual(data.profiles, mine, 'only the file name, preset and switches');
-  assert.deepEqual(Object.keys(data), ['frameforge', 'version', 'profiles']);
+  assert.deepEqual(Object.keys(data), ['tweakhawk', 'version', 'profiles']);
   assert.ok(data.profiles.every((p) => !/[\\/:]/.test(p.exe)), 'no paths in the shared text');
   // It reads back the same.
   assert.deepEqual(readSharedProfiles(text), { profiles: mine, skipped: [] });
@@ -69,12 +69,14 @@ const settingsPage = (s) => { s.route = 'settings'; s.settingsArea = 'general'; 
 
 // --- Shared profiles: what comes in ----------------------------------------
 {
-  const wrap = (profiles, extra = {}) => JSON.stringify({ frameforge: 'profiles', version: 1, profiles, ...extra });
+  const wrap = (profiles, extra = {}) => JSON.stringify({ tweakhawk: 'profiles', version: 1, profiles, ...extra });
+  // Profiles copied before the rename (key "frameforge") still paste in.
+  assert.ok(!('error' in readSharedProfiles(JSON.stringify({ frameforge: 'profiles', version: 1, profiles: [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: true }] }))));
   assert.match(readSharedProfiles('').error, /Paste/);
-  assert.match(readSharedProfiles('not json').error, /isn't shared FrameForge profiles/);
+  assert.match(readSharedProfiles('not json').error, /isn't shared TweakHawk profiles/);
   assert.match(readSharedProfiles('[1,2]').error, /isn't shared/);
-  assert.match(readSharedProfiles(JSON.stringify({ frameforge: 'report', profiles: [] })).error, /isn't shared/);
-  assert.match(readSharedProfiles(wrap([], { version: 2 })).error, /newer FrameForge/);
+  assert.match(readSharedProfiles(JSON.stringify({ tweakhawk: 'report', profiles: [] })).error, /isn't shared/);
+  assert.match(readSharedProfiles(wrap([], { version: 2 })).error, /newer TweakHawk/);
   assert.match(readSharedProfiles('x'.repeat(20001)).error, /too long/);
 
   const r = readSharedProfiles(wrap([
@@ -92,7 +94,7 @@ const settingsPage = (s) => { s.route = 'settings'; s.settingsArea = 'general'; 
   assert.equal(r.skipped.length, 7);
   assert.equal(r.skipped.filter((x) => /folder path/.test(x)).length, 3, 'paths and drive letters are refused, not cut down');
   assert.ok(r.skipped.some((x) => /doesn't name a game's .exe/.test(x)));
-  assert.ok(r.skipped.some((x) => /preset FrameForge doesn't know/.test(x)));
+  assert.ok(r.skipped.some((x) => /preset TweakHawk doesn't know/.test(x)));
   assert.ok(r.skipped.some((x) => /twice/.test(x)));
   assert.ok(r.skipped.some((x) => /isn't a profile/.test(x)));
   assert.ok(!JSON.stringify(r).includes('DESKTOP-SAM'), 'nothing from unknown keys is kept');
@@ -211,7 +213,7 @@ calls();
   assert.deepEqual(calls(), ['set_start_with_windows true'], 'one change');
   assert.equal(getState().busy, null);
   assert.equal(getState().startup.on, true);
-  assert.equal(getState().notice.title, 'FrameForge starts with Windows');
+  assert.equal(getState().notice.title, 'TweakHawk starts with Windows');
   assert.match(getState().notice.lines[0], /Undo all changes takes it off/);
   out = settingsPage(getState());
   assert.ok(/aria-checked="true"[^>]*data-arg="startWithWindows"/.test(out));
@@ -229,16 +231,16 @@ calls();
   actions.setStartup('on');
   await settle();
   calls();
-  assert.ok(getState().notice.lines.some((l) => /Task Manager's Startup tab has FrameForge switched off/.test(l)));
-  assert.ok(settingsPage(getState()).includes('Startup tab has FrameForge switched off'));
+  assert.ok(getState().notice.lines.some((l) => /Task Manager's Startup tab has TweakHawk switched off/.test(l)));
+  assert.ok(settingsPage(getState()).includes('Startup tab has TweakHawk switched off'));
   win.startup.offInTaskManager = false;
 
   // Another copy in the list is named.
   update((s) => { s.startup = { on: false, otherCopy: true, offInTaskManager: false }; });
-  assert.ok(settingsPage(getState()).includes('starts another copy of FrameForge'));
+  assert.ok(settingsPage(getState()).includes('starts another copy of TweakHawk'));
 
   // A failed change says why and reads the list again.
-  win.failSet = "Windows didn't keep FrameForge in its startup list.";
+  win.failSet = "Windows didn't keep TweakHawk in its startup list.";
   actions.toggleSetting('startWithWindows');
   actions.setStartup('on');
   await settle();

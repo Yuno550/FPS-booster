@@ -98,7 +98,7 @@ const picks = (s) => s.fixes.map((f) => [f.id, f.selected, (f.apps ?? []).map((a
   s.scan.found = s.scan.found.map((c) => (c.area === 'Game Mode' ? { ...c, status: 'good', detail: 'On' } : c));
   s.fixResults.gamemode = { result: 'applied', at };
   s.notOfferedOpen = true;
-  assert.ok(page(s).includes('Applied by FrameForge Nov 28'));
+  assert.ok(page(s).includes('Applied by TweakHawk Nov 28'));
 
   // recordResults: by id, newest wins.
   const into = {};

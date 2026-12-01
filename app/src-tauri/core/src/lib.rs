@@ -1,4 +1,4 @@
-//! FrameForge core: the rules behind the scan, the fix list and Undo.
+//! TweakHawk core: the rules behind the scan, the fix list and Undo.
 //!
 //! How the pieces fit:
 //! - `model`  : the data shapes (checks, fixes, readings).
@@ -25,15 +25,15 @@
 //! - `link`   : the cable's speed and duplex, Wi-Fi signal and band (read only).
 //! - `tasks`  : other companies' updaters that Task Scheduler starts (read only).
 //! - `edid`   : a screen's own modes and refresh range.
-//! - `paths`  : the registry places FrameForge reads and changes.
+//! - `paths`  : the registry places TweakHawk reads and changes.
 //! - `preview`: "What will this change?" before a fix runs.
 //! - `recovery`: the recovery kit Settings exports (a checked backup copy).
 //! - `runs`   : what an fps test means: the likely limit, slowdowns, run tags,
 //!   advice for this PC, and Keep or Revert after a change.
 //! - `autopsy`: what lined up with each hitch during an fps test.
 //! - `drift`  : "My Known-Good Setup" and what changed since, only by reading.
-//! - `footprint`: the RAM and CPU FrameForge itself uses.
-//! - `startup`: FrameForge's own "Start with Windows" line in the Run list.
+//! - `footprint`: the RAM and CPU TweakHawk itself uses.
+//! - `startup`: TweakHawk's own "Start with Windows" line in the Run list.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.

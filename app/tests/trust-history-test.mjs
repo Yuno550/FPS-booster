@@ -42,7 +42,7 @@ globalThis.__TAURI__ = {
         case 'revert_changes': return { restored: 1, left: [], nothingToUndo: false };
         case 'undo_preset': return { restored: 1, left: [], nothingToUndo: false };
         case 'driver_put_back': return { applied: ['Low Latency Mode: Off'], problems: [], notes: [] };
-        case 'export_recovery': return { folder: 'Documents\\FrameForge recovery', kept: 4, skipped: 1, gpuSaved: true };
+        case 'export_recovery': return { folder: 'Documents\\TweakHawk recovery', kept: 4, skipped: 1, gpuSaved: true };
         case 'game_mode_is_on': return false;
         case 'driver_panel': return { app: 'NVIDIA Control Panel', rows: [] };
         case 'start_with_windows_status': return { on: false, otherCopy: false, offInTaskManager: false };
@@ -167,7 +167,7 @@ calls();
   assert.deepEqual(calls(), ['change_history'], 'opening History only reads');
   assert.equal(getState().changes.length, ROWS.length);
   const out = page(renderSettings(getState()));
-  assert.ok(out.includes('Every change FrameForge or fps-booster.ps1 made or put back'));
+  assert.ok(out.includes('Every change TweakHawk or fps-booster.ps1 made or put back'));
 
   // Refused: no button for it, Undo all's own line, a made-up key, while busy.
   for (const arg of ['fix:dvr', 'fix:all', 'fix:Bad Key', 'fix:nope', 'preset:quality', 'gamemode', '']) actions.putBackChange(arg);
@@ -211,7 +211,7 @@ calls();
   assert.deepEqual(calls(), ['export_recovery']);
   const n = getState().notice;
   assert.equal(n.title, 'Recovery kit saved');
-  assert.ok(n.lines[0].includes('Documents\\FrameForge recovery') && n.lines[0].includes('Undo-FrameForge.cmd'));
+  assert.ok(n.lines[0].includes('Documents\\TweakHawk recovery') && n.lines[0].includes('Undo-TweakHawk.cmd'));
   assert.ok(n.lines.includes('It holds 4 saved settings.') && n.lines.some((l) => l.includes("1 backup entry didn't pass")));
   assert.ok(n.lines.some((l) => l.includes("can't put those back")), 'says what it cannot do');
 }

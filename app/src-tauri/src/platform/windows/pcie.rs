@@ -181,7 +181,7 @@ pub fn read(gpu_name: &str) -> Option<GpuBusReading> {
     if link.width.is_none() {
         link = link_of(card);
     }
-    // Read only: the card's own MSI setting. FrameForge never writes under
+    // Read only: the card's own MSI setting. TweakHawk never writes under
     // a device's key; a clean driver reinstall is the safe way to change it.
     let msi_key = msi_key(&card_id);
     Some(GpuBusReading {

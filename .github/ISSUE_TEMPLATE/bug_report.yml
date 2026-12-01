@@ -1,11 +1,11 @@
 name: Bug report
-description: Something in FrameForge went wrong, looked wrong, or changed something it shouldn't have.
+description: Something in TweakHawk went wrong, looked wrong, or changed something it shouldn't have.
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting. If a change made your PC worse, open FrameForge and press **Undo all changes** in Settings first.
+        Thanks for reporting. If a change made your PC worse, open TweakHawk and press **Undo all changes** in Settings first.
         Please don't paste passwords, keys or anything personal.
   - type: textarea
     id: what
@@ -19,14 +19,14 @@ body:
     attributes:
       label: Steps to make it happen again
       placeholder: |
-        1. Open FrameForge
+        1. Open TweakHawk
         2. Go to GPU presets
         3. Apply Max FPS
   - type: textarea
     id: report
     attributes:
-      label: Your FrameForge report
-      description: In FrameForge, open Settings and press **Copy my report**, then paste it here. It holds your PC type, Windows version, CPU, GPU, RAM and the check results. It has no user name, file paths or PC name.
+      label: Your TweakHawk report
+      description: In TweakHawk, open Settings and press **Copy my report**, then paste it here. It holds your PC type, Windows version, CPU, GPU, RAM and the check results. It has no user name, file paths or PC name.
       render: text
     validations:
       required: true
@@ -53,6 +53,6 @@ body:
   - type: input
     id: version
     attributes:
-      label: FrameForge version
+      label: TweakHawk version
       description: Shown at the bottom of Settings.
       placeholder: "0.1.0"

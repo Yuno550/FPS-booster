@@ -33,7 +33,7 @@ function nvidia(hz: number): PanelRow[] {
     { key: 'nv-cap', label: 'Max Frame Rate', source: 'Blur Busters G-SYNC 101', suggested: cap ? 'cap' : 'off', now: 'off',
       why: cap
         ? `A cap at ${cap} fps, 3 under your screen's top rate, keeps G-SYNC on and stops frames piling up, which is lower lag than running into V-Sync. Off gives every frame the GPU can make.`
-        : "FrameForge couldn't read your screen's refresh rate, so it doesn't suggest a cap.",
+        : "TweakHawk couldn't read your screen's refresh rate, so it doesn't suggest a cap.",
       choices: cap ? [{ id: 'off', label: 'Off' }, { id: 'cap', label: `${cap} fps` }] : [{ id: 'off', label: 'Off' }] },
     { key: 'nv-vsync', label: 'Vertical sync', source: 'Blur Busters G-SYNC 101', suggested: 'app', now: 'app',
       why: 'Use the 3D application setting lets each game decide. Off is the fastest but can tear. On stops tearing and, with G-SYNC and a frame cap, adds very little lag.',
@@ -69,7 +69,7 @@ function amd(hz: number): PanelRow[] {
       choices: cap ? [{ id: 'off', label: 'Off' }, { id: 'cap', label: `${cap} fps` }] : [{ id: 'off', label: 'Off' }],
       why: cap
         ? `A cap at ${cap} fps, 3 under your screen's top rate, keeps FreeSync on and the GPU cooler. Off gives every frame the GPU can make.`
-        : "FrameForge couldn't read your screen's refresh rate, so it doesn't suggest a cap." }),
+        : "TweakHawk couldn't read your screen's refresh rate, so it doesn't suggest a cap." }),
     plain({ key: 'amd-vsync', label: 'Wait for Vertical Refresh', source: 'AMD Software: Adrenalin help', suggested: 'offapp', now: 'offapp',
       why: 'Off, unless the game asks lets each game decide and defaults to the fastest. Always on stops tearing but adds lag.',
       choices: [{ id: 'offapp', label: 'Off, unless the game asks' }, { id: 'off', label: 'Always off' }, { id: 'onapp', label: 'On, unless the game says no' }, { id: 'on', label: 'Always on' }] }),
@@ -84,5 +84,5 @@ function amd(hz: number): PanelRow[] {
 export function sampleDriverPanel(vendor: string, hz: number): DriverPanel {
   if (vendor === 'nvidia') return { app: 'NVIDIA Control Panel', rows: nvidia(hz) };
   if (vendor === 'amd') return { app: 'AMD Software', rows: amd(hz) };
-  return { app: '', rows: [], problem: 'FrameForge can only show NVIDIA and AMD driver settings, and this PC has neither.' };
+  return { app: '', rows: [], problem: 'TweakHawk can only show NVIDIA and AMD driver settings, and this PC has neither.' };
 }

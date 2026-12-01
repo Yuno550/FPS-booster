@@ -1,5 +1,5 @@
 //! Settings > Safety > Export recovery kit: writes the kit to
-//! `Documents\FrameForge recovery` and opens it in File Explorer. Changes
+//! `Documents\TweakHawk recovery` and opens it in File Explorer. Changes
 //! nothing in Windows. See frameforge_core::recovery for what goes in it
 //! and why no code is ever made from your settings.
 
@@ -11,7 +11,7 @@ use frameforge_core::recovery::{self, RecoveryReport};
 
 use super::{files, sys};
 
-/// The script, exactly as this copy of FrameForge was built with it.
+/// The script, exactly as this copy of TweakHawk was built with it.
 const SCRIPT: &str = include_str!("../../../../../fps-booster.ps1");
 
 pub fn export() -> Result<RecoveryReport, String> {
@@ -53,7 +53,7 @@ pub fn export() -> Result<RecoveryReport, String> {
         }
     }
     write("fps-booster.ps1", SCRIPT)?;
-    write("Undo-FrameForge.cmd", recovery::UNDO_CMD)?;
+    write("Undo-TweakHawk.cmd", recovery::UNDO_CMD)?;
     let date = parse::iso_utc(files::now()).replace('T', " ");
     write("READ ME.txt", &recovery::readme(&date, kept, skipped, gpu_saved))?;
 

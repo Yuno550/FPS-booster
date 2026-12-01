@@ -39,7 +39,7 @@ pub fn power_target(power: &PowerReading) -> Option<PowerPlan> {
     ultimate.or(high).cloned()
 }
 
-/// The plan FrameForge would switch to on this CPU. None on a dual-CCD
+/// The plan TweakHawk would switch to on this CPU. None on a dual-CCD
 /// Ryzen X3D chip: AMD's driver parks its cores without 3D V-Cache in games
 /// only with Balanced, so the power fix and Game mode leave the plan alone.
 pub fn plan_target(power: &PowerReading, cpu_name: &str) -> Option<PowerPlan> {
@@ -89,7 +89,7 @@ pub fn startup_offer(items: &[StartupItem]) -> Vec<&StartupItem> {
         .iter()
         .filter(|i| parse::startup_enabled(i.approved_bytes.as_deref()))
         .filter(|i| !parse::is_protected_startup(&i.name, &i.command))
-        // FrameForge's own line: its switch is in Settings.
+        // TweakHawk's own line: its switch is in Settings.
         .filter(|i| !crate::startup::is_frameforge(i))
         .collect()
 }
@@ -347,7 +347,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Status::Warn,
             "Game Bar isn't installed",
             4,
-            "AMD's X3D driver uses Game Bar to spot games. Install Xbox Game Bar from the Microsoft Store yourself. FrameForge's capture fix leaves it on",
+            "AMD's X3D driver uses Game Bar to spot games. Install Xbox Game Bar from the Microsoft Store yourself. TweakHawk's capture fix leaves it on",
         ));
     }
     let x3d_driver_missing = x3d && r.x3d_driver == Some(false);
@@ -439,7 +439,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                         Status::Bad,
                         detail,
                         15,
-                        format!("Update from {place} (FrameForge does not download anything)"),
+                        format!("Update from {place} (TweakHawk does not download anything)"),
                     ));
                     driver_old_days = Some(age);
                 } else if age > 180 {
@@ -516,7 +516,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                 checks.push(Check::new("RAM size", Status::Good, format!("{total} GB installed"), 0, ""));
             }
 
-            let xmp = "Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. FrameForge never touches the BIOS.";
+            let xmp = "Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. TweakHawk never touches the BIOS.";
             if let Some(actual) = actual {
                 let below_rated = rated.is_some_and(|rated| (actual as f64) < rated as f64 * 0.9);
                 // JEDEC's standard speeds, which RAM runs at until XMP or
@@ -912,7 +912,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Status::Info,
             state,
             0,
-            "A Windows security feature. FrameForge only shows it and never changes it",
+            "A Windows security feature. TweakHawk only shows it and never changes it",
         ));
     }
 
@@ -1028,7 +1028,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         }
     }
     // --- Graphics card's interrupt mode, MSI (read only, explain only) -----
-    // FrameForge never edits a device's settings: an Off here gets a tip.
+    // TweakHawk never edits a device's settings: an Off here gets a tip.
     if let Some(b) = bus {
         let v = state::gpu_msi(b.msi, b.msi_failed.as_deref());
         let msi_capable = b.interrupt_support.map(|s| s & hw::INTERRUPT_MSI_BITS != 0);
@@ -1038,9 +1038,9 @@ pub fn build_report(r: &Readings) -> ScanReport {
             checks.push(Check::new("GPU MSI mode", Status::Info, "Off: this card only uses line-based interrupts", 0, "").with(&v));
         } else if v.is_off() {
             let tip = if msi_capable == Some(true) {
-                "Your card can use MSI, the newer way it tells the CPU it needs attention. Graphics drivers normally turn it on when they install, so a clean reinstall of your graphics driver usually sets it. FrameForge never changes device settings"
+                "Your card can use MSI, the newer way it tells the CPU it needs attention. Graphics drivers normally turn it on when they install, so a clean reinstall of your graphics driver usually sets it. TweakHawk never changes device settings"
             } else {
-                "MSI is the newer way a card tells the CPU it needs attention. Graphics drivers normally turn it on when they install, so a clean reinstall of your graphics driver usually sets it. FrameForge never changes device settings"
+                "MSI is the newer way a card tells the CPU it needs attention. Graphics drivers normally turn it on when they install, so a clean reinstall of your graphics driver usually sets it. TweakHawk never changes device settings"
             };
             checks.push(Check::new("GPU MSI mode", Status::Warn, "Off: the card uses older line-based interrupts", 0, tip).with(&v));
         } else {
@@ -1061,7 +1061,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     Status::Warn,
                     "Off",
                     8,
-                    "Intel says Arc cards need it. It's a BIOS setting, and FrameForge never changes the BIOS (steps in Fixes)",
+                    "Intel says Arc cards need it. It's a BIOS setting, and TweakHawk never changes the BIOS (steps in Fixes)",
                 ));
             }
             (hw::RebarState::Off, hw::RebarCard::Supported) => {
@@ -1071,7 +1071,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                     Status::Info,
                     "Off",
                     0,
-                    "Your card supports it. It's a BIOS setting, and FrameForge never changes the BIOS (steps in Fixes)",
+                    "Your card supports it. It's a BIOS setting, and TweakHawk never changes the BIOS (steps in Fixes)",
                 ));
             }
         }
@@ -1225,7 +1225,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Status::Info,
             format!("Running: {}", listed.join(", ")),
             0,
-            "FrameForge never closes these. Turn off any overlay you don't use in its own settings.",
+            "TweakHawk never closes these. Turn off any overlay you don't use in its own settings.",
         ));
     }
 
@@ -1322,7 +1322,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
     if r.windows_build >= state::WIN11_22H2 {
         let dnd = state::Verdict::unknown(
             "Couldn't verify: Windows doesn't say where it keeps this switch",
-            "Not read: Microsoft doesn't document where this setting is stored, so FrameForge doesn't guess",
+            "Not read: Microsoft doesn't document where this setting is stored, so TweakHawk doesn't guess",
         );
         checks.push(Check::new(
             "Do Not Disturb",
@@ -1352,7 +1352,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Status::Info,
             "On, required by a policy on this PC",
             0,
-            "A policy on this PC (Require use of fast startup) keeps Fast Startup on, so FrameForge leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start.",
+            "A policy on this PC (Require use of fast startup) keeps Fast Startup on, so TweakHawk leaves it alone. Whoever manages this PC can change it. Restart always does a full, clean start.",
         ).with(&fast));
     } else if fast_startup_on {
         checks.push(Check::new(
@@ -1395,7 +1395,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             None => "Hibernation is on".to_string(),
         };
         let tip = if is_laptop {
-            "Laptops use hibernation to save your work when the battery runs low, so FrameForge leaves it on."
+            "Laptops use hibernation to save your work when the battery runs low, so TweakHawk leaves it on."
         } else if known_desktop && hiber_size.is_some() && !fast_required {
             "Hibernation saves what's open to disk so the PC can power off and pick up where it was. Fast Startup uses the same file. If you never hibernate this desktop, turning it off frees that space (fix available, optional)."
         } else {
@@ -1441,7 +1441,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             Status::Info,
             detail,
             0,
-            "A policy on this PC decides how Windows shares updates, so FrameForge leaves it alone. Whoever manages this PC can change it.",
+            "A policy on this PC decides how Windows shares updates, so TweakHawk leaves it alone. Whoever manages this PC can change it.",
         ).with(&dlv));
     } else if dlv.is_on() {
         let detail = match state::delivery_mode(r.do_policy, r.do_settings, r.do_config) {
@@ -1504,7 +1504,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                 Status::Info,
                 detail,
                 0,
-                format!("A policy on this PC decides this, so FrameForge leaves it alone. {new_app}"),
+                format!("A policy on this PC decides this, so TweakHawk leaves it alone. {new_app}"),
             ).with(&cop));
         } else if cop.is_on() {
             copilot_on = true;
@@ -1542,7 +1542,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                 Status::Info,
                 detail,
                 0,
-                "A policy on this PC decides this, so FrameForge leaves it alone. Whoever manages this PC can change it.",
+                "A policy on this PC decides this, so TweakHawk leaves it alone. Whoever manages this PC can change it.",
             ).with(&rec));
         } else if rec.is_on() {
             let supported = state::recall_policy_supported(r.windows_build, r.windows_ubr, r.edition_id.as_deref());
@@ -1550,7 +1550,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
             let tip = if supported {
                 format!("Recall only saves snapshots if you turned it on in {settings}. You can stop it saving them in Fixes (optional). Windows then deletes the snapshots it has, and Undo can't bring those back.")
             } else {
-                format!("Recall only saves snapshots if you turned it on. To stop it, use {settings}. The policy FrameForge would use needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education.")
+                format!("Recall only saves snapshots if you turned it on. To stop it, use {settings}. The policy TweakHawk would use needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education.")
             };
             checks.push(Check::new("Recall", Status::Info, "Recall is installed and allowed to save snapshots", 0, tip).with(&rec));
         } else {
@@ -2184,7 +2184,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             info_only: true,
             gain: f.penalty("GPU driver"),
             how_to: Some(format!(
-                "Download it from your GPU maker ({}). FrameForge never downloads drivers for you.",
+                "Download it from your GPU maker ({}). TweakHawk never downloads drivers for you.",
                 if f.gpu_name.contains("NVIDIA") {
                     "the NVIDIA app"
                 } else if f.gpu_name.contains("AMD") || f.gpu_name.contains("Radeon") {
@@ -2299,7 +2299,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Install AMD's chipset driver".into(),
             "It includes the 3D V-Cache driver that steers games to the right cores on your Ryzen X3D chip.".into(),
             f.penalty("X3D driver"),
-            "Go to AMD's driver page yourself, pick Chipsets and your motherboard's socket and chipset (like AM5 X670), then install it and restart. FrameForge never downloads or installs drivers.",
+            "Go to AMD's driver page yourself, pick Chipsets and your motherboard's socket and chipset (like AM5 X670), then install it and restart. TweakHawk never downloads or installs drivers.",
         ));
     }
     if let Some((now, max)) = f.pcie_narrow {
@@ -2308,7 +2308,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Check your graphics card's slot".into(),
             format!("Your card can use {max} lanes but runs on {now}."),
             f.penalty("PCIe lanes"),
-            "Turn the PC off and unplug it. Check the card is in the top long slot, the one nearest the CPU, and pushed fully in. Your motherboard manual says if an M.2 drive or a second card shares that slot's lanes. FrameForge can't change this.",
+            "Turn the PC off and unplug it. Check the card is in the top long slot, the one nearest the CPU, and pushed fully in. Your motherboard manual says if an M.2 drive or a second card shares that slot's lanes. TweakHawk can't change this.",
         ));
     }
     if let Some(card) = f.rebar_off {
@@ -2327,7 +2327,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             info_only: true,
             gain: f.penalty("Resizable BAR"),
             how_to: Some(
-                "Update your BIOS and graphics driver first. Restart, open BIOS (often the Del or F2 key), turn on Above 4G Decoding and Re-Size BAR Support (some AMD boards call it Smart Access Memory), save and exit. Windows has to start in UEFI mode, with CSM off. FrameForge never changes the BIOS."
+                "Update your BIOS and graphics driver first. Restart, open BIOS (often the Del or F2 key), turn on Above 4G Decoding and Re-Size BAR Support (some AMD boards call it Smart Access Memory), save and exit. Windows has to start in UEFI mode, with CSM off. TweakHawk never changes the BIOS."
                     .into(),
             ),
             selected: false,
@@ -2543,7 +2543,7 @@ mod tests {
         assert_eq!(c.detail, "Found: Razer Cortex");
         assert_eq!(c.source.as_deref(), Some("Read from your installed apps and the apps running now"));
         assert_eq!(rep.score, before.score, "costs no points");
-        assert_eq!(rep.fixes.len(), before.fixes.len(), "no fix: FrameForge never changes them");
+        assert_eq!(rep.fixes.len(), before.fixes.len(), "no fix: TweakHawk never changes them");
     }
 
     #[test]
@@ -3772,7 +3772,7 @@ mod tests {
         no_offer.device.chassis_types = vec![];
         assert_eq!(rep.score, build_report(&no_offer).score, "the offer never costs points");
 
-        // Never on a laptop, a PC with a battery, a case type FrameForge
+        // Never on a laptop, a PC with a battery, a case type TweakHawk
         // can't tell, or a dual-CCD X3D chip.
         for (what, change) in [
             ("laptop", (|r: &mut Readings| r.device.chassis_types = vec![10]) as fn(&mut Readings)),

@@ -26,7 +26,7 @@ globalThis.__TAURI__ = {
       if (cmd === 'driver_panel') { win.panelReads += 1; return { app: 'NVIDIA Control Panel', rows: [] }; }
       // So is the list of games set to use the graphics card.
       if (cmd === 'gpu_choices') return win.gpuSet ? ['C:\\Games\\cs2.exe'] : [];
-      // And the games with Compatibility flags FrameForge added.
+      // And the games with Compatibility flags TweakHawk added.
       if (cmd === 'compat_choices') return win.compat ? [{ path: 'C:\\Games\\cs2.exe', flags: win.compat }] : [];
       win.calls.push(cmd === 'apply_preset' ? `apply ${args.id}` : cmd === 'set_game_mode' ? `gameMode ${args.on}` : cmd === 'use_graphics_card' ? `gpu ${args.exe}` : cmd === 'set_compat_flags' ? `compat ${args.exe} ${args.fullscreenOff} ${args.dpi}` : cmd);
       if (cmd === 'set_compat_flags') {
@@ -159,7 +159,7 @@ assert.deepEqual(calls(), []);
 assert.equal(getState().notice, null);
 win.failList = false;
 
-// 9. FrameForge restarts mid-game, then the game closes: still put back.
+// 9. TweakHawk restarts mid-game, then the game closes: still put back.
 const saved = localStorage.getItem('frameforge.activeProfile');
 assert.ok(saved, 'active profile saved to disk');
 update((s) => { s.activeProfile = ''; });
@@ -224,7 +224,7 @@ await tick();
 calls();
 
 // 14. Some driver settings didn't take: Rust doesn't mark the preset as on,
-// so neither does FrameForge. What did change is still put back on close,
+// so neither does TweakHawk. What did change is still put back on close,
 // Undo preset shows straight away, and the driver panel is read again.
 update((s) => { s.settings.profiles = [{ exe: 'cs2.exe', preset: 'maxfps', gameMode: false }]; s.presets.applied = 'balanced'; s.presets.hasBackup = false; s.notice = null; });
 win.partial = true;

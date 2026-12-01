@@ -16,7 +16,7 @@ pub struct PresentMonStatus {
 }
 
 pub const SUPPORTED: bool = false;
-const ONLY_WINDOWS: &str = "FrameForge can only check and fix Windows PCs.";
+const ONLY_WINDOWS: &str = "TweakHawk can only check and fix Windows PCs.";
 
 pub fn scan() -> Result<ScanReport, String> {
     Err(ONLY_WINDOWS.into())

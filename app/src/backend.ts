@@ -80,29 +80,29 @@ export const backend = {
   presentMonStatus: () => call<PresentMonStatus>('presentmon_status'),
   openToolsFolder: () => call<void>('open_tools_folder'),
   fpsTest: (game: string, seconds: number) => call<FpsTestResult>('fps_test', { game, seconds }),
-  /** Games FrameForge set to use the graphics card (program paths). Only reads. */
+  /** Games TweakHawk set to use the graphics card (program paths). Only reads. */
   gpuChoices: () => call<string[]>('gpu_choices'),
   /** Puts one game's graphics choice back to how it was. */
   removeGpuChoice: (path: string) => call<void>('remove_gpu_choice', { path }),
   /** Fullscreen optimizations off and/or the high DPI override for a running game. */
   setCompatFlags: (exe: string, fullscreenOff: boolean, dpi: boolean) => call<CompatChoice>('set_compat_flags', { exe, fullscreenOff, dpi }),
-  /** Games FrameForge added Compatibility flags to. Only reads. */
+  /** Games TweakHawk added Compatibility flags to. Only reads. */
   compatChoices: () => call<CompatChoice[]>('compat_choices'),
-  /** Takes FrameForge's Compatibility flags off one game. */
+  /** Takes TweakHawk's Compatibility flags off one game. */
   removeCompatChoice: (path: string) => call<void>('remove_compat_choice', { path }),
   /** True once per start when the last run closed while Game mode was on. */
   startupCheck: () => call<boolean>('startup_check'),
   /** "Start with Windows" as Windows has it. Only reads. */
   startWithWindowsStatus: () => call<StartupStatus>('start_with_windows_status'),
-  /** Adds FrameForge to Windows' startup list (backed up first) or takes it off, then reads it back. */
+  /** Adds TweakHawk to Windows' startup list (backed up first) or takes it off, then reads it back. */
   setStartWithWindows: (on: boolean) => call<StartupStatus>('set_start_with_windows', { on }),
   /** Closing the window hides it in the tray instead of quitting. */
   setCloseToTray: (on: boolean) => call<void>('set_close_to_tray', { on }),
-  /** True when Windows started FrameForge hidden in the tray. */
+  /** True when Windows started TweakHawk hidden in the tray. */
   startedInTray: () => call<boolean>('started_in_tray'),
   /** Settings > History, newest first. Only reads. */
   changeHistory: () => call<ChangeRow[]>('change_history'),
-  /** Writes the recovery kit to Documents\\FrameForge recovery and opens it. Changes nothing in Windows. */
+  /** Writes the recovery kit to Documents\\TweakHawk recovery and opens it. Changes nothing in Windows. */
   exportRecovery: () => call<RecoveryReport>('export_recovery'),
 };
 

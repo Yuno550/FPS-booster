@@ -24,7 +24,7 @@ s.scan.found[0].detail = 'Found on DESKTOP-SECRET today';
 const r = buildReport(s);
 assert.ok(!r.includes('DESKTOP-SECRET'), 'PC name hidden');
 assert.ok(r.includes('[PC name]'));
-assert.ok(r.startsWith('FrameForge 0.1.0 (preview, sample data)'));
+assert.ok(r.startsWith('TweakHawk 0.1.0 (preview, sample data)'));
 assert.ok(r.includes('PC type: Desktop PC'));
 // A PC name that is also a normal word only goes when it stands alone.
 const g = initialState();
@@ -43,6 +43,6 @@ short.pc.name = 'A';
 assert.ok(buildReport(short).includes('A'), 'very short names left alone');
 
 setLanguage('xx');
-assert.equal(t('welcome.title', { name: 'FrameForge' }), 'Welcome to FrameForge');
+assert.equal(t('welcome.title', { name: 'TweakHawk' }), 'Welcome to TweakHawk');
 assert.equal(t('settings.version.real', { name: 'A' }), 'A {version}. Read from this PC at the last check.');
 console.log('profiles, report and i18n tests pass');

@@ -157,7 +157,7 @@ function trialNote(f: Fix): string {
   return `${caveat} ${t('fixes.trial.test')}`;
 }
 
-/** "What will this change?" under a fix FrameForge applies. */
+/** "What will this change?" under a fix TweakHawk applies. */
 function preview(s: AppState, f: Fix): SafeHtml {
   if (f.infoOnly || !f.changes?.length) return html``;
   const open = s.openPreview.includes(`fix-${f.id}`);
@@ -202,7 +202,7 @@ function advancedGroup(s: AppState, all: Fix[]): SafeHtml {
     </section>`;
 }
 
-/** Fixes FrameForge can apply that would change something. Same rule as
+/** Fixes TweakHawk can apply that would change something. Same rule as
  *  applyFixes: "Startup apps" with no app ticked, "Scheduled tasks" with no
  *  task ticked, or the Recycle Bin without the second box ticked for the
  *  size shown, does nothing, so it's left out. Home counts from this list

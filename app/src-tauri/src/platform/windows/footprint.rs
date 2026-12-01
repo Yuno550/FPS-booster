@@ -1,4 +1,4 @@
-//! FrameForge's own RAM and CPU, with its WebView2 processes (the math is in
+//! TweakHawk's own RAM and CPU, with its WebView2 processes (the math is in
 //! core's footprint.rs). Only reads. Called by the status bar every few
 //! seconds while the window shows, and by the tray icon when the pointer
 //! rests on it, never on a timer of its own.

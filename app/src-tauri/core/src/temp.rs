@@ -36,7 +36,7 @@ pub fn safe_temp_root(local_app_data: &str, user_profile: &str, resolved: &str, 
     safe_local_root(local_app_data, user_profile, resolved, root_is_link, "Temp")
 }
 
-/// The GPU shader cache folders FrameForge may clear, under `%LOCALAPPDATA%`.
+/// The GPU shader cache folders TweakHawk may clear, under `%LOCALAPPDATA%`.
 /// Games and drivers rebuild them.
 pub const SHADER_CACHES: [&str; 4] = [r"D3DSCache", r"NVIDIA\DXCache", r"NVIDIA\GLCache", r"AMD\DxCache"];
 

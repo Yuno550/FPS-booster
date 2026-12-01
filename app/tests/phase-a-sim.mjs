@@ -16,7 +16,7 @@ const sample = initialState();
 const checks = [
   { area: 'Game Mode', status: 'good', detail: 'On', penalty: 0, state: { kind: 'on' }, source: 'Windows default, on (not set)' },
   { area: 'GPU scheduling', status: 'unknown', detail: "Couldn't verify: Windows said access denied", penalty: 0,
-    state: { kind: 'unknown', reason: "Couldn't verify: Windows said access denied" }, source: "Windows wouldn't let FrameForge read this" },
+    state: { kind: 'unknown', reason: "Couldn't verify: Windows said access denied" }, source: "Windows wouldn't let TweakHawk read this" },
   { area: 'Power plan', status: 'warn', detail: 'Balanced is active', penalty: 8, source: "Read from Windows' power settings" },
 ];
 globalThis.__TAURI__ = {
@@ -50,7 +50,7 @@ await settle();
 const found = getState().scan.found;
 assert.equal(found.find((c) => c.area === 'GPU scheduling').state.kind, 'unknown');
 let o = renderHome(getState()).value;
-assert.ok(o.includes('status-unknown') && o.includes('How we checked: Windows wouldn&#39;t let FrameForge read this'));
+assert.ok(o.includes('status-unknown') && o.includes('How we checked: Windows wouldn&#39;t let TweakHawk read this'));
 assert.ok(o.includes('How we checked: Windows default, on (not set)') === false, 'passed rows stay folded away');
 
 // 2. Ignore is saved on this PC, said to screen readers, and undone by the same button.

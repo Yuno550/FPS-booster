@@ -1,4 +1,4 @@
-//! Change history: every change FrameForge (or fps-booster.ps1) applied or
+//! Change history: every change TweakHawk (or fps-booster.ps1) applied or
 //! put back, with the time, what it was and what it became. Kept in
 //! `%LOCALAPPDATA%\FpsBooster\history.json`, only ever added to, and only
 //! the newest `MAX_ENTRIES` are kept. Settings shows it as a timeline, with
@@ -41,7 +41,7 @@ pub enum Kind {
 pub enum Status {
     /// Changed, and Windows (or the driver) read back the new value.
     Applied,
-    /// Put back to how it was before FrameForge.
+    /// Put back to how it was before TweakHawk.
     PutBack,
     /// Tried and didn't work, or only partly. Nothing to put back for it.
     Failed,
@@ -251,7 +251,7 @@ impl HistoryEntry {
 impl History {
     pub fn new() -> History {
         History {
-            tool: "FrameForge".into(),
+            tool: "TweakHawk".into(),
             version: VERSION,
             entries: vec![],
         }
@@ -264,7 +264,7 @@ impl History {
             let extra = self.entries.len() - MAX_ENTRIES;
             self.entries.drain(..extra);
         }
-        self.tool = "FrameForge".into();
+        self.tool = "TweakHawk".into();
         self.version = VERSION;
     }
 

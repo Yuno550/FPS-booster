@@ -1,10 +1,10 @@
 //! "Other optimizers found": a read-only row that says when another
 //! optimizer or game booster is installed or running. Two tools that change
 //! the same settings can undo each other's changes, and Drift Guard then shows
-//! changes FrameForge didn't make. FrameForge never changes, closes or
+//! changes TweakHawk didn't make. TweakHawk never changes, closes or
 //! removes any of them.
 //!
-//! The list is FrameForge's own and short on purpose: tools that change
+//! The list is TweakHawk's own and short on purpose: tools that change
 //! Windows settings, services or process priorities for speed. Monitoring
 //! and overclocking tools (like MSI Afterburner) aren't on it, and neither
 //! are antivirus apps.
@@ -71,7 +71,7 @@ pub fn found(installed: &[String], running: &[String]) -> Vec<&'static str> {
 }
 
 /// The row's tip.
-pub const TIP: &str = "FrameForge never changes, closes or removes these. Two tools that change the same settings can undo each other's changes, and Drift Guard may then show changes FrameForge didn't make. If you keep one, turn off its game tweaks while you test FrameForge's";
+pub const TIP: &str = "TweakHawk never changes, closes or removes these. Two tools that change the same settings can undo each other's changes, and Drift Guard may then show changes TweakHawk didn't make. If you keep one, turn off its game tweaks while you test TweakHawk's";
 
 #[cfg(test)]
 mod tests {
@@ -94,7 +94,7 @@ mod tests {
     fn whole_words_only() {
         assert!(found(&s(&["Honeywell Home", "CCleaner Browser", "Wise Game Boosters Club"]), &[]).is_empty());
         assert_eq!(found(&s(&["CCleaner (x64)", "Avast Cleanup Premium", "Glary Utilities v6"]), &[]), vec!["CCleaner", "Avast Cleanup", "Glary Utilities"]);
-        assert!(found(&s(&["MSI Afterburner", "Windows Defender", "FrameForge"]), &[]).is_empty(), "not on the list");
+        assert!(found(&s(&["MSI Afterburner", "Windows Defender", "TweakHawk"]), &[]).is_empty(), "not on the list");
         assert!(starts_as_words("AVG TuneUp", "avg tuneup"));
         assert!(starts_as_words("CCleaner6", "ccleaner"), "a version number right after");
         assert!(!starts_as_words("Hone", "hones"));
@@ -103,6 +103,6 @@ mod tests {
     #[test]
     fn the_tip_promises_nothing_is_changed() {
         assert!(TIP.contains("never changes, closes or removes"));
-        assert!(!TIP.to_lowercase().contains("uninstall"), "FrameForge never suggests removing an app");
+        assert!(!TIP.to_lowercase().contains("uninstall"), "TweakHawk never suggests removing an app");
     }
 }

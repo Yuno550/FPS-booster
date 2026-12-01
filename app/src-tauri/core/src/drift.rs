@@ -43,10 +43,10 @@ pub struct KnownGood {
     pub saved_at: u64,
     pub score: u32,
     pub checks: Vec<SavedCheck>,
-    /// The fixes the scan offered then. A fix that FrameForge can undo and
+    /// The fixes the scan offered then. A fix that TweakHawk can undo and
     /// that wasn't offered then, but is now, is a setting that went back.
     pub fixes_offered: Vec<String>,
-    /// The GPU preset FrameForge had applied then.
+    /// The GPU preset TweakHawk had applied then.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub preset: Option<String>,
 }
@@ -81,7 +81,7 @@ pub struct Drift {
     /// The GPU preset to apply again, when it's no longer on.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub preset: Option<String>,
-    /// Changed rows FrameForge has no fix for (drivers, hardware, settings
+    /// Changed rows TweakHawk has no fix for (drivers, hardware, settings
     /// it only explains). Shown, never changed.
     pub explain_only: u32,
 }
@@ -153,7 +153,7 @@ pub fn diff(known: &KnownGood, report: &ScanReport) -> Option<Drift> {
         }
     }
 
-    // Fixes FrameForge can make and undo, offered now and not back then.
+    // Fixes TweakHawk can make and undo, offered now and not back then.
     let fixes: Vec<String> = report
         .fixes
         .iter()
@@ -172,7 +172,7 @@ pub fn diff(known: &KnownGood, report: &ScanReport) -> Option<Drift> {
     if items.is_empty() && fixes.is_empty() && preset.is_none() {
         return None;
     }
-    // A changed row with no fix of its own: its fix isn't one FrameForge makes.
+    // A changed row with no fix of its own: its fix isn't one TweakHawk makes.
     let covered = |area: &str| report.fixes.iter().any(|f| fixes.contains(&f.id) && fix_area(&f.id) == Some(area));
     let explain_only = items.iter().filter(|i| !covered(&i.area)).count() as u32;
     items.truncate(MAX_ITEMS);
@@ -347,7 +347,7 @@ mod tests {
         r.presets.applied = None;
         assert_eq!(diff(&k, &r).unwrap().preset, Some(id.clone()));
         r.presets.can_apply = false;
-        assert_eq!(diff(&k, &r), None, "a PC where FrameForge can't set the driver");
+        assert_eq!(diff(&k, &r), None, "a PC where TweakHawk can't set the driver");
         r.presets.can_apply = true;
         r.presets.applied = Some(id);
         assert_eq!(diff(&k, &r), None);

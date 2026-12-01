@@ -61,7 +61,7 @@ const IDS = ['access-hotkeys', 'copilot-off', 'recall-off'];
   assert.ok(rules.includes(xa.detail) && state.includes(xa.source));
   const xc = x.checks.find((c) => c.area === 'Copilot');
   assert.ok(rules.includes(xc.detail) && state.includes(xc.source));
-  assert.ok(xc.tip.startsWith('A policy on this PC decides this, so FrameForge leaves it alone.'));
+  assert.ok(xc.tip.startsWith('A policy on this PC decides this, so TweakHawk leaves it alone.'));
   for (const id of IDS) assert.ok(!x.fixes.some((f) => f.id === id), `no ${id} on the X3D sample`);
   // Laptop: Windows wouldn't say, so Couldn't verify, no points, no fix.
   const b = samplePcs.builtin.checks.find((c) => c.area === 'Accessibility shortcuts');
@@ -137,8 +137,8 @@ const IDS = ['access-hotkeys', 'copilot-off', 'recall-off'];
   assert.ok(!/AllowRecallEnablement/.test(preview), 'Recall is never removed or installed');
   assert.ok(parse.includes('"TurnOffWindowsCopilot", &[0, 1]') && parse.includes('"DisableAIDataAnalysis", &[0, 1]'), 'Undo may put back only 0 or 1');
   assert.ok(fixesRs.includes('fn sync_access_shortcuts'), 'Undo switches the shortcuts back live');
-  assert.ok(/a policy on this PC decides Copilot, so FrameForge left it alone/.test(fixesRs));
-  assert.ok(/a policy on this PC decides Recall, so FrameForge left it alone/.test(fixesRs));
+  assert.ok(/a policy on this PC decides Copilot, so TweakHawk left it alone/.test(fixesRs));
+  assert.ok(/a policy on this PC decides Recall, so TweakHawk left it alone/.test(fixesRs));
 }
 
 // --- 4. The script has the same checks, fixes and Undo rules ----------------

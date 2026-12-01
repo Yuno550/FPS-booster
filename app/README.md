@@ -1,4 +1,4 @@
-# FrameForge
+# TweakHawk
 
 The desktop app for the FPS booster. The scan and fixes from `../fps-booster.ps1` now live in Rust, inside the app. The screens stay in TypeScript and call the Rust side.
 
@@ -32,7 +32,7 @@ Settings has **Preview another PC** in the browser preview, to see each one with
 
 ## Look
 
-Dark glass, written from scratch for FrameForge:
+Dark glass, written from scratch for TweakHawk:
 
 - **The stage:** your near-black `#02070A`, with a soft blue light from the top, a faint pink one from the bottom corner and a little film grain so the dark doesn't band.
 - **Panels:** frosted glass, a see-through fill with a thin rim that's brighter on top.
@@ -101,7 +101,7 @@ The screens stay in TypeScript and HTML. Tauri draws them with the WebView that'
 | `driver_panel`, `driver_set`, `driver_put_back` | The driver panel: reads each setting, changes one (old value saved first, then read back), puts one back. |
 | `running_games` | Which of your game profile programs are running (for game profiles). |
 | `presentmon_status`, `open_tools_folder`, `fps_test` | The real fps test with Intel PresentMon. |
-| `start_with_windows_status`, `set_start_with_windows` | Start with Windows: reads your startup list, or adds or removes FrameForge's own line (old value saved first, then read back). |
+| `start_with_windows_status`, `set_start_with_windows` | Start with Windows: reads your startup list, or adds or removes TweakHawk's own line (old value saved first, then read back). |
 | `set_close_to_tray`, `started_in_tray` | The tray: closing hides the window when that setting is on; started from Windows, the window stays hidden. |
 
 Same safety rules as the script:
@@ -115,12 +115,12 @@ Same safety rules as the script:
 
 ### CPU heat
 
-Windows has no safe way to read CPU heat by itself. The apps that show it load a kernel driver: WinRing0, which Microsoft Defender flags as a known vulnerability (CVE-2020-14979), or newer ones like PawnIO, a general purpose hardware driver. FrameForge installs no drivers, so it borrows the number instead. While one of these is open, Home shows CPU heat and names the app it came from:
+Windows has no safe way to read CPU heat by itself. The apps that show it load a kernel driver: WinRing0, which Microsoft Defender flags as a known vulnerability (CVE-2020-14979), or newer ones like PawnIO, a general purpose hardware driver. TweakHawk installs no drivers, so it borrows the number instead. While one of these is open, Home shows CPU heat and names the app it came from:
 
 - **HWiNFO**, with Shared Memory Support on in its settings.
 - **LibreHardwareMonitor** or **Open Hardware Monitor**, which list their sensors in WMI.
 
-FrameForge only reads what those apps already share. It doesn't start, install or change them, and the CPU heat box goes away when they close. Windows' own thermal zone reading (MSAcpi_ThermalZoneTemperature) isn't used: it is usually a motherboard sensor, often missing or stuck at one value. Graphics card heat needs none of this: it shows when the card's driver reports it to Windows, the same as Task Manager.
+TweakHawk only reads what those apps already share. It doesn't start, install or change them, and the CPU heat box goes away when they close. Windows' own thermal zone reading (MSAcpi_ThermalZoneTemperature) isn't used: it is usually a motherboard sensor, often missing or stuck at one value. Graphics card heat needs none of this: it shows when the card's driver reports it to Windows, the same as Task Manager.
 
 ### USB ports
 
@@ -134,7 +134,7 @@ Windows knows the controller and port number, not which hole on the case that is
 
 ### Driver panel
 
-Under the presets, the Presets screen lists the NVIDIA Control Panel or AMD Software settings that matter most for fps, each with the value your driver has now, a few choices and the one FrameForge suggests for your PC. Pick a choice and only that setting changes.
+Under the presets, the Presets screen lists the NVIDIA Control Panel or AMD Software settings that matter most for fps, each with the value your driver has now, a few choices and the one TweakHawk suggests for your PC. Pick a choice and only that setting changes.
 
 - **NVIDIA:** Power management mode, Low Latency Mode, Max Frame Rate, Vertical sync, Texture filtering quality, Preferred refresh rate, Shader Cache Size, Threaded optimization.
 - **AMD:** Radeon Chill, Anti-Lag, Boost, Frame Rate Target Control, Wait for Vertical Refresh, Enhanced Sync, Image Sharpening.
@@ -143,13 +143,13 @@ Same rules as the presets: the old value goes in `gpu-backup.json` first, the ne
 
 ### Start with Windows and the tray
 
-**Start with Windows** is off by default. Turning it on asks first, then writes one line, `FrameForge`, to your own account's startup list (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, no administrator needed). The old value is saved to `backup.json` first, so **Undo all changes** and the script's `-Undo` both take it off again, and the line is read back before it counts as done. Turning it off in Settings puts back what was there before. FrameForge never changes Task Manager's own on/off switch for it; when that's off, Settings says so. The scan never offers to turn FrameForge's own line off: that's this switch's job.
+**Start with Windows** is off by default. Turning it on asks first, then writes one line to your own account's startup list (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, no administrator needed). The line is still named `FrameForge`, the app's old name, so Undo and older copies keep finding it. The old value is saved to `backup.json` first, so **Undo all changes** and the script's `-Undo` both take it off again, and the line is read back before it counts as done. Turning it off in Settings puts back what was there before. TweakHawk never changes Task Manager's own on/off switch for it; when that's off, Settings says so. The scan never offers to turn TweakHawk's own line off: that's this switch's job.
 
-Started from that line (`--tray`), the window stays hidden in the tray and the startup check waits until you open it. With game profiles, the check runs a minute later anyway, because profiles need the presets it reads. The tray menu has **Open FrameForge**, **Revert all now** (the same Undo all as Settings) and **Quit FrameForge**. **Keep running in the tray when closed** is off by default. A second copy of FrameForge brings the open window forward and closes.
+Started from that line (`--tray`), the window stays hidden in the tray and the startup check waits until you open it. With game profiles, the check runs a minute later anyway, because profiles need the presets it reads. The tray menu has **Open TweakHawk**, **Revert all now** (the same Undo all as Settings) and **Quit TweakHawk**. **Keep running in the tray when closed** is off by default. A second copy of TweakHawk brings the open window forward and closes.
 
 ### Shared game profiles
 
-**Copy to share** puts JSON like `{"frameforge":"profiles","version":1,"profiles":[{"exe":"cs2.exe","preset":"maxfps","gameMode":true}]}` on the clipboard. Only the game file name, the preset and the two switches go in: no folder paths, PC names or hardware IDs. **Add shared profiles** reads pasted text, refuses any name with a folder path or drive letter, drops keys it doesn't know, reads 50 at most, and shows a preview. Nothing is added until you press Add. The rules are in `src/share.ts`.
+**Copy to share** puts JSON like `{"tweakhawk":"profiles","version":1,"profiles":[{"exe":"cs2.exe","preset":"maxfps","gameMode":true}]}` on the clipboard. Only the game file name, the preset and the two switches go in: no folder paths, PC names or hardware IDs. **Add shared profiles** reads pasted text, refuses any name with a folder path or drive letter, drops keys it doesn't know, reads 50 at most, and shows a preview. Nothing is added until you press Add. The rules are in `src/share.ts`.
 
 ### Not built yet
 
@@ -162,19 +162,19 @@ Each fix and GPU preset can open a list of the exact settings it touches: the re
 
 ### Try it and test
 
-Some settings help one PC and hurt another. Hardware-accelerated GPU scheduling is the first one. It's offered only when Windows says the driver supports it and it's off, it's never picked for you, it needs admin and a restart, and Undo puts the old value back. FrameForge's Undo may only write that one machine-wide value (`HwSchMode`, 1 or 2), and the script follows the same list.
+Some settings help one PC and hurt another. Hardware-accelerated GPU scheduling is the first one. It's offered only when Windows says the driver supports it and it's off, it's never picked for you, it needs admin and a restart, and Undo puts the old value back. TweakHawk's Undo may only write that one machine-wide value (`HwSchMode`, 1 or 2), and the script follows the same list.
 
 ### Game mode after a crash
 
-While FrameForge runs, `%LOCALAPPDATA%\FpsBooster\running.txt` holds its process id, and a normal close removes it. If the next start finds the file from a process that's gone and Game mode still on, Home offers **Put it all back**, which turns Game mode off the usual way.
+While TweakHawk runs, `%LOCALAPPDATA%\FpsBooster\running.txt` holds its process id, and a normal close removes it. If the next start finds the file from a process that's gone and Game mode still on, Home offers **Put it all back**, which turns Game mode off the usual way.
 
 ### Game profiles
 
-On the Graphics mode screen, add a game's program name (like `cs2.exe`) and pick a preset. While FrameForge is open it checks every 5 seconds. When the game starts it turns the preset on (and Game mode, if you switched that on for the game). When the game closes it puts back the preset you had before, or undoes it if you had none.
+On the Graphics mode screen, add a game's program name (like `cs2.exe`) and pick a preset. While TweakHawk is open it checks every 5 seconds. When the game starts it turns the preset on (and Game mode, if you switched that on for the game). When the game closes it puts back the preset you had before, or undoes it if you had none.
 
 ### Real fps test
 
-FrameForge doesn't download anything, so the test uses [Intel PresentMon](https://github.com/GameTechDev/PresentMon/releases) (MIT license) that you put in the tools folder yourself (`%LOCALAPPDATA%\FpsBooster\tools`, Results has a button that opens it). It records the game for 30, 60 or 120 seconds and shows the average fps and the worst 1%. PresentMon needs FrameForge to run as administrator, or your account in the Performance Log Users group.
+TweakHawk doesn't download anything, so the test uses [Intel PresentMon](https://github.com/GameTechDev/PresentMon/releases) (MIT license) that you put in the tools folder yourself (`%LOCALAPPDATA%\FpsBooster\tools`, Results has a button that opens it). It records the game for 30, 60 or 120 seconds and shows the average fps and the worst 1%. PresentMon needs TweakHawk to run as administrator, or your account in the Performance Log Users group.
 
 ## How the code is laid out
 
