@@ -25,9 +25,9 @@ const { FIX_AREAS, sizeWords } = await import(`${dist}/js/format.js`);
 const { LISTED_FIXES, SETTLES_AT_ONCE } = await import(`${dist}/js/fixResults.js`);
 
 const page = (s) => renderFixes(s).value.replaceAll('&#39;', "'");
-const win = (f) => readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', f), 'utf8');
-const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8');
-const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
+const win = (f) => readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', f), 'utf8').replace(/\r\n/g, '\n');
+const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8').replace(/\r\n/g, '\n');
+const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/g, '\n');
 
 // --- 1. Hibernation: optional, not picked, Needs admin, What will this change? ---
 {

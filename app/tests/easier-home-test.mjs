@@ -138,7 +138,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
   actions.askUndoAll();
   assert.equal(getState().notice, null, 'not while something else runs');
   update((x) => { x.busy = null; x.real = false; });
-  const main = readFileSync(resolve('src', 'main.ts'), 'utf8');
+  const main = readFileSync(resolve('src', 'main.ts'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(/const NAV: Route\[\] = \['home', 'fixes', 'presets', 'results', 'settings'\];/.test(main), 'USB ports left the top bar');
   assert.ok(main.includes('data-action="askUndoAll"'), 'the top bar button asks, it never undoes straight away');
 }

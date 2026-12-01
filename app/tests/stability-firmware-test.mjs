@@ -20,7 +20,7 @@ const { initialState, sampleChecks, sampleFixes, scoreFrom } = await import(`${d
 const { renderHome } = await import(`${dist}/js/views/home.js`);
 
 const root = resolve('..');
-const read = (...p) => readFileSync(resolve(root, ...p), 'utf8');
+const read = (...p) => readFileSync(resolve(root, ...p), 'utf8').replace(/\r\n/g, '\n');
 const stability = read('app', 'src-tauri', 'core', 'src', 'stability.rs');
 const state = read('app', 'src-tauri', 'core', 'src', 'state.rs');
 const rules = read('app', 'src-tauri', 'core', 'src', 'rules.rs');

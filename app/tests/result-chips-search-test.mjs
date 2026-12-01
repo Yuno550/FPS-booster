@@ -22,7 +22,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
 const { getState, update, loadFixResults, saveFixResults } = await import(`${dist}/js/store.js`);
 
 const root = resolve('..');
-const read = (...p) => readFileSync(resolve(root, ...p), 'utf8');
+const read = (...p) => readFileSync(resolve(root, ...p), 'utf8').replace(/\r\n/g, '\n');
 const page = (s) => renderFixes(s).value.replaceAll('&#39;', "'");
 const picks = (s) => s.fixes.map((f) => [f.id, f.selected, (f.apps ?? []).map((a) => a.selected), (f.tasks ?? []).map((x) => x.selected)]);
 

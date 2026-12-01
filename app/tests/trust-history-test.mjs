@@ -63,7 +63,7 @@ const { samplePcs } = await import(`${dist}/js/samplePcs.js`);
 const settle = () => new Promise((r) => setTimeout(r, 80));
 const calls = () => win.calls.splice(0);
 const page = (h) => h.value.replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<');
-const src = (f) => readFileSync(resolve(f), 'utf8');
+const src = (f) => readFileSync(resolve(f), 'utf8').replace(/\r\n/g, '\n');
 
 // --- 1. Tiers ---------------------------------------------------------------
 {

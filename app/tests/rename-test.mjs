@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const read = (...p) => readFileSync(resolve(...p), 'utf8');
+const read = (...p) => readFileSync(resolve(...p), 'utf8').replace(/\r\n/g, '\n');
 const conf = JSON.parse(read('src-tauri', 'tauri.conf.json'));
 assert.equal(conf.productName, 'TweakHawk');
 assert.equal(conf.mainBinaryName, 'TweakHawk', 'the installed program is TweakHawk.exe');

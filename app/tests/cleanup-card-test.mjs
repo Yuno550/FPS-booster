@@ -21,12 +21,12 @@ const { renderFixes, fixesThatDoSomething, CLEANUP_FIXES } = await import(`${dis
 const { sizeWords } = await import(`${dist}/js/format.js`);
 const { recycleConfirmed, stillNeeded } = await import(`${dist}/js/actions.js`);
 
-const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8');
+const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8').replace(/\r\n/g, '\n');
 const rules = core('rules.rs');
 const cleanupRs = core('cleanup.rs');
-const recycleRs = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'recycle.rs'), 'utf8');
-const fixesRs = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'fixes.rs'), 'utf8');
-const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
+const recycleRs = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'recycle.rs'), 'utf8').replace(/\r\n/g, '\n');
+const fixesRs = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'fixes.rs'), 'utf8').replace(/\r\n/g, '\n');
+const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/g, '\n');
 
 // --- 1. Sizes read the same as the Rust side ------------------------------
 {

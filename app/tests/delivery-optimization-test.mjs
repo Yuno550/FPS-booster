@@ -21,10 +21,10 @@ const { fixName } = await import(`${dist}/js/compare.js`);
 const { stillNeeded } = await import(`${dist}/js/actions.js`);
 const { t } = await import(`${dist}/js/i18n/index.js`);
 
-const rules = readFileSync(resolve('src-tauri', 'core', 'src', 'rules.rs'), 'utf8');
-const state = readFileSync(resolve('src-tauri', 'core', 'src', 'state.rs'), 'utf8');
-const preview = readFileSync(resolve('src-tauri', 'core', 'src', 'preview.rs'), 'utf8');
-const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
+const rules = readFileSync(resolve('src-tauri', 'core', 'src', 'rules.rs'), 'utf8').replace(/\r\n/g, '\n');
+const state = readFileSync(resolve('src-tauri', 'core', 'src', 'state.rs'), 'utf8').replace(/\r\n/g, '\n');
+const preview = readFileSync(resolve('src-tauri', 'core', 'src', 'preview.rs'), 'utf8').replace(/\r\n/g, '\n');
+const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/g, '\n');
 
 // --- 1. The row: read only, no points, says Windows Update keeps working -------
 {

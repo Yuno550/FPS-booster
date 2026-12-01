@@ -26,9 +26,9 @@ const { LISTED_FIXES, SETTLES_AT_ONCE } = await import(`${dist}/js/fixResults.js
 const { update, getState } = await import(`${dist}/js/store.js`);
 const { actions } = await import(`${dist}/js/actions.js`);
 
-const win = (f) => readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', f), 'utf8');
-const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8');
-const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
+const win = (f) => readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', f), 'utf8').replace(/\r\n/g, '\n');
+const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8').replace(/\r\n/g, '\n');
+const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/g, '\n');
 const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
 
 // --- 1. GPU MSI mode: read only, a tri-state, no points, no fix -------------
@@ -69,7 +69,7 @@ const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(
   out = renderPresets(getState()).value;
   assert.ok(!out.includes('removeCompatChoice'));
   // Shared profiles carry no compatibility switches: you pick them yourself.
-  assert.ok(!readFileSync(resolve('src', 'share.ts'), 'utf8').includes('fullscreenOff'));
+  assert.ok(!readFileSync(resolve('src', 'share.ts'), 'utf8').replace(/\r\n/g, '\n').includes('fullscreenOff'));
 }
 
 // --- 3. The Windows side: only TweakHawk's flags, backup, read-back ---------
@@ -91,7 +91,7 @@ const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(
   assert.ok(between(fx, 'fn with_directx_merged', 'pub fn remove_gpu_choice').includes('merge_layers'), 'Undo all goes flag by flag too');
   const backup = core('backup.rs');
   assert.ok(/pub fn merge_layers[\s\S]*layers_undo\(now, saved/.test(backup), 'Undo is worked out from the line as it is now');
-  const main = readFileSync(resolve('src-tauri', 'src', 'main.rs'), 'utf8');
+  const main = readFileSync(resolve('src-tauri', 'src', 'main.rs'), 'utf8').replace(/\r\n/g, '\n');
   for (const cmd of ['set_compat_flags', 'compat_choices', 'remove_compat_choice']) assert.ok(main.includes(`            ${cmd},`), `${cmd} registered`);
 }
 

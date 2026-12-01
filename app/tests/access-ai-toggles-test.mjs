@@ -22,13 +22,13 @@ const { fixName } = await import(`${dist}/js/compare.js`);
 const { stillNeeded } = await import(`${dist}/js/actions.js`);
 const { t } = await import(`${dist}/js/i18n/index.js`);
 
-const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8');
+const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8').replace(/\r\n/g, '\n');
 const rules = core('rules.rs');
 const state = core('state.rs');
 const preview = core('preview.rs');
 const parse = core('parse.rs');
-const fixesRs = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'fixes.rs'), 'utf8');
-const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
+const fixesRs = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'fixes.rs'), 'utf8').replace(/\r\n/g, '\n');
+const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/g, '\n');
 
 const AREAS = ['Accessibility shortcuts', 'Copilot', 'Recall'];
 const IDS = ['access-hotkeys', 'copilot-off', 'recall-off'];

@@ -20,14 +20,14 @@ const { renderFixes, fixesThatDoSomething } = await import(`${dist}/js/views/fix
 const { fixName } = await import(`${dist}/js/compare.js`);
 const { stillNeeded } = await import(`${dist}/js/actions.js`);
 
-const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8');
+const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8').replace(/\r\n/g, '\n');
 const rules = core('rules.rs');
 const tasksRs = core('tasks.rs');
 const backupRs = core('backup.rs');
 const parseRs = core('parse.rs');
-const sched = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'sched.rs'), 'utf8');
-const fixesRs = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'fixes.rs'), 'utf8');
-const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
+const sched = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'sched.rs'), 'utf8').replace(/\r\n/g, '\n');
+const fixesRs = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'fixes.rs'), 'utf8').replace(/\r\n/g, '\n');
+const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/g, '\n');
 
 // --- 1. The fix: Optional, needs admin, nothing picked, same words ---------
 {

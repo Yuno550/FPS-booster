@@ -22,9 +22,9 @@ const { withPreview } = await import(`${dist}/js/samplePreview.js`);
 const { FIX_AREAS } = await import(`${dist}/js/format.js`);
 const { LISTED_FIXES, SETTLES_AT_ONCE } = await import(`${dist}/js/fixResults.js`);
 
-const win = (f) => readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', f), 'utf8');
-const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8');
-const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8');
+const win = (f) => readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', f), 'utf8').replace(/\r\n/g, '\n');
+const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8').replace(/\r\n/g, '\n');
+const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/g, '\n');
 const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from)));
 const WIFI_SUB = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1';
 const WIFI_SET = '12bbebe6-58d6-4636-95bb-3217ef867c1a';

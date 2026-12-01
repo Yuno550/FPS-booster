@@ -19,7 +19,7 @@ const { renderSettings } = await import(`${dist}/js/views/settings.js`);
 const { plainTitle } = await import(`${dist}/js/format.js`);
 
 const root = resolve('..');
-const read = (...p) => readFileSync(resolve(root, ...p), 'utf8');
+const read = (...p) => readFileSync(resolve(root, ...p), 'utf8').replace(/\r\n/g, '\n');
 const release = read('.github', 'workflows', 'release.yml');
 const build = read('.github', 'workflows', 'windows-build.yml');
 const readme = read('README.md');

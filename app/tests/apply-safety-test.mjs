@@ -72,7 +72,7 @@ assert.equal(getState().settings.applyReminder, true, 'the reminder is on by def
   const fixes = page(renderFixes(getState()));
   assert.ok(fixes.includes('data-action="askApply" data-arg="fixes"'), 'Apply on Fixes opens the dialog');
   assert.ok(!fixes.includes('data-action="applyFixes"'));
-  const src = (f) => readFileSync(resolve('src', f), 'utf8');
+  const src = (f) => readFileSync(resolve('src', f), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(src('views/presets.ts').includes('data-action="askApply" data-arg="preset:${c.id}"'));
   assert.ok(src('components/drift.ts').includes('data-action="askApply" data-arg="restore"'));
   const main = src('main.ts');
@@ -168,7 +168,7 @@ assert.equal(getState().settings.applyReminder, true, 'the reminder is on by def
     assert.equal(getState().route, route);
     assert.ok(getState().applyBanner, `still there on ${route}`);
   }
-  assert.ok(readFileSync(resolve('src', 'main.ts'), 'utf8').includes('${applyBanner(s)}${notice(s.notice)}'), 'drawn above every screen');
+  assert.ok(readFileSync(resolve('src', 'main.ts'), 'utf8').replace(/\r\n/g, '\n').includes('${applyBanner(s)}${notice(s.notice)}'), 'drawn above every screen');
 }
 
 // --- 6. Undo from the banner: only what that Apply changed --------------------

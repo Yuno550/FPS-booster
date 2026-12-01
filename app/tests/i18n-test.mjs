@@ -23,7 +23,7 @@ function files(dir) {
 
 const sources = files(src)
   .filter((p) => !p.startsWith(join(src, 'i18n')))
-  .map((p) => ({ name: relative(src, p).replace(/\\/g, '/'), text: readFileSync(p, 'utf8') }));
+  .map((p) => ({ name: relative(src, p).replace(/\\/g, '/'), text: readFileSync(p, 'utf8').replace(/\r\n/g, '\n') }));
 
 /** Skips a quoted string or template starting at i. Returns the index after it. */
 function skipString(s, i) {
