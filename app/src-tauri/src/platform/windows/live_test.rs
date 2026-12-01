@@ -1319,3 +1319,372 @@ fn live_own_usage_reads_this_process() {
     assert!((0.0..=100.0).contains(&cpu), "{second:?}");
     assert!(frameforge_core::footprint::tooltip(Some(&second)).starts_with("TweakHawk: "));
 }
+
+// --- Dec 1: everything added since Nov 26 ------------------------------------
+//
+// These run the fixes added after the last Windows build on Nov 26, then
+// Undo, on GitHub's throwaway Windows machine. Undo must put every value
+// back exactly; anything else that looks wrong is printed as a FINDING and
+// fails the test at the end, after the machine is cleaned up, so one run
+// shows every problem at once.
+
+const TASK_FOLDER: &str = r"\TweakHawkLiveTest\";
+const TASK_NAME: &str = "NightlyHelper";
+
+/// Every value the fixes added since Nov 26 may write.
+fn new_watched() -> Vec<(&'static str, &'static str)> {
+    use frameforge_core::paths as p;
+    let mut v = vec![
+        (p::SESSION_POWER, "HiberbootEnabled"),
+        (p::DO_CONFIG, "DODownloadMode"),
+        (p::DO_SETTINGS, "DownloadMode"),
+        (p::COPILOT_POLICY_USER, "TurnOffWindowsCopilot"),
+        (p::WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis"),
+    ];
+    v.extend(frameforge_core::preview::hotkey_places());
+    v
+}
+
+fn new_snapshot() -> Vec<Option<RegData>> {
+    new_watched().iter().map(|(p, n)| reg::read(p, n)).collect()
+}
+
+fn schtasks(args: &[&str]) -> bool {
+    Command::new(sys::system32().join("schtasks.exe")).args(args).status().map(|s| s.success()).unwrap_or(false)
+}
+
+fn test_task_state() -> Option<String> {
+    let tasks = super::sched::read().ok()?;
+    tasks.iter().find(|t| t.path.eq_ignore_ascii_case(TASK_FOLDER) && t.name == TASK_NAME).map(|t| t.state.clone())
+}
+
+fn plan_guids() -> Vec<String> {
+    let mut v: Vec<String> = power::read().map(|r| r.plans.iter().map(|p| p.guid.to_lowercase()).collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// The scan row each new fix's title belongs to.
+fn area_for(title: &str) -> &str {
+    match title {
+        "USB selective suspend" => "USB power saving",
+        "Delivery Optimization sharing" => "Delivery Optimization",
+        "Older Copilot sidebar" => "Copilot",
+        "Recall snapshots" => "Recall",
+        other => other,
+    }
+}
+
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_new_fixes_since_nov26_apply_then_undo() {
+    use frameforge_core::paths as p;
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let mut findings: Vec<String> = Vec::new();
+    println!("windows build {}, admin {}", windows_build(), is_admin());
+
+    // Seed this machine so each fix has something real to change. Each
+    // seeded value is put back at the end, whatever happens.
+    let runner = new_snapshot();
+    let seeds: Vec<(&str, &str, RegData)> = vec![
+        (p::DO_CONFIG, "DODownloadMode", RegData::Dword(1)),
+        (p::SESSION_POWER, "HiberbootEnabled", RegData::Dword(1)),
+    ];
+    for (path, name, data) in &seeds {
+        if let Err(e) = reg::restore(path, name, data) {
+            println!("couldn't seed {path}\\{name}: {e}");
+        }
+    }
+    // Sticky Keys with its shortcut on and the feature off: Windows' default.
+    let sticky_runner = reg::read(p::ACCESS_STICKY, "Flags");
+    let _ = reg::restore(p::ACCESS_STICKY, "Flags", &RegData::Str("510".into()));
+    // Another company's scheduled task, so the task fix has one to offer.
+    let made_task = schtasks(&[
+        "/Create", "/F", "/TN", &format!("{TASK_FOLDER}{TASK_NAME}"),
+        "/TR", r#""C:\Program Files\TweakHawkLiveTest\helper.exe""#, "/SC", "DAILY", "/ST", "03:00",
+    ]);
+    println!("test task made: {made_task}, state {:?}", test_task_state());
+    let task_id = format!("{TASK_FOLDER}{TASK_NAME}");
+    let offered = super::sched::read()
+        .map(|t| frameforge_core::tasks::task_offer(&t).iter().any(|x| frameforge_core::tasks::task_id(x) == task_id))
+        .unwrap_or(false);
+    if made_task && !offered {
+        findings.push("the scheduled task fix doesn't offer a plain third-party task".into());
+    }
+
+    // What everything looks like before the fixes.
+    let before = new_snapshot();
+    let plans_before = plan_guids();
+    let active_before = active_guid();
+    let usb_before = power::read_ac(&active_before, p::USB_SUBGROUP, p::USB_SELECTIVE_SUSPEND);
+    let wifi_before = power::read_ac(&active_before, p::WIFI_SUBGROUP, p::WIFI_POWER_SAVING);
+    let hib_before = hibernation_now();
+    let task_before = test_task_state();
+    println!("before: hibernation {hib_before:?}, usb {usb_before:?}, wifi {wifi_before:?}, task {task_before:?}, plans {plans_before:?}");
+
+    // The scan: every new setting row says On, Off or Unknown and how it checked.
+    let scan_before = super::scan().expect("scan before");
+    save_json("scan-before-new-fixes.json", &scan_before);
+    let setting_rows = ["Accessibility shortcuts", "Copilot", "Delivery Optimization", "Fast Startup", "Hibernation", "Recall", "USB power saving", "Wi-Fi power saving"];
+    for c in scan_before.checks.iter().filter(|c| setting_rows.contains(&c.area.as_str())) {
+        println!("  before: {} {:?} {:?} {} | how: {:?}", c.area, c.status, c.state, c.detail, c.source);
+        if c.state.is_none() || c.source.is_none() {
+            findings.push(format!("{} has no On/Off/Unknown state or no How we checked", c.area));
+        }
+    }
+    for area in ["Uptime", "Scheduled tasks"] {
+        match scan_before.checks.iter().find(|c| c.area == area) {
+            Some(c) => println!("  before: {} {:?} {}", c.area, c.status, c.detail),
+            None => println!("  before: no {area} row"),
+        }
+    }
+
+    let ids: Vec<String> = [
+        "usb-suspend", "wifi-power", "fast-startup", "hibernate-off", "ultimate-plan", "delivery-opt",
+        "access-hotkeys", "copilot-off", "recall-off", "sched-tasks", "windows-temp", "shader-cache", "launcher-cache",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let tasks = if offered { vec![task_id.clone()] } else { vec![] };
+    let report = super::apply(&ids, &[], &tasks, None).expect("apply runs");
+    save_json("apply-new-fixes.json", &report);
+    println!("applied: {:?}\nunchanged: {:?}\nproblems: {:?}\nnotes: {:?}", report.applied, report.unchanged, report.problems, report.notes);
+
+    // Each change that says applied is really there, read back from Windows.
+    let applied = |t: &str| report.applied.iter().any(|a| a == t);
+    if applied("USB selective suspend") && power::read_ac(&active_guid(), p::USB_SUBGROUP, p::USB_SELECTIVE_SUSPEND) != Some(0) {
+        findings.push("USB selective suspend says applied but isn't 0".into());
+    }
+    if applied("Wi-Fi power saving") && power::read_ac(&active_guid(), p::WIFI_SUBGROUP, p::WIFI_POWER_SAVING) != Some(0) {
+        findings.push("Wi-Fi power saving says applied but isn't 0".into());
+    }
+    if applied("Fast Startup") && reg::read_u32(p::SESSION_POWER, "HiberbootEnabled") != Some(0) {
+        findings.push("Fast Startup says applied but HiberbootEnabled isn't 0".into());
+    }
+    if applied("Delivery Optimization sharing") && reg::read_u32(p::DO_CONFIG, "DODownloadMode") != Some(0) {
+        findings.push("Delivery Optimization says applied but DODownloadMode isn't 0".into());
+    }
+    if applied("Older Copilot sidebar") && reg::read_u32(p::COPILOT_POLICY_USER, "TurnOffWindowsCopilot") != Some(1) {
+        findings.push("Copilot says applied but the policy isn't 1".into());
+    }
+    if applied("Accessibility shortcuts") && reg::read_text(p::ACCESS_STICKY, "Flags").as_deref() == Some("510") {
+        findings.push("Accessibility shortcuts says applied but Sticky Keys still has its shortcut on".into());
+    }
+    if applied("Scheduled tasks") && !test_task_state().is_some_and(|s| s.eq_ignore_ascii_case("disabled")) {
+        findings.push(format!("Scheduled tasks says applied but the test task is {:?}", test_task_state()));
+    }
+    if offered && !applied("Scheduled tasks") {
+        findings.push("the offered test task wasn't turned off".into());
+    }
+    if applied("Hibernation") && hibernation_now() != Some(false) {
+        findings.push("Hibernation says applied but Windows still shows it on".into());
+    }
+
+    // The scan sees each applied fix.
+    let after = super::scan().expect("scan after");
+    save_json("scan-after-new-fixes.json", &after);
+    for t in &report.applied {
+        let area = area_for(t);
+        if let Some(c) = after.checks.iter().find(|c| c.area == area) {
+            println!("  after: {} {:?} {:?} {}", c.area, c.status, c.state, c.detail);
+            if !(c.status == Status::Good || c.status == Status::Info) {
+                findings.push(format!("{t} was applied but the scan still shows {:?}: {}", c.status, c.detail));
+            }
+        }
+    }
+
+    // History lists the changes.
+    let rows = super::history::rows();
+    println!("history rows: {}", rows.len());
+    for r in rows.iter().take(20) {
+        println!("  history: {:?} {} {} -> {} ({:?}, put back: {})", r.kind, r.name, r.before, r.after, r.status, r.can_put_back);
+    }
+    if !report.applied.is_empty() && rows.is_empty() {
+        findings.push("History is empty after fixes were applied".into());
+    }
+
+    // The recovery kit is written next to the live backup.
+    match super::recovery::export() {
+        Ok(r) => {
+            println!("recovery kit: {} kept, {} skipped, in {}", r.kept, r.skipped, r.folder);
+            let dir = sys::known_folder(&sys::FOLDERID_DOCUMENTS).map(|d| d.join(frameforge_core::recovery::FOLDER));
+            for f in ["backup.json", "fps-booster.ps1", "Undo-TweakHawk.cmd", "READ ME.txt"] {
+                if !dir.as_ref().is_some_and(|d| d.join(f).exists()) {
+                    findings.push(format!("the recovery kit has no {f}"));
+                }
+            }
+            if let Some(d) = dir {
+                let _ = std::fs::remove_dir_all(d);
+            }
+        }
+        Err(e) => findings.push(format!("the recovery kit couldn't be written: {e}")),
+    }
+
+    // Undo puts everything back.
+    let undo = super::undo().expect("undo runs");
+    println!("undo: {undo:?}");
+    if !undo.left.is_empty() {
+        findings.push(format!("Undo left {:?}", undo.left));
+    }
+    let after_undo = new_snapshot();
+    for (((path, name), was), now) in new_watched().iter().zip(&before).zip(&after_undo) {
+        if was != now {
+            findings.push(format!("Undo didn't put back {path}\\{name}: was {was:?}, now {now:?}"));
+        }
+    }
+    if active_guid() != active_before {
+        findings.push(format!("Undo didn't put the power plan back: {} not {active_before}", active_guid()));
+    }
+    if plan_guids() != plans_before {
+        findings.push(format!("the power plan list changed: {:?} not {plans_before:?}", plan_guids()));
+    }
+    if power::read_ac(&active_before, p::USB_SUBGROUP, p::USB_SELECTIVE_SUSPEND) != usb_before {
+        findings.push("Undo didn't put USB selective suspend back".into());
+    }
+    if power::read_ac(&active_before, p::WIFI_SUBGROUP, p::WIFI_POWER_SAVING) != wifi_before {
+        findings.push("Undo didn't put Wi-Fi power saving back".into());
+    }
+    if hibernation_now() != hib_before {
+        findings.push(format!("hibernation is {:?} after Undo, was {hib_before:?}", hibernation_now()));
+    }
+    if test_task_state() != task_before {
+        findings.push(format!("the test task is {:?} after Undo, was {task_before:?}", test_task_state()));
+    }
+    if files::backup_path().unwrap().exists() {
+        findings.push("the backup is still there after a full Undo".into());
+        // So the next test doesn't start from this one's leftovers.
+        let _ = std::fs::remove_file(files::backup_path().unwrap());
+    }
+
+    // Clean up: the test task, the seeds, Sticky Keys.
+    if made_task {
+        let _ = schtasks(&["/Delete", "/F", "/TN", &task_id]);
+    }
+    for ((path, name), was) in new_watched().iter().zip(&runner) {
+        let _ = match was {
+            Some(v) => reg::restore(path, name, v),
+            None => reg::delete(path, name),
+        };
+    }
+    let _ = match &sticky_runner {
+        Some(v) => reg::restore(p::ACCESS_STICKY, "Flags", v),
+        None => reg::delete(p::ACCESS_STICKY, "Flags"),
+    };
+
+    for f in &findings {
+        println!("FINDING: {f}");
+    }
+    save_json("new-fixes-findings.json", &findings);
+    assert!(findings.is_empty(), "{} finding(s), listed above as FINDING", findings.len());
+}
+
+/// Hibernation off and the Ultimate Performance copy, run below the
+/// desktop-only gate (GitHub's machine isn't a desktop): Undo turns
+/// hibernation back on and removes the added plan, read back from Windows.
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_hibernation_and_plan_copy_undo() {
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let mut findings: Vec<String> = Vec::new();
+
+    // Hibernation, only where this machine can hibernate.
+    let hib = hibernation_now();
+    println!("hibernation now: {hib:?}");
+    if hib == Some(false) && power::set_hibernate(true).is_ok() {
+        println!("turned hibernation on for the test: {:?}", hibernation_now());
+    }
+    let hib_runner = hib;
+    if hibernation_now() == Some(true) {
+        {
+            let _lock = files::lock_backup().expect("lock");
+            let mut b = files::backup_or_empty();
+            assert!(b.record_hibernate());
+            files::save_backup(&mut b).expect("save");
+        }
+        power::set_hibernate(false).expect("hibernation off");
+        if hibernation_now() != Some(false) {
+            findings.push(format!("hibernation off didn't read back: {:?}", hibernation_now()));
+        }
+        let u = super::undo().expect("undo");
+        println!("undo: {u:?}");
+        if hibernation_now() != Some(true) {
+            findings.push(format!("Undo didn't turn hibernation back on: {:?}", hibernation_now()));
+        }
+    } else {
+        println!("SKIPPED: this machine can't hibernate, so hibernation off needs a real PC");
+    }
+    if hib_runner == Some(false) {
+        let _ = power::set_hibernate(false);
+    }
+
+    // The Ultimate Performance copy.
+    let plans_before = plan_guids();
+    let active_before = active_guid();
+    match power::duplicate_ultimate() {
+        Ok(copy) => {
+            println!("added {} {}", copy.name, copy.guid);
+            {
+                let _lock = files::lock_backup().expect("lock");
+                let mut b = files::backup_or_empty();
+                assert!(b.record_plan_copy(&copy.guid, &active_before, "the plan before"));
+                files::save_backup(&mut b).expect("save");
+            }
+            power::set_active(&copy).expect("use the copy");
+            assert_eq!(active_guid().to_lowercase(), copy.guid.to_lowercase());
+            let u = super::undo().expect("undo");
+            println!("undo: {u:?}");
+            if !u.left.is_empty() {
+                findings.push(format!("Undo left {:?}", u.left));
+            }
+            if active_guid().to_lowercase() != active_before.to_lowercase() {
+                findings.push("Undo didn't switch back to the plan before".into());
+            }
+            if plan_guids() != plans_before {
+                findings.push("Undo didn't remove the added Ultimate Performance plan".into());
+            }
+        }
+        Err(e) => println!("SKIPPED: Windows wouldn't add an Ultimate Performance copy here: {e}"),
+    }
+    if files::backup_path().unwrap().exists() {
+        findings.push("the backup is still there after a full Undo".into());
+        // So the next test doesn't start from this one's leftovers.
+        let _ = std::fs::remove_file(files::backup_path().unwrap());
+    }
+    for f in &findings {
+        println!("FINDING: {f}");
+    }
+    assert!(findings.is_empty(), "{} finding(s), listed above as FINDING", findings.len());
+}
+
+/// The script's -Undo puts back fixes the app made since Nov 26, from the
+/// same backup file: the Accessibility shortcuts and the Copilot policy.
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_script_undo_puts_back_new_fixes() {
+    use frameforge_core::paths as p;
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let sticky_runner = reg::read(p::ACCESS_STICKY, "Flags");
+    let _ = reg::restore(p::ACCESS_STICKY, "Flags", &RegData::Str("510".into()));
+    let before = new_snapshot();
+    let report = super::apply(&["access-hotkeys".to_string(), "copilot-off".to_string()], &[], &[], None).expect("apply");
+    println!("applied: {:?} unchanged: {:?} problems: {:?}", report.applied, report.unchanged, report.problems);
+    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(r"..\..\fps-booster.ps1");
+    let ps = sys::system32().join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let out = Command::new(ps)
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .arg("-Undo")
+        .output()
+        .expect("run fps-booster.ps1 -Undo");
+    println!("{}", String::from_utf8_lossy(&out.stdout));
+    let ok = out.status.success();
+    let back = new_snapshot();
+    let _ = match &sticky_runner {
+        Some(v) => reg::restore(p::ACCESS_STICKY, "Flags", v),
+        None => reg::delete(p::ACCESS_STICKY, "Flags"),
+    };
+    let _ = super::undo();
+    assert!(ok, "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(back, before, "fps-booster.ps1 -Undo put every value back");
+}
