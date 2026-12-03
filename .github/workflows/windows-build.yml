@@ -50,7 +50,8 @@ jobs:
         run: npm audit --audit-level=moderate
 
       - name: Check the PowerShell script parses
-        shell: pwsh
+        # Windows PowerShell 5.1, the one the script runs on for users.
+        shell: powershell
         run: |
           $errors = $null
           [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/../fps-booster.ps1", [ref]$null, [ref]$errors)

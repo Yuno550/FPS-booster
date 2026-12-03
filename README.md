@@ -50,7 +50,7 @@ A free, open-source FPS booster for Windows. It checks your PC for the settings 
 2. Check the file against `SHA256SUMS.txt` on the same page if you like. In PowerShell, in the folder with the installer: `Get-FileHash .\TweakHawk_x.y.z_x64-setup.exe -Algorithm SHA256` (or `certutil -hashfile file.exe SHA256` in Command Prompt). The code must match the one listed for that file. TweakHawk's Settings > Safety shows the same steps.
 3. Run it. The installer isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 
-Some fixes and the fps test need administrator: right-click TweakHawk and pick **Run as administrator**.
+Some fixes and the fps test need administrator: right-click TweakHawk and pick **Run as administrator**. Do this only if your own Windows account is an administrator. If Windows asks for a different account's password, TweakHawk runs as that account and changes its settings, not yours.
 
 The original PowerShell script, `fps-booster.ps1`, is still here and does the check and fixes without the app. See [the script section](#the-powershell-script).
 
