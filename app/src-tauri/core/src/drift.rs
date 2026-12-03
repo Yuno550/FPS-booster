@@ -159,6 +159,10 @@ pub fn diff(known: &KnownGood, report: &ScanReport) -> Option<Drift> {
         .iter()
         .filter(|f| !f.info_only && f.undoable && REVERTABLE_FIXES.contains(&f.id.as_str()))
         .filter(|f| !known.fixes_offered.iter().any(|id| id == &f.id))
+        // Only when the fix's scan row was in the copy too. Some rows show
+        // only sometimes (Wi-Fi power saving only on Wi-Fi), and a setting
+        // that wasn't on the PC back then never "went back".
+        .filter(|f| fix_area(&f.id).is_some_and(|area| known.checks.iter().any(|c| c.area == area)))
         .map(|f| f.id.clone())
         .collect();
 
@@ -321,6 +325,19 @@ mod tests {
         r.fixes = vec![fix("startup"), fix("temp"), info, fix("vfx")];
         let d = diff(&k, &r).expect("drift");
         assert_eq!(d.fixes, vec!["vfx".to_string()]);
+    }
+
+    #[test]
+    fn a_fix_whose_row_wasnt_in_the_copy_is_not_offered() {
+        // Saved on a cable: no Wi-Fi row back then. On Wi-Fi now, the
+        // Wi-Fi fix was never applied, so it never "went back".
+        let mut r = report();
+        r.checks.retain(|c| c.area != "Wi-Fi power saving");
+        r.fixes.clear();
+        let k = snapshot(&r, 1);
+        r.checks.push(Check::new("Wi-Fi power saving", Status::Warn, "On", 0, ""));
+        r.fixes = vec![fix("wifi-power")];
+        assert_eq!(diff(&k, &r), None);
     }
 
     #[test]

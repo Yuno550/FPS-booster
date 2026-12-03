@@ -82,7 +82,22 @@ pub fn duplicate_ultimate() -> Result<PowerPlan, String> {
     let new = parse::find_guid(&out).ok_or("Windows didn't say which plan it added")?;
     let is_new = !before.iter().any(|p| p.guid.eq_ignore_ascii_case(&new));
     let plan = after.into_iter().find(|p| p.guid.eq_ignore_ascii_case(&new)).filter(|_| is_new);
-    plan.ok_or_else(|| "Windows didn't list the added plan".to_string())
+    let mut plan = plan.ok_or_else(|| "Windows didn't list the added plan".to_string())?;
+    // On non-English Windows the copy gets a translated name ("Ultimative
+    // Leistung"). The scan, the power fix, Game mode and the script all know
+    // an Ultimate copy by "Ultimate" in its name, so without this the copy
+    // TweakHawk just switched on reads as a slow plan next scan and the power
+    // fix offers to switch away from it. Renaming is best effort and only
+    // ever touches the copy this fix just made; Undo finds it by its GUID.
+    if !plan.name.to_lowercase().contains("ultimate") {
+        const NAME: &str = "Ultimate Performance - TweakHawk";
+        let renamed = powercfg(&["/changename", &new, NAME]).is_ok()
+            && read().is_ok_and(|now| now.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(&new) && p.name == NAME));
+        if renamed {
+            plan.name = NAME.into();
+        }
+    }
+    Ok(plan)
 }
 
 /// Deletes one plan TweakHawk added, then reads the list back. Never one of

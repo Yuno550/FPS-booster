@@ -128,12 +128,13 @@ pub fn clean(s: &str) -> String {
 /// `C:\Users\Sam\AppData` -> `%USERPROFILE%\AppData`: the folder name after
 /// `\Users\` is the user's name, so it never goes in the file.
 pub fn profile_folders(s: &str) -> String {
-    let lower = s.to_lowercase();
-    // Byte positions in `lower` and `s` match only for ASCII, so non-ASCII
-    // text is handled character by character below.
-    if lower.len() != s.len() {
+    // Byte positions in `lower` and `s` match only for ASCII. Equal lengths
+    // aren't enough (one letter can grow and another shrink when lowercased,
+    // like "ẞ" and "İ"), so any non-ASCII text goes character by character.
+    if !s.is_ascii() {
         return profile_folders_slow(s);
     }
+    let lower = s.to_ascii_lowercase();
     let mut out = String::new();
     let mut i = 0;
     while let Some(found) = lower[i..].find(r"\users\") {
@@ -182,11 +183,14 @@ fn profile_folders_slow(s: &str) -> String {
 }
 
 fn replace_ignoring_case(s: &str, find: &str, with: &str) -> String {
-    let lower = s.to_lowercase();
-    let needle = find.to_lowercase();
-    if lower.len() != s.len() || needle.is_empty() {
-        return s.replace(find, with);
+    if find.is_empty() {
+        return s.to_string();
     }
+    if !s.is_ascii() || !find.is_ascii() {
+        return replace_ignoring_case_slow(s, find, with);
+    }
+    let lower = s.to_ascii_lowercase();
+    let needle = find.to_ascii_lowercase();
     let mut out = String::new();
     let mut i = 0;
     while let Some(n) = lower[i..].find(&needle) {
@@ -195,6 +199,26 @@ fn replace_ignoring_case(s: &str, find: &str, with: &str) -> String {
         i += n + needle.len();
     }
     out.push_str(&s[i..]);
+    out
+}
+
+/// Character by character, for text that isn't plain ASCII. Each character
+/// is compared by its lowercase form, so positions can't drift apart.
+fn replace_ignoring_case_slow(s: &str, find: &str, with: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let needle: Vec<char> = find.chars().collect();
+    let same = |a: char, b: char| a == b || a.to_lowercase().eq(b.to_lowercase());
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars.len() - i >= needle.len() && chars[i..i + needle.len()].iter().zip(&needle).all(|(a, b)| same(*a, *b)) {
+            out.push_str(with);
+            i += needle.len();
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
     out
 }
 
@@ -464,5 +488,15 @@ mod tests {
         before = after.clone();
         assert!(fix_texts("gamemode", &before, &after, |_| "1".into()).is_none());
         assert!(fix_texts("dvr", &Backup::new(""), &after, |_| "1".into()).is_none(), "another fix's entries aren't this one's");
+    }
+
+    #[test]
+    fn user_names_with_letters_that_change_size_when_lowercased_never_panic() {
+        // "ẞ" gets shorter and "İ" longer when lowercased, so equal lengths
+        // alone used to let byte positions drift apart.
+        assert_eq!(profile_folders("ẞ\\Users\\İsmail\\x"), "ẞ%USERPROFILE%\\x");
+        assert_eq!(profile_folders(r"C:\Users\İsmail\AppData"), r"%USERPROFILE%\AppData");
+        assert_eq!(replace_ignoring_case("ẞ on Müller-PC", "MÜLLER-PC", "this PC"), "ẞ on this PC");
+        assert_eq!(replace_ignoring_case("abc", "", "x"), "abc");
     }
 }

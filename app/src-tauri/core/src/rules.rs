@@ -524,7 +524,18 @@ pub fn build_report(r: &Readings) -> ScanReport {
                 // rated speed for many kits, so it only gets a note.
                 let default_speed = (kind == 26 && actual <= 2400) || (kind == 34 && actual <= 4800);
                 let maybe_default = kind == 26 && (2401..=2666).contains(&actual);
-                if below_rated {
+                if below_rated && is_laptop {
+                    // A laptop's CPU or BIOS sets the RAM speed and laptops
+                    // rarely offer XMP, so no BIOS steps and no points off.
+                    let rated = rated.unwrap_or(0);
+                    checks.push(Check::new(
+                        "RAM speed",
+                        Status::Info,
+                        format!("{type_name} at {actual} MT/s, rated {rated} MT/s (laptops usually can't change this)"),
+                        0,
+                        "",
+                    ));
+                } else if below_rated {
                     let rated = rated.unwrap_or(0);
                     checks.push(Check::new(
                         "RAM speed",
@@ -1384,7 +1395,9 @@ pub fn build_report(r: &Readings) -> ScanReport {
     // Laptops use it to save your work when the battery runs low, so they
     // never get the fix. Only a case that says desktop counts.
     let hib = state::hibernation(r.hibernate_enabled, r.hibernate_default, r.hiber_file, state::failed(&r.unreadable, "fastStartup"));
-    let known_desktop = !is_laptop && device::is_known_desktop(&r.device);
+    // A battery (laptop, or a UPS on a desktop) means Windows may hibernate
+    // to save work when it runs low, so the fix needs none.
+    let known_desktop = !is_laptop && !r.device.has_battery && device::is_known_desktop(&r.device);
     let hiber_size = r.hiber_bytes.filter(|b| *b > 0);
     let windows_drive = r.disk.as_ref().map(|d| d.drive.clone()).unwrap_or_else(|_| "C:".into());
     let hiber_place = format!("{windows_drive}\\hiberfil.sys");
@@ -3271,6 +3284,36 @@ mod tests {
         let rep = build_report(&blocked);
         assert_eq!(check(&rep, "Hibernation").status, Status::Unknown);
         assert!(find(&rep, "hibernate-off").is_none());
+    }
+
+    #[test]
+    fn hibernation_fix_is_not_offered_on_a_desktop_with_a_ups() {
+        // A USB UPS shows up as a battery, and Windows can hibernate to save
+        // work when it runs low, the same reason laptops are left out.
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        r.hibernate_enabled = Some(1);
+        r.hiber_file = Some(true);
+        r.hiber_bytes = Some(13 << 30);
+        assert!(find(&build_report(&r), "hibernate-off").is_some());
+        r.device.has_battery = true;
+        let rep = build_report(&r);
+        assert!(find(&rep, "hibernate-off").is_none());
+        assert!(!check(&rep, "Hibernation").tip.as_deref().unwrap_or("").contains("fix available"));
+    }
+
+    #[test]
+    fn laptop_ram_below_its_rated_speed_gets_no_bios_steps() {
+        let desktop = build_report(&gaming_pc());
+        assert_eq!(check(&desktop, "RAM speed").status, Status::Bad);
+        assert!(find(&desktop, "xmp").is_some());
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![10];
+        let rep = build_report(&r);
+        let c = check(&rep, "RAM speed");
+        assert_eq!((c.status, c.penalty), (Status::Info, 0));
+        assert!(c.detail.contains("laptops usually can't change this"), "{}", c.detail);
+        assert!(find(&rep, "xmp").is_none());
     }
 
     #[test]
