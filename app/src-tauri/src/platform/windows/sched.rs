@@ -29,9 +29,9 @@ const LIST: &str = r#"$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $states = @{ 0 = 'Unknown'; 1 = 'Disabled'; 2 = 'Queued'; 3 = 'Ready'; 4 = 'Running' }
 $kinds = @{ 0 = 'Event'; 1 = 'Time'; 2 = 'Daily'; 3 = 'Weekly'; 4 = 'Monthly'; 5 = 'MonthlyDOW'; 6 = 'Idle'; 7 = 'Registration'; 8 = 'Boot'; 9 = 'Logon'; 11 = 'SessionStateChange' }
-$svc = New-Object -ComObject Schedule.Service
+$svc = [Activator]::CreateInstance([type]::GetTypeFromProgID('Schedule.Service'))
 $svc.Connect()
-$todo = New-Object System.Collections.Stack
+$todo = [System.Collections.Stack]::new()
 $todo.Push($svc.GetFolder('\'))
 while ($todo.Count -gt 0) {
   $f = $todo.Pop()
@@ -68,7 +68,7 @@ $p = [string]$env:FF_TASK_PATH
 $n = [string]$env:FF_TASK_NAME
 if (-not $p.StartsWith('\') -or -not $p.EndsWith('\') -or $n.Length -eq 0) { exit 4 }
 $fp = if ($p -eq '\') { '\' } else { $p.TrimEnd('\') }
-$svc = New-Object -ComObject Schedule.Service
+$svc = [Activator]::CreateInstance([type]::GetTypeFromProgID('Schedule.Service'))
 $svc.Connect()
 function Find-Task {
   try { return $svc.GetFolder($fp).GetTask($n) } catch {
@@ -94,6 +94,12 @@ if ($null -eq $t) { 'gone' } else {
 
 /// Runs a script in Windows PowerShell, with a time limit and a size limit
 /// on what it prints.
+///
+/// It can run as administrator, so the scripts above use no command that
+/// Windows PowerShell loads from a module on disk (like New-Object): it
+/// looks in your Documents\WindowsPowerShell\Modules folder first, where
+/// any program running as you could plant one. .NET calls and the built-in
+/// ForEach-Object need no module.
 fn run(script: &str, env: &[(&str, &str)]) -> Result<String, String> {
     let mut cmd = Command::new(super::restore::powershell());
     super::sys::plain_env(&mut cmd);

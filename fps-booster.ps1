@@ -456,7 +456,7 @@ $script:UndoMachineKeys = @(
 )
 
 # Calm Windows: your own switches only, the same ones TweakHawk's app sets
-# (core/src/preview.rs). Never a service, Defender, DiagTrack or a Windows Update setting.
+# (core/src/preview.rs). Never a service, Defender, DiagTrack or Windows Update itself.
 $script:ExplorerAdvancedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 $script:SearchKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search'
 # Fast Startup's switch (HiberbootEnabled: 1 = on, 0 = off), and
@@ -1403,10 +1403,11 @@ function Invoke-Undo {
                     throw "the saved registry path isn't one this script uses"
                 }
                 if (-not (Test-UndoMayWriteEntry $e)) {
-                    # Not a key TweakHawk or this script changes, so something
-                    # else put it in the file. Skipped, and dropped from the
-                    # backup, the same as the app's Undo.
-                    Write-Host "  [SKIP] $where is not a setting TweakHawk changes, so Undo left it alone." -ForegroundColor Yellow
+                    # Not a key this script changes. It may be one a newer
+                    # TweakHawk changes (this copy can be older than the app),
+                    # so it's kept in the backup, never thrown away.
+                    Write-Host "  [SKIP] $where is not a setting TweakHawk changes, so Undo left it alone. It stays in the backup for the app to check." -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
                     continue
                 }
                 if ($path -like 'HKLM:*' -and -not $isAdmin) {
@@ -1463,7 +1464,8 @@ function Invoke-Undo {
                     if ($p.Subgroup -eq $sub -and $p.Setting -eq $set -and $value -ge 0 -and $value -le $p.Max) { $allowed = $true }
                 }
                 if (-not $allowed) {
-                    Write-Host "  [SKIP] $label is not a setting TweakHawk changes, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $label is not a setting TweakHawk changes, so Undo left it alone. It stays in the backup for the app to check." -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
                     continue
                 }
                 # A plan that's gone can't be put back, and trying on every
@@ -1495,7 +1497,8 @@ function Invoke-Undo {
                 $name = [string]$e.Name
                 # Only a task TweakHawk or this script turns off, saved as on.
                 if (-not (Test-TaskIdOk $path $name) -or [string]$e.Id -ne "task|$path$name" -or [string]$e.Kind -ne 'Enabled' -or $e.Value -ne 1) {
-                    Write-Host "  [SKIP] $($e.Id) is not a scheduled task TweakHawk turns off, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $($e.Id) is not a scheduled task TweakHawk turns off, so Undo left it alone. It stays in the backup for the app to check." -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
                     continue
                 }
                 if (-not $isAdmin) {
@@ -1519,7 +1522,8 @@ function Invoke-Undo {
                 # Only ever "it was on": Undo turns hibernation on and nothing
                 # else, through powercfg by its full path, then reads it back.
                 if ([string]$e.Id -cne 'hibernate' -or [string]$e.Kind -cne 'On' -or $e.Value -ne 1) {
-                    Write-Host "  [SKIP] $($e.Id) is not a hibernation entry TweakHawk saved, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $($e.Id) is not a hibernation entry TweakHawk saved, so Undo left it alone. It stays in the backup for the app to check." -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
                     continue
                 }
                 if (-not $isAdmin) {
@@ -1542,7 +1546,8 @@ function Invoke-Undo {
                 $exact = "^$($script:GuidRx)$"
                 $builtIn = @('a1841308-3541-4fab-bc81-f71556f20b4a', $script:BalancedGuid, '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c', 'e9a42b02-d5df-448d-aa00-03f14749eb61')
                 if ([string]$e.Id -cne 'ultimate-copy' -or $copy -notmatch $exact -or $back -notmatch $exact -or $copy -eq $back -or $builtIn -contains $copy) {
-                    Write-Host "  [SKIP] $($e.Id) is not a power plan TweakHawk added, so Undo left it alone." -ForegroundColor Yellow
+                    Write-Host "  [SKIP] $($e.Id) is not a power plan TweakHawk added, so Undo left it alone. It stays in the backup for the app to check." -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
                     continue
                 }
                 $plans = Get-PowerPlanList
@@ -1692,7 +1697,7 @@ function Disable-StartupItem($Item) {
 
 # Never offered, on top of $ProtectedStartup: anywhere in the task's folder,
 # name or program, or (the short ones) at the start of a word.
-$script:ProtectedTask = '(Antivirus|Security|Firewall|Backup|Driver|Firmware|Recovery|Restore|BitLocker|AntiCheat|BattlEye|BEService|Vanguard|FACEIT|PunkBuster)'
+$script:ProtectedTask = '(Antivirus|Security|Firewall|Backup|Driver|Firmware|Recovery|Restore|BitLocker|AntiCheat|BattlEye|BEService|Vanguard|FACEIT|PunkBuster|EdgeUpdate)'
 $script:ProtectedTaskWord = '\b(BIOS|TPM|VPN|EAC|vgc|AV)'
 $script:MaxTaskOffer = 40
 # Characters a task's folder or name may not have: control characters,

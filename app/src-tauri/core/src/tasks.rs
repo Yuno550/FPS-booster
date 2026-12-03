@@ -61,7 +61,6 @@ pub fn parse(text: &str) -> Vec<ScheduledTask> {
 /// Updaters known by their program's file name, without ".exe".
 const BY_FILE: &[(&str, &str)] = &[
     ("googleupdate", "Google Update"),
-    ("microsoftedgeupdate", "Microsoft Edge Update"),
     ("onedrivestandaloneupdater", "OneDrive Update"),
     ("adobearm", "Adobe Acrobat Update"),
     ("braveupdate", "Brave Update"),
@@ -152,6 +151,9 @@ const PROTECTED_TASK: &[&str] = &[
     "Vanguard",
     "FACEIT",
     "PunkBuster",
+    // Microsoft Edge Update also patches WebView2, which draws TweakHawk's
+    // own window and many other apps, so it keeps getting security fixes.
+    "EdgeUpdate",
 ];
 
 /// Short ones, matched only at the start of a word so "EAC" doesn't hit
@@ -304,7 +306,6 @@ mod tests {
             names,
             vec![
                 "Google Update".to_string(),
-                "Microsoft Edge Update".to_string(),
                 "OneDrive Update".to_string()
             ]
         );
@@ -336,7 +337,7 @@ mod tests {
         );
         assert_eq!(
             c[0].detail,
-            "3 updaters run on a schedule: Google Update, Microsoft Edge Update, OneDrive Update"
+            "2 updaters run on a schedule: Google Update, OneDrive Update"
         );
         assert!(checks(&[]).is_empty());
         let one = parse("\\\tx\tReady\tC:\\a\\BraveUpdate.exe\tLogon");
@@ -357,6 +358,7 @@ mod tests {
 \\\tAnticheat\tReady\tC:\\Program Files\\EasyAntiCheat\\EasyAntiCheat.exe\tBoot\n\
 \\\tWeird*\tReady\tC:\\Program Files\\Acme\\a.exe\tDaily\n\
 \\\tCOM handler\tReady\t\tLogon\n\
+\\\tMicrosoftEdgeUpdateTaskMachineUA\tReady\tC:\\Program Files (x86)\\Microsoft\\EdgeUpdate\\MicrosoftEdgeUpdate.exe\tTime\n\
 \\Microsoft\\Office\\\tOffice Feature Updates\tReady\tC:\\Program Files\\Microsoft Office\\sdxhelper.exe\tLogon\n";
         let offer: Vec<String> = task_offer(&parse(list)).iter().map(|t| task_id(t)).collect();
         assert_eq!(offer, vec![r"\GoogleUpdateTaskMachineUA".to_string(), r"\Vendor\Helper".to_string()]);

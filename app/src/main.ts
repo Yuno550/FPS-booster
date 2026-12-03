@@ -15,7 +15,7 @@ import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
 import { SHARE_MAX_CHARS } from './share.js';
 import { getState, loadFixResults, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
-import { renderFixes } from './views/fixes.js';
+import { fixesThatDoSomething, renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
 import { renderPorts, usbChanges } from './views/ports.js';
 import { renderPresets } from './views/presets.js';
@@ -71,7 +71,10 @@ function notice(n: Notice | null): SafeHtml {
  * screen gets the full width of the window.
  */
 function topbar(s: AppState): SafeHtml {
-  const picked = shownFixes(s).filter((f) => f.selected && !f.infoOnly).length;
+  // The same count as the plan card on Fixes: a Startup apps or Scheduled
+  // tasks row with nothing ticked, or the Recycle Bin without its size box,
+  // does nothing, so it isn't counted.
+  const picked = fixesThatDoSomething(shownFixes(s), s.recycleOk).filter((f) => f.selected).length;
   const checking = isBusy(s);
   // USB ports lives under Settings, so Settings stays lit there.
   const here: Route = s.route === 'ports' ? 'settings' : s.route;
@@ -499,6 +502,9 @@ function blankState(s: AppState): void {
   s.usb = { phase: 'idle', report: null, before: null, checkedAt: '', error: '' };
   s.driver = { phase: 'idle', panel: null, error: '', busyKey: '' };
   s.lowEnd = false;
+  // The sample's made-up games never show as yours while Windows is asked.
+  s.gpuChoices = [];
+  s.compatChoices = [];
 }
 
 // Inside the app, hide the sample numbers straight away so they never flash

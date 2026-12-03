@@ -126,7 +126,8 @@ export function tierTag(f: Fix): SafeHtml {
 
 /** The chip from a fix's last Apply, after its title. */
 function chip(s: AppState, f: Fix): SafeHtml {
-  const c = resultChip(f, s.fixResults[f.id], isCleanup(f));
+  const checked = Date.parse(s.lastScan.date);
+  const c = resultChip(f, s.fixResults[f.id], isCleanup(f), s.scan.phase === 'done' && Number.isFinite(checked) ? checked : 0);
   return c ? html` <span class="tag tag-result tag-${c.tone}">${c.text}</span>` : html``;
 }
 

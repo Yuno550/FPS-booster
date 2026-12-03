@@ -86,6 +86,10 @@ const picks = (s) => s.fixes.map((f) => [f.id, f.selected, (f.apps ?? []).map((a
   assert.equal(fr.resultChip(hags, { result: 'applied', at }, false).text, 'Applied Nov 28', 'needs a restart, so not "changed back"');
   assert.equal(fr.resultChip({ id: 'temp' }, { result: 'applied', at }, true).text, 'Last cleaned Nov 28');
   assert.deepEqual(fr.resultChip(dvr, { result: 'failed', at }, false), { text: "Didn't work Nov 28", tone: 'bad' });
+  // While the check after Apply runs, the list on screen is from before:
+  // that check can't say the fix was changed back yet.
+  assert.equal(fr.resultChip(dvr, { result: 'applied', at }, false, at - 1000).text, 'Applied Nov 28');
+  assert.equal(fr.resultChip(dvr, { result: 'applied', at }, false, at + 1000).text, 'Applied Nov 28, changed back since');
   assert.equal(fr.resultChip(dvr, { result: 'unchanged', at }, false), null);
   assert.equal(fr.resultChip(dvr, undefined, false), null);
 

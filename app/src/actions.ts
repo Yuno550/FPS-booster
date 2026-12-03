@@ -937,6 +937,9 @@ export const actions: Record<string, (arg: string) => void> = {
         const notes = r.notes ?? [];
         update((s) => {
           s.busy = null;
+          // Reverted fixes lose their "Applied" chip, so the next check
+          // doesn't call them "changed back since".
+          if (!r.nothingToUndo) for (const id of p.fixes) delete s.fixResults[id];
           if (r.nothingToUndo) {
             s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
           } else if (r.left.length === 0) {
@@ -945,6 +948,7 @@ export const actions: Record<string, (arg: string) => void> = {
             s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
           }
         });
+        saveFixResults();
         if (!r.nothingToUndo) {
           // What the banner offered to undo may be back already.
           update((s) => { s.applyBanner = null; });
@@ -1045,6 +1049,9 @@ export const actions: Record<string, (arg: string) => void> = {
     const restore: Promise<string[]> = s0.settings.restorePoint
       ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(t('notice.noFixesBecause', { error: errorText(e) }))))
       : Promise.resolve([]);
+    // Set once the fixes ran: if the preset fails after that, the notice
+    // says the setup may be partly restored and keeps the fixes' lines.
+    let ranFixes: string[] | null = null;
     restore
       .then(async (notes) => {
         const lines = [...notes];
@@ -1058,6 +1065,7 @@ export const actions: Record<string, (arg: string) => void> = {
           unchanged += r.unchanged?.length ?? 0;
           problems += r.problems.length;
           lines.push(...r.problems, ...r.notes);
+          ranFixes = lines;
         }
         if (card) {
           const r = await backend.applyPreset(card.id);
@@ -1076,9 +1084,12 @@ export const actions: Record<string, (arg: string) => void> = {
         await realScan(t('notice.restoreHistory'), applied, true);
       })
       .catch(async (e) => {
+        const partly = ranFixes;
         update((s) => {
           s.busy = null;
-          s.notice = { tone: 'bad', title: t('notice.restoreDidntRun'), lines: [errorText(e)] };
+          s.notice = partly
+            ? { tone: 'bad', title: t('notice.restoreMaybePartly'), lines: [...partly, errorText(e)] }
+            : { tone: 'bad', title: t('notice.restoreDidntRun'), lines: [errorText(e)] };
         });
         // Part of it may have run, so check what Windows has now.
         await realScan(t('notice.restoreHistory'), 0, true);
@@ -1365,7 +1376,8 @@ export const actions: Record<string, (arg: string) => void> = {
           // The banner shouldn't offer to undo it a second time.
           if (s.applyBanner) {
             const fixes = s.applyBanner.fixes.filter((id) => id !== key);
-            s.applyBanner = fixes.length > 0 || s.applyBanner.preset || s.applyBanner.cleaned ? { ...s.applyBanner, fixes } : null;
+            // Only "cleaned up" left: nothing to undo, so no banner.
+            s.applyBanner = fixes.length > 0 || s.applyBanner.preset ? { ...s.applyBanner, fixes } : null;
           }
           if (r.nothingToUndo) {
             s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };

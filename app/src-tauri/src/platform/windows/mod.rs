@@ -189,7 +189,7 @@ pub fn export_recovery() -> Result<frameforge_core::recovery::RecoveryReport, St
 pub fn change_history() -> Vec<frameforge_core::history::HistoryRow> {
     // Under the lock when it can be had, so a damaged file is only set aside
     // while nothing else writes it. If a change is running, it still reads.
-    let _lock = files::lock_backup().ok();
+    let _lock = files::try_lock_backup();
     history::rows()
 }
 

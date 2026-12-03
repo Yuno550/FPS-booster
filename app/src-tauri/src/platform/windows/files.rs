@@ -12,7 +12,7 @@ use std::cell::Cell;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use frameforge_core::backup::Backup;
@@ -132,6 +132,25 @@ pub fn lock_backup() -> Result<FilesLock, String> {
     })?;
     HELD.with(|held| held.set(held.get() + 1));
     Ok(FilesLock { _named: Some(named), _inner: Some(inner) })
+}
+
+/// Like lock_backup, but never waits: None while a change holds the lock
+/// (in this window or another one). For reads that can go ahead without it,
+/// like Settings > History, which would otherwise hang until a long change
+/// (a scheduled task, a full check) has finished.
+pub fn try_lock_backup() -> Option<FilesLock> {
+    if HELD.with(Cell::get) > 0 {
+        HELD.with(|held| held.set(held.get() + 1));
+        return Some(FilesLock { _named: None, _inner: None });
+    }
+    let inner = match BACKUP_LOCK.try_lock() {
+        Ok(guard) => guard,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => return None,
+    };
+    let named = sys::NamedMutex::acquire(LOCK_NAME, 0).ok()?;
+    HELD.with(|held| held.set(held.get() + 1));
+    Some(FilesLock { _named: Some(named), _inner: Some(inner) })
 }
 
 /// Loads the backup. No file yet = an empty backup.

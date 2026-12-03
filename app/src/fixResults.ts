@@ -19,7 +19,7 @@ export const SETTLES_AT_ONCE = new Set(['power', 'refresh', 'gamemode', 'dvr', '
 
 /** The fixes the "Already set or doesn't apply" list can show, in the order
  *  of the Fixes page. Clean up fixes aren't here: nothing to clean isn't news. */
-export const LISTED_FIXES = ['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'startup', 'bgapps', 'widgets', 'tips', 'mouse', 'usb-suspend', 'wifi-power', 'hags', 'fast-startup', 'hibernate-off', 'ultimate-plan', 'delivery-opt', 'access-hotkeys', 'copilot-off', 'recall-off'];
+export const LISTED_FIXES = ['power', 'refresh', 'gamemode', 'dvr', 'windowed', 'vfx', 'transparency', 'startup', 'bgapps', 'widgets', 'tips', 'mouse', 'usb-suspend', 'wifi-power', 'hags', 'fast-startup', 'hibernate-off', 'delivery-opt', 'access-hotkeys', 'copilot-off', 'recall-off'];
 
 /** Why a fix isn't offered. `set`: the check found Windows already set that
  *  way. `notHere`: this PC doesn't have it, or the check only explains it.
@@ -69,13 +69,16 @@ export function chipDate(ms: number): string {
 }
 
 /** The chip on a fix that's still offered, from its last Apply. */
-export function resultChip(f: Fix, r: FixResult | undefined, cleanup: boolean): { text: string; tone: 'neutral' | 'attention' | 'bad' } | null {
+/** `checkedAt` (ms) is when the check that offered this fix finished. Only
+ *  a check that finished after the Apply can say a fix was changed back:
+ *  while that check runs, the list on screen is still the one from before. */
+export function resultChip(f: Fix, r: FixResult | undefined, cleanup: boolean, checkedAt = Number.POSITIVE_INFINITY): { text: string; tone: 'neutral' | 'attention' | 'bad' } | null {
   if (!r) return null;
   const date = chipDate(r.at);
   if (r.result === 'failed') return { text: t('fixes.chip.failed', { date }), tone: 'bad' };
   if (r.result !== 'applied') return null;
   if (cleanup) return { text: t('fixes.chip.cleaned', { date }), tone: 'neutral' };
-  if (SETTLES_AT_ONCE.has(f.id)) return { text: t('fixes.chip.changedBack', { date }), tone: 'attention' };
+  if (SETTLES_AT_ONCE.has(f.id) && checkedAt > r.at) return { text: t('fixes.chip.changedBack', { date }), tone: 'attention' };
   return { text: t('fixes.chip.applied', { date }), tone: 'neutral' };
 }
 
