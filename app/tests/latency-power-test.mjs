@@ -69,7 +69,13 @@ const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(
   out = renderPresets(getState()).value;
   assert.ok(!out.includes('removeCompatChoice'));
   // Shared profiles carry no compatibility switches: you pick them yourself.
-  assert.ok(!readFileSync(resolve('src', 'share.ts'), 'utf8').replace(/\r\n/g, '\n').includes('fullscreenOff'));
+  const share = await import(`${dist}/js/share.js`);
+  const mine = [{ exe: 'oldgame.exe', preset: 'maxfps', gameMode: false, fullscreenOff: true, dpiOverride: true, graphicsCard: true }];
+  const text = share.exportProfiles(mine);
+  assert.ok(!text.includes('fullscreenOff') && !text.includes('dpiOverride'), 'not in a shared profile');
+  // Pasting a shared profile for the same game keeps your own switches.
+  const merged = share.mergeProfiles(mine, [{ exe: 'oldgame.exe', preset: 'quality', gameMode: true }]);
+  assert.deepEqual(merged, [{ exe: 'oldgame.exe', preset: 'quality', gameMode: true, graphicsCard: true, fullscreenOff: true, dpiOverride: true }]);
 }
 
 // --- 3. The Windows side: only TweakHawk's flags, backup, read-back ---------
@@ -106,7 +112,9 @@ const between = (text, from, to) => text.slice(text.indexOf(from), text.indexOf(
   const [withLines] = withPreview([u]);
   assert.deepEqual(withLines.changes.map((c) => c.setting), ['Power plans', 'Power plan in use']);
   assert.equal(FIX_AREAS['ultimate-plan'], 'Power plan');
-  assert.ok(LISTED_FIXES.includes('ultimate-plan') && SETTLES_AT_ONCE.has('ultimate-plan'));
+  // Not on the "Already set" list: it shares the Power plan row with the
+  // power fix, so it would show that row twice or wrongly.
+  assert.ok(!LISTED_FIXES.includes('ultimate-plan') && SETTLES_AT_ONCE.has('ultimate-plan'));
   for (const pc of Object.values(samplePcs)) {
     if (pc.device !== 'desktop') assert.ok(!pc.fixes.some((f) => f.id === 'ultimate-plan'), `${pc.label} has none`);
   }

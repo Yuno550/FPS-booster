@@ -33,6 +33,8 @@ const FIX_KEYS: Record<string, TextKey> = {
   'copilot-off': 'name.fix.copilotOff',
   'recall-off': 'name.fix.recallOff',
   'sched-tasks': 'name.fix.schedTasks',
+  refresh: 'name.fix.refresh',
+  startup: 'name.fix.startup',
 };
 
 /** Changes smaller than this (percent) are within normal run-to-run noise. */

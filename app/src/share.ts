@@ -91,9 +91,22 @@ export function readSharedProfiles(text: string): SharePreview | { error: string
 }
 
 /** Your profiles after adding the shared ones. A shared profile for a game
- *  you already have replaces yours. Null when that makes more than `max`. */
+ *  you already have replaces its preset and Game mode, but keeps your own
+ *  Compatibility switches (shared profiles never carry them) and your
+ *  graphics-card choice when the shared one doesn't say. Null when that
+ *  makes more than `max`. */
 export function mergeProfiles(mine: GameProfile[], shared: GameProfile[], max = 30): GameProfile[] | null {
   const names = new Set(shared.map((p) => p.exe));
-  const merged = [...mine.filter((p) => !names.has(p.exe)), ...shared.map((p) => ({ ...p }))];
+  const own = (p: GameProfile): GameProfile => {
+    const old = mine.find((m) => m.exe === p.exe);
+    if (!old) return { ...p };
+    return {
+      ...p,
+      ...(p.graphicsCard === undefined && old.graphicsCard !== undefined ? { graphicsCard: old.graphicsCard } : {}),
+      ...(old.fullscreenOff !== undefined ? { fullscreenOff: old.fullscreenOff } : {}),
+      ...(old.dpiOverride !== undefined ? { dpiOverride: old.dpiOverride } : {}),
+    };
+  };
+  const merged = [...mine.filter((p) => !names.has(p.exe)), ...shared.map(own)];
   return merged.length > max ? null : merged;
 }

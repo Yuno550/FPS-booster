@@ -17,6 +17,17 @@ globalThis.window = { setInterval() { return 1; }, clearInterval() {} };
 const dist = process.argv[2];
 const { initialState } = await import(`${dist}/js/mock.js`);
 const sample = initialState();
+const { REVERTABLE_FIXES } = await import(`${dist}/js/applySafety.js`);
+
+// The banner's list of fixes Undo can put back one by one is the same as the
+// Rust side's (core/src/runs.rs), so the banner never offers one it can't.
+{
+  const rust = readFileSync(resolve('src-tauri/core/src/runs.rs'), 'utf8');
+  const m = rust.match(/pub const REVERTABLE_FIXES: \[&str; \d+\] = \[([^\]]*)\]/);
+  assert.ok(m, 'REVERTABLE_FIXES in runs.rs');
+  const ids = [...m[1].matchAll(/"([a-z0-9-]+)"/g)].map((x) => x[1]);
+  assert.deepEqual([...REVERTABLE_FIXES].sort(), ids.sort(), 'applySafety.ts and runs.rs list the same fixes');
+}
 
 const win = { calls: [], revertArgs: null, failRevert: false };
 globalThis.__TAURI__ = {
@@ -152,7 +163,10 @@ assert.equal(getState().settings.applyReminder, true, 'the reminder is on by def
   assert.ok(log[0].startsWith('apply ') && log[0].includes('temp'), log.join(' | '));
   const b = getState().applyBanner;
   assert.ok(b, 'the banner shows');
-  const undoable = picked.filter((f) => f.undoable && f.id !== 'temp').map((f) => f.id);
+  // Refresh rate, startup apps and tasks come back with Undo all, not the
+  // banner's Undo, so the banner leaves them out.
+  const undoable = picked.filter((f) => f.undoable && f.id !== 'temp' && REVERTABLE_FIXES.includes(f.id)).map((f) => f.id);
+  assert.ok(picked.some((f) => f.id === 'refresh') && !b.fixes.includes('refresh'), 'refresh stays out of the banner');
   assert.ok(undoable.length > 0);
   assert.deepEqual([...b.fixes].sort(), [...undoable].sort(), 'only fixes Undo can put back');
   assert.ok(!b.fixes.includes('temp'), 'clean-up is left out');
