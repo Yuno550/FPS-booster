@@ -183,6 +183,9 @@ mod tests {
             "AMD Radeon RX 6700 XT",
             "Intel(R) Arc(TM) A770 Graphics",
             "Intel(R) Arc(TM) B580 Graphics",
+            "Intel(R) Arc(TM) B570 Graphics",
+            "Intel(R) Arc(TM) A370M Graphics",
+            "Intel(R) Arc(TM) Pro B50 Graphics",
         ] {
             assert!(is_dedicated(name), "{name}");
         }
@@ -191,6 +194,9 @@ mod tests {
             "Intel(R) Iris(R) Xe Graphics",
             "Intel(R) Arc(TM) Graphics",
             "Intel(R) Arc(TM) 140V GPU (16GB)",
+            "Intel(R) Arc(TM) 140T GPU (16GB)",
+            "Intel(R) Arc(TM) B370 Graphics",
+            "Intel(R) Arc(TM) B390 Graphics",
             "AMD Radeon(TM) Graphics",
             "AMD Radeon 780M Graphics",
             "Microsoft Basic Display Adapter",

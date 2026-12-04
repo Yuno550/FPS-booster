@@ -38,7 +38,8 @@ const ps = read('fps-booster.ps1');
   // Making the file needs no new permission.
   assert.ok(build.includes('permissions:\n  contents: read'), 'the test build still only reads');
   assert.ok(!/contents: write/.test(build));
-  assert.ok(readme.includes('Get-FileHash .\\TweakHawk_x.y.z_x64-setup.exe -Algorithm SHA256'));
+  assert.match(readme, /Get-FileHash \.\\TweakHawk_[^\s]+_x64-setup\.exe -Algorithm SHA256/);
+  assert.ok(readme.includes('SHA256SUMS.txt') && readme.includes('More info') && readme.includes('Run anyway'), 'the SmartScreen steps, honestly');
   assert.ok(readme.includes('Settings > Safety'));
 }
 

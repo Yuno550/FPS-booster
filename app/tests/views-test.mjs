@@ -56,7 +56,7 @@ assert.ok(out.includes('Check my PC when the app opens'), 'Settings opens on Gen
 assert.ok(out.includes('data-key="area-sample"'), 'sample PCs listed in the preview');
 s.settingsArea = 'pc';
 out = renderSettings(s).value;
-assert.ok(out.includes('Copy my report') && out.includes('TweakHawk 0.1.0 preview') && !out.includes('Language'));
+assert.ok(out.includes('Copy my report') && out.includes('TweakHawk 0.1.0-beta.1 preview') && !out.includes('Language'));
 s.real = true;
 s.settingsArea = 'sample';
 out = renderSettings(s).value;

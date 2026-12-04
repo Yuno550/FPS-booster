@@ -54,15 +54,24 @@ pub struct GpuCaps {
     pub hypr_rx: bool,
 }
 
-/// True for Intel Arc cards (A380, A770, B580, Arc Pro). Core Ultra chips
-/// call their built-in graphics "Arc Graphics" or "Arc 140V" too.
-fn intel_arc_card(upper: &str) -> bool {
+/// True for Intel Arc cards: the A series (A310 to A770, A370M laptop cards),
+/// B570 and B580, and Arc Pro. Core Ultra chips call their built-in graphics
+/// "Arc Graphics", "Arc 130V", "Arc 140V" or "Arc 140T", and Core Ultra
+/// series 3 calls it "Arc B370" or "Arc B390", so those are built in.
+/// Takes the name in capitals. Used by the GPU presets, the PC type and the
+/// Resizable BAR advice, so all three agree.
+pub fn intel_arc_card(upper: &str) -> bool {
     let Some(at) = upper.find("ARC") else { return false };
     let rest = upper[at + 3..].trim_start_matches("(TM)").trim_start();
+    if rest.starts_with("PRO") {
+        return true;
+    }
     let mut chars = rest.chars();
     match (chars.next(), chars.next()) {
-        (Some('A' | 'B'), Some(d)) if d.is_ascii_digit() => true,
-        _ => rest.starts_with("PRO"),
+        (Some('A'), Some(d)) if d.is_ascii_digit() => true,
+        // B370 and B390 are built in; B570, B580 and up are cards.
+        (Some('B'), Some(d)) if d.is_ascii_digit() => d >= '5',
+        _ => false,
     }
 }
 

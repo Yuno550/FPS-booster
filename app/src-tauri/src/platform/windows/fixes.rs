@@ -16,7 +16,7 @@
 
 use frameforge_core::backup::{Backup, RegData, UndoStep};
 use frameforge_core::model::{ApplyReport, GameModeReport, CompatChoice, GpuChoice, PowerPlan, PowerReading, UndoReport};
-use frameforge_core::parse::{self, split_reg_path, Hive};
+use frameforge_core::parse;
 use frameforge_core::{preview, rules, temp};
 
 use super::scan::*;
@@ -1325,7 +1325,7 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
                 }
                 power::write_ac(scheme, subgroup, setting, *value)
             }
-            UndoStep::EnableTask { .. } if !admin => Err("needs TweakHawk running as administrator".into()),
+            UndoStep::EnableTask { .. } if !admin => Err(parse::NEEDS_ADMIN.into()),
             UndoStep::EnableTask { path, name, .. } => match super::sched::turn_on(path, name) {
                 Ok(true) => Ok(()),
                 // Its app was removed since: nothing to put back.
@@ -1335,7 +1335,7 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
                 }
                 Err(e) => Err(e),
             },
-            UndoStep::Hibernate { .. } if !admin => Err("needs TweakHawk running as administrator".into()),
+            UndoStep::Hibernate { .. } if !admin => Err(parse::NEEDS_ADMIN.into()),
             UndoStep::Hibernate { .. } => hibernation_on(),
             UndoStep::DeletePlanCopy { guid, back_to, back_label, .. } => match undo_plan_copy(guid, back_to, back_label) {
                 Ok(None) => Ok(()),
@@ -1382,6 +1382,11 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
     // The Accessibility shortcuts change now too, for each one put back.
     if let Err(e) = sync_access_shortcuts(&restored_ids) {
         report.notes.push(format!("Accessibility shortcuts: {e}. They're back after you sign out."));
+    }
+
+    // Left only for want of administrator: say how to finish.
+    if let Some(note) = parse::undo_admin_note(&report.left, admin) {
+        report.notes.push(note.to_string());
     }
 
     if keep.is_empty() {
@@ -1496,11 +1501,13 @@ fn sync_access_shortcuts(restored: &[String]) -> Result<(), String> {
     }
 }
 
+/// Machine-wide values and your own policies (Copilot, Recall) can only be
+/// put back as administrator, so Undo says so instead of "access denied".
 fn needs_admin_check(path: &str, admin: bool) -> Result<(), String> {
-    match split_reg_path(path) {
-        Some((Hive::LocalMachine, _)) if !admin => Err("needs TweakHawk running as administrator".into()),
-        _ => Ok(()),
+    if !admin && parse::undo_needs_admin(path) {
+        return Err(parse::NEEDS_ADMIN.into());
     }
+    Ok(())
 }
 
 fn describe(step: &UndoStep) -> String {

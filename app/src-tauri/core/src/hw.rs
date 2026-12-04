@@ -116,7 +116,8 @@ pub enum RebarCard {
 /// Which advice fits the card's name.
 pub fn rebar_card(name: &str) -> RebarCard {
     let n = name.to_ascii_uppercase();
-    if n.contains("INTEL") && n.contains("ARC") {
+    // Only Arc cards: Arc built into a laptop's CPU gets no Arc advice.
+    if n.contains("INTEL") && crate::gpu::intel_arc_card(&n) {
         return RebarCard::Arc;
     }
     // "RTX 3060", "RTX 4090 Laptop GPU", "RTX 5070 Ti".
@@ -212,6 +213,29 @@ mod tests {
         assert_eq!(rebar_card("AMD Radeon RX 580 Series"), RebarCard::Older);
         assert_eq!(rebar_card("AMD Radeon RX 5700 XT"), RebarCard::Older);
         assert_eq!(rebar_card("Intel(R) UHD Graphics 770"), RebarCard::Older);
+    }
+
+    #[test]
+    fn built_in_arc_gets_no_arc_card_advice() {
+        for name in [
+            "Intel(R) Arc(TM) Graphics",
+            "Intel(R) Arc(TM) 130V GPU (8GB)",
+            "Intel(R) Arc(TM) 140V GPU (16GB)",
+            "Intel(R) Arc(TM) 140T GPU (16GB)",
+            "Intel(R) Arc(TM) B370 Graphics",
+            "Intel(R) Arc(TM) B390 Graphics",
+        ] {
+            assert_eq!(rebar_card(name), RebarCard::Older, "{name}");
+        }
+        for name in [
+            "Intel(R) Arc(TM) A380 Graphics",
+            "Intel(R) Arc(TM) A370M Graphics",
+            "Intel(R) Arc(TM) B570 Graphics",
+            "Intel(R) Arc(TM) Pro A60 Graphics",
+            "Intel(R) Arc(TM) Pro B50 Graphics",
+        ] {
+            assert_eq!(rebar_card(name), RebarCard::Arc, "{name}");
+        }
     }
 
     #[test]
