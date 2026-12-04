@@ -34,6 +34,7 @@
 //! - `drift`  : "My Known-Good Setup" and what changed since, only by reading.
 //! - `footprint`: the RAM and CPU TweakHawk itself uses.
 //! - `startup`: TweakHawk's own "Start with Windows" line in the Run list.
+//! - `settings_link`: the only Windows Settings pages TweakHawk may open.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -68,6 +69,7 @@ pub mod profiles;
 pub mod recovery;
 pub mod rules;
 pub mod runs;
+pub mod settings_link;
 pub mod startup;
 pub mod state;
 pub mod tasks;

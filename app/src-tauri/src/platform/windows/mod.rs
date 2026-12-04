@@ -267,6 +267,17 @@ pub fn open_tools_folder() -> Result<(), String> {
     fps_test::open_folder()
 }
 
+/// Opens a Windows Settings page from the hardcoded list, through Windows'
+/// own explorer.exe. No shell, and nothing from the screen but a page name.
+pub fn open_settings_page(page: &str) -> Result<(), String> {
+    let uri = frameforge_core::settings_link::settings_uri(page).ok_or(frameforge_core::settings_link::UNKNOWN_PAGE)?;
+    std::process::Command::new(sys::windows_folder().join("explorer.exe"))
+        .arg(uri)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Windows Settings didn't open: {e}"))
+}
+
 /// Records `seconds` of the game with PresentMon and works out the fps.
 pub fn fps_test(game: &str, seconds: u32) -> Result<TestRun, String> {
     fps_test::run(game, seconds)

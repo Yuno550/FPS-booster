@@ -437,6 +437,16 @@ export const actions: Record<string, (arg: string) => void> = {
       .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.couldntLookForPresentmon'), lines: [errorText(e)] }; }));
   },
 
+  /** The button under the OneDrive tip. Opens Settings > Apps > Installed
+   *  apps and nothing more: uninstalling stays the user's own step. */
+  openInstalledApps() {
+    if (!getState().real) {
+      update((s) => { s.notice = { tone: 'good', title: t('notice.installedAppsPreview'), lines: [t('notice.inThisPreviewNothing')] }; });
+      return;
+    }
+    backend.openInstalledApps().catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.settingsDidntOpen'), lines: [errorText(e)] }; }));
+  },
+
   openToolsFolder() {
     if (!getState().real) return;
     backend.openToolsFolder().catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.theFolderDidntOpen'), lines: [errorText(e)] }; }));

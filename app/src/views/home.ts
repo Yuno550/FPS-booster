@@ -7,9 +7,10 @@ import { isBusy } from '../busy.js';
 import type { Tone } from '../components/charts.js';
 import { statusMark, toggle } from '../components/controls.js';
 import { scoreRing } from '../components/scoreRing.js';
-import { isIgnored, percentChange, plainTitle, scoreLabel, shownFixes, shownScore, temp, timeAgo } from '../format.js';
+import { isIgnored, isOneDrive, percentChange, plainTitle, scoreLabel, shownFixes, shownScore, temp, timeAgo } from '../format.js';
 import { sampleChecks } from '../mock.js';
 import { icon } from '../icons.js';
+import { oneDriveTip } from '../components/oneDriveTip.js';
 import { html, SafeHtml } from '../ui.js';
 import { CLOSE_PCT, presetName } from '../compare.js';
 import { smoothLine } from '../components/charts.js';
@@ -366,6 +367,7 @@ function sourceRow(x: NoiseSource): SafeHtml {
         <p class="row-title">${t(SOURCE_TITLE[x.id] ?? 'home.noise.src.cloud')}</p>
         <p class="row-sub">${why}</p>
         ${x.apps.length ? html`<p class="row-meta">${t('home.noise.running', { apps: x.apps.join(', ') })}</p>` : ''}
+        ${x.id === 'cloud' && x.apps.some(isOneDrive) ? oneDriveTip('home') : ''}
       </div>
       ${x.fix
         ? html`<button class="btn btn-small" data-action="go" data-arg="fixes" data-key="noise-${x.id}" aria-label="${t('home.noise.seeFixFor', { name: t(SOURCE_TITLE[x.id] ?? 'home.noise.src.cloud') })}">${t('home.noise.seeFix')}</button>`

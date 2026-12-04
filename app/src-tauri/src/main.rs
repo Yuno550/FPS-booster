@@ -244,6 +244,13 @@ fn open_tools_folder() -> Result<(), String> {
     platform::open_tools_folder()
 }
 
+/// Opens one Windows Settings page by its name, like "installedApps". Only
+/// names on frameforge_core::settings_link's list open anything.
+#[tauri::command]
+fn open_settings_page(page: String) -> Result<(), String> {
+    platform::open_settings_page(&page)
+}
+
 /// The real fps test: records `seconds` of `game` (like "cs2.exe") with PresentMon.
 #[tauri::command]
 async fn fps_test(game: String, seconds: u32) -> Result<TestRun, String> {
@@ -417,6 +424,7 @@ fn main() {
             use_graphics_card,
             presentmon_status,
             open_tools_folder,
+            open_settings_page,
             fps_test,
             gpu_choices,
             remove_gpu_choice,

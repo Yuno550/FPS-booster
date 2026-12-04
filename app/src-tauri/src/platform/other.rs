@@ -110,6 +110,11 @@ pub fn open_tools_folder() -> Result<(), String> {
     Err(ONLY_WINDOWS.into())
 }
 
+pub fn open_settings_page(page: &str) -> Result<(), String> {
+    frameforge_core::settings_link::settings_uri(page).ok_or(frameforge_core::settings_link::UNKNOWN_PAGE)?;
+    Err(ONLY_WINDOWS.into())
+}
+
 pub fn fps_test(_game: &str, _seconds: u32) -> Result<TestRun, String> {
     Err(ONLY_WINDOWS.into())
 }

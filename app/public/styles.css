@@ -337,6 +337,8 @@ h1 {
 .row-title { font-weight: 500; }
 .row-sub { color: var(--text-2); font-size: var(--t-sm); }
 .row-note { color: var(--text-3); font-size: var(--t-xs, 12px); margin-top: 2px; }
+/* The button under a tip, like Open Installed Apps under the OneDrive tip. */
+.row-note + .btn { margin-top: 6px; }
 .row-ignore { flex: none; font-size: var(--t-sm); }
 .row-ignored .row-title, .row-ignored .row-sub { opacity: 0.7; }
 .group-sub { font-size: var(--t-sm); font-weight: 600; color: var(--text-2); padding: var(--s-3) var(--s-1) 0; }

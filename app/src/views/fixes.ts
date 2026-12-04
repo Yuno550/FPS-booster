@@ -15,8 +15,9 @@
 // "Already set or doesn't apply" lists the fixes this check didn't offer.
 import { t } from '../i18n/index.js';
 import { isBusy } from '../busy.js';
-import { shownFixes, shownScore, sizeWords } from '../format.js';
+import { isOneDrive, shownFixes, shownScore, sizeWords } from '../format.js';
 import { toggle } from '../components/controls.js';
+import { oneDriveTip } from '../components/oneDriveTip.js';
 import { previewButton, previewList } from '../components/preview.js';
 import { FIX_FILTERS, fixShows, kindText, notOffered, notOfferedShows, resultChip, subMatches, chipDate, tierOf } from '../fixResults.js';
 import type { NotOffered } from '../fixResults.js';
@@ -66,6 +67,7 @@ function appList(s: AppState, f: Fix): SafeHtml {
               <p class="row-title">${a.name}</p>
               <p class="row-sub">${note}${a.noisy ? html` · <span class="tag tag-restart">${t('fixes.apps.noisy')}</span>` : ''}</p>
               ${a.command ? html`<p class="row-meta mono">${a.command}</p>` : ''}
+              ${isOneDrive(a.name) ? oneDriveTip('fixes') : ''}
             </div>
             ${toggle({ on: a.selected && !locked, label: t(a.needsAdmin ? 'fixes.apps.toggleAll' : 'fixes.apps.toggle', { name: a.name }), action: 'toggleStartupApp', arg: a.id, key: `app-${a.id}`, disabled: locked })}
           </li>`;

@@ -79,6 +79,8 @@ export const backend = {
   useGraphicsCard: (exe: string) => call<GpuChoice>('use_graphics_card', { exe }),
   presentMonStatus: () => call<PresentMonStatus>('presentmon_status'),
   openToolsFolder: () => call<void>('open_tools_folder'),
+  /** Only a page name goes over; the Rust side keeps the list of addresses. */
+  openInstalledApps: () => call<void>('open_settings_page', { page: 'installedApps' }),
   fpsTest: (game: string, seconds: number) => call<FpsTestResult>('fps_test', { game, seconds }),
   /** Games TweakHawk set to use the graphics card (program paths). Only reads. */
   gpuChoices: () => call<string[]>('gpu_choices'),
