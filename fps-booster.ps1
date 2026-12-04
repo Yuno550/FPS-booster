@@ -132,7 +132,10 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
 # from the LOCALAPPDATA setting, which any program you run can change.
 $script:LocalAppData = [Environment]::GetFolderPath('LocalApplicationData')
 if ([string]::IsNullOrEmpty($script:LocalAppData)) { $script:LocalAppData = $env:LOCALAPPDATA }
-if ([string]::IsNullOrEmpty($BackupPath)) {
+# A backup file given with -BackupPath (like the recovery kit's copy) may be
+# kept or shared, so the PC's name is never written into it.
+$script:OwnBackup = [string]::IsNullOrEmpty($BackupPath)
+if ($script:OwnBackup) {
     $BackupPath = Join-Path $script:LocalAppData 'FpsBooster\backup.json'
 }
 # A full path, so the .NET file calls below (which don't know PowerShell's
@@ -344,7 +347,7 @@ function Import-Backup {
 function Save-Backup {
     $data = [pscustomobject]@{
         Tool     = 'FpsBooster'
-        Computer = $env:COMPUTERNAME
+        Computer = $(if ($script:OwnBackup) { $env:COMPUTERNAME } else { '' })
         Saved    = (Get-Date).ToString('s')
         Entries  = $script:BackupEntries.ToArray()
     }
@@ -1410,7 +1413,9 @@ function Invoke-Undo {
                     [void]$notRestored.Add($e)
                     continue
                 }
-                if ($path -like 'HKLM:*' -and -not $isAdmin) {
+                # Machine-wide values, and your own policies (the Copilot and
+                # Recall switches), can only be put back as administrator.
+                if (($path -like 'HKLM:*' -or $path -like 'HKCU:\Software\Policies\*') -and -not $isAdmin) {
                     Write-Host "  [SKIP] $where needs admin. Run -Undo as administrator." -ForegroundColor Yellow
                     [void]$notRestored.Add($e)
                     continue
@@ -2668,10 +2673,10 @@ function Get-FixList($Scan) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'access-hotkeys'; Title = 'Turn off the Sticky, Filter and Toggle Keys shortcuts (optional)'; Why = 'Stops Shift five times, or holding right Shift or Num Lock, from opening an Accessibility box mid-game. Only the shortcuts change: the features stay in Settings > Accessibility > Keyboard, and any you have on are left alone.'; Admin = $false; Undoable = $true })
     }
     if ($Scan.CopilotOn) {
-        [void]$fixes.Add([pscustomobject]@{ Id = 'copilot-off'; Title = 'Turn off the older Copilot sidebar (optional, needs admin)'; Why = 'Sets your own Turn off Windows Copilot policy. The new Copilot app ignores it: to remove that app, go to Settings > Apps > Installed apps. Sign out and back in to see it.'; Admin = $true; Undoable = $true })
+        [void]$fixes.Add([pscustomobject]@{ Id = 'copilot-off'; Title = 'Turn off the older Copilot sidebar (optional, needs admin)'; Why = 'Sets your own Turn off Windows Copilot policy. The new Copilot app ignores it: to remove that app, go to Settings > Apps > Installed apps. Undo needs administrator too. Sign out and back in to see it.'; Admin = $true; Undoable = $true })
     }
     if ($Scan.RecallFix) {
-        [void]$fixes.Add([pscustomobject]@{ Id = 'recall-off'; Title = 'Stop Recall saving snapshots (optional, needs admin)'; Why = "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed. Sign out and back in to see it."; Admin = $true; Undoable = $true })
+        [void]$fixes.Add([pscustomobject]@{ Id = 'recall-off'; Title = 'Stop Recall saving snapshots (optional, needs admin)'; Why = "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed. Undo needs administrator too. Sign out and back in to see it."; Admin = $true; Undoable = $true })
     }
     if ($Scan.TempBytes -gt 50MB) {
         $mb = [math]::Round($Scan.TempBytes / 1MB)

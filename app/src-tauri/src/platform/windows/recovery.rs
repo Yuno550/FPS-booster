@@ -17,11 +17,21 @@ const SCRIPT: &str = include_str!("../../../../../fps-booster.ps1");
 pub fn export() -> Result<RecoveryReport, String> {
     let docs = sys::known_folder(&sys::FOLDERID_DOCUMENTS).ok_or("Windows didn't say where your Documents folder is.")?;
     let dir = docs.join(recovery::FOLDER);
-    // Never follow a link someone put in place of the folder or a file.
-    if files::is_link(&docs) || files::is_link(&dir) {
-        return Err(format!("Documents\\{} is a link to somewhere else, so nothing was written. Delete the link and try again.", recovery::FOLDER));
+    let refused = || format!("Documents\\{} is a link to somewhere else, so nothing was written. Delete the link and try again.", recovery::FOLDER);
+    // Never follow a link or junction someone put in place of the folder or
+    // a file. OneDrive's own folders are fine (see files::is_redirect).
+    if files::is_redirect(&docs) || files::is_redirect(&dir) {
+        return Err(refused());
     }
     fs::create_dir_all(&dir).map_err(|e| format!("Couldn't make the recovery folder: {e}"))?;
+    // The same check as the cleanup's safe folders: where the kit folder
+    // really is on disk must be inside where Documents really is, so a link
+    // anywhere on the way can't send the kit somewhere else.
+    let real = |p: &std::path::Path| fs::canonicalize(p).map(|r| r.to_string_lossy().into_owned());
+    match (real(&docs), real(&dir)) {
+        (Ok(d), Ok(k)) if recovery::kit_folder_ok(&d, &k) => {}
+        _ => return Err(refused()),
+    }
 
     // The backup is read under the same lock as every change.
     let (copy, skipped, gpu_saved) = {
@@ -33,7 +43,7 @@ pub fn export() -> Result<RecoveryReport, String> {
 
     let write = |name: &str, text: &str| -> Result<(), String> {
         let path = dir.join(name);
-        if files::is_link(&path) {
+        if files::is_redirect(&path) {
             return Err(format!("{name} in the recovery folder is a link, so nothing was written. Delete it and try again."));
         }
         files::write_safely(&path, text).map_err(|e| format!("Couldn't write {name}: {e}"))
@@ -46,7 +56,7 @@ pub fn export() -> Result<RecoveryReport, String> {
             // No backup now: an older copy here would put back settings from
             // before, over ones you've chosen since. It's kept, renamed.
             let old = dir.join("backup.json");
-            if old.exists() && !files::is_link(&old) {
+            if old.exists() && !files::is_redirect(&old) {
                 let aside = dir.join(format!("backup.json.old-{}", parse::file_stamp(files::now())));
                 fs::rename(&old, aside).map_err(|e| format!("Couldn't set the old backup copy aside: {e}"))?;
             }

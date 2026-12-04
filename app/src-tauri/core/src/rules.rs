@@ -2156,7 +2156,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         let mut c = fix(
             "copilot-off",
             "Turn off the older Copilot sidebar".into(),
-            "Sets your own Turn off Windows Copilot policy. The new Copilot app ignores it: to remove that app, go to Settings > Apps > Installed apps.",
+            "Sets your own Turn off Windows Copilot policy. The new Copilot app ignores it: to remove that app, go to Settings > Apps > Installed apps. Undo needs administrator too.",
             Risk::Moderate,
             0,
         );
@@ -2168,7 +2168,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         let mut c = fix(
             "recall-off",
             "Stop Recall saving snapshots".into(),
-            "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed.",
+            "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed. Undo needs administrator too.",
             Risk::Moderate,
             0,
         );

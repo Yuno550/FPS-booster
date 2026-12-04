@@ -53,6 +53,20 @@ pub(super) fn is_link(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| parse::is_reparse_point(m.file_attributes()))
 }
 
+/// True for a symbolic link or junction that points somewhere else (the
+/// thing itself, not what it points to). Unlike `is_link`, a OneDrive Files
+/// On-Demand folder or file doesn't count: OneDrive marks those as reparse
+/// points too, but they lead nowhere else. Rust asks Windows for the reparse
+/// tag and counts only the "points to another name" kinds. Unreadable counts
+/// as a link. For folders the person chose, like Documents; TweakHawk's own
+/// folder stays on the stricter `is_link`.
+pub(super) fn is_redirect(path: &Path) -> bool {
+    match fs::symlink_metadata(path) {
+        Ok(m) => m.file_type().is_symlink(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
 pub fn backup_path() -> Result<PathBuf, String> {
     Ok(folder()?.join("backup.json"))
 }

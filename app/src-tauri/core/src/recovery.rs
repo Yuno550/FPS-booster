@@ -39,6 +39,20 @@ pub struct RecoveryReport {
 /// The kit's folder name inside Documents.
 pub const FOLDER: &str = "TweakHawk recovery";
 
+/// True when the kit folder, as Windows resolves it on disk, is exactly
+/// `FOLDER` inside your Documents folder, also as resolved. Documents may
+/// live anywhere (OneDrive, another drive); the kit must not lead out of it
+/// through a link or junction. Both paths come from `canonicalize`, so they
+/// may start with `\\?\`.
+pub fn kit_folder_ok(docs_real: &str, kit_real: &str) -> bool {
+    fn plain(p: &str) -> String {
+        let p = p.strip_prefix(r"\\?\UNC\").map(|rest| format!(r"\\{rest}")).unwrap_or_else(|| p.strip_prefix(r"\\?\").unwrap_or(p).to_string());
+        p.trim_end_matches('\\').to_lowercase()
+    }
+    let docs = plain(docs_real);
+    !docs.is_empty() && plain(kit_real) == format!("{docs}\\{}", FOLDER.to_lowercase())
+}
+
 /// Starts the script's Undo. If your live backup is still there, it uses
 /// that one (so TweakHawk and the kit never disagree), and otherwise the
 /// copy next to it. PowerShell by its full path, so a powershell.exe on
@@ -143,6 +157,21 @@ mod tests {
             rest = rest.replace(v, "");
         }
         assert!(!rest.contains('%'), "{rest}");
+    }
+
+    #[test]
+    fn the_kit_folder_must_be_inside_documents() {
+        let kit = |d: &str| format!(r"{d}\{FOLDER}");
+        // Plain Documents, and Documents that OneDrive moved.
+        assert!(kit_folder_ok(r"\\?\C:\Users\Sam\Documents", &kit(r"\\?\C:\Users\Sam\Documents")));
+        assert!(kit_folder_ok(r"\\?\C:\Users\Sam\OneDrive\Documents", &kit(r"\\?\C:\Users\Sam\OneDrive\Documents")));
+        assert!(kit_folder_ok(r"\\?\D:\Docs\", &kit(r"\\?\d:\docs")), "case and a trailing slash");
+        assert!(kit_folder_ok(r"\\?\UNC\server\home\Sam", &kit(r"\\server\home\Sam")), "a network Documents folder");
+        // The kit folder is a junction to somewhere else.
+        assert!(!kit_folder_ok(r"\\?\C:\Users\Sam\Documents", r"\\?\C:\Windows\System32"));
+        assert!(!kit_folder_ok(r"\\?\C:\Users\Sam\Documents", &kit(r"\\?\C:\Users\Sam\Documents\Other")));
+        assert!(!kit_folder_ok(r"\\?\C:\Users\Sam\Documents", r"\\?\C:\Users\Sam\Documents"));
+        assert!(!kit_folder_ok("", &kit("")));
     }
 
     #[test]

@@ -131,7 +131,7 @@ const src = (f) => readFileSync(resolve(f), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(out.includes('id="set-history"') && out.includes('Sample lines.'));
   assert.ok(out.includes('AutoGameModeEnabled: 0') && out.includes('→') && out.includes('AutoGameModeEnabled: 1'), 'Before -> After');
   assert.ok(out.includes('by fps-booster.ps1'), 'the script source');
-  assert.ok(out.includes("Didn't work") && out.includes('tag-bad'), 'a failed line');
+  assert.ok(out.includes('tag-bad">Failed<'), 'a failed line');
   const buttons = (out.match(/data-action="putBackChange"/g) ?? []).length;
   assert.equal(buttons, sampleChanges.filter((c) => c.canPutBack).length, 'Put back only where offered');
   assert.ok(out.includes('aria-label="Put back Turn on Game Mode"'));
@@ -167,7 +167,7 @@ calls();
   assert.deepEqual(calls(), ['change_history'], 'opening History only reads');
   assert.equal(getState().changes.length, ROWS.length);
   const out = page(renderSettings(getState()));
-  assert.ok(out.includes('Every change TweakHawk or fps-booster.ps1 made or put back'));
+  assert.ok(out.includes('Every change TweakHawk or fps-booster.ps1 made or undid'));
 
   // Refused: no button for it, Undo all's own line, a made-up key, while busy.
   for (const arg of ['fix:dvr', 'fix:all', 'fix:Bad Key', 'fix:nope', 'preset:quality', 'gamemode', '']) actions.putBackChange(arg);
@@ -227,7 +227,7 @@ calls();
   const kit = src('src-tauri/core/src/recovery.rs');
   assert.ok(kit.includes('pub const UNDO_CMD') && kit.includes('undo_may_write_value') && kit.includes('known_place'), 'the kit copies only checked entries');
   const win32 = src('src-tauri/src/platform/windows/recovery.rs');
-  assert.ok(win32.includes('lock_backup') && win32.includes('is_link'), 'the kit is written under the lock, link-checked');
+  assert.ok(win32.includes('lock_backup') && win32.includes('is_redirect') && win32.includes('kit_folder_ok'), 'the kit is written under the lock, link-checked');
   assert.ok(!/Command::new\("(cmd|powershell)/i.test(win32), 'exporting runs no script');
   const script = src('../fps-booster.ps1');
   const save = script.slice(script.indexOf('function Save-History'));

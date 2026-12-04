@@ -631,6 +631,34 @@ pub fn child_env_keep(name: &str) -> bool {
     KEEP.iter().any(|k| k.eq_ignore_ascii_case(name))
 }
 
+/// What Undo says for a setting it can't put back without administrator.
+pub const NEEDS_ADMIN: &str = "needs TweakHawk running as administrator";
+
+/// Said once under Undo or Put back when something was left only because
+/// TweakHawk wasn't running as administrator.
+pub const UNDO_ADMIN_NOTE: &str = "Some settings need administrator to put back, like the older Copilot sidebar and Recall switches. Right-click TweakHawk, pick Run as administrator, and Undo again.";
+
+/// True when putting this registry value back needs TweakHawk running as
+/// administrator: anything machine-wide, and your own policies under
+/// HKCU\Software\Policies (Windows lets only administrators change those,
+/// which is where the Copilot and Recall switches are).
+pub fn undo_needs_admin(path: &str) -> bool {
+    match split_reg_path(path) {
+        Some((Hive::LocalMachine, _)) => true,
+        Some((Hive::CurrentUser, rest)) => {
+            let r = rest.trim_end_matches('\\').to_ascii_lowercase();
+            r == r"software\policies" || r.starts_with(r"software\policies\")
+        }
+        _ => false,
+    }
+}
+
+/// The note for an Undo that left settings only for want of administrator.
+/// None when TweakHawk runs as administrator or nothing was left that way.
+pub fn undo_admin_note(left: &[String], admin: bool) -> Option<&'static str> {
+    (!admin && left.iter().any(|l| l.ends_with(NEEDS_ADMIN))).then_some(UNDO_ADMIN_NOTE)
+}
+
 /// FILE_ATTRIBUTE_REPARSE_POINT: a link or junction. TweakHawk's own
 /// folder and files must never be one (see files::folder).
 pub fn is_reparse_point(attributes: u32) -> bool {
@@ -639,6 +667,22 @@ pub fn is_reparse_point(attributes: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn copilot_and_recall_undo_needs_admin() {
+        use super::{undo_admin_note, undo_needs_admin, NEEDS_ADMIN};
+        assert!(undo_needs_admin(crate::paths::COPILOT_POLICY_USER));
+        assert!(undo_needs_admin(crate::paths::WINDOWS_AI_POLICY_USER));
+        assert!(undo_needs_admin(r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"));
+        assert!(!undo_needs_admin(r"HKCU:\Software\Microsoft\GameBar"));
+        assert!(!undo_needs_admin(r"HKCU:\Software\PoliciesNot\X"), "only the Policies key itself");
+        let left = vec![format!(r"{}\TurnOffWindowsCopilot: {NEEDS_ADMIN}", crate::paths::COPILOT_POLICY_USER)];
+        let note = undo_admin_note(&left, false).expect("a note when not admin");
+        assert!(note.contains("Copilot") && note.contains("Recall") && note.contains("Run as administrator"));
+        assert!(undo_admin_note(&left, true).is_none(), "admin: the reason is something else");
+        assert!(undo_admin_note(&["Power plan (Balanced): it failed".to_string()], false).is_none());
+        assert!(undo_admin_note(&[], false).is_none());
+    }
+
     #[test]
     fn directx_undo_puts_back_only_frameforges_entries() {
         use super::directx_undo;
