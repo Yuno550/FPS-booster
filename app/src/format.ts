@@ -89,6 +89,11 @@ const PLAIN_TITLE: Record<string, TextKey> = {
   'Wi-Fi band': 'home.plain.wifiBand',
 };
 
+/** True for OneDrive, as Windows or the startup list names it. */
+export function isOneDrive(name: string): boolean {
+  return /onedrive/i.test(name);
+}
+
 /** The plain title for a problem, or nothing when the check keeps its own name. */
 export function plainTitle(area: string): TextKey | undefined {
   return Object.prototype.hasOwnProperty.call(PLAIN_TITLE, area) ? PLAIN_TITLE[area] : undefined;

@@ -177,6 +177,7 @@ export const en = {
   'fixes.apps.safe': 'Usually safe to turn off',
   'fixes.apps.unsure': 'Only turn off if you know what it is',
   'fixes.apps.noisy': 'Runs in the background',
+  'tip.oneDrive': "Don't use OneDrive? Unlink this PC in OneDrive's own settings, then uninstall it yourself in Settings > Apps > Installed apps. Microsoft says uninstalling it doesn't delete your files. TweakHawk never uninstalls OneDrive or touches your files.",
   'fixes.apps.toggle': 'Turn off {name} at startup',
   'fixes.apps.toggleAll': 'Turn off {name} at startup (all users)',
   'fixes.tasks.list': 'Scheduled tasks to turn off',
