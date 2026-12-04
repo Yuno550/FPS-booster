@@ -95,6 +95,11 @@ assert.ok(!/contains\("ARC"\)/.test(hw), 'no bare "ARC" match left');
   const cargo = (p) => /^version = "([^"]+)"/m.exec(read(...p))[1];
   assert.equal(conf.version, '0.1.0-beta.1');
   for (const v of [APP_VERSION, pkg.version, cargo(['src-tauri', 'Cargo.toml']), cargo(['src-tauri', 'core', 'Cargo.toml'])]) assert.equal(v, conf.version);
+  // Both lock files must match too, or `cargo --locked` stops the Windows build.
+  const locked = (p, name) => new RegExp(`name = "${name}"\\r?\\nversion = "([^"]+)"`).exec(read(...p))[1];
+  assert.equal(locked(['src-tauri', 'Cargo.lock'], 'frameforge'), conf.version);
+  assert.equal(locked(['src-tauri', 'Cargo.lock'], 'frameforge-core'), conf.version);
+  assert.equal(locked(['src-tauri', 'core', 'Cargo.lock'], 'frameforge-core'), conf.version, 'the core crate has its own lock file');
   assert.match(conf.bundle.windows.wix.version, /^\d+\.\d+\.\d+\.\d+$/, 'the MSI gets a number-only version');
   const changelog = read('..', 'CHANGELOG.md');
   assert.ok(changelog.includes(`## [${conf.version}]`), 'the changelog has this version');
