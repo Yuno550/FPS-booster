@@ -79,6 +79,12 @@ const settingsPage = (s) => page(renderSettings({ ...s, route: 'settings', setti
   assert.equal(up.updatedSince('', '0.2.0'), '', 'first run');
   assert.equal(up.updatedSince('0.2.0', '0.2.0'), '', 'same version');
   assert.equal(up.updatedSince('0.1.0', '0.2.0'), '0.2.0', 'updated');
+  // Regression: going back to an older version showed "Updated to".
+  assert.equal(up.updatedSince('0.3.0', '0.2.0'), '', 'downgrade');
+  assert.equal(up.updatedSince('junk', '0.2.0'), '', 'not a version');
+  assert.equal(up.updatedSince('0.1.0-beta.2', '0.1.0-beta.10'), '0.1.0-beta.10', 'beta.10 after beta.2');
+  assert.equal(up.updatedSince('0.1.0-beta.1', '0.1.0'), '0.1.0', 'release after its beta');
+  assert.ok(!up.isNewer('0.1.0', '0.1.0-beta.9') && up.isNewer('0.1.0-beta', '0.1.0-beta.1') && up.isNewer('0.1.0-alpha', '0.1.0-beta'));
   const s = mockState();
   s.updatedTo = '0.2.0';
   const o = page(renderHome(s));

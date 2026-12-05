@@ -513,6 +513,16 @@ export const changelog: ChangelogVersion[] = [
               ],
               [
                 {
+                  "text": "Backups:",
+                  "bold": true
+                },
+                {
+                  "text": " a setting Windows wouldn't let TweakHawk or the script read first is now left alone, instead of being saved as \"wasn't there\" (which Undo would have deleted). The script also backs up Delivery Optimization's setting correctly now.",
+                  "bold": false
+                }
+              ],
+              [
+                {
                   "text": "Delivery Optimization:",
                   "bold": true
                 },

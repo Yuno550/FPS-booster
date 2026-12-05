@@ -85,5 +85,39 @@ export function sampleOffer(): UpdateOffer {
  */
 export function updatedSince(seen: string, current = APP_VERSION): string {
   if (seen === '' || seen === current) return '';
-  return current;
+  // Going back to an older version (or a saved value that isn't a version)
+  // isn't an update, so Home says nothing then.
+  return isNewer(seen, current) ? current : '';
+}
+
+/** "1.2.3" or "1.2.3-beta.4" split into parts, or null when it isn't one. */
+function parseVersion(v: string): { core: number[]; pre: string[] } | null {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?$/.exec(v.trim());
+  if (!m) return null;
+  return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].split('.') : [] };
+}
+
+/** True when `to` is a later version than `from`, the same order the Rust
+ *  side uses (a beta comes before its release, beta.10 after beta.2). */
+export function isNewer(from: string, to: string): boolean {
+  const a = parseVersion(from);
+  const b = parseVersion(to);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a.core[i] !== b.core[i]) return (b.core[i] ?? 0) > (a.core[i] ?? 0);
+  }
+  if (a.pre.length === 0 || b.pre.length === 0) return a.pre.length > 0 && b.pre.length === 0;
+  for (let i = 0; i < Math.max(a.pre.length, b.pre.length); i++) {
+    const x = a.pre[i];
+    const y = b.pre[i];
+    if (x === undefined) return true;
+    if (y === undefined) return false;
+    if (x === y) continue;
+    const xn = /^\d+$/.test(x);
+    const yn = /^\d+$/.test(y);
+    if (xn && yn) return Number(y) > Number(x);
+    if (xn !== yn) return xn;
+    return y > x;
+  }
+  return false;
 }
