@@ -485,6 +485,52 @@ export const changelog: ChangelogVersion[] = [
             "items": [
               [
                 {
+                  "text": "Recovery Kit:",
+                  "bold": true
+                },
+                {
+                  "text": " after ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo all",
+                  "bold": true
+                },
+                {
+                  "text": ", an older kit copy is used up. Its Undo-TweakHawk.cmd now says so and changes nothing, instead of putting old values over settings you changed since.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Old FrameForge copy:",
+                  "bold": true
+                },
+                {
+                  "text": " opening TweakHawk while an older FrameForge copy is still running now says so and doesn't start a second copy, so the two never change the same settings at once.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Delivery Optimization:",
+                  "bold": true
+                },
+                {
+                  "text": " TweakHawk now reads and sets the ",
+                  "bold": false
+                },
+                {
+                  "text": "Allow downloads from other PCs",
+                  "bold": true
+                },
+                {
+                  "text": " switch where Windows Settings really keeps it (the Network Service account), not a place Windows never uses. The check needs TweakHawk running as administrator to read it, and says so.",
+                  "bold": false
+                }
+              ],
+              [
+                {
                   "text": "Undoing from the Recovery Kit no longer writes your PC's name into the kit's backup copy.",
                   "bold": false
                 }

@@ -77,6 +77,34 @@ pub fn instance_verdict(got_handle: bool, error: u32) -> Instance {
     }
 }
 
+/// What to do at start, from TweakHawk's own lock and the lock an older
+/// copy (from when the app was called FrameForge) uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Claim {
+    /// Nothing else is running: start.
+    Run,
+    /// TweakHawk is already running: bring it forward and quit.
+    ShowRunning,
+    /// An old FrameForge copy is running: say so and quit, since two copies
+    /// would both change the same settings.
+    OldCopyRunning,
+}
+
+/// `new` is TweakHawk's own lock, `old` the old FrameForge lock. When either
+/// can't be told, start anyway: two copies are better than none.
+pub fn claim_decision(new: Instance, old: Instance) -> Claim {
+    match (new, old) {
+        (Instance::AlreadyRunning, _) => Claim::ShowRunning,
+        (_, Instance::AlreadyRunning) => Claim::OldCopyRunning,
+        _ => Claim::Run,
+    }
+}
+
+/// Shown when an old FrameForge copy is running.
+pub const OLD_COPY_TITLE: &str = "TweakHawk";
+pub const OLD_COPY_TEXT: &str = "An older copy of this app, called FrameForge, is still running.\n\n\
+Close it first: right-click its icon by the clock and pick Quit. Then open TweakHawk again.";
+
 /// TweakHawk's own line, so the scan never offers to turn it off: the
 /// person switches it in Settings.
 pub fn is_frameforge(item: &StartupItem) -> bool {
@@ -176,5 +204,20 @@ mod tests {
         assert_eq!(instance_verdict(true, 183), Instance::AlreadyRunning);
         assert_eq!(instance_verdict(false, 5), Instance::AlreadyRunning);
         assert_eq!(instance_verdict(false, 1450), Instance::CantTell);
+    }
+
+    /// Regression: an old FrameForge copy used another lock name, so
+    /// TweakHawk started alongside it and both changed the same settings.
+    #[test]
+    fn an_old_frameforge_copy_stops_tweakhawk_from_starting() {
+        use Instance::*;
+        assert_eq!(claim_decision(First, First), Claim::Run);
+        assert_eq!(claim_decision(First, AlreadyRunning), Claim::OldCopyRunning);
+        assert_eq!(claim_decision(AlreadyRunning, AlreadyRunning), Claim::ShowRunning);
+        assert_eq!(claim_decision(AlreadyRunning, First), Claim::ShowRunning);
+        assert_eq!(claim_decision(CantTell, AlreadyRunning), Claim::OldCopyRunning);
+        assert_eq!(claim_decision(First, CantTell), Claim::Run);
+        assert_eq!(claim_decision(CantTell, CantTell), Claim::Run);
+        assert!(OLD_COPY_TEXT.contains("FrameForge") && !OLD_COPY_TEXT.contains('\u{2014}'));
     }
 }
