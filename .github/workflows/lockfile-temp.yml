@@ -15,16 +15,20 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 (v5.1.0)
         with:
           persist-credentials: false
-      - name: Which updater versions keep tauri 2.12
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5 (v5.0.0)
+        with:
+          node-version: 22
+      - name: Resolve
         run: |
-          cp app/src-tauri/Cargo.lock /tmp/orig.lock
-          cp app/src-tauri/Cargo.toml /tmp/orig.toml
-          for v in 2.14.0 2.13.1 2.13.0 2.12.0 2.11.1 2.11.0 2.10.1 2.10.0 2.9.0; do
-            cp /tmp/orig.lock app/src-tauri/Cargo.lock
-            sed "s/tauri-plugin-updater = { version = \"2\"/tauri-plugin-updater = { version = \"=$v\"/" /tmp/orig.toml > app/src-tauri/Cargo.toml
-            if cargo metadata --format-version 1 --manifest-path app/src-tauri/Cargo.toml > /dev/null 2>/tmp/err; then
-              echo "RESULT $v tauri=$(grep -A1 '^name = "tauri"$' app/src-tauri/Cargo.lock | tail -1) changed=$(git diff --numstat app/src-tauri/Cargo.lock)"
-            else
-              echo "RESULT $v failed: $(tail -2 /tmp/err | tr '\n' ' ')"
-            fi
+          cargo metadata --format-version 1 --manifest-path app/src-tauri/Cargo.toml > /dev/null
+          cd app
+          npm view @tauri-apps/cli versions --json | tail -8
+          npm install --package-lock-only --no-audit --no-fund --ignore-scripts "@tauri-apps/cli@~2.13.0"
+          cd ..
+          git diff --stat
+          git diff app/package.json
+          for f in app/src-tauri/Cargo.lock app/package-lock.json app/package.json; do
+            echo "=====BEGIN $f====="
+            gzip -9c "$f" | base64 -w 3000
+            echo "=====END====="
           done
