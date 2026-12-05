@@ -174,6 +174,11 @@ pub fn restore(path: &str, name: &str, data: &RegData) -> Result<(), String> {
 /// The one way fixes change the registry: remember the original, save the
 /// backup file to disk, and only then make the change.
 pub fn set_with_backup(backup: &mut Backup, path: &str, name: &str, data: RegData) -> Result<(), String> {
+    // A value Windows won't let us read would be saved as "wasn't there",
+    // and Undo would then delete it. Nothing changes then.
+    if let Some(why) = read_error(path, name) {
+        return Err(format!("{path}\\{name}: {why} when reading it first, so it was left alone."));
+    }
     let current = read(path, name);
     // A value of a type we can't store would be saved as "wasn't there", and
     // Undo would then delete it. Leave such a value alone instead.

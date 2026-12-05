@@ -128,6 +128,19 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
     assert.ok(ps.includes(line) && state.includes(line), `same how: line: ${line}`);
   }
   assert.ok(/\$script:CheckAreas = @\([^)]*'Delivery Optimization'/.test(ps), '-Ignore knows the row');
+  // Regression: the backup read the old value through PowerShell's
+  // registry drives, which have no HKU:, so it saved "wasn't there" and
+  // Undo would have deleted Delivery Optimization's setting.
+  const fn = (name) => {
+    const at = ps.indexOf(`function ${name}`);
+    assert.ok(at >= 0, `${name} is there`);
+    return ps.slice(at, ps.indexOf('\n}', at));
+  };
+  for (const name of ['Backup-RegValue', 'Get-RegValue']) {
+    assert.ok(!/Get-Item\b/.test(fn(name)), `${name} reads through .NET, so HKU works`);
+  }
+  assert.ok(/Split-RegPath/.test(fn('Backup-RegValue')), 'the backup uses the same hives as the writes');
+  assert.ok(/\$path -like 'HKU:\*'/.test(ps), 'Undo says HKU needs administrator');
 }
 
 // --- 4. The safety note says what changed, and only that ------------------------

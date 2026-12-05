@@ -74,6 +74,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 
 - **Recovery Kit:** after **Undo all**, an older kit copy is used up. Its Undo-TweakHawk.cmd now says so and changes nothing, instead of putting old values over settings you changed since.
 - **Old FrameForge copy:** opening TweakHawk while an older FrameForge copy is still running now says so and doesn't start a second copy, so the two never change the same settings at once.
+- **Backups:** a setting Windows wouldn't let TweakHawk or the script read first is now left alone, instead of being saved as "wasn't there" (which Undo would have deleted). The script also backs up Delivery Optimization's setting correctly now.
 - **Delivery Optimization:** TweakHawk now reads and sets the **Allow downloads from other PCs** switch where Windows Settings really keeps it (the Network Service account), not a place Windows never uses. The check needs TweakHawk running as administrator to read it, and says so.
 - Undoing from the Recovery Kit no longer writes your PC's name into the kit's backup copy.
 - Built-in Intel Arc graphics on laptops is no longer treated as an Arc graphics card, and the newer built-in Arc B370 and B390 are recognised.

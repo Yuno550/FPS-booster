@@ -158,9 +158,18 @@ function Test-IsAdmin {
 # Read one registry value. Returns $null if the key or value does not exist.
 # The leading comma stops PowerShell from "unrolling" byte arrays into
 # separate bytes when they leave the function.
+# Opens a key to read, through .NET like the writes, so HKU paths work too
+# (PowerShell has no HKU: drive). $null when it isn't there or can't be read.
+function Open-RegKeyRead([string]$Path) {
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { return $null }
+    try { return $parts[0].OpenSubKey($parts[1]) } catch { return $null }
+}
+
 function Get-RegValue([string]$Path, [string]$Name) {
-    try { $key = Get-Item -LiteralPath $Path -ErrorAction Stop } catch { return $null }
-    return , $key.GetValue($Name, $null)
+    $key = Open-RegKeyRead $Path
+    if ($null -eq $key) { return $null }
+    try { return , $key.GetValue($Name, $null) } finally { $key.Close() }
 }
 
 # Ask a yes/no question. Pressing Enter counts as "no", so nothing happens
@@ -1275,16 +1284,27 @@ function Backup-RegValue([string]$Path, [string]$Name) {
     if ($script:BackupIds.ContainsKey($id)) { return }   # keep the very first original
 
     $entry = [ordered]@{ Id = $id; Type = 'Registry'; Path = $Path; Name = $Name; Existed = $false; Kind = $null; Value = $null }
-    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
-    if ($key -and ($key.GetValueNames() -contains $Name)) {
-        $kind = $key.GetValueKind($Name).ToString()     # DWord, String, Binary...
-        # A kind we can't put back would make -Undo fail later. Leave it alone.
-        if ($script:RegKinds -cnotcontains $kind) { throw "$Path\$Name holds a kind of value this script can't back up, so it was left alone." }
-        $entry.Existed = $true
-        $entry.Kind = $kind
-        $value = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-        if ($value -is [byte[]]) { $value = [int[]]$value }     # JSON-friendly
-        $entry.Value = $value
+    if ($null -eq (Split-RegPath $Path)) { throw "$Path isn't a registry place this script changes, so it was left alone." }
+    # Through .NET, so HKU paths read too. A key that's there but can't be
+    # read would look like "no value" and Undo would delete it later, so
+    # that stops the change instead.
+    $parts = Split-RegPath $Path
+    try { $key = $parts[0].OpenSubKey($parts[1]) }
+    catch { throw "Windows wouldn't let this script read $Path\$Name first, so it was left alone." }
+    if ($key) {
+        try {
+            if ($key.GetValueNames() -contains $Name) {
+                $kind = $key.GetValueKind($Name).ToString()     # DWord, String, Binary...
+                # A kind we can't put back would make -Undo fail later. Leave it alone.
+                if ($script:RegKinds -cnotcontains $kind) { throw "$Path\$Name holds a kind of value this script can't back up, so it was left alone." }
+                $entry.Existed = $true
+                $entry.Kind = $kind
+                $value = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                if ($value -is [byte[]]) { $value = [int[]]$value }     # JSON-friendly
+                $entry.Value = $value
+            }
+        }
+        finally { $key.Close() }
     }
     [void]$script:BackupEntries.Add([pscustomobject]$entry)
     $script:BackupIds[$id] = $true
@@ -1477,9 +1497,11 @@ function Invoke-Undo {
                     [void]$notRestored.Add($e)
                     continue
                 }
-                # Machine-wide values, and your own policies (the Copilot and
-                # Recall switches), can only be put back as administrator.
-                if (($path -like 'HKLM:*' -or $path -like 'HKCU:\Software\Policies\*') -and -not $isAdmin) {
+                # Machine-wide values, other accounts' values (Delivery
+                # Optimization's, under HKU), and your own policies (the
+                # Copilot and Recall switches) can only be put back as
+                # administrator.
+                if (($path -like 'HKLM:*' -or $path -like 'HKU:*' -or $path -like 'HKCU:\Software\Policies\*') -and -not $isAdmin) {
                     Write-Host "  [SKIP] $where needs admin. Run -Undo as administrator." -ForegroundColor Yellow
                     [void]$notRestored.Add($e)
                     continue
