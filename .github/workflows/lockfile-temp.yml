@@ -1,0 +1,25 @@
+# TEMPORARY (removed before merge): resolves Cargo.lock for a new crate on a
+# cheap Linux runner and prints it, because the build machines run --locked.
+name: Lockfile (temporary)
+on:
+  push:
+    branches: ["feat/auto-update-and-whats-new"]
+    paths: [".github/workflows/lockfile-temp.yml", "app/src-tauri/Cargo.toml"]
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 (v5.1.0)
+        with:
+          persist-credentials: false
+      - name: Resolve
+        run: |
+          cargo metadata --format-version 1 --manifest-path app/src-tauri/Cargo.toml > /dev/null
+          git diff --stat
+          git diff app/src-tauri/Cargo.lock | grep -E '^[+-](name|version) = ' | head -200
+          echo "=====LOCK-BEGIN====="
+          gzip -9c app/src-tauri/Cargo.lock | base64 -w 3000
+          echo "=====LOCK-END====="
