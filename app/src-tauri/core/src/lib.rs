@@ -35,6 +35,7 @@
 //! - `footprint`: the RAM and CPU TweakHawk itself uses.
 //! - `startup`: TweakHawk's own "Start with Windows" line in the Run list.
 //! - `settings_link`: the only Windows Settings pages TweakHawk may open.
+//! - `update` : auto-update rules (key, address, versions, release notes).
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -74,6 +75,7 @@ pub mod startup;
 pub mod state;
 pub mod tasks;
 pub mod temp;
+pub mod update;
 pub mod usb;
 
 pub use model::*;

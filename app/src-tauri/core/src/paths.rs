@@ -47,12 +47,19 @@ pub const SESSION_POWER: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Session
 pub const SYSTEM_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\System";
 /// Delivery Optimization's download mode, three places, checked in this
 /// order. The Group Policy one (Microsoft's documented place) wins and is
-/// only ever read. Settings is the copy the Settings app may keep, Config is
-/// the machine-wide one the optional fix sets. Neither of those two is in
-/// Microsoft's docs, so a real PC has to confirm Windows follows them.
+/// only ever read. Settings is the copy the Settings app keeps (in the
+/// Network Service account), Config is the machine-wide one the optional fix
+/// sets. Neither of those two is in Microsoft's docs, so a real PC has to
+/// confirm Windows follows them.
 /// https://learn.microsoft.com/en-us/windows/deployment/do/waas-delivery-optimization-reference
 pub const DO_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization";
-pub const DO_SETTINGS: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings";
+/// Where Windows Settings keeps "Allow downloads from other PCs": the
+/// Network Service account's own registry (S-1-5-20), since Delivery
+/// Optimization runs as that account. Not under HKLM, where TweakHawk looked
+/// before Dec 5 and never found it.
+pub const DO_SETTINGS: &str = r"HKU:\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings";
+/// The old (wrong) place, kept only so Undo can still read older backups.
+pub const DO_SETTINGS_OLD: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings";
 pub const DO_CONFIG: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config";
 /// The three keyboard shortcuts Accessibility keeps (Sticky Keys: Shift five
 /// times; Filter Keys: hold right Shift 8 seconds; Toggle Keys: hold Num

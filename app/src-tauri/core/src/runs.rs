@@ -395,7 +395,12 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
     };
     let mut wanted: Vec<(&str, Vec<String>)> = Vec::new();
     for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup", "delivery-opt", "copilot-off", "recall-off"] {
-        wanted.push((id, reg_ids(id, None)));
+        let mut ids = reg_ids(id, None);
+        // A backup from before Dec 5 may hold Settings' copy at its old place.
+        if id == "delivery-opt" {
+            ids.push(crate::backup::registry_id(crate::paths::DO_SETTINGS_OLD, "DownloadMode"));
+        }
+        wanted.push((id, ids));
     }
     // The shortcuts fix sets only the ones that were armed, so every place it may set.
     wanted.push(("access-hotkeys", crate::preview::hotkey_places().iter().map(|(p, n)| crate::backup::registry_id(p, n)).collect()));
@@ -771,6 +776,10 @@ mod tests {
         let ids = entries_to_revert(&b, &["delivery-opt".into()]);
         assert_eq!(ids.len(), 2, "{ids:?}");
         assert!(ids.iter().all(|i| i.contains("DeliveryOptimization")));
+        assert!(ids.iter().any(|i| i.starts_with(r"reg|HKU:\S-1-5-20\")), "Settings' copy in the Network Service account: {ids:?}");
+        // A backup from before Dec 5, with Settings' copy at the old place.
+        b.entries.push(reg_entry(DO_SETTINGS_OLD, "DownloadMode"));
+        assert_eq!(entries_to_revert(&b, &["delivery-opt".into()]).len(), 3);
         assert!(REVERTABLE_FIXES.contains(&"delivery-opt"));
     }
 

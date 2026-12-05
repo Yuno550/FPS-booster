@@ -74,6 +74,24 @@ echo.\r
 pause\r
 ";
 
+/// Next to the backup: when everything in it was last put back (a full
+/// Undo, or the last setting put back one by one).
+pub const UNDONE_FILE: &str = "undone.json";
+
+/// undone.json's text. `at` is UTC, like `2026-12-05T10:00:00Z`.
+pub fn undone_json(at: &str) -> String {
+    format!("{{\n  \"Undone\": \"{at}\"\n}}\n")
+}
+
+/// True when a kit copy saved at `kit_saved` was already put back by a full
+/// Undo at `undone`, so using it again would put older values over what
+/// you changed since. Both as seconds since 1970 (UTC). A kit made after
+/// that Undo is a newer backup and is used as normal. The script has the
+/// same rule (Test-KitUsedUp).
+pub fn kit_used_up(kit_saved: Option<i64>, undone: Option<i64>) -> bool {
+    matches!((kit_saved, undone), (Some(k), Some(u)) if k <= u)
+}
+
 /// A copy of the backup that holds only entries Undo may write, with no PC
 /// name, and how many were left out.
 pub fn checked_backup(b: &Backup) -> (Backup, usize) {
@@ -122,6 +140,8 @@ pub fn readme(date: &str, kept: usize, skipped: usize, gpu_saved: bool) -> Strin
     t.push_str("2. Double-click Undo-TweakHawk.cmd.\r\n");
     t.push_str("   Some settings need administrator rights: if it says so, right-click it and choose Run as administrator.\r\n\r\n");
     t.push_str("It uses your current backup if TweakHawk still has one, and the copy in this folder if not.\r\n");
+    t.push_str("Once TweakHawk's Undo all has put everything back, this copy is used up: the .cmd says so and changes nothing,\r\n");
+    t.push_str("so it never puts old values over settings you changed since.\r\n");
     t.push_str("If you apply more fixes later, export the kit again so the copy stays up to date.\r\n\r\n");
     t.push_str("What it can't do:\r\n");
     t.push_str("- It can't put back GPU driver settings (presets and the driver panel) or your refresh rate. Open TweakHawk and use Undo all for those.\r\n");
@@ -224,5 +244,17 @@ mod tests {
         assert!(r.contains("1 entry(s)"));
         assert!(r.contains("Run as administrator"));
         assert!(!r.to_lowercase().contains("fps gain"));
+    }
+
+    #[test]
+    fn a_kit_from_before_undo_all_is_used_up() {
+        use super::{kit_used_up, undone_json};
+        assert!(kit_used_up(Some(100), Some(200)), "made before Undo all");
+        assert!(kit_used_up(Some(200), Some(200)), "the same second");
+        assert!(!kit_used_up(Some(300), Some(200)), "a newer backup's kit");
+        assert!(!kit_used_up(Some(100), None), "no Undo all yet (or the app data is gone)");
+        assert!(!kit_used_up(None, Some(200)), "a kit with no time is used as before");
+        assert_eq!(undone_json("2026-12-05T10:00:00Z"), "{\n  \"Undone\": \"2026-12-05T10:00:00Z\"\n}\n");
+        assert!(super::readme("x", 1, 0, false).contains("used up"));
     }
 }

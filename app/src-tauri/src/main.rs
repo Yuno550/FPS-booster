@@ -14,6 +14,7 @@
 //!   keeps Tauri apps safe.
 
 mod platform;
+mod updates;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -44,6 +45,26 @@ async fn in_background<T: Send + 'static>(work: impl FnOnce() -> Result<T, Strin
     tauri::async_runtime::spawn_blocking(work)
         .await
         .map_err(|e| format!("The check stopped unexpectedly: {e}"))?
+}
+
+/// Asks GitHub whether a newer TweakHawk is out. Only reads; sends nothing
+/// about this PC. See updates.rs.
+#[tauri::command]
+async fn check_for_update(app: AppHandle) -> Result<updates::UpdateCheck, String> {
+    updates::check(app).await
+}
+
+/// Downloads the version Check now found, checks its signature, and runs
+/// its installer, which closes TweakHawk. `version` must be the one shown.
+#[tauri::command]
+async fn install_update(app: AppHandle, version: String) -> Result<(), String> {
+    if version.len() > 40 {
+        return Err("That version isn't one TweakHawk offered.".into());
+    }
+    // Asked before this update counts itself, so only other work blocks it.
+    let busy = CHANGING.busy();
+    let _changing = CHANGING.enter();
+    updates::install(app, version, busy).await
 }
 
 /// "windows" when the real scan works here, "preview" otherwise.
@@ -372,7 +393,12 @@ fn main() {
     if !platform::claim_single_instance() {
         return;
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // The updater only runs when the screens call check_for_update or
+    // install_update. Windows only, like the installer it runs.
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .setup(|app| {
             let in_tray = frameforge_core::startup::started_in_tray(std::env::args());
             let tray_ok = build_tray(app).is_ok();
@@ -435,7 +461,9 @@ fn main() {
             start_with_windows_status,
             set_start_with_windows,
             set_close_to_tray,
-            started_in_tray
+            started_in_tray,
+            check_for_update,
+            install_update
         ])
         .build(tauri::generate_context!())
         .expect("TweakHawk failed to start")

@@ -128,6 +128,7 @@ button { font: inherit; color: inherit; }
 .icon { width: 18px; height: 18px; flex: none; }
 .muted { color: var(--text-2); }
 .text-orange { color: var(--orange); }
+.text-good { color: var(--green); }
 .sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
@@ -1022,3 +1023,23 @@ select.field option { background: var(--surface); color: var(--text); }
 .change-values { font-size: var(--t-sm); color: var(--text-2); display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); overflow-wrap: anywhere; }
 .change-arrow { color: var(--text-3); }
 .change-after { color: var(--blue); font-weight: 600; }
+
+/* Updates and what's new (Settings > Updates, and the Home banners). */
+.callout-blue { border-left-color: var(--blue); background: linear-gradient(90deg, rgba(2, 151, 222, 0.12), rgba(255, 255, 255, 0.02) 40%); }
+.callout-blue .icon { color: var(--blue); }
+.update-offer { border-left: 3px solid var(--blue); }
+.update-progress { display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-2); }
+.update-progress progress { flex: 1 1 auto; max-width: 320px; height: 8px; accent-color: var(--blue); }
+.news { padding: 0 var(--s-1); }
+.news-version { font-size: var(--t-md); font-weight: 600; color: var(--text); margin: var(--s-3) 0 var(--s-1); }
+.news-older { margin-top: var(--s-3); border-top: 1px solid var(--line); padding-top: var(--s-2); }
+.news-older summary { cursor: pointer; }
+.news-section { margin-top: var(--s-3); }
+.news-kind { font-size: var(--t-sm); font-weight: 600; margin: 0 0 var(--s-1); color: var(--blue); }
+.news-fixed .news-kind { color: var(--pink); }
+.news-qol .news-kind { color: var(--green); }
+.news-limits .news-kind { color: var(--orange); }
+.news-group { font-size: var(--t-sm); color: var(--text); font-weight: 600; margin: var(--s-2) 0 var(--s-1); }
+.news-list { margin: 0; padding-left: var(--s-5); color: var(--text-2); font-size: var(--t-sm); }
+.news-list li + li { margin-top: var(--s-1); }
+.news-list strong { color: var(--text); font-weight: 600; }

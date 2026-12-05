@@ -15,6 +15,8 @@ import { languages, t } from './i18n/index.js';
 import { fixName, nameForRun, newRunId, pickedPair, presetName, proofFor } from './compare.js';
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { isBusy } from './busy.js';
+import { readCheck, sampleOffer } from './updates.js';
+import { APP_VERSION } from './version.js';
 import { restorableFixes, shownFixes, shownScore } from './format.js';
 import { getState, saveFixResults, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import { FIX_FILTERS, recordResults, SETTLES_AT_ONCE } from './fixResults.js';
@@ -1301,8 +1303,98 @@ export const actions: Record<string, (arg: string) => void> = {
       });
   },
 
+  /** Asks GitHub for a newer version. "auto" is the once-a-day check at
+   *  start: it only shows the Home banner when there is one, and says
+   *  nothing when it fails. Check now ("manual") says how it went. Only
+   *  reads: nothing downloads until Update now. */
+  checkUpdates(arg) {
+    const auto = arg === 'auto';
+    const s0 = getState();
+    if (s0.update.phase === 'checking' || s0.update.phase === 'installing') return;
+    if (auto) {
+      update((s) => { s.settings.lastUpdateCheck = new Date().toISOString(); });
+      saveSettings();
+    }
+    update((s) => { s.update.phase = 'checking'; s.update.error = ''; });
+    if (!s0.real) {
+      window.setTimeout(() => update((s) => {
+        s.update = { phase: 'available', offer: sampleOffer(), error: '', progress: null, checkedAt: new Date().toISOString(), dismissed: false };
+      }), 600);
+      return;
+    }
+    backend
+      .checkForUpdate()
+      .then((raw) => {
+        const r = readCheck(raw);
+        update((s) => {
+          const at = new Date().toISOString();
+          if (!r) {
+            s.update = { ...s.update, phase: auto ? 'idle' : 'error', error: t('updates.badAnswer'), checkedAt: at };
+          } else if (!r.configured) {
+            s.update = { ...s.update, phase: 'notSetUp', offer: null, error: '', checkedAt: at };
+          } else if (r.available) {
+            // A new offer shows its banner again, even after Later.
+            const again = s.update.offer?.version !== r.available.version;
+            s.update = { phase: 'available', offer: r.available, error: '', progress: null, checkedAt: at, dismissed: again ? false : s.update.dismissed };
+          } else {
+            s.update = { phase: 'none', offer: null, error: '', progress: null, checkedAt: at, dismissed: false };
+          }
+        });
+      })
+      .catch((e) => update((s) => {
+        // The automatic check stays quiet: a PC that's offline isn't news.
+        s.update = { ...s.update, phase: auto ? 'idle' : 'error', error: auto ? '' : errorText(e) };
+      }));
+  },
+
+  /** Update now: downloads the version Check now found, checks its
+   *  signature and runs its installer, which closes TweakHawk and opens the
+   *  new version. Not while something else runs or Game mode is on. */
+  installUpdate() {
+    const s0 = getState();
+    const offer = s0.update.offer;
+    if (!offer || s0.update.phase !== 'available' || !s0.real || isBusy(s0)) return;
+    if (s0.gameMode) {
+      update((s) => { s.notice = { tone: 'bad', title: t('updates.notNow'), lines: [t('updates.gameModeFirst')] }; });
+      return;
+    }
+    update((s) => { s.busy = 'update'; s.update.phase = 'installing'; s.update.progress = null; s.update.error = ''; });
+    backend
+      .installUpdate(offer.version)
+      // On success the installer closes TweakHawk, so this rarely runs.
+      .then(() => update((s) => { s.busy = null; s.notice = { tone: 'good', title: t('updates.installing'), lines: [t('updates.installingSub')] }; }))
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.update.phase = 'available';
+        s.update.progress = null;
+        s.notice = { tone: 'bad', title: t('updates.failed'), lines: [errorText(e)] };
+      }));
+  },
+
+  /** Later on the Home banner: hides it until the next start or a newer offer. */
+  dismissUpdate() {
+    update((s) => { s.update.dismissed = true; });
+  },
+
+  /** "See what's new": Settings > Updates, where the changes are listed. */
+  openWhatsNew() {
+    actions.dismissUpdated('');
+    update((s) => { s.route = 'settings'; s.settingsArea = 'updates'; });
+  },
+
+  /** "See the update" on Home: Settings > Updates, with Update now. */
+  showUpdates() {
+    update((s) => { s.route = 'settings'; s.settingsArea = 'updates'; });
+  },
+
+  /** Closes "Updated to …" for good: this version's news has been seen. */
+  dismissUpdated() {
+    update((s) => { s.updatedTo = ''; s.settings.seenVersion = APP_VERSION; });
+    saveSettings();
+  },
+
   setSettingsArea(arg) {
-    const areas = ['general', 'safety', 'history', 'gameMode', 'display', 'sample', 'pc'] as const;
+    const areas = ['general', 'safety', 'history', 'gameMode', 'display', 'updates', 'sample', 'pc'] as const;
     const area = areas.find((a) => a === arg);
     if (!area) return;
     update((s) => { s.settingsArea = area; });

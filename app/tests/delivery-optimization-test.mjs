@@ -97,7 +97,8 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
   assert.ok(/function Get-DeliveryState/.test(ps), 'same rule in the script');
   for (const key of [
     "$script:DoPolicyKey = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization'",
-    "$script:DoSettingsKey = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Settings'",
+    // Dec 5: Settings' copy is in the Network Service account, not HKLM.
+    "$script:DoSettingsKey = 'HKU:\\S-1-5-20\\Software\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Settings'",
     "$script:DoConfigKey = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Config'",
   ]) {
     assert.ok(ps.includes(key), key);
@@ -105,6 +106,10 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
   assert.ok(/@\(0, 99, 100\) -contains/.test(ps) && /@\(1, 2, 3\) -contains/.test(ps), 'same mode mapping');
   assert.ok(ps.includes("Name = 'DODownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100)"), 'Undo may put back only Microsoft modes');
   assert.ok(ps.includes("Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100)"));
+  assert.ok(ps.includes("Key = 'S-1-5-20\\Software\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Settings'; Name = 'DownloadMode'"), 'Undo may write only that value under HKU');
+  assert.ok(ps.includes("if ($Path -match '^HKU:\\\\(.*)$') { return @([Microsoft.Win32.Registry]::Users"), 'the script reads HKU');
+  const paths = readFileSync(resolve('src-tauri', 'core', 'src', 'paths.rs'), 'utf8');
+  assert.ok(paths.includes('pub const DO_SETTINGS: &str = r"HKU:\\S-1-5-20\\Software\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Settings";'), 'the app reads the same place');
   assert.ok(/Set-RegValue \$script:DoConfigKey 'DODownloadMode' 0 'DWord'/.test(ps), 'the fix goes through the backup');
   assert.ok(!/Set-RegValue \$script:DoPolicyKey/.test(ps), 'the policy is never written');
   assert.ok(!/wuauserv|Set-Service|Stop-Service/i.test(ps), 'no service is touched');
@@ -123,6 +128,19 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
     assert.ok(ps.includes(line) && state.includes(line), `same how: line: ${line}`);
   }
   assert.ok(/\$script:CheckAreas = @\([^)]*'Delivery Optimization'/.test(ps), '-Ignore knows the row');
+  // Regression: the backup read the old value through PowerShell's
+  // registry drives, which have no HKU:, so it saved "wasn't there" and
+  // Undo would have deleted Delivery Optimization's setting.
+  const fn = (name) => {
+    const at = ps.indexOf(`function ${name}`);
+    assert.ok(at >= 0, `${name} is there`);
+    return ps.slice(at, ps.indexOf('\n}', at));
+  };
+  for (const name of ['Backup-RegValue', 'Get-RegValue']) {
+    assert.ok(!/Get-Item\b/.test(fn(name)), `${name} reads through .NET, so HKU works`);
+  }
+  assert.ok(/Split-RegPath/.test(fn('Backup-RegValue')), 'the backup uses the same hives as the writes');
+  assert.ok(/\$path -like 'HKU:\*'/.test(ps), 'Undo says HKU needs administrator');
 }
 
 // --- 4. The safety note says what changed, and only that ------------------------

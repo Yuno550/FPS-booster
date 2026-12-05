@@ -17,6 +17,10 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      # 'true' once the owner has added the update signing key as a secret.
+      # The key itself is only handed to the one signing step below.
+      HAS_UPDATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
     defaults:
       run:
         working-directory: app
@@ -52,6 +56,24 @@ jobs:
           if (-not (Select-String -Path src/version.ts -SimpleMatch "'$version'" -Quiet)) {
             throw "src/version.ts doesn't say $version. Set the same version there."
           }
+          # The app shows this heading in What's new, so a release must carry
+          # its date, not "Unreleased" (that would read "not released yet").
+          $heading = Get-Content ../CHANGELOG.md | Where-Object { $_.StartsWith("## [$version]") } | Select-Object -First 1
+          if (-not $heading) { throw "CHANGELOG.md has no section for $version." }
+          if ($heading -notmatch '^## \[[^\]]+\] - \d{4}-\d{2}-\d{2}$') {
+            throw "CHANGELOG.md still says '$heading'. Put the release date there (## [$version] - YYYY-MM-DD) and tag again."
+          }
+
+      - name: Check the update key and updater.pub agree
+        # A public key with no signing secret would ship an app that waits
+        # for signed updates nobody can sign. A secret with no public key
+        # would sign updates the app can't check. Either way, stop.
+        shell: pwsh
+        run: |
+          $key = Get-Content src-tauri/updater.pub | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith('#') } | Select-Object -First 1
+          if ($key -and $env:HAS_UPDATE_KEY -ne 'true') { throw 'updater.pub has a public key, but the TAURI_SIGNING_PRIVATE_KEY secret is missing.' }
+          if (-not $key -and $env:HAS_UPDATE_KEY -eq 'true') { throw 'The TAURI_SIGNING_PRIVATE_KEY secret is set, but updater.pub has no public key.' }
+          if ($key) { 'Auto-update is on for this release.' } else { 'No update key yet: this release has no auto-update file.' }
 
       - name: Install the UI tools
         run: npm ci --no-audit --no-fund
@@ -71,6 +93,11 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Build the installer
+        # TWEAKHAWK_UPDATE_URL (a repository variable, optional) points the
+        # app at latest.json in a public release-only repo. The app takes
+        # only https GitHub addresses and falls back to this repo otherwise.
+        env:
+          TWEAKHAWK_UPDATE_URL: ${{ vars.TWEAKHAWK_UPDATE_URL }}
         run: npx tauri build --bundles nsis -- --locked
 
       - name: Make the checksum file
@@ -80,13 +107,40 @@ jobs:
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           } | Set-Content -Encoding ascii src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
 
+      - name: Sign the installer for auto-update
+        # Only this step sees the private key. It writes <installer>.sig,
+        # which the app checks against updater.pub before installing.
+        if: env.HAS_UPDATE_KEY == 'true'
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          npx tauri signer sign $setup.FullName
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$($setup.FullName).sig")) { throw 'Signing the installer failed.' }
+
+      - name: Release notes from CHANGELOG.md
+        # This version's section, for the release's auto-update notes.
+        shell: pwsh
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $lines = Get-Content ../CHANGELOG.md
+          $start = ($lines | Select-String -SimpleMatch "## [$version]" | Select-Object -First 1).LineNumber
+          if (-not $start) { throw "CHANGELOG.md has no section for $version." }
+          $out = @()
+          foreach ($l in $lines[$start..($lines.Count - 1)]) { if ($l -like '## *') { break }; $out += $l }
+          ($out -join "`n").Trim() | Set-Content -Encoding utf8 src-tauri/target/release/bundle/nsis/notes.md
+
       - name: Keep the installer for the publish job
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5 (v5.0.0), checked Nov 26, 2026
         with:
           name: release-files
           path: |
             app/src-tauri/target/release/bundle/nsis/*.exe
+            app/src-tauri/target/release/bundle/nsis/*.exe.sig
             app/src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
+            app/src-tauri/target/release/bundle/nsis/notes.md
           if-no-files-found: error
           retention-days: 7
 
@@ -107,6 +161,35 @@ jobs:
           name: release-files
           path: release-files
 
+      - name: Make latest.json for auto-update
+        # Only when the installer was signed. The app reads this file from
+        # the newest published release, so publish the draft as a normal
+        # release, not a pre-release, or the app won't see it.
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          UPDATE_URL: ${{ vars.TWEAKHAWK_UPDATE_URL }}
+        run: |
+          set -euo pipefail
+          sig=$(ls release-files/*-setup.exe.sig 2>/dev/null | head -n 1 || true)
+          if [ -z "$sig" ]; then echo "No signature: no auto-update file for this release."; exit 0; fi
+          exe="${sig%.sig}"
+          name=$(basename "$exe")
+          # The installer is downloaded from the same releases as latest.json:
+          # this repo's, or the public release-only repo's when it's set.
+          base="https://github.com/$REPO/releases"
+          suffix="/latest/download/latest.json"
+          if [ -n "${UPDATE_URL:-}" ] && [ "${UPDATE_URL%$suffix}" != "$UPDATE_URL" ]; then base="${UPDATE_URL%$suffix}"; fi
+          jq -n \
+            --arg version "${TAG#v}" \
+            --arg notes "$(cat release-files/notes.md)" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg sig "$(cat "$sig")" \
+            --arg url "$base/download/$TAG/$name" \
+            '{version: $version, notes: $notes, pub_date: $date, platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' \
+            > release-files/latest.json
+          cat release-files/latest.json
+
       - name: Publish the release
         # Pinned to one commit (the v2.6.2 tag, checked against GitHub on
         # 2026-11-25), because this step can write to the repo. A moved tag
@@ -114,7 +197,11 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           draft: true
+          prerelease: false
           generate_release_notes: true
+          fail_on_unmatched_files: false
           files: |
             release-files/*.exe
+            release-files/*.exe.sig
             release-files/SHA256SUMS.txt
+            release-files/latest.json

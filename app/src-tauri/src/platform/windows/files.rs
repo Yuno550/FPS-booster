@@ -197,10 +197,25 @@ pub fn save_backup(backup: &mut Backup) -> Result<(), String> {
 }
 
 /// After a full Undo, keep the old file with a time stamp instead of deleting it.
+/// Also notes when, so a recovery kit copy made before now is known to be
+/// used up and never puts older values over what you changed since.
 pub fn retire_backup() -> Result<(), String> {
     let path = backup_path()?;
     let done = path.with_file_name(format!("backup.json.restored-{}", parse::file_stamp(now_secs())));
-    fs::rename(&path, done).map_err(|e| format!("Everything was restored, but the backup file couldn't be renamed: {e}"))
+    fs::rename(&path, done).map_err(|e| format!("Everything was restored, but the backup file couldn't be renamed: {e}"))?;
+    // Best effort: everything is already back, and a missing note only
+    // means an old kit copy isn't recognised as used up.
+    let _ = mark_undone();
+    Ok(())
+}
+
+/// undone.json: when everything in the backup was last put back (UTC). The
+/// script's -Undo reads it before using a recovery kit copy (see
+/// frameforge_core::recovery::kit_used_up).
+fn mark_undone() -> Result<(), String> {
+    let path = folder()?.join(frameforge_core::recovery::UNDONE_FILE);
+    let json = frameforge_core::recovery::undone_json(&parse::iso_utc(now_secs()));
+    write_safely(&path, &json).map_err(|e| e.to_string())
 }
 
 fn game_mode_path() -> Result<PathBuf, String> {

@@ -1388,6 +1388,8 @@ fn live_new_fixes_since_nov26_apply_then_undo() {
     let runner = new_snapshot();
     let seeds: Vec<(&str, &str, RegData)> = vec![
         (p::DO_CONFIG, "DODownloadMode", RegData::Dword(1)),
+        // Dec 5: Settings' own copy, in the Network Service account (HKU\S-1-5-20).
+        (p::DO_SETTINGS, "DownloadMode", RegData::Dword(1)),
         (p::SESSION_POWER, "HiberbootEnabled", RegData::Dword(1)),
     ];
     for (path, name, data) in &seeds {
@@ -1470,6 +1472,12 @@ fn live_new_fixes_since_nov26_apply_then_undo() {
     }
     if applied("Fast Startup") && reg::read_u32(p::SESSION_POWER, "HiberbootEnabled") != Some(0) {
         findings.push("Fast Startup says applied but HiberbootEnabled isn't 0".into());
+    }
+    if reg::read_error(p::DO_SETTINGS, "DownloadMode").is_some() {
+        findings.push(format!("Settings' Delivery Optimization copy under HKU couldn't be read as admin: {:?}", reg::read_error(p::DO_SETTINGS, "DownloadMode")));
+    }
+    if applied("Delivery Optimization sharing") && reg::read_u32(p::DO_SETTINGS, "DownloadMode") != Some(0) {
+        findings.push("Delivery Optimization says applied but Settings' DownloadMode (HKU S-1-5-20) isn't 0".into());
     }
     if applied("Delivery Optimization sharing") && reg::read_u32(p::DO_CONFIG, "DODownloadMode") != Some(0) {
         findings.push("Delivery Optimization says applied but DODownloadMode isn't 0".into());
@@ -1675,8 +1683,13 @@ fn live_script_undo_puts_back_new_fixes() {
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let sticky_runner = reg::read(p::ACCESS_STICKY, "Flags");
     let _ = reg::restore(p::ACCESS_STICKY, "Flags", &RegData::Str("510".into()));
+    // Dec 5: Delivery Optimization with Settings' copy in HKU\S-1-5-20, so
+    // the script's Undo has to write there too.
+    let runner = new_snapshot();
+    let _ = reg::restore(p::DO_CONFIG, "DODownloadMode", &RegData::Dword(1));
+    let _ = reg::restore(p::DO_SETTINGS, "DownloadMode", &RegData::Dword(1));
     let before = new_snapshot();
-    let report = super::apply(&["access-hotkeys".to_string(), "copilot-off".to_string()], &[], &[], None).expect("apply");
+    let report = super::apply(&["access-hotkeys".to_string(), "copilot-off".to_string(), "delivery-opt".to_string()], &[], &[], None).expect("apply");
     println!("applied: {:?} unchanged: {:?} problems: {:?}", report.applied, report.unchanged, report.problems);
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(r"..\..\fps-booster.ps1");
     let ps = sys::system32().join(r"WindowsPowerShell\v1.0\powershell.exe");
@@ -1694,6 +1707,62 @@ fn live_script_undo_puts_back_new_fixes() {
         None => reg::delete(p::ACCESS_STICKY, "Flags"),
     };
     let _ = super::undo();
+    for ((path, name), was) in new_watched().iter().zip(&runner) {
+        if path.contains("DeliveryOptimization") {
+            let _ = match was {
+                Some(v) => reg::restore(path, name, v),
+                None => reg::delete(path, name),
+            };
+        }
+    }
     assert!(ok, "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(report.applied.iter().any(|a| a == "Delivery Optimization sharing"), "delivery-opt applied: {:?}", report.problems);
     assert_eq!(back, before, "fps-booster.ps1 -Undo put every value back");
+}
+
+/// Dec 5: a recovery kit copy made before Undo all is used up. The kit's
+/// script refuses it, so it can't put old values over a setting you changed
+/// since. Before, it put the old value back.
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_old_kit_copy_is_used_up_after_undo_all() {
+    use frameforge_core::paths as p;
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let runner = reg::read(p::GAMEDVR, "AppCaptureEnabled");
+    let _ = reg::restore(p::GAMEDVR, "AppCaptureEnabled", &RegData::Dword(1));
+    let report = super::apply(&["dvr".to_string()], &[], &[], None).expect("apply");
+    println!("applied: {:?} problems: {:?}", report.applied, report.problems);
+    assert_eq!(reg::read_u32(p::GAMEDVR, "AppCaptureEnabled"), Some(0), "the fix turned capture off");
+    let kit = super::recovery::export();
+    let dir = sys::known_folder(&sys::FOLDERID_DOCUMENTS).expect("Documents").join(frameforge_core::recovery::FOLDER);
+    let undo = super::undo().expect("undo runs");
+    let undone = files::folder().unwrap().join(frameforge_core::recovery::UNDONE_FILE);
+    let undone_written = undone.exists();
+    // After Undo all, you turn capture off yourself.
+    let _ = reg::restore(p::GAMEDVR, "AppCaptureEnabled", &RegData::Dword(0));
+    let ps = sys::system32().join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let out = Command::new(ps)
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(dir.join("fps-booster.ps1"))
+        .arg("-Undo")
+        .arg("-BackupPath")
+        .arg(dir.join("backup.json"))
+        .output();
+    let text = out.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    println!("{text}");
+    let now = reg::read_u32(p::GAMEDVR, "AppCaptureEnabled");
+    // Clean up before checking, so a failure leaves the runner as it was.
+    let _ = match &runner {
+        Some(v) => reg::restore(p::GAMEDVR, "AppCaptureEnabled", v),
+        None => reg::delete(p::GAMEDVR, "AppCaptureEnabled"),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    if files::backup_path().unwrap().exists() {
+        let _ = super::undo();
+    }
+    assert!(kit.is_ok(), "kit: {kit:?}");
+    assert!(undo.left.is_empty(), "undo left {:?}", undo.left);
+    assert!(undone_written, "Undo all notes when it put everything back");
+    assert!(text.contains("already put back by Undo all"), "the script refuses the used-up copy");
+    assert_eq!(now, Some(0), "your own later change is kept");
 }

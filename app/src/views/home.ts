@@ -408,6 +408,35 @@ function noiseCard(s: AppState): SafeHtml {
 
 /** After a crash or power cut with Game mode on, its changes are still in
  *  place. This offers to put them back. */
+/** A newer TweakHawk was found (by the once-a-day check or Check now). */
+function updateBanner(s: AppState): SafeHtml {
+  const u = s.update;
+  if (!u.offer || u.dismissed || (u.phase !== 'available' && u.phase !== 'installing')) return html``;
+  return html`
+    <div class="callout callout-wrap callout-blue" role="note" aria-labelledby="update-text">
+      ${icon('info')}
+      <p id="update-text">${t('home.update.text', { version: u.offer.version })}</p>
+      <div class="callout-actions">
+        <button class="btn btn-primary" data-action="showUpdates" data-key="update-see">${t('home.update.see')}</button>
+        <button class="btn" data-action="dismissUpdate" data-key="update-later">${t('home.update.later')}</button>
+      </div>
+    </div>`;
+}
+
+/** TweakHawk was updated since the last start. */
+function updatedBanner(s: AppState): SafeHtml {
+  if (!s.updatedTo) return html``;
+  return html`
+    <div class="callout callout-wrap callout-blue" role="note" aria-labelledby="updated-text">
+      ${icon('info')}
+      <p id="updated-text">${t('home.updated.text', { version: s.updatedTo })}</p>
+      <div class="callout-actions">
+        <button class="btn btn-primary" data-action="openWhatsNew" data-key="updated-see">${t('home.updated.see')}</button>
+        <button class="btn" data-action="dismissUpdated" data-key="updated-close">${t('home.updated.close')}</button>
+      </div>
+    </div>`;
+}
+
 function recoveryBanner(s: AppState): SafeHtml {
   if (!s.needsRecovery) return html``;
   const busy = isBusy(s);
@@ -439,6 +468,8 @@ export function renderHome(s: AppState): SafeHtml {
   return html`
     ${hero(s)}
     ${recoveryBanner(s)}
+    ${updatedBanner(s)}
+    ${updateBanner(s)}
     ${driftBanner(s)}
     ${steps(s)}
 

@@ -355,6 +355,8 @@ export function initialState(): AppState {
     // An older game the sample set, so Presets shows the list with Put back.
     compatChoices: [{ path: 'C:\\Games\\Older Game\\oldgame.exe', flags: ['DISABLEDXMAXIMIZEDWINDOWEDMODE'] }],
     settingsArea: 'general',
+    update: { phase: 'idle', offer: null, error: '', progress: null, checkedAt: '', dismissed: false },
+    updatedTo: '',
     changes: null,
     changesError: '',
     advancedOpen: false,
@@ -378,6 +380,9 @@ export function initialState(): AppState {
       profiles: [],
       language: 'en',
       ignoredChecks: [],
+      checkUpdates: true,
+      lastUpdateCheck: '',
+      seenVersion: '',
     },
     live: makeLive(),
     usb: { phase: 'done', report: sampleUsb(), before: null, checkedAt: hoursAgo(0), error: '' },

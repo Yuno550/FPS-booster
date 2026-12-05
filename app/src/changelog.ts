@@ -1,0 +1,622 @@
+// Made by scripts/changelog.mjs from CHANGELOG.md. Don't edit by hand.
+import type { ChangelogVersion } from './types.js';
+
+export const changelog: ChangelogVersion[] = [
+  {
+    "version": "0.1.0-beta.1",
+    "date": "",
+    "summary": "The first public build of TweakHawk. It's a beta: it passes its tests on Windows in GitHub Actions, but it hasn't been run on many real gaming PCs yet.",
+    "sections": [
+      {
+        "kind": "new",
+        "groups": [
+          {
+            "title": "Check your PC (read only)",
+            "items": [
+              [
+                {
+                  "text": "Check my PC",
+                  "bold": true
+                },
+                {
+                  "text": " looks at the power plan, Game Mode, Game Bar capture, startup apps, background apps, temp files, disk space and SSD TRIM, screen refresh rate, GPU driver age, RAM speed and channels, and more, and gives a score out of 100.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Each setting shows ",
+                  "bold": false
+                },
+                {
+                  "text": "On",
+                  "bold": true
+                },
+                {
+                  "text": ", ",
+                  "bold": false
+                },
+                {
+                  "text": "Off",
+                  "bold": true
+                },
+                {
+                  "text": " or ",
+                  "bold": false
+                },
+                {
+                  "text": "Couldn't verify",
+                  "bold": true
+                },
+                {
+                  "text": ", with a ",
+                  "bold": false
+                },
+                {
+                  "text": "How we checked",
+                  "bold": true
+                },
+                {
+                  "text": " note. A setting Windows didn't report is never guessed as Off, and you can ignore a check you don't care about.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Hardware checks: whether your screen is plugged into the graphics card, the card's PCIe lanes, Resizable BAR, RAM left at its default speed, your screen's top refresh rate and variable refresh, and Memory Integrity (shown, never changed).",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Knows whether it's on a desktop, a laptop or a gaming laptop, and whether there's a graphics card, and gives advice that fits.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "A background noise list shows what's running besides Windows and what can wake up while you play.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Where it finds OneDrive, a tip says how to unlink and uninstall it yourself in Windows Settings if you don't use it. An ",
+                  "bold": false
+                },
+                {
+                  "text": "Open Installed Apps",
+                  "bold": true
+                },
+                {
+                  "text": " button opens that Settings page, and only that page. TweakHawk never uninstalls it or touches your files.",
+                  "bold": false
+                }
+              ]
+            ]
+          },
+          {
+            "title": "Fix it, only with your OK",
+            "items": [
+              [
+                {
+                  "text": "Every fix is labelled Safe, Optional or Advanced. Advanced fixes are never picked for you.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "What will this change?",
+                  "bold": true
+                },
+                {
+                  "text": " previews every value a fix or preset touches before anything changes.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Every change saves the old value first, is read back from Windows, and comes back with ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo all",
+                  "bold": true
+                },
+                {
+                  "text": ". ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > History",
+                  "bold": true
+                },
+                {
+                  "text": " lists each change, with ",
+                  "bold": false
+                },
+                {
+                  "text": "Put back",
+                  "bold": true
+                },
+                {
+                  "text": " for one change at a time.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Optional Windows restore point before fixes.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Fixes include the power plan, Game Mode, Game Bar capture, startup apps, Widgets, Windows tips and ads, mouse acceleration, USB selective suspend, Wi-Fi power saving, Fast Startup, hibernation and the Ultimate Performance plan (both desktops only), Accessibility shortcut hotkeys, the older Copilot sidebar, Recall snapshots, and sharing Windows updates with other PCs.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Clean up",
+                  "bold": true
+                },
+                {
+                  "text": " removes old temp files, GPU shader caches and game launcher caches. These can't be undone, so they're never picked for you.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Recovery Kit:",
+                  "bold": true
+                },
+                {
+                  "text": " export a folder with a copy of your backup and a double-click Undo script.",
+                  "bold": false
+                }
+              ]
+            ]
+          },
+          {
+            "title": "Graphics",
+            "items": [
+              [
+                {
+                  "text": "Graphics mode",
+                  "bold": true
+                },
+                {
+                  "text": " presets (Most fps, Balanced, Best looks) for NVIDIA and AMD cards, with their own backup and Undo.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Driver panel:",
+                  "bold": true
+                },
+                {
+                  "text": " the NVIDIA and AMD driver settings that matter most for games, changed one at a time, each with ",
+                  "bold": false
+                },
+                {
+                  "text": "Put back",
+                  "bold": true
+                },
+                {
+                  "text": ".",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Game profiles",
+                  "bold": true
+                },
+                {
+                  "text": " turn a preset on when a game starts and off when it closes. On laptops with two GPUs, a profile can make Windows run that game on the graphics card.",
+                  "bold": false
+                }
+              ]
+            ]
+          },
+          {
+            "title": "Measure, don't guess",
+            "items": [
+              [
+                {
+                  "text": "fps test",
+                  "bold": true
+                },
+                {
+                  "text": " with Intel's free PresentMon: average fps, 1% and 0.1% lows, and stutter spikes.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Compare two tests:",
+                  "bold": true
+                },
+                {
+                  "text": " says ",
+                  "bold": false
+                },
+                {
+                  "text": "Keep",
+                  "bold": true
+                },
+                {
+                  "text": " only when the gain is beyond run-to-run noise, and otherwise offers ",
+                  "bold": false
+                },
+                {
+                  "text": "Revert",
+                  "bold": true
+                },
+                {
+                  "text": " for just the changes made between the tests.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Stutter Autopsy",
+                  "bold": true
+                },
+                {
+                  "text": " lists what was going on near each hitch, such as heat, video memory or a busy app.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "What held fps back",
+                  "bold": true
+                },
+                {
+                  "text": " says whether the graphics card or the CPU was the likely limit.",
+                  "bold": false
+                }
+              ]
+            ]
+          },
+          {
+            "title": "While you play",
+            "items": [
+              [
+                {
+                  "text": "Game mode:",
+                  "bold": true
+                },
+                {
+                  "text": " one switch for the fastest power plan, with launchers and cloud sync apps running in Windows' efficiency mode. Everything goes back when you turn it off. If TweakHawk closed during Game mode, it offers to put things back the next time it opens.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "While a game with a profile runs, TweakHawk stops its own readings and animations so it costs next to nothing.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "My saved good setup",
+                  "bold": true
+                },
+                {
+                  "text": " (Drift Guard): tells you when Windows Update or a driver install changes a setting back, and can restore it.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Optional start with Windows, a tray icon, and shareable game profiles.",
+                  "bold": false
+                }
+              ]
+            ]
+          },
+          {
+            "title": "Updates",
+            "items": [
+              [
+                {
+                  "text": "Auto-update:",
+                  "bold": true
+                },
+                {
+                  "text": " TweakHawk can check GitHub for a newer version, show what changed, and install it when you press ",
+                  "bold": false
+                },
+                {
+                  "text": "Update now",
+                  "bold": true
+                },
+                {
+                  "text": ". Every download must carry TweakHawk's signature, or it's thrown away. It checks once a day when it starts, and you can turn that off in ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > Updates and what's new",
+                  "bold": true
+                },
+                {
+                  "text": ".",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "What's new:",
+                  "bold": true
+                },
+                {
+                  "text": " the same settings page lists every version's new features, bug fixes and quality of life changes, and TweakHawk points you to it after an update.",
+                  "bold": false
+                }
+              ]
+            ]
+          },
+          {
+            "title": "Safety",
+            "items": [
+              [
+                {
+                  "text": "Works offline, with no account, no ads, no telemetry and no kernel drivers. The only time it goes online is the update check, which asks GitHub for the newest version and sends nothing about your PC.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Never touches Windows Defender or other security features, Windows services, the BIOS, overclocking, or XMP and EXPO, and never turns off Windows Update.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Never closes your apps and never claims an fps gain it hasn't measured.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "fps-booster.ps1, the PowerShell version, shares the same backup, so either one can undo the other's fixes.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Copy my report",
+                  "bold": true
+                },
+                {
+                  "text": " makes a bug report with your PC type, parts and check results, without your PC's name.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "qol",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Home",
+                  "bold": true
+                },
+                {
+                  "text": " shows the five biggest problems first and folds the rest behind ",
+                  "bold": false
+                },
+                {
+                  "text": "Show more",
+                  "bold": true
+                },
+                {
+                  "text": ", so it stays short.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Fixes",
+                  "bold": true
+                },
+                {
+                  "text": " has a search box and filters. A picked fix hidden by the search still runs, and Fixes says so.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Where TweakHawk names OneDrive, it says how to unlink and uninstall it yourself, with a button that opens ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > Apps > Installed apps",
+                  "bold": true
+                },
+                {
+                  "text": ".",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Reduce motion",
+                  "bold": true
+                },
+                {
+                  "text": " in Settings (or Windows' own animation setting) stops the moving lights.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "After an update, Home offers ",
+                  "bold": false
+                },
+                {
+                  "text": "See what's new",
+                  "bold": true
+                },
+                {
+                  "text": " once.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "fixed",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Recovery Kit:",
+                  "bold": true
+                },
+                {
+                  "text": " after ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo all",
+                  "bold": true
+                },
+                {
+                  "text": ", an older kit copy is used up. Its Undo-TweakHawk.cmd now says so and changes nothing, instead of putting old values over settings you changed since.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Old FrameForge copy:",
+                  "bold": true
+                },
+                {
+                  "text": " opening TweakHawk while an older FrameForge copy is still running now says so and doesn't start a second copy, so the two never change the same settings at once.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Backups:",
+                  "bold": true
+                },
+                {
+                  "text": " a setting Windows wouldn't let TweakHawk or the script read first is now left alone, instead of being saved as \"wasn't there\" (which Undo would have deleted). The script also backs up Delivery Optimization's setting correctly now.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Delivery Optimization:",
+                  "bold": true
+                },
+                {
+                  "text": " TweakHawk now reads and sets the ",
+                  "bold": false
+                },
+                {
+                  "text": "Allow downloads from other PCs",
+                  "bold": true
+                },
+                {
+                  "text": " switch where Windows Settings really keeps it (the Network Service account), not a place Windows never uses. The check needs TweakHawk running as administrator to read it, and says so.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Undoing from the Recovery Kit no longer writes your PC's name into the kit's backup copy.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Built-in Intel Arc graphics on laptops is no longer treated as an Arc graphics card, and the newer built-in Arc B370 and B390 are recognised.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Exporting the Recovery Kit works when OneDrive syncs your Documents folder, and still refuses a folder that a link or junction points somewhere else.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The Copilot and Recall fixes now say that Undo needs administrator too, and Undo tells you how to finish when it couldn't put them back.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Clearer wording in ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > History",
+                  "bold": true
+                },
+                {
+                  "text": ".",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "limits",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "The installer isn't code-signed yet, so Windows SmartScreen warns about it. Check the download against SHA256SUMS.txt before running it.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Auto-update needs a published GitHub release that the app can reach. Until the first one, ",
+                  "bold": false
+                },
+                {
+                  "text": "Check now",
+                  "bold": true
+                },
+                {
+                  "text": " says no update was found.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Only English for now.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  }
+];

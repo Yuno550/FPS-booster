@@ -10,6 +10,8 @@ import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import { APP_VERSION } from '../version.js';
 import { dateTime } from '../format.js';
+import { whatsNew } from '../components/whatsNew.js';
+import { noteLines, percent } from '../updates.js';
 import type { AppState, ChangeRow, Settings, SettingsArea } from '../types.js';
 
 type BoolSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
@@ -153,6 +155,59 @@ function languageRow(s: AppState): SafeHtml {
     </li>`;
 }
 
+/** Settings > Updates and what's new: this version, the check-at-start
+ *  switch, Check now, a newer version with its notes and Update now, then
+ *  every version's changes. */
+function updatesArea(s: AppState): SafeHtml {
+  const u = s.update;
+  const busy = isBusy(s);
+  const checking = u.phase === 'checking';
+  const installing = u.phase === 'installing';
+  const pct = percent(u.progress);
+  let status: SafeHtml = html``;
+  if (checking) status = html`<p class="row-sub" role="status">${t('updates.checking')}</p>`;
+  else if (u.phase === 'none') status = html`<p class="row-sub text-good" role="status">${t('updates.upToDate', { at: dateTime(u.checkedAt) })}</p>`;
+  else if (u.phase === 'notSetUp') status = html`<p class="row-sub" role="status">${t('updates.notSetUp')}</p>`;
+  else if (u.phase === 'error') status = html`<p class="row-sub text-orange" role="status">${t('updates.error', { error: u.error })}</p>`;
+  const offer = u.offer && (u.phase === 'available' || installing) ? u.offer : null;
+  return html`
+    <section class="group" aria-labelledby="set-updates">
+      <h2 class="group-title" id="set-updates">${t('settings.updates')}</h2>
+      <ul class="list">
+        <li class="row">
+          <div class="row-text">
+            <p class="row-title">${t('updates.thisVersion', { version: APP_VERSION })}</p>
+            ${status}
+          </div>
+          <button class="btn btn-small" data-action="checkUpdates" data-arg="manual" data-key="update-check"
+            ${checking || installing ? html`aria-disabled="true"` : ''}>${checking ? t('updates.checkingButton') : t('updates.checkNow')}</button>
+        </li>
+        ${row(s, 'checkUpdates', 'settings.checkUpdates', 'settings.checkUpdates.sub')}
+        ${offer ? html`
+          <li class="row row-top update-offer" aria-labelledby="update-offer-title">
+            <div class="row-text">
+              <p class="row-title" id="update-offer-title">${offer.date
+                ? t('updates.available', { version: offer.version, date: offer.date })
+                : t('updates.availableNoDate', { version: offer.version })}</p>
+              ${noteLines(offer.notes).map((l) => html`<p class="row-sub">${l}</p>`)}
+              ${installing ? html`
+                <div class="update-progress" role="status">
+                  <progress max="100" ${pct === null ? '' : html`value="${String(pct)}"`} aria-label="${t('updates.downloading')}"></progress>
+                  <span class="hint">${pct === null ? t('updates.downloading') : t('updates.downloadingPct', { pct: String(pct) })}</span>
+                </div>` : ''}
+              ${!s.real ? html`<p class="row-sub">${t('updates.preview')}</p>` : ''}
+              ${s.real && s.gameMode && !installing ? html`<p class="row-sub text-orange">${t('updates.gameModeFirst')}</p>` : ''}
+            </div>
+            <button class="btn btn-small btn-primary" data-action="installUpdate" data-key="update-install"
+              ${!s.real || busy || s.gameMode ? html`aria-disabled="true"` : ''}>${installing ? t('updates.installingButton') : t('updates.installNow')}</button>
+          </li>` : ''}
+      </ul>
+      <p class="group-note">${t('updates.note')}</p>
+      <h3 class="group-title" id="set-news">${t('whatsNew.title')}</h3>
+      ${whatsNew()}
+    </section>`;
+}
+
 /** The parts of Settings. Sample PCs only show in the browser preview. */
 const areas: { id: SettingsArea; label: TextKey }[] = [
   { id: 'general', label: 'settings.general' },
@@ -160,6 +215,7 @@ const areas: { id: SettingsArea; label: TextKey }[] = [
   { id: 'history', label: 'settings.history' },
   { id: 'gameMode', label: 'settings.gameMode' },
   { id: 'display', label: 'settings.display' },
+  { id: 'updates', label: 'settings.updates' },
   { id: 'sample', label: 'settings.samplePcs' },
   { id: 'pc', label: 'settings.thisPc' },
 ];
@@ -219,6 +275,8 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
             ${row(s, 'reduceMotion', 'settings.reduceMotion', 'settings.reduceMotion.sub')}
           </ul>
         </section>`;
+    case 'updates':
+      return updatesArea(s);
     case 'sample':
       return html`
         <section class="group" aria-labelledby="set-sample">

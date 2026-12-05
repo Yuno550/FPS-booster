@@ -253,6 +253,10 @@ pub fn startup_disabled_bytes(filetime: u64) -> Vec<u8> {
 pub enum Hive {
     CurrentUser,
     LocalMachine,
+    /// HKEY_USERS. Only for the Network Service account's
+    /// (`HKU:\S-1-5-20\...`) Delivery Optimization setting, which is where
+    /// Windows Settings keeps it; the lists below allow nothing else there.
+    Users,
 }
 
 /// Splits the script's path style, `HKCU:\Software\X`, into (hive, `Software\X`).
@@ -263,6 +267,7 @@ pub fn split_reg_path(path: &str) -> Option<(Hive, &str)> {
     let hive = match hive.to_ascii_uppercase().as_str() {
         "HKCU" => Hive::CurrentUser,
         "HKLM" => Hive::LocalMachine,
+        "HKU" => Hive::Users,
         _ => return None,
     };
     Some((hive, rest))
@@ -285,7 +290,8 @@ pub fn undo_may_write(path: &str) -> bool {
     match split_reg_path(path) {
         Some((Hive::CurrentUser, rest)) => plain_key(rest) && !user_policy_key(rest),
         Some((Hive::LocalMachine, rest)) => plain_key(rest) && startup_switch_key(rest),
-        None => false,
+        // Single values only (see `undo_may_write_value`), never a key.
+        Some((Hive::Users, _)) | None => false,
     }
 }
 
@@ -322,8 +328,20 @@ const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 4] = [
     (r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2]),
     (r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", &[0, 1]),
     (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config", "DODownloadMode", DO_MODES),
+    // Older backups only: TweakHawk read the Settings app's copy here
+    // before Dec 5. It's never written now, but Undo may still put back a
+    // value saved from it.
     (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings", "DownloadMode", DO_MODES),
 ];
+
+/// Values under HKEY_USERS that Undo may write: only the download mode
+/// Windows Settings keeps for Delivery Optimization, in the Network Service
+/// account (S-1-5-20), the account Delivery Optimization runs as.
+const UNDO_USERS_VALUES: [(&str, &str, &[u32]); 1] = [(
+    r"S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings",
+    "DownloadMode",
+    DO_MODES,
+)];
 
 /// The policy values in your own account that TweakHawk sets (as
 /// administrator only), with the values each may take: web suggestions in
@@ -397,6 +415,7 @@ pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup:
             }
             listed_value(&UNDO_MACHINE_VALUES, rest, name, data)
         }
+        Some((Hive::Users, rest)) if plain_key(rest) => listed_value(&UNDO_USERS_VALUES, rest, name, data),
         _ => false,
     }
 }
@@ -639,12 +658,13 @@ pub const NEEDS_ADMIN: &str = "needs TweakHawk running as administrator";
 pub const UNDO_ADMIN_NOTE: &str = "Some settings need administrator to put back, like the older Copilot sidebar and Recall switches. Right-click TweakHawk, pick Run as administrator, and Undo again.";
 
 /// True when putting this registry value back needs TweakHawk running as
-/// administrator: anything machine-wide, and your own policies under
+/// administrator: anything machine-wide (or another account's, under
+/// HKEY_USERS), and your own policies under
 /// HKCU\Software\Policies (Windows lets only administrators change those,
 /// which is where the Copilot and Recall switches are).
 pub fn undo_needs_admin(path: &str) -> bool {
     match split_reg_path(path) {
-        Some((Hive::LocalMachine, _)) => true,
+        Some((Hive::LocalMachine | Hive::Users, _)) => true,
         Some((Hive::CurrentUser, rest)) => {
             let r = rest.trim_end_matches('\\').to_ascii_lowercase();
             r == r"software\policies" || r.starts_with(r"software\policies\")
@@ -727,6 +747,27 @@ mod tests {
         assert!(super::is_reparse_point(0x400 | 0x20));
         assert!(!super::is_reparse_point(0x10), "plain folder");
         assert!(!super::is_reparse_point(0x20 | 0x80), "plain file");
+    }
+
+    #[test]
+    fn undo_writes_only_delivery_optimization_under_hkey_users() {
+        use super::{undo_may_write, undo_may_write_value, undo_needs_admin};
+        use crate::backup::RegData;
+        let ok = crate::paths::DO_SETTINGS;
+        assert!(undo_may_write_value(ok, "DownloadMode", Some(&RegData::Dword(1))));
+        assert!(undo_may_write_value(&ok.to_lowercase(), "downloadmode", Some(&RegData::Dword(3))));
+        assert!(undo_may_write_value(ok, "DownloadMode", None), "it wasn't there before");
+        assert!(!undo_may_write_value(ok, "DownloadMode", Some(&RegData::Dword(7))), "not a download mode");
+        assert!(!undo_may_write_value(ok, "Other", Some(&RegData::Dword(0))));
+        assert!(!undo_may_write(ok), "never a whole key");
+        assert!(undo_needs_admin(ok));
+        // Another account, another key, or a doubled backslash: never.
+        assert!(!undo_may_write_value(r"HKU:\S-1-5-21-1-2-3-1001\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings", "DownloadMode", Some(&RegData::Dword(0))));
+        assert!(!undo_may_write_value(r"HKU:\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\Run", "DownloadMode", Some(&RegData::Dword(0))));
+        assert!(!undo_may_write_value(r"HKU:\S-1-5-20\\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings", "DownloadMode", Some(&RegData::Dword(0))));
+        assert!(!undo_may_write_value(r"HKU:\.DEFAULT\Software\Microsoft\Windows\CurrentVersion\Run", "x", None));
+        // The old HKLM place stays allowed for older backups.
+        assert!(undo_may_write_value(crate::paths::DO_SETTINGS_OLD, "DownloadMode", Some(&RegData::Dword(1))));
     }
 
     #[test]
@@ -959,6 +1000,7 @@ mod tests {
         assert_eq!(split_reg_path("HKCU:\\Software\\X"), Some((Hive::CurrentUser, "Software\\X")));
         assert_eq!(split_reg_path("hklm:\\SYSTEM"), Some((Hive::LocalMachine, "SYSTEM")));
         assert_eq!(split_reg_path("HKCR:\\x"), None);
+        assert_eq!(split_reg_path("HKU:\\S-1-5-20\\Software"), Some((Hive::Users, "S-1-5-20\\Software")));
         assert_eq!(split_reg_path("Software\\X"), None);
     }
 

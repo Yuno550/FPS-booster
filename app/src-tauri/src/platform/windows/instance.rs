@@ -5,12 +5,14 @@
 
 use std::ffi::c_void;
 
-use frameforge_core::startup::{instance_verdict, Instance};
+use frameforge_core::startup::{claim_decision, instance_verdict, Claim, OLD_COPY_TEXT, OLD_COPY_TITLE};
 
 use super::{processes, sys};
 
 /// Per sign-in session, so two people signed in to one PC each get their own.
 const NAME: &str = r"Local\TweakHawk.App";
+/// The lock old copies used when the app was called FrameForge.
+const OLD_NAME: &str = r"Local\FrameForge.App";
 const SW_SHOW: i32 = 5;
 const SW_RESTORE: i32 = 9;
 
@@ -19,27 +21,51 @@ extern "system" {
     fn FindWindowExW(parent: *mut c_void, after: *mut c_void, class: *const u16, title: *const u16) -> *mut c_void;
     fn ShowWindow(hwnd: *mut c_void, cmd: i32) -> i32;
     fn SetForegroundWindow(hwnd: *mut c_void) -> i32;
+    fn MessageBoxW(hwnd: *mut c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
 }
 
+const MB_ICONINFORMATION: u32 = 0x40;
+const MB_SETFOREGROUND: u32 = 0x1_0000;
+
 /// True when this is the only copy. Otherwise shows the running copy's
-/// window and returns false, and this copy should quit.
+/// window (or says an old FrameForge copy is running) and returns false,
+/// and this copy should quit.
 pub fn claim() -> bool {
     // Made with permissions every copy can open, so a copy running as
     // administrator and one that isn't still see each other.
     let (handle, error) = sys::open_shared_mutex(NAME);
-    match instance_verdict(!handle.is_null(), error) {
-        // Kept open until TweakHawk exits; Windows closes it then.
-        Instance::First => true,
-        // Can't tell: better two copies than none.
-        Instance::CantTell => true,
-        Instance::AlreadyRunning => {
-            if !handle.is_null() {
-                // Safety: the handle we just got.
-                unsafe { sys::CloseHandle(handle) };
-            }
+    let new = instance_verdict(!handle.is_null(), error);
+    // Holding the old lock too keeps an old FrameForge from starting
+    // alongside this copy later.
+    let (old_handle, old_error) = sys::open_shared_mutex(OLD_NAME);
+    let old = instance_verdict(!old_handle.is_null(), old_error);
+    match claim_decision(new, old) {
+        // Both kept open until TweakHawk exits; Windows closes them then.
+        Claim::Run => true,
+        Claim::ShowRunning => {
+            close(handle);
+            close(old_handle);
             bring_forward();
             false
         }
+        Claim::OldCopyRunning => {
+            close(handle);
+            close(old_handle);
+            let text = sys::wide(OLD_COPY_TEXT);
+            let title = sys::wide(OLD_COPY_TITLE);
+            // Safety: 0-ended strings that live past the call; no owner window.
+            unsafe {
+                MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONINFORMATION | MB_SETFOREGROUND)
+            };
+            false
+        }
+    }
+}
+
+fn close(handle: *mut c_void) {
+    if !handle.is_null() {
+        // Safety: a handle we just got and haven't closed.
+        unsafe { sys::CloseHandle(handle) };
     }
 }
 

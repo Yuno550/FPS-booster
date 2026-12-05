@@ -305,6 +305,12 @@ export interface Settings {
   /** Check areas the person chose to ignore. They don't count toward the
    *  score and sit in their own list until "Stop ignoring". */
   ignoredChecks: string[];
+  /** Asks GitHub for a newer version once a day when TweakHawk starts. */
+  checkUpdates: boolean;
+  /** When the last automatic update check ran (ISO time), or ''. */
+  lastUpdateCheck: string;
+  /** The version whose "what's new" you've been shown, or '' on a first run. */
+  seenVersion: string;
 }
 
 export type Phase = 'idle' | 'running' | 'done';
@@ -531,7 +537,59 @@ export interface LiveReading {
 }
 
 /** The parts of Settings, in the list on its left. */
-export type SettingsArea = 'general' | 'safety' | 'history' | 'gameMode' | 'display' | 'sample' | 'pc';
+export type SettingsArea = 'general' | 'safety' | 'history' | 'gameMode' | 'display' | 'updates' | 'sample' | 'pc';
+
+/** One piece of a change's text: bold for names you click or read on screen. */
+export interface ChangelogPart {
+  text: string;
+  bold: boolean;
+}
+
+/** One version in CHANGELOG.md (made into src/changelog.ts at build time). */
+export interface ChangelogVersion {
+  version: string;
+  /** YYYY-MM-DD, or '' while it's not released. */
+  date: string;
+  summary: string;
+  sections: {
+    kind: 'new' | 'fixed' | 'qol' | 'limits';
+    /** A group title, or '' for changes that sit straight under the section. */
+    groups: { title: string; items: ChangelogPart[][] }[];
+  }[];
+}
+
+/** What Check now found (see src-tauri/src/updates.rs). */
+export interface UpdateCheck {
+  /** False when this build has no update key, so it can't update itself. */
+  configured: boolean;
+  current: string;
+  available: UpdateOffer | null;
+}
+
+/** A newer version, with its date (YYYY-MM-DD or '') and release notes. */
+export interface UpdateOffer {
+  version: string;
+  date: string;
+  notes: string;
+}
+
+/** The "update-progress" event while an update downloads. */
+export interface UpdateProgress {
+  downloaded: number;
+  total: number | null;
+}
+
+/** Where auto-update stands, for Settings and the Home banner. */
+export interface UpdateState {
+  phase: 'idle' | 'checking' | 'none' | 'available' | 'installing' | 'error' | 'notSetUp';
+  offer: UpdateOffer | null;
+  error: string;
+  progress: UpdateProgress | null;
+  /** When Check now last answered (ISO time), or ''. */
+  checkedAt: string;
+  /** The Home banner about this offer was closed for this run. */
+  dismissed: boolean;
+}
 
 /** One line of Settings > History (see core/src/history.rs HistoryRow). */
 export interface ChangeRow {
@@ -657,7 +715,7 @@ export interface AppState {
   /** Running as administrator. Some startup apps need it. */
   isAdmin: boolean;
   /** Applying fixes or undoing, so buttons can say "Applying...". */
-  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'revert' | 'knownGood' | 'restore' | 'profile' | 'driver' | 'startup' | 'recovery' | null;
+  busy: 'apply' | 'undo' | 'gameMode' | 'preset' | 'undoPreset' | 'revert' | 'knownGood' | 'restore' | 'profile' | 'driver' | 'startup' | 'recovery' | 'update' | null;
   /** GPU presets from the last check. Null before the first one. */
   presets: PresetsInfo | null;
   /** The last check found built-in graphics and a graphics card. */
@@ -704,6 +762,10 @@ export interface AppState {
   compatChoices: CompatChoice[];
   /** Which part of Settings is showing ('general', 'safety', ...). */
   settingsArea: SettingsArea;
+  update: UpdateState;
+  /** TweakHawk was updated since you last opened it: the version it's now,
+   *  for the Home note that links to what's new. '' hides the note. */
+  updatedTo: string;
   /** Settings > History, newest first. null until it's opened. */
   changes: ChangeRow[] | null;
   /** Why History couldn't be read, or ''. */

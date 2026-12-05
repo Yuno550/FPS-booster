@@ -158,9 +158,18 @@ function Test-IsAdmin {
 # Read one registry value. Returns $null if the key or value does not exist.
 # The leading comma stops PowerShell from "unrolling" byte arrays into
 # separate bytes when they leave the function.
+# Opens a key to read, through .NET like the writes, so HKU paths work too
+# (PowerShell has no HKU: drive). $null when it isn't there or can't be read.
+function Open-RegKeyRead([string]$Path) {
+    $parts = Split-RegPath $Path
+    if ($null -eq $parts) { return $null }
+    try { return $parts[0].OpenSubKey($parts[1]) } catch { return $null }
+}
+
 function Get-RegValue([string]$Path, [string]$Name) {
-    try { $key = Get-Item -LiteralPath $Path -ErrorAction Stop } catch { return $null }
-    return , $key.GetValue($Name, $null)
+    $key = Open-RegKeyRead $Path
+    if ($null -eq $key) { return $null }
+    try { return , $key.GetValue($Name, $null) } finally { $key.Close() }
 }
 
 # Ask a yes/no question. Pressing Enter counts as "no", so nothing happens
@@ -474,7 +483,9 @@ $script:SystemPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
 # fix sets. 0, 99, 100 share nothing; 1, 2, 3 share with other PCs. Never a
 # service, and Windows Update keeps working. Same as core/src/state.rs.
 $script:DoPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'
-$script:DoSettingsKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'
+# Settings' copy is in the Network Service account (HKEY_USERS\S-1-5-20),
+# the account Delivery Optimization runs as; it needs administrator to read.
+$script:DoSettingsKey = 'HKU:\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'
 $script:DoConfigKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'
 $script:DoFromPolicy = 'Set by a policy on this PC (Delivery Optimization download mode)'
 $script:FastStartupRequired = 'Required by a policy on this PC (Require use of fast startup)'
@@ -573,11 +584,13 @@ function Get-InstalledAppNames {
 $script:OverlayApps = @('discord', 'overwolf', 'gameoverlayui', 'nvidia overlay', 'rtss', 'msiafterburner', 'gamebar', 'medal')
 $script:RgbApps = @('icue', 'armourycrate', 'armourycrate.service', 'asus_framework', 'lightingservice', 'lghub', 'lghub_agent', 'razer synapse', 'razer synapse 3', 'razer central', 'steelseriesgg', 'steelseriesengine', 'nzxt cam', 'signalrgb')
 
-# 'HKCU:\Software\X' -> the hive and 'Software\X'. Only the two parts of the
-# registry this script uses; anything else gives $null.
+# 'HKCU:\Software\X' -> the hive and 'Software\X'. Only the parts of the
+# registry this script uses (HKU only for Delivery Optimization's Settings
+# copy, see UndoUsersValues); anything else gives $null.
 function Split-RegPath([string]$Path) {
     if ($Path -match '^HKCU:\\(.*)$') { return @([Microsoft.Win32.Registry]::CurrentUser, $Matches[1].TrimEnd('\')) }
     if ($Path -match '^HKLM:\\(.*)$') { return @([Microsoft.Win32.Registry]::LocalMachine, $Matches[1].TrimEnd('\')) }
+    if ($Path -match '^HKU:\\(.*)$') { return @([Microsoft.Win32.Registry]::Users, $Matches[1].TrimEnd('\')) }
     return $null
 }
 
@@ -697,7 +710,10 @@ function Get-FastStartupState($Hiberboot, $Policy, $Hibernate, $HibernateDefault
 # set anywhere is Windows' default, local network sharing. An odd value or a
 # blocked read is Unknown, never Off.
 function Get-DeliveryState($Policy, $Settings, $Config) {
-    $why = Get-FirstError @($Policy, $Settings, $Config)
+    # A set policy wins, so the other two (and their errors) only count
+    # when there's none. Same as the app.
+    $why = Get-FirstError @($Policy)
+    if (-not $why -and $null -eq $Policy.Value) { $why = Get-FirstError @($Settings, $Config) }
     if ($why) { return Get-BlockedState $why }
     $source = if ($null -ne $Policy.Value) { $script:DoFromPolicy } else { $script:FromSettings }
     $mode = $null
@@ -1037,7 +1053,15 @@ $script:UndoMachineValues = @(
     @{ Key = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Allowed = @(1, 2) },
     @{ Key = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power'; Name = 'HiberbootEnabled'; Allowed = @(0, 1) },
     @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'; Name = 'DODownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) },
+    # Older backups only: Settings' copy was looked for here before Dec 5.
     @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'; Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) }
+)
+
+# Values under HKEY_USERS Undo may write: only Delivery Optimization's
+# download mode in the Network Service account, where Windows Settings
+# keeps it. The app's Undo uses the same list.
+$script:UndoUsersValues = @(
+    @{ Key = 'S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'; Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) }
 )
 
 # The policy values in your own account that TweakHawk sets (as
@@ -1074,6 +1098,11 @@ function Test-UndoMayWriteEntry($Entry) {
         if (-not (Test-PlainKey $rest)) { return $false }
         if (-not (Test-UserPolicyKey $rest)) { return $true }
         return (Test-ListedValue $script:UndoUserPolicyValues $rest $Entry)
+    }
+    if ($path -match '^HKU:\\(.*)$') {
+        $rest = $Matches[1]
+        if (-not (Test-PlainKey $rest)) { return $false }
+        return (Test-ListedValue $script:UndoUsersValues $rest $Entry)
     }
     if ($path -notmatch '^HKLM:\\(.*)$') { return $false }
     $rest = $Matches[1]
@@ -1255,16 +1284,27 @@ function Backup-RegValue([string]$Path, [string]$Name) {
     if ($script:BackupIds.ContainsKey($id)) { return }   # keep the very first original
 
     $entry = [ordered]@{ Id = $id; Type = 'Registry'; Path = $Path; Name = $Name; Existed = $false; Kind = $null; Value = $null }
-    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
-    if ($key -and ($key.GetValueNames() -contains $Name)) {
-        $kind = $key.GetValueKind($Name).ToString()     # DWord, String, Binary...
-        # A kind we can't put back would make -Undo fail later. Leave it alone.
-        if ($script:RegKinds -cnotcontains $kind) { throw "$Path\$Name holds a kind of value this script can't back up, so it was left alone." }
-        $entry.Existed = $true
-        $entry.Kind = $kind
-        $value = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-        if ($value -is [byte[]]) { $value = [int[]]$value }     # JSON-friendly
-        $entry.Value = $value
+    if ($null -eq (Split-RegPath $Path)) { throw "$Path isn't a registry place this script changes, so it was left alone." }
+    # Through .NET, so HKU paths read too. A key that's there but can't be
+    # read would look like "no value" and Undo would delete it later, so
+    # that stops the change instead.
+    $parts = Split-RegPath $Path
+    try { $key = $parts[0].OpenSubKey($parts[1]) }
+    catch { throw "Windows wouldn't let this script read $Path\$Name first, so it was left alone." }
+    if ($key) {
+        try {
+            if ($key.GetValueNames() -contains $Name) {
+                $kind = $key.GetValueKind($Name).ToString()     # DWord, String, Binary...
+                # A kind we can't put back would make -Undo fail later. Leave it alone.
+                if ($script:RegKinds -cnotcontains $kind) { throw "$Path\$Name holds a kind of value this script can't back up, so it was left alone." }
+                $entry.Existed = $true
+                $entry.Kind = $kind
+                $value = $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                if ($value -is [byte[]]) { $value = [int[]]$value }     # JSON-friendly
+                $entry.Value = $value
+            }
+        }
+        finally { $key.Close() }
     }
     [void]$script:BackupEntries.Add([pscustomobject]$entry)
     $script:BackupIds[$id] = $true
@@ -1346,11 +1386,55 @@ function Show-AppOnlyUndo {
     }
 }
 
+# undone.json, next to your own backup: when everything in it was last put
+# back (written by a full Undo, here or in the app). A recovery kit copy
+# saved before then was already put back, so using it again would put older
+# values over what you changed since. Same rule as the app's
+# core/src/recovery.rs kit_used_up.
+$script:UndoneFile = Join-Path $script:LocalAppData 'FpsBooster\undone.json'
+
+# A saved time as UTC. The app writes UTC with a Z; this script's own Saved
+# is local time without one. $null when it isn't a time.
+function ConvertTo-UtcTime($Text) {
+    if ($Text -is [datetime]) { return $Text.ToUniversalTime() }
+    if ([string]::IsNullOrWhiteSpace([string]$Text)) { return $null }
+    $styles = [System.Globalization.DateTimeStyles]::AssumeLocal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal
+    $t = [datetime]::MinValue
+    if ([datetime]::TryParse([string]$Text, [System.Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$t)) { return $t }
+    return $null
+}
+
+function Test-KitUsedUp($Data) {
+    if (-not (Test-Path -LiteralPath $script:UndoneFile)) { return $false }
+    try { $undone = ConvertTo-UtcTime (Read-JsonFile $script:UndoneFile).Undone } catch { return $false }
+    $saved = ConvertTo-UtcTime $Data.Saved
+    return ($null -ne $undone -and $null -ne $saved -and $saved -le $undone)
+}
+
+function Save-UndoneNote {
+    try {
+        $text = "{`n  `"Undone`": `"$([datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture))`"`n}`n"
+        Write-FileSafely -Path $script:UndoneFile -Text $text
+    }
+    catch { Write-Host "  (Couldn't note the time of this Undo: $($_.Exception.Message))" -ForegroundColor DarkGray }
+}
+
 function Invoke-Undo {
     Show-AppOnlyUndo
     if (-not (Test-Path -LiteralPath $BackupPath)) {
         Write-Host "  No backup found at $BackupPath, so there is nothing to undo." -ForegroundColor Yellow
         return
+    }
+    # A copy given with -BackupPath (the recovery kit's): not if a full Undo
+    # already put it back.
+    if (-not $script:OwnBackup) {
+        $used = $false
+        try { $used = Test-KitUsedUp (Read-JsonFile $BackupPath) } catch { $used = $false }
+        if ($used) {
+            Write-Host '  This copy was already put back by Undo all, so nothing was changed.' -ForegroundColor Yellow
+            Write-Host '  Using it again would put old values over settings you changed since.' -ForegroundColor Yellow
+            return
+        }
     }
     try { Import-Backup }
     catch {
@@ -1413,9 +1497,11 @@ function Invoke-Undo {
                     [void]$notRestored.Add($e)
                     continue
                 }
-                # Machine-wide values, and your own policies (the Copilot and
-                # Recall switches), can only be put back as administrator.
-                if (($path -like 'HKLM:*' -or $path -like 'HKCU:\Software\Policies\*') -and -not $isAdmin) {
+                # Machine-wide values, other accounts' values (Delivery
+                # Optimization's, under HKU), and your own policies (the
+                # Copilot and Recall switches) can only be put back as
+                # administrator.
+                if (($path -like 'HKLM:*' -or $path -like 'HKU:*' -or $path -like 'HKCU:\Software\Policies\*') -and -not $isAdmin) {
                     Write-Host "  [SKIP] $where needs admin. Run -Undo as administrator." -ForegroundColor Yellow
                     [void]$notRestored.Add($e)
                     continue
@@ -1595,6 +1681,7 @@ function Invoke-Undo {
         Assert-NoLink (Split-Path -Parent $BackupPath)
         Assert-NoLink $BackupPath
         Move-Item -LiteralPath $BackupPath -Destination "$BackupPath.restored-$stamp" -Force
+        Save-UndoneNote
         Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by TweakHawk" 'Everything TweakHawk changed is back to how it was' 'put-back'
         Save-History
         Write-Host ''
