@@ -1,0 +1,10 @@
+# TweakHawk's update public key goes on the line below this comment block.
+# Every update must be signed with the matching private key, or the app
+# throws the download away. With no key here, the app says updates aren't
+# set up and never downloads anything.
+#
+# Make the pair once with:  npx tauri signer generate -w tweakhawk-updater.key
+# Paste the whole one-line contents of tweakhawk-updater.key.pub below.
+# The private key (tweakhawk-updater.key) and its password go ONLY into the
+# repository secrets TAURI_SIGNING_PRIVATE_KEY and
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD, never into this repo.
