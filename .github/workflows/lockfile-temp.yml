@@ -15,11 +15,16 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 (v5.1.0)
         with:
           persist-credentials: false
-      - name: Resolve
+      - name: Which updater versions keep tauri 2.12
         run: |
-          cargo metadata --format-version 1 --manifest-path app/src-tauri/Cargo.toml > /dev/null
-          git diff --stat
-          git diff app/src-tauri/Cargo.lock | grep -E '^[+-](name|version) = ' | head -200
-          echo "=====LOCK-BEGIN====="
-          gzip -9c app/src-tauri/Cargo.lock | base64 -w 3000
-          echo "=====LOCK-END====="
+          cp app/src-tauri/Cargo.lock /tmp/orig.lock
+          cp app/src-tauri/Cargo.toml /tmp/orig.toml
+          for v in 2.14.0 2.13.1 2.13.0 2.12.0 2.11.1 2.11.0 2.10.1 2.10.0 2.9.0; do
+            cp /tmp/orig.lock app/src-tauri/Cargo.lock
+            sed "s/tauri-plugin-updater = { version = \"2\"/tauri-plugin-updater = { version = \"=$v\"/" /tmp/orig.toml > app/src-tauri/Cargo.toml
+            if cargo metadata --format-version 1 --manifest-path app/src-tauri/Cargo.toml > /dev/null 2>/tmp/err; then
+              echo "RESULT $v tauri=$(grep -A1 '^name = "tauri"$' app/src-tauri/Cargo.lock | tail -1) changed=$(git diff --numstat app/src-tauri/Cargo.lock)"
+            else
+              echo "RESULT $v failed: $(tail -2 /tmp/err | tr '\n' ' ')"
+            fi
+          done
