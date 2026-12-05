@@ -227,6 +227,7 @@ const settingsPage = (s) => page(renderSettings({ ...s, route: 'settings', setti
   const release = readFileSync(resolve('..', '.github', 'workflows', 'release.yml'), 'utf8');
   assert.ok(release.includes('latest.json'), 'the release makes latest.json');
   assert.ok(release.includes('tauri signer sign'), 'and signs the installer');
+  assert.ok(release.includes('Put the release date there'), 'a release needs its CHANGELOG date, or What\'s new says not released yet');
 }
 
 console.log('updates-test: ok');

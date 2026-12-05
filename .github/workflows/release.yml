@@ -56,6 +56,13 @@ jobs:
           if (-not (Select-String -Path src/version.ts -SimpleMatch "'$version'" -Quiet)) {
             throw "src/version.ts doesn't say $version. Set the same version there."
           }
+          # The app shows this heading in What's new, so a release must carry
+          # its date, not "Unreleased" (that would read "not released yet").
+          $heading = Get-Content ../CHANGELOG.md | Where-Object { $_.StartsWith("## [$version]") } | Select-Object -First 1
+          if (-not $heading) { throw "CHANGELOG.md has no section for $version." }
+          if ($heading -notmatch '^## \[[^\]]+\] - \d{4}-\d{2}-\d{2}$') {
+            throw "CHANGELOG.md still says '$heading'. Put the release date there (## [$version] - YYYY-MM-DD) and tag again."
+          }
 
       - name: Check the update key and updater.pub agree
         # A public key with no signing secret would ship an app that waits
