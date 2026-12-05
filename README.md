@@ -6,7 +6,7 @@
 
 ## What makes it different
 
-- **100% offline.** No account, no ads, no telemetry, no downloads. It never connects to the internet.
+- **Offline except for updates.** No account, no ads, no telemetry. The only time it goes online is to ask GitHub if there's a newer TweakHawk (once a day, or when you press **Check now**; you can turn it off in **Settings > Updates and what's new**). Nothing about your PC is sent, and nothing downloads until you press **Update now**.
 - **No kernel drivers.** It uses Windows' own settings and the official NVIDIA and AMD driver interfaces.
 - **Hands off the risky stuff.** It never touches Windows Defender or other security features, Windows services, the BIOS, overclocking, or XMP and EXPO. It never turns off Windows Update.
 - **Every change is backed up, checked and undoable.** The old value is saved before anything changes. After the change, TweakHawk reads the setting back from Windows, so a fix only counts as applied when Windows shows it. **Undo all** puts everything back in one click.
@@ -51,7 +51,7 @@ Some fixes, the restore point and the fps test need administrator. Right-click T
 - Windows Defender, Memory Integrity or any other security feature (explained only)
 - Windows services, and nothing that turns off Windows Update. Its one Windows Update setting is optional and undoable: stop sharing updates with other PCs.
 - "Debloat" registry packs, RAM cleaners on a timer, or closing your apps
-- The internet
+- The internet, except the update check above
 
 ## Help make it better
 
@@ -68,12 +68,23 @@ What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 3. Push a tag like `v0.1.0-beta.1`. The release workflow checks the version, runs the tests, builds the installer and makes a **draft** release with `SHA256SUMS.txt`.
 4. Read the draft, then publish it on GitHub.
 
-### Signing and auto-update (not set up yet)
+The `CHANGELOG.md` heading for the version must carry its date (`## [0.1.0-beta.1] - 2026-12-10`), not `Unreleased`: the app shows it in **What's new**, and the release workflow stops if it's missing.
 
-Both need secrets only the project owner should hold, so they aren't in the code:
+### Auto-update (one-time setup)
 
-- **Code signing** stops the SmartScreen warning. It needs a code-signing certificate. Some services sign open-source projects for free. Once you have one, add it as repository secrets and set `bundle.windows` signing in `tauri.conf.json` as the Tauri docs describe.
-- **Auto-update** uses Tauri's updater plugin. Make a key pair with `npx tauri signer generate`, keep the private key as a repository secret, put the public key in `tauri.conf.json`, and have the release workflow upload the update files. Until then, people update by downloading the new installer.
+The app and the release workflow are ready. Until the steps below are done, the app says updates aren't set up and never goes online.
+
+1. Make the key pair once: `npx tauri signer generate -w tweakhawk-updater.key` (inside `app`). Pick a password.
+2. Add two repository secrets: `TAURI_SIGNING_PRIVATE_KEY` (the whole contents of `tweakhawk-updater.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Never commit the private key.
+3. Paste the one-line contents of `tweakhawk-updater.key.pub` into `app/src-tauri/updater.pub`, under its comments.
+4. The app reads `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`, which only works when releases can be downloaded without signing in. So either make this repository public, or upload each release's files to a separate public repository too and set the repository variable `TWEAKHAWK_UPDATE_URL` to its `https://github.com/<owner>/<repo>/releases/latest/download/latest.json`. The release workflow builds the app with it and points `latest.json` at that repository's copy of the installer, so upload the installer, its `.sig` and `latest.json` there under the same tag.
+5. Publish each release as a normal release (not a pre-release), or the app won't see it.
+
+Each release then signs the installer and uploads `latest.json` with the CHANGELOG section as its notes.
+
+### Code signing (not set up yet)
+
+Code signing stops the SmartScreen warning. It needs a code-signing certificate. Some services sign open-source projects for free. Once you have one, add it as repository secrets and set `bundle.windows` signing in `tauri.conf.json` as the Tauri docs describe.
 
 ## The PowerShell script
 

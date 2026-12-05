@@ -93,6 +93,11 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Build the installer
+        # TWEAKHAWK_UPDATE_URL (a repository variable, optional) points the
+        # app at latest.json in a public release-only repo. The app takes
+        # only https GitHub addresses and falls back to this repo otherwise.
+        env:
+          TWEAKHAWK_UPDATE_URL: ${{ vars.TWEAKHAWK_UPDATE_URL }}
         run: npx tauri build --bundles nsis -- --locked
 
       - name: Make the checksum file
@@ -163,18 +168,24 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
+          UPDATE_URL: ${{ vars.TWEAKHAWK_UPDATE_URL }}
         run: |
           set -euo pipefail
           sig=$(ls release-files/*-setup.exe.sig 2>/dev/null | head -n 1 || true)
           if [ -z "$sig" ]; then echo "No signature: no auto-update file for this release."; exit 0; fi
           exe="${sig%.sig}"
           name=$(basename "$exe")
+          # The installer is downloaded from the same releases as latest.json:
+          # this repo's, or the public release-only repo's when it's set.
+          base="https://github.com/$REPO/releases"
+          suffix="/latest/download/latest.json"
+          if [ -n "${UPDATE_URL:-}" ] && [ "${UPDATE_URL%$suffix}" != "$UPDATE_URL" ]; then base="${UPDATE_URL%$suffix}"; fi
           jq -n \
             --arg version "${TAG#v}" \
             --arg notes "$(cat release-files/notes.md)" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg sig "$(cat "$sig")" \
-            --arg url "https://github.com/$REPO/releases/download/$TAG/$name" \
+            --arg url "$base/download/$TAG/$name" \
             '{version: $version, notes: $notes, pub_date: $date, platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' \
             > release-files/latest.json
           cat release-files/latest.json
