@@ -1366,11 +1366,55 @@ function Show-AppOnlyUndo {
     }
 }
 
+# undone.json, next to your own backup: when everything in it was last put
+# back (written by a full Undo, here or in the app). A recovery kit copy
+# saved before then was already put back, so using it again would put older
+# values over what you changed since. Same rule as the app's
+# core/src/recovery.rs kit_used_up.
+$script:UndoneFile = Join-Path $script:LocalAppData 'FpsBooster\undone.json'
+
+# A saved time as UTC. The app writes UTC with a Z; this script's own Saved
+# is local time without one. $null when it isn't a time.
+function ConvertTo-UtcTime($Text) {
+    if ($Text -is [datetime]) { return $Text.ToUniversalTime() }
+    if ([string]::IsNullOrWhiteSpace([string]$Text)) { return $null }
+    $styles = [System.Globalization.DateTimeStyles]::AssumeLocal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal
+    $t = [datetime]::MinValue
+    if ([datetime]::TryParse([string]$Text, [System.Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$t)) { return $t }
+    return $null
+}
+
+function Test-KitUsedUp($Data) {
+    if (-not (Test-Path -LiteralPath $script:UndoneFile)) { return $false }
+    try { $undone = ConvertTo-UtcTime (Read-JsonFile $script:UndoneFile).Undone } catch { return $false }
+    $saved = ConvertTo-UtcTime $Data.Saved
+    return ($null -ne $undone -and $null -ne $saved -and $saved -le $undone)
+}
+
+function Save-UndoneNote {
+    try {
+        $text = "{`n  `"Undone`": `"$([datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [System.Globalization.CultureInfo]::InvariantCulture))`"`n}`n"
+        Write-FileSafely -Path $script:UndoneFile -Text $text
+    }
+    catch { Write-Host "  (Couldn't note the time of this Undo: $($_.Exception.Message))" -ForegroundColor DarkGray }
+}
+
 function Invoke-Undo {
     Show-AppOnlyUndo
     if (-not (Test-Path -LiteralPath $BackupPath)) {
         Write-Host "  No backup found at $BackupPath, so there is nothing to undo." -ForegroundColor Yellow
         return
+    }
+    # A copy given with -BackupPath (the recovery kit's): not if a full Undo
+    # already put it back.
+    if (-not $script:OwnBackup) {
+        $used = $false
+        try { $used = Test-KitUsedUp (Read-JsonFile $BackupPath) } catch { $used = $false }
+        if ($used) {
+            Write-Host '  This copy was already put back by Undo all, so nothing was changed.' -ForegroundColor Yellow
+            Write-Host '  Using it again would put old values over settings you changed since.' -ForegroundColor Yellow
+            return
+        }
     }
     try { Import-Backup }
     catch {
@@ -1615,6 +1659,7 @@ function Invoke-Undo {
         Assert-NoLink (Split-Path -Parent $BackupPath)
         Assert-NoLink $BackupPath
         Move-Item -LiteralPath $BackupPath -Destination "$BackupPath.restored-$stamp" -Force
+        Save-UndoneNote
         Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by TweakHawk" 'Everything TweakHawk changed is back to how it was' 'put-back'
         Save-History
         Write-Host ''

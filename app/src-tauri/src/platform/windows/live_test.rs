@@ -1719,3 +1719,50 @@ fn live_script_undo_puts_back_new_fixes() {
     assert!(report.applied.iter().any(|a| a == "Delivery Optimization sharing"), "delivery-opt applied: {:?}", report.problems);
     assert_eq!(back, before, "fps-booster.ps1 -Undo put every value back");
 }
+
+/// Dec 5: a recovery kit copy made before Undo all is used up. The kit's
+/// script refuses it, so it can't put old values over a setting you changed
+/// since. Before, it put the old value back.
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_old_kit_copy_is_used_up_after_undo_all() {
+    use frameforge_core::paths as p;
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let runner = reg::read(p::GAMEDVR, "AppCaptureEnabled");
+    let _ = reg::restore(p::GAMEDVR, "AppCaptureEnabled", &RegData::Dword(1));
+    let report = super::apply(&["dvr".to_string()], &[], &[], None).expect("apply");
+    println!("applied: {:?} problems: {:?}", report.applied, report.problems);
+    assert_eq!(reg::read_u32(p::GAMEDVR, "AppCaptureEnabled"), Some(0), "the fix turned capture off");
+    let kit = super::recovery::export();
+    let dir = sys::known_folder(&sys::FOLDERID_DOCUMENTS).expect("Documents").join(frameforge_core::recovery::FOLDER);
+    let undo = super::undo().expect("undo runs");
+    let undone = files::folder().unwrap().join(frameforge_core::recovery::UNDONE_FILE);
+    let undone_written = undone.exists();
+    // After Undo all, you turn capture off yourself.
+    let _ = reg::restore(p::GAMEDVR, "AppCaptureEnabled", &RegData::Dword(0));
+    let ps = sys::system32().join(r"WindowsPowerShell\v1.0\powershell.exe");
+    let out = Command::new(ps)
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(dir.join("fps-booster.ps1"))
+        .arg("-Undo")
+        .arg("-BackupPath")
+        .arg(dir.join("backup.json"))
+        .output();
+    let text = out.as_ref().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    println!("{text}");
+    let now = reg::read_u32(p::GAMEDVR, "AppCaptureEnabled");
+    // Clean up before checking, so a failure leaves the runner as it was.
+    let _ = match &runner {
+        Some(v) => reg::restore(p::GAMEDVR, "AppCaptureEnabled", v),
+        None => reg::delete(p::GAMEDVR, "AppCaptureEnabled"),
+    };
+    let _ = std::fs::remove_dir_all(&dir);
+    if files::backup_path().unwrap().exists() {
+        let _ = super::undo();
+    }
+    assert!(kit.is_ok(), "kit: {kit:?}");
+    assert!(undo.left.is_empty(), "undo left {:?}", undo.left);
+    assert!(undone_written, "Undo all notes when it put everything back");
+    assert!(text.contains("already put back by Undo all"), "the script refuses the used-up copy");
+    assert_eq!(now, Some(0), "your own later change is kept");
+}
