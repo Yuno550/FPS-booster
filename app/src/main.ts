@@ -1,7 +1,7 @@
 // Starting point of the app. It draws the frame (sidebar + page), picks
 // the screen for the current route, and listens for clicks.
 import { actions, refreshStartup } from './actions.js';
-import { backend, connect, onEvent } from './backend.js';
+import { backend, connect, onEvent, onEventData } from './backend.js';
 import { t, setLanguage } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
 import { icon, IconName } from './icons.js';
@@ -13,7 +13,8 @@ import { applyBanner, applyConfirm } from './components/applySafety.js';
 import { gameModeNews, shownFixes, shownScore } from './format.js';
 import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
 import { SHARE_MAX_CHARS } from './share.js';
-import { getState, loadFixResults, loadFpsRuns, loadHistory, subscribe, update } from './store.js';
+import { getState, loadFixResults, loadFpsRuns, loadHistory, saveSettings, subscribe, update } from './store.js';
+import { AUTO_CHECK_DELAY_MS, dueForCheck, readProgress, updatedSince } from './updates.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { fixesThatDoSomething, renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
@@ -514,12 +515,37 @@ const insideApp = '__TAURI__' in globalThis;
 if (insideApp) blankState(getState());
 render();
 
+/** Once per start: was TweakHawk updated since the last run? Then Home
+ *  offers what's new. A first run only saves this version. */
+function noteVersion(): void {
+  const s = getState();
+  const to = updatedSince(s.settings.seenVersion);
+  if (to) {
+    update((x) => { x.updatedTo = to; });
+  } else if (s.settings.seenVersion !== APP_VERSION) {
+    update((x) => { x.settings.seenVersion = APP_VERSION; });
+    saveSettings();
+  }
+}
+
 void connect().then((real) => {
   if (!real) {
     // Browser preview, or the app on Mac or Linux: put the samples back.
     if (insideApp) update((s) => Object.assign(s, { ...initialState(), welcome: s.welcome, settings: s.settings, route: s.route }));
+    noteVersion();
     return;
   }
+  noteVersion();
+  // While Update now downloads, the bar in Settings and on Home moves.
+  onEventData('update-progress', (raw) => {
+    const p = readProgress(raw);
+    if (p && getState().update.phase === 'installing') update((x) => { x.update.progress = p; });
+  });
+  // The once-a-day update check, a little after start so starting stays
+  // quick. Only asks GitHub; nothing downloads until Update now.
+  window.setTimeout(() => {
+    if (dueForCheck(getState().settings)) actions.checkUpdates('auto');
+  }, AUTO_CHECK_DELAY_MS);
   // The real app is always insideApp, so the state is already blank. It
   // isn't blanked again: that would undo what a click in between read,
   // like a USB look that failed, which then showed a loading row forever.

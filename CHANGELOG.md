@@ -2,11 +2,15 @@
 
 All notable changes to TweakHawk are listed here, newest first. Versions follow [Semantic Versioning](https://semver.org/).
 
+The app shows this file in **Settings > Updates and what's new**, so each version keeps the same four parts: `### New`, `### Quality of life`, `### Bug fixes` and `### Known limits`, with `####` groups inside them if needed. `app/scripts/changelog.mjs` checks the layout when the app builds.
+
 ## [0.1.0-beta.1] - Unreleased
 
 The first public build of TweakHawk. It's a beta: it passes its tests on Windows in GitHub Actions, but it hasn't been run on many real gaming PCs yet.
 
-### Check your PC (read only)
+### New
+
+#### Check your PC (read only)
 
 - **Check my PC** looks at the power plan, Game Mode, Game Bar capture, startup apps, background apps, temp files, disk space and SSD TRIM, screen refresh rate, GPU driver age, RAM speed and channels, and more, and gives a score out of 100.
 - Each setting shows **On**, **Off** or **Couldn't verify**, with a **How we checked** note. A setting Windows didn't report is never guessed as Off, and you can ignore a check you don't care about.
@@ -15,7 +19,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - A background noise list shows what's running besides Windows and what can wake up while you play.
 - Where it finds OneDrive, a tip says how to unlink and uninstall it yourself in Windows Settings if you don't use it. An **Open Installed Apps** button opens that Settings page, and only that page. TweakHawk never uninstalls it or touches your files.
 
-### Fix it, only with your OK
+#### Fix it, only with your OK
 
 - Every fix is labelled Safe, Optional or Advanced. Advanced fixes are never picked for you.
 - **What will this change?** previews every value a fix or preset touches before anything changes.
@@ -25,35 +29,48 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - **Clean up** removes old temp files, GPU shader caches and game launcher caches. These can't be undone, so they're never picked for you.
 - **Recovery Kit:** export a folder with a copy of your backup and a double-click Undo script.
 
-### Graphics
+#### Graphics
 
 - **Graphics mode** presets (Most fps, Balanced, Best looks) for NVIDIA and AMD cards, with their own backup and Undo.
 - **Driver panel:** the NVIDIA and AMD driver settings that matter most for games, changed one at a time, each with **Put back**.
 - **Game profiles** turn a preset on when a game starts and off when it closes. On laptops with two GPUs, a profile can make Windows run that game on the graphics card.
 
-### Measure, don't guess
+#### Measure, don't guess
 
 - **fps test** with Intel's free PresentMon: average fps, 1% and 0.1% lows, and stutter spikes.
 - **Compare two tests:** says **Keep** only when the gain is beyond run-to-run noise, and otherwise offers **Revert** for just the changes made between the tests.
 - **Stutter Autopsy** lists what was going on near each hitch, such as heat, video memory or a busy app.
 - **What held fps back** says whether the graphics card or the CPU was the likely limit.
 
-### While you play
+#### While you play
 
 - **Game mode:** one switch for the fastest power plan, with launchers and cloud sync apps running in Windows' efficiency mode. Everything goes back when you turn it off. If TweakHawk closed during Game mode, it offers to put things back the next time it opens.
 - While a game with a profile runs, TweakHawk stops its own readings and animations so it costs next to nothing.
 - **My saved good setup** (Drift Guard): tells you when Windows Update or a driver install changes a setting back, and can restore it.
 - Optional start with Windows, a tray icon, and shareable game profiles.
 
-### Safety
+#### Updates
 
-- Works fully offline, with no account, no ads, no telemetry and no kernel drivers.
+- **Auto-update:** TweakHawk can check GitHub for a newer version, show what changed, and install it when you press **Update now**. Every download must carry TweakHawk's signature, or it's thrown away. It checks once a day when it starts, and you can turn that off in **Settings > Updates and what's new**.
+- **What's new:** the same settings page lists every version's new features, bug fixes and quality of life changes, and TweakHawk points you to it after an update.
+
+#### Safety
+
+- Works offline, with no account, no ads, no telemetry and no kernel drivers. The only time it goes online is the update check, which asks GitHub for the newest version and sends nothing about your PC.
 - Never touches Windows Defender or other security features, Windows services, the BIOS, overclocking, or XMP and EXPO, and never turns off Windows Update.
 - Never closes your apps and never claims an fps gain it hasn't measured.
 - `fps-booster.ps1`, the PowerShell version, shares the same backup, so either one can undo the other's fixes.
 - **Copy my report** makes a bug report with your PC type, parts and check results, without your PC's name.
 
-### Fixed before release
+### Quality of life
+
+- **Home** shows the five biggest problems first and folds the rest behind **Show more**, so it stays short.
+- **Fixes** has a search box and filters. A picked fix hidden by the search still runs, and Fixes says so.
+- Where TweakHawk names OneDrive, it says how to unlink and uninstall it yourself, with a button that opens **Settings > Apps > Installed apps**.
+- **Reduce motion** in Settings (or Windows' own animation setting) stops the moving lights.
+- After an update, Home offers **See what's new** once.
+
+### Bug fixes
 
 - Undoing from the Recovery Kit no longer writes your PC's name into the kit's backup copy.
 - Built-in Intel Arc graphics on laptops is no longer treated as an Arc graphics card, and the newer built-in Arc B370 and B390 are recognised.
@@ -64,5 +81,5 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 ### Known limits
 
 - The installer isn't code-signed yet, so Windows SmartScreen warns about it. Check the download against `SHA256SUMS.txt` before running it.
-- No automatic updates yet: download the new installer to update.
+- Auto-update needs a published GitHub release that the app can reach. Until the first one, **Check now** says no update was found.
 - Only English for now.

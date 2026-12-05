@@ -7,13 +7,13 @@
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
 import { t } from './i18n/index.js';
-import type { ApplyReport, ChangeRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UsbReport } from './types.js';
+import type { ApplyReport, ChangeRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UpdateCheck, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
 interface TauriGlobal {
   core?: { invoke?: Invoke };
-  event?: { listen?: (event: string, handler: () => void) => Promise<() => void> };
+  event?: { listen?: (event: string, handler: (e: { payload?: unknown }) => void) => Promise<() => void> };
 }
 
 /** Finds Tauri's invoke, if we're inside the app. */
@@ -106,12 +106,23 @@ export const backend = {
   changeHistory: () => call<ChangeRow[]>('change_history'),
   /** Writes the recovery kit to Documents\\TweakHawk recovery and opens it. Changes nothing in Windows. */
   exportRecovery: () => call<RecoveryReport>('export_recovery'),
+  /** Asks GitHub for a newer version. Sends nothing about this PC. */
+  checkForUpdate: () => call<UpdateCheck>('check_for_update'),
+  /** Downloads the version Check now found, checks its signature and runs
+   *  its installer, which closes TweakHawk. */
+  installUpdate: (version: string) => call<void>('install_update', { version }),
 };
 
 /** Runs `handler` each time the Rust side sends `event`. Does nothing in the preview. */
 export function onEvent(event: string, handler: () => void): void {
   const tauri = (globalThis as { __TAURI__?: TauriGlobal }).__TAURI__;
   void tauri?.event?.listen?.(event, handler).catch(() => { /* no events */ });
+}
+
+/** Like onEvent, with what the Rust side sent along (unchecked: check its shape). */
+export function onEventData(event: string, handler: (payload: unknown) => void): void {
+  const tauri = (globalThis as { __TAURI__?: TauriGlobal }).__TAURI__;
+  void tauri?.event?.listen?.(event, (e) => handler(e?.payload)).catch(() => { /* no events */ });
 }
 
 /** Rust errors arrive as plain text. Anything else gets a general message. */

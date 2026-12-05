@@ -6,9 +6,9 @@
   "description": "Desktop app UI for the FPS booster (preview build with sample data).",
   "type": "module",
   "scripts": {
-    "build": "node scripts/community.mjs && tsc -p . && node scripts/copy-static.mjs",
+    "build": "node scripts/community.mjs && node scripts/changelog.mjs && tsc -p . && node scripts/copy-static.mjs",
     "preview": "npm run build && node scripts/serve.mjs",
-    "typecheck": "node scripts/community.mjs && tsc -p . --noEmit",
+    "typecheck": "node scripts/community.mjs && node scripts/changelog.mjs && tsc -p . --noEmit",
     "tauri": "tauri",
     "test": "node tests/run.mjs"
   },
