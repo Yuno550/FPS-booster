@@ -1388,6 +1388,8 @@ fn live_new_fixes_since_nov26_apply_then_undo() {
     let runner = new_snapshot();
     let seeds: Vec<(&str, &str, RegData)> = vec![
         (p::DO_CONFIG, "DODownloadMode", RegData::Dword(1)),
+        // Dec 5: Settings' own copy, in the Network Service account (HKU\S-1-5-20).
+        (p::DO_SETTINGS, "DownloadMode", RegData::Dword(1)),
         (p::SESSION_POWER, "HiberbootEnabled", RegData::Dword(1)),
     ];
     for (path, name, data) in &seeds {
@@ -1470,6 +1472,12 @@ fn live_new_fixes_since_nov26_apply_then_undo() {
     }
     if applied("Fast Startup") && reg::read_u32(p::SESSION_POWER, "HiberbootEnabled") != Some(0) {
         findings.push("Fast Startup says applied but HiberbootEnabled isn't 0".into());
+    }
+    if reg::read_error(p::DO_SETTINGS, "DownloadMode").is_some() {
+        findings.push(format!("Settings' Delivery Optimization copy under HKU couldn't be read as admin: {:?}", reg::read_error(p::DO_SETTINGS, "DownloadMode")));
+    }
+    if applied("Delivery Optimization sharing") && reg::read_u32(p::DO_SETTINGS, "DownloadMode") != Some(0) {
+        findings.push("Delivery Optimization says applied but Settings' DownloadMode (HKU S-1-5-20) isn't 0".into());
     }
     if applied("Delivery Optimization sharing") && reg::read_u32(p::DO_CONFIG, "DODownloadMode") != Some(0) {
         findings.push("Delivery Optimization says applied but DODownloadMode isn't 0".into());
@@ -1675,8 +1683,13 @@ fn live_script_undo_puts_back_new_fixes() {
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let sticky_runner = reg::read(p::ACCESS_STICKY, "Flags");
     let _ = reg::restore(p::ACCESS_STICKY, "Flags", &RegData::Str("510".into()));
+    // Dec 5: Delivery Optimization with Settings' copy in HKU\S-1-5-20, so
+    // the script's Undo has to write there too.
+    let runner = new_snapshot();
+    let _ = reg::restore(p::DO_CONFIG, "DODownloadMode", &RegData::Dword(1));
+    let _ = reg::restore(p::DO_SETTINGS, "DownloadMode", &RegData::Dword(1));
     let before = new_snapshot();
-    let report = super::apply(&["access-hotkeys".to_string(), "copilot-off".to_string()], &[], &[], None).expect("apply");
+    let report = super::apply(&["access-hotkeys".to_string(), "copilot-off".to_string(), "delivery-opt".to_string()], &[], &[], None).expect("apply");
     println!("applied: {:?} unchanged: {:?} problems: {:?}", report.applied, report.unchanged, report.problems);
     let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(r"..\..\fps-booster.ps1");
     let ps = sys::system32().join(r"WindowsPowerShell\v1.0\powershell.exe");
@@ -1694,6 +1707,15 @@ fn live_script_undo_puts_back_new_fixes() {
         None => reg::delete(p::ACCESS_STICKY, "Flags"),
     };
     let _ = super::undo();
+    for ((path, name), was) in new_watched().iter().zip(&runner) {
+        if path.contains("DeliveryOptimization") {
+            let _ = match was {
+                Some(v) => reg::restore(path, name, v),
+                None => reg::delete(path, name),
+            };
+        }
+    }
     assert!(ok, "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(report.applied.iter().any(|a| a == "Delivery Optimization sharing"), "delivery-opt applied: {:?}", report.problems);
     assert_eq!(back, before, "fps-booster.ps1 -Undo put every value back");
 }

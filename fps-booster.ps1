@@ -474,7 +474,9 @@ $script:SystemPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System'
 # fix sets. 0, 99, 100 share nothing; 1, 2, 3 share with other PCs. Never a
 # service, and Windows Update keeps working. Same as core/src/state.rs.
 $script:DoPolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'
-$script:DoSettingsKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'
+# Settings' copy is in the Network Service account (HKEY_USERS\S-1-5-20),
+# the account Delivery Optimization runs as; it needs administrator to read.
+$script:DoSettingsKey = 'HKU:\S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'
 $script:DoConfigKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'
 $script:DoFromPolicy = 'Set by a policy on this PC (Delivery Optimization download mode)'
 $script:FastStartupRequired = 'Required by a policy on this PC (Require use of fast startup)'
@@ -573,11 +575,13 @@ function Get-InstalledAppNames {
 $script:OverlayApps = @('discord', 'overwolf', 'gameoverlayui', 'nvidia overlay', 'rtss', 'msiafterburner', 'gamebar', 'medal')
 $script:RgbApps = @('icue', 'armourycrate', 'armourycrate.service', 'asus_framework', 'lightingservice', 'lghub', 'lghub_agent', 'razer synapse', 'razer synapse 3', 'razer central', 'steelseriesgg', 'steelseriesengine', 'nzxt cam', 'signalrgb')
 
-# 'HKCU:\Software\X' -> the hive and 'Software\X'. Only the two parts of the
-# registry this script uses; anything else gives $null.
+# 'HKCU:\Software\X' -> the hive and 'Software\X'. Only the parts of the
+# registry this script uses (HKU only for Delivery Optimization's Settings
+# copy, see UndoUsersValues); anything else gives $null.
 function Split-RegPath([string]$Path) {
     if ($Path -match '^HKCU:\\(.*)$') { return @([Microsoft.Win32.Registry]::CurrentUser, $Matches[1].TrimEnd('\')) }
     if ($Path -match '^HKLM:\\(.*)$') { return @([Microsoft.Win32.Registry]::LocalMachine, $Matches[1].TrimEnd('\')) }
+    if ($Path -match '^HKU:\\(.*)$') { return @([Microsoft.Win32.Registry]::Users, $Matches[1].TrimEnd('\')) }
     return $null
 }
 
@@ -697,7 +701,10 @@ function Get-FastStartupState($Hiberboot, $Policy, $Hibernate, $HibernateDefault
 # set anywhere is Windows' default, local network sharing. An odd value or a
 # blocked read is Unknown, never Off.
 function Get-DeliveryState($Policy, $Settings, $Config) {
-    $why = Get-FirstError @($Policy, $Settings, $Config)
+    # A set policy wins, so the other two (and their errors) only count
+    # when there's none. Same as the app.
+    $why = Get-FirstError @($Policy)
+    if (-not $why -and $null -eq $Policy.Value) { $why = Get-FirstError @($Settings, $Config) }
     if ($why) { return Get-BlockedState $why }
     $source = if ($null -ne $Policy.Value) { $script:DoFromPolicy } else { $script:FromSettings }
     $mode = $null
@@ -1037,7 +1044,15 @@ $script:UndoMachineValues = @(
     @{ Key = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Allowed = @(1, 2) },
     @{ Key = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power'; Name = 'HiberbootEnabled'; Allowed = @(0, 1) },
     @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'; Name = 'DODownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) },
+    # Older backups only: Settings' copy was looked for here before Dec 5.
     @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'; Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) }
+)
+
+# Values under HKEY_USERS Undo may write: only Delivery Optimization's
+# download mode in the Network Service account, where Windows Settings
+# keeps it. The app's Undo uses the same list.
+$script:UndoUsersValues = @(
+    @{ Key = 'S-1-5-20\Software\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'; Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) }
 )
 
 # The policy values in your own account that TweakHawk sets (as
@@ -1074,6 +1089,11 @@ function Test-UndoMayWriteEntry($Entry) {
         if (-not (Test-PlainKey $rest)) { return $false }
         if (-not (Test-UserPolicyKey $rest)) { return $true }
         return (Test-ListedValue $script:UndoUserPolicyValues $rest $Entry)
+    }
+    if ($path -match '^HKU:\\(.*)$') {
+        $rest = $Matches[1]
+        if (-not (Test-PlainKey $rest)) { return $false }
+        return (Test-ListedValue $script:UndoUsersValues $rest $Entry)
     }
     if ($path -notmatch '^HKLM:\\(.*)$') { return $false }
     $rest = $Matches[1]

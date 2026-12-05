@@ -7,7 +7,7 @@
 
 use frameforge_core::backup::{Backup, RegData};
 use frameforge_core::parse::{split_reg_path, Hive};
-use winreg::enums::{RegType, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+use winreg::enums::{RegType, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS};
 use winreg::{RegKey, RegValue};
 
 use super::files;
@@ -16,6 +16,7 @@ fn hive_key(hive: Hive) -> RegKey {
     match hive {
         Hive::CurrentUser => RegKey::predef(HKEY_CURRENT_USER),
         Hive::LocalMachine => RegKey::predef(HKEY_LOCAL_MACHINE),
+        Hive::Users => RegKey::predef(HKEY_USERS),
     }
 }
 

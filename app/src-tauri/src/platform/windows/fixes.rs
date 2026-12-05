@@ -591,11 +591,19 @@ fn hibernation_on() -> Result<(), String> {
 /// Windows is read again first with the scan's rule; a policy that decides
 /// this is left alone and never written.
 fn fix_delivery_sharing(backup: &mut Backup, admin: bool) -> FixResult {
-    let failed = [(DO_POLICY, "DODownloadMode"), (DO_SETTINGS, "DownloadMode"), (DO_CONFIG, "DODownloadMode")]
-        .iter()
-        .find_map(|(path, name)| reg::read_error(path, name));
+    // The same reads as the check: a set policy wins, so the other two only
+    // count (and only their errors) when there's none.
+    let policy = reg::read_u32(DO_POLICY, "DODownloadMode");
+    let failed = reg::read_error(DO_POLICY, "DODownloadMode").or_else(|| {
+        if policy.is_some() {
+            return None;
+        }
+        [(DO_SETTINGS, "DownloadMode"), (DO_CONFIG, "DODownloadMode")]
+            .iter()
+            .find_map(|(path, name)| reg::read_error(path, name))
+    });
     let now = frameforge_core::state::delivery_sharing(
-        reg::read_u32(DO_POLICY, "DODownloadMode"),
+        policy,
         reg::read_u32(DO_SETTINGS, "DownloadMode"),
         reg::read_u32(DO_CONFIG, "DODownloadMode"),
         failed.as_deref(),
@@ -606,11 +614,13 @@ fn fix_delivery_sharing(backup: &mut Backup, admin: bool) -> FixResult {
     if now.is_off() {
         return unchanged("Update sharing was already off.");
     }
-    if !now.is_on() {
-        return Err("Windows wouldn't say whether update sharing is on, so nothing changed".into());
-    }
+    // Settings' copy is in the Network Service account, which only an
+    // administrator can read, so a blocked read without admin says so.
     if !admin {
         return Err("needs TweakHawk running as administrator".into());
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say whether update sharing is on, so nothing changed".into());
     }
     // Backed up first, then written and read back from Windows.
     set_targets(backup, "delivery-opt")?;

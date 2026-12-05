@@ -448,10 +448,16 @@ pub fn read_all() -> Readings {
     let hibernate_enabled = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabled", &mut unreadable);
     let hibernate_default = noted_u32("fastStartup", POWER_CONTROL, "HibernateEnabledDefault", &mut unreadable);
     // Delivery Optimization's download mode, read only: the policy, Settings'
-    // copy and the machine-wide value. Any of them blocked makes it Unknown.
+    // copy (in the Network Service account, which needs administrator to
+    // read) and the machine-wide value. A blocked read makes it Unknown,
+    // except when a policy is set: the policy wins whatever the others say.
     let do_policy = noted_u32("deliveryOptimization", DO_POLICY, "DODownloadMode", &mut unreadable);
-    let do_settings = noted_u32("deliveryOptimization", DO_SETTINGS, "DownloadMode", &mut unreadable);
-    let do_config = noted_u32("deliveryOptimization", DO_CONFIG, "DODownloadMode", &mut unreadable);
+    let mut do_notes = Vec::new();
+    let do_settings = noted_u32("deliveryOptimization", DO_SETTINGS, "DownloadMode", &mut do_notes);
+    let do_config = noted_u32("deliveryOptimization", DO_CONFIG, "DODownloadMode", &mut do_notes);
+    if do_policy.is_none() {
+        unreadable.extend(do_notes);
+    }
     // Accessibility shortcuts: Windows' live switches, and the saved texts
     // for the preview. A blocked saved value only matters where Windows
     // wouldn't answer live either.

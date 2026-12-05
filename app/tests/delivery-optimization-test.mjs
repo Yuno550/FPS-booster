@@ -97,7 +97,8 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
   assert.ok(/function Get-DeliveryState/.test(ps), 'same rule in the script');
   for (const key of [
     "$script:DoPolicyKey = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeliveryOptimization'",
-    "$script:DoSettingsKey = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Settings'",
+    // Dec 5: Settings' copy is in the Network Service account, not HKLM.
+    "$script:DoSettingsKey = 'HKU:\\S-1-5-20\\Software\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Settings'",
     "$script:DoConfigKey = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Config'",
   ]) {
     assert.ok(ps.includes(key), key);
@@ -105,6 +106,10 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
   assert.ok(/@\(0, 99, 100\) -contains/.test(ps) && /@\(1, 2, 3\) -contains/.test(ps), 'same mode mapping');
   assert.ok(ps.includes("Name = 'DODownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100)"), 'Undo may put back only Microsoft modes');
   assert.ok(ps.includes("Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100)"));
+  assert.ok(ps.includes("Key = 'S-1-5-20\\Software\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Settings'; Name = 'DownloadMode'"), 'Undo may write only that value under HKU');
+  assert.ok(ps.includes("if ($Path -match '^HKU:\\\\(.*)$') { return @([Microsoft.Win32.Registry]::Users"), 'the script reads HKU');
+  const paths = readFileSync(resolve('src-tauri', 'core', 'src', 'paths.rs'), 'utf8');
+  assert.ok(paths.includes('pub const DO_SETTINGS: &str = r"HKU:\\S-1-5-20\\Software\\Microsoft\\Windows\\CurrentVersion\\DeliveryOptimization\\Settings";'), 'the app reads the same place');
   assert.ok(/Set-RegValue \$script:DoConfigKey 'DODownloadMode' 0 'DWord'/.test(ps), 'the fix goes through the backup');
   assert.ok(!/Set-RegValue \$script:DoPolicyKey/.test(ps), 'the policy is never written');
   assert.ok(!/wuauserv|Set-Service|Stop-Service/i.test(ps), 'no service is touched');

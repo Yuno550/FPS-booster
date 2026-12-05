@@ -72,6 +72,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 
 ### Bug fixes
 
+- **Delivery Optimization:** TweakHawk now reads and sets the **Allow downloads from other PCs** switch where Windows Settings really keeps it (the Network Service account), not a place Windows never uses. The check needs TweakHawk running as administrator to read it, and says so.
 - Undoing from the Recovery Kit no longer writes your PC's name into the kit's backup copy.
 - Built-in Intel Arc graphics on laptops is no longer treated as an Arc graphics card, and the newer built-in Arc B370 and B390 are recognised.
 - Exporting the Recovery Kit works when OneDrive syncs your Documents folder, and still refuses a folder that a link or junction points somewhere else.
