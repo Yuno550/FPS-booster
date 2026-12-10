@@ -433,6 +433,36 @@ pub fn browser_background(r: &BrowserReads, failed: Option<&str>) -> Option<Verd
     })
 }
 
+/// The browsers the fix would change now (one value of theirs isn't set),
+/// by name, for the fix's message. A browser a policy already set is left
+/// out, so the message never claims a change TweakHawk didn't make.
+pub fn browser_target_names(r: &BrowserReads) -> Vec<&'static str> {
+    let changes = |chrome: bool| {
+        BROWSER_PLACES
+            .iter()
+            .enumerate()
+            .any(|(i, (_, _, _, c))| *c == chrome && browser_found(r, chrome) && browser_now(r, i).is_none())
+    };
+    let mut v = Vec::new();
+    if changes(false) {
+        v.push("Edge");
+    }
+    if changes(true) {
+        v.push("Chrome");
+    }
+    v
+}
+
+/// "closes" for one browser, "close" for two.
+pub fn closes(names: &[&str]) -> &'static str {
+    if names.len() > 1 { "close" } else { "closes" }
+}
+
+/// "it" for one browser, "them" for two.
+pub fn it_or_them(names: &[&str]) -> &'static str {
+    if names.len() > 1 { "them" } else { "it" }
+}
+
 /// The installed browsers, by name, for the row and the fix.
 pub fn browser_names(r: &BrowserReads) -> Vec<&'static str> {
     let mut v = Vec::new();
@@ -621,6 +651,18 @@ mod tests {
             assert!(crate::runs::REVERTABLE_FIXES.contains(&id));
             assert!(crate::drift::fix_area(id).is_some());
         }
+    }
+
+    #[test]
+    fn the_browser_message_names_only_what_changes() {
+        let both = BrowserReads { edge: Some(true), chrome: Some(true), chrome_background: Some(1), ..Default::default() };
+        assert_eq!(browser_target_names(&both), ["Edge"], "a policy set Chrome, so it isn't named");
+        assert_eq!(closes(&browser_target_names(&both)), "closes");
+        let none_set = BrowserReads { edge: Some(true), chrome: Some(true), ..Default::default() };
+        assert_eq!(browser_target_names(&none_set), ["Edge", "Chrome"]);
+        assert_eq!(closes(&browser_target_names(&none_set)), "close");
+        let done = BrowserReads { edge: Some(true), edge_startup_boost: Some(0), edge_background: Some(0), ..Default::default() };
+        assert!(browser_target_names(&done).is_empty());
     }
 
     #[test]

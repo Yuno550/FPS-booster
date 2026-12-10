@@ -1349,6 +1349,13 @@ pub fn build_report(r: &Readings) -> ScanReport {
                         Status::Warn,
                         "Device Manager's \"Allow the computer to turn off this device to save power\" box is ticked on it. If your mouse or keyboard cuts out or is slow to wake, unticking it can help (fix available, optional, needs admin).",
                     )
+                } else if hub_desktop {
+                    // A desktop, but the hub's power row didn't have the shape
+                    // the fix may change, so there's nothing to offer.
+                    (
+                        Status::Info,
+                        "Device Manager's \"Allow the computer to turn off this device to save power\" box is ticked on it. TweakHawk couldn't match this hub to the setting it changes, so it leaves it as it is. You can untick it in Device Manager > the hub > Power Management.",
+                    )
                 } else if is_laptop || r.device.has_battery {
                     (
                         Status::Info,
@@ -1730,11 +1737,14 @@ pub fn build_report(r: &Readings) -> ScanReport {
             checks.push(Check::unknown("Browsers in background", &v));
         } else if !targets.is_empty() {
             let changes = preview::registry_changes(&targets, |_, _| None);
-            browser_fix = Some((changes, names.clone()));
+            // Only the browsers the fix would change: one a policy already
+            // set is left alone, so it isn't named.
+            let open = crate::bloat::browser_target_names(&r.browsers);
+            browser_fix = Some((changes, open.clone()));
             checks.push(Check::new(
                 "Browsers in background",
                 Status::Info,
-                format!("{} can keep running after you close it", join_and(&names)),
+                format!("{} can keep running after you close {}", join_and(&open), crate::bloat::it_or_them(&open)),
                 0,
                 "It stays in memory to open faster. You can turn that off in Fixes (optional).",
             ).with(&v));
@@ -1742,12 +1752,12 @@ pub fn build_report(r: &Readings) -> ScanReport {
             checks.push(Check::new(
                 "Browsers in background",
                 Status::Info,
-                format!("A policy lets {} keep running after you close it", join_and(&names)),
+                format!("A policy lets {} keep running after you close {}", join_and(&names), crate::bloat::it_or_them(&names)),
                 0,
                 "A policy on this PC decides this, so TweakHawk leaves it alone.",
             ).with(&v));
         } else {
-            checks.push(Check::new("Browsers in background", Status::Info, format!("{} closes when you close it", join_and(&names)), 0, "").with(&v));
+            checks.push(Check::new("Browsers in background", Status::Info, format!("{} {} when you close it", join_and(&names), crate::bloat::closes(&names)), 0, "").with(&v));
         }
     }
 
@@ -2436,7 +2446,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
     if let Some((changes, names)) = &f.browser_fix {
         let mut c = fix(
             "browser-bg",
-            format!("Stop {} running after you close it", join_and(names)),
+            format!("Stop {} running after you close {}", join_and(names), crate::bloat::it_or_them(names)),
             "Sets the browser's own policies so it closes fully and doesn't start early with Windows. It may open a moment slower. The browser will say it's managed by your organization. A value a policy already set is left alone. Undo needs administrator too.",
             Risk::Moderate,
             0,
@@ -3475,7 +3485,14 @@ mod tests {
 
         // Browsers.
         let b = find(&rep, "browser-bg").expect("fix offered");
-        assert_eq!(b.title, "Stop Edge and Chrome running after you close it");
+        assert_eq!(b.title, "Stop Edge and Chrome running after you close them");
+        assert_eq!(check(&rep, "Browsers in background").detail, "Edge and Chrome can keep running after you close them");
+        // Chrome's own policy is set: only Edge is named, as one.
+        let mut set = r.clone();
+        set.browsers.chrome_background = Some(1);
+        let one = build_report(&set);
+        assert_eq!(find(&one, "browser-bg").unwrap().title, "Stop Edge running after you close it");
+        assert_eq!(check(&one, "Browsers in background").detail, "Edge can keep running after you close it");
         assert_eq!((b.selected, b.needs_admin, b.changes.len()), (false, true, 3));
         assert!(b.why.contains("managed by your organization"));
         r.browsers.chrome = Some(false);
@@ -4848,7 +4865,11 @@ mod tests {
         let mut h = hub(r"USB\ROOT_HUB30\4&1", "Root", SettingState::On);
         h.instance = None;
         desk.usb_hubs = Some(vec![h]);
-        assert!(find(&build_report(&desk), "usb-hub-power").is_none());
+        let rep = build_report(&desk);
+        assert!(find(&rep, "usb-hub-power").is_none());
+        // On a desktop the tip says why, not that it's only for desktops.
+        let tip = check(&rep, "USB hub power saving").tip.clone().unwrap();
+        assert!(tip.contains("couldn't match") && !tip.contains("only offers"), "{tip}");
     }
 
     #[test]
