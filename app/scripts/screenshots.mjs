@@ -37,11 +37,13 @@ const errors = [];
 const sizes = [
   { name: 'wide', width: 1280, height: 800 },
   { name: 'small', width: 820, height: 700 },
+  // Narrower than the app window can go, to check the sidebar turns into a bar on top.
+  { name: 'narrow', width: 700, height: 760 },
 ];
 // Screen, then an optional button to press on it first, then an optional
 // part of the page to scroll to (with the name the picture gets for it).
 const shots = [
-  ['home'], ['home', 'home-details'], ['fixes'], ['fixes', 'pv-fix-gamemode'], ['presets'], ['presets', '', '#drv-title', 'driver'], ['settings', 'area-ports'], ['results'], ['results', '', '#ab-title', 'compare'], ['settings'], ['settings', 'area-pc'],
+  ['home'], ['home', 'home-details'], ['fixes'], ['fixes', 'pv-fix-gamemode'], ['presets'], ['presets', '', '#drv-title', 'driver'], ['ports'], ['results'], ['results', '', '#ab-title', 'compare'], ['history'], ['pc'], ['settings'],
 ];
 for (const size of sizes) {
   const page = await browser.newPage({ viewport: { width: size.width, height: size.height } });

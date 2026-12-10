@@ -1,12 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 20 530 530" width="64" height="64">
   <defs>
-    <linearGradient id="ff" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0297DE"/>
-      <stop offset="0.55" stop-color="#D83995"/>
-      <stop offset="1" stop-color="#FC734D"/>
+    <linearGradient id="th-head" x1="0.1" y1="0" x2="0.45" y2="1">
+      <stop offset="0" stop-color="#F1F4F8"/>
+      <stop offset="0.5" stop-color="#C5CCD6"/>
+      <stop offset="1" stop-color="#7C8696"/>
+    </linearGradient>
+    <linearGradient id="th-bolt" x1="0.35" y1="0" x2="0.65" y2="1">
+      <stop offset="0" stop-color="#8BE4FF"/>
+      <stop offset="0.45" stop-color="#3CB4F2"/>
+      <stop offset="1" stop-color="#2563EB"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="#02070A"/>
-  <rect x="3.5" y="3.5" width="57" height="57" rx="14.5" fill="none" stroke="url(#ff)" stroke-width="3"/>
-  <path d="M36 11 18 36h12.5L27 53l19-27H33.5z" fill="url(#ff)"/>
+  <path fill="url(#th-head)" d="M112 203 L136 186 C190 160 270 135 330 124 L410 108 L300 268 L372 300 L318 485 C292 425 250 365 196 342 C160 330 124 333 102 347 C93 354 85 365 79 380 C62 352 55 318 62 287 C72 250 92 222 112 203 Z"/>
+  <path fill="#0B1118" d="M147 252 L215 212 L202 249 Z"/>
+  <path data-closed="1" fill="none" stroke="#0B1118" stroke-width="22" stroke-linejoin="miter" d="M507 40 L262 300 L368 314 L305 524 L557 244 L446 259 Z"/>
+  <path fill="url(#th-bolt)" d="M507 40 L262 300 L368 314 L305 524 L557 244 L446 259 Z"/>
 </svg>

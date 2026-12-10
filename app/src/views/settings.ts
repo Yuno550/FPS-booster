@@ -339,9 +339,6 @@ export function renderSettings(s: AppState): SafeHtml {
               <button class="subnav-item ${a.id === current ? 'is-active' : ''}" data-action="setSettingsArea" data-arg="${a.id}" data-key="area-${a.id}"
                 ${a.id === current ? html`aria-current="true"` : ''}>${t(a.label)}</button>
             </li>`)}
-          <li>
-            <button class="subnav-item" data-action="go" data-arg="ports" data-key="area-ports">${t('settings.ports')}</button>
-          </li>
         </ul>
       </nav>
       <div class="settings-body">${area(s, current)}</div>

@@ -113,12 +113,18 @@ const { actions } = await import(`${dist}/js/actions.js`);
   const s = initialState();
   let o = renderHome(s).value;
   assert.ok(o.includes('data-key="home-details" aria-expanded="false"'));
-  for (const hidden of ['Background noise', 'My saved good setup', 'data-live="cpu"']) assert.ok(!o.includes(hidden), `${hidden} folded away`);
+  // Dec 10 (Obsidian layout): the live numbers sit in the hero and the
+  // Background noise card on the right, always in view. Its longer list
+  // (what can wake up, overlays, preinstalled apps) stays under More details.
+  for (const shown of ['Background noise', 'data-live="cpu"', 'data-key="home-noise-more"']) assert.ok(o.includes(shown), `${shown} in view`);
+  for (const hidden of ['My saved good setup', 'What can wake up in the background']) assert.ok(!o.includes(hidden), `${hidden} folded away`);
+  assert.equal((o.match(/data-live="cpu"/g) ?? []).length, 1, 'one live CPU number, so the once-a-second update finds it');
   update((x) => { Object.assign(x, initialState()); });
   actions.toggleHomeMore();
   o = renderHome(getState()).value;
   assert.ok(o.includes('aria-expanded="true"') && o.includes('id="more-body"'));
-  for (const shown of ['Background noise', 'My saved good setup', 'data-live="cpu"']) assert.ok(o.includes(shown), `${shown} under More details`);
+  for (const shown of ['My saved good setup', 'What can wake up in the background']) assert.ok(o.includes(shown), `${shown} under More details`);
+  assert.ok(!o.includes('data-key="home-noise-more"'), 'the card link goes once More details is open');
   actions.toggleHomeMore();
   assert.equal(getState().showHomeMore, false);
 }
@@ -139,15 +145,27 @@ const { actions } = await import(`${dist}/js/actions.js`);
   assert.equal(getState().notice, null, 'not while something else runs');
   update((x) => { x.busy = null; x.real = false; });
   const main = readFileSync(resolve('src', 'main.ts'), 'utf8').replace(/\r\n/g, '\n');
-  assert.ok(/const NAV: Route\[\] = \['home', 'fixes', 'presets', 'results', 'settings'\];/.test(main), 'USB ports left the top bar');
+  assert.ok(/const NAV: Route\[\] = \['home', 'fixes', 'presets', 'results', 'ports', 'settings'\];/.test(main), 'USB ports has its own tab in the sidebar');
   assert.ok(main.includes('data-action="askUndoAll"'), 'the top bar button asks, it never undoes straight away');
 }
 
-// --- 6. USB ports from Settings, with a way back ----------------------------
+// --- 6. USB ports is its own screen, not a Settings link -------------------
 {
   const s = initialState();
-  assert.ok(renderSettings(s).value.includes('data-arg="ports" data-key="area-ports"'));
-  assert.ok(renderPorts(s).value.includes('data-arg="settings" data-key="ports-back"'));
+  assert.ok(!renderSettings(s).value.includes('data-key="area-ports"'), 'Settings no longer hides USB ports');
+  assert.ok(!renderPorts(s).value.includes('data-key="ports-back"'), 'no Back to Settings on its own screen');
+  assert.ok(renderPorts(s).value.includes('data-key="ports-refresh"'));
+  // History and This PC get sidebar tabs that open Settings at that part.
+  const main = readFileSync(resolve('src', 'main.ts'), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(main.includes("area: 'history'") && main.includes("area: 'pc'"), 'History and This PC have sidebar tabs');
+  assert.ok(main.includes('data-action="openSettingsArea"'));
+  actions.openSettingsArea('pc');
+  assert.equal(getState().route, 'settings');
+  assert.equal(getState().settingsArea, 'pc');
+  actions.openSettingsArea('safety');
+  assert.equal(getState().settingsArea, 'pc', 'only History and This PC open from the sidebar');
+  actions.setSettingsArea('general');
+  actions.go('home');
 }
 
 // --- 7. Plain names ---------------------------------------------------------

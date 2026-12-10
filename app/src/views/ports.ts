@@ -162,7 +162,6 @@ export function renderPorts(s: AppState): SafeHtml {
   const head = html`
     <div class="page-head">
       <div class="head-text">
-        <button class="link back-link" data-action="go" data-arg="settings" data-key="ports-back">${t('ports.back')}</button>
         <h1>${t('ports.title')}</h1>
         <p class="lead">${t('ports.lead')}</p>
         <p class="hint">${t('ports.hint')}${checked ? t('ports.lastLooked', { time: checked }) : ''}</p>

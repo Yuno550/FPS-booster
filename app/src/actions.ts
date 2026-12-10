@@ -1444,6 +1444,14 @@ export const actions: Record<string, (arg: string) => void> = {
     if (area === 'history') actions.loadChanges('');
   },
 
+  /** A sidebar tab for a part of Settings (History, This PC): opens Settings
+   *  at that part. Only reads, like any other tab. */
+  openSettingsArea(arg) {
+    if (arg !== 'history' && arg !== 'pc') return;
+    actions.go('settings');
+    actions.setSettingsArea(arg);
+  },
+
   /** Settings > History: reads history.json through the Rust side (only
    *  reads). The preview shows sample lines. */
   loadChanges() {
