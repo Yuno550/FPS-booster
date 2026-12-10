@@ -460,12 +460,29 @@ export interface NoiseSource {
   fix?: string | null;
 }
 
+/** The game overlays TweakHawk knows how to spot (core/src/overlays.rs). */
+export type OverlayId = 'steam' | 'discord' | 'nvidia' | 'amd' | 'overwolf' | 'rtss';
+
+/** One game overlay, read only: on, off or unclear, and where its switch is. */
+export interface OverlayFinding {
+  id: OverlayId | string;
+  /** Rust's English name, used only for an id this screen doesn't know. */
+  name: string;
+  state: SettingState;
+  /** How we checked. */
+  source: string;
+  /** Rust's English path, used only for an id this screen doesn't know. */
+  toggle: string;
+}
+
 /** The Background noise card: what runs besides Windows itself. */
 export interface BackgroundNoise {
   /** Programs running besides Windows' own and TweakHawk. null: couldn't read. */
   count: number | null;
   top: NoisyApp[];
   sources: NoiseSource[];
+  /** Game overlays found, shown under Overlays. Missing in older reports. */
+  overlays?: OverlayFinding[];
 }
 
 export interface ApplyReport {

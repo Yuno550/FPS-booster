@@ -19,6 +19,7 @@ mod live;
 #[cfg(test)]
 mod live_test;
 mod nvapi;
+mod overlays;
 mod panel;
 mod pcie;
 mod power;
