@@ -95,6 +95,9 @@ pub const APP_PRIVACY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPri
 /// Microsoft Edge and Google Chrome policies (StartupBoostEnabled,
 /// BackgroundModeEnabled). The optional browser fix only writes a value
 /// that isn't there yet, and never one another policy set.
+/// https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/startupboostenabled
+/// https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/backgroundmodeenabled
+/// https://chromeenterprise.google/policies/#BackgroundModeEnabled
 pub const EDGE_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Edge";
 pub const CHROME_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Google\Chrome";
 /// Where Windows finds an installed program by its file name. Read only,
@@ -102,7 +105,9 @@ pub const CHROME_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Google\Chrome";
 pub const APP_PATHS_MACHINE: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths";
 pub const APP_PATHS_USER: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths";
 /// Your sign-in settings. RestartApps: 1 = apps you left open come back
-/// after you sign in, 0 or not set = they don't (Windows' default).
+/// after you sign in, 0 or not set = they don't (Windows' default). This is
+/// the value behind Settings > Accounts > Sign-in options > Automatically
+/// save my restartable apps; real-PC test item 66 confirms it.
 pub const WINLOGON_USER: &str = r"HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
 /// The Store apps installed for you, one key per package full name. Only
 /// ever listed.
