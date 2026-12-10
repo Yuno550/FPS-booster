@@ -106,7 +106,7 @@ function sidebar(s: AppState): SafeHtml {
   return html`
     <header class="sidebar">
       <div class="brand">
-        <img src="assets/logo.svg" alt="" width="28" height="28"/>
+        <img src="assets/logo.svg" alt="" width="36" height="36"/>
         <span>${APP_NAME}</span>
       </div>
       <nav class="sidenav" aria-label="${t('nav.label')}">
