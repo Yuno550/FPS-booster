@@ -65,7 +65,7 @@ function stats(s: AppState): Stat[] {
   ];
 }
 
-/** A live number with a small bar, in the strip under the title. */
+/** A live number with a small bar, in the live card on the right of the hero. */
 function meter(c: Stat): SafeHtml {
   const v = c.series.length ? c.series[c.series.length - 1] : 0;
   const pct = Math.round(Math.max(0, Math.min(100, ((v - c.min) / ((c.max - c.min) || 1)) * 100)));
@@ -89,14 +89,24 @@ function checkRow(c: Check, ignored = false): SafeHtml {
       <div class="row-text">
         <p class="row-title">${plain || c.area}</p>
         <p class="row-sub">${(c.tip ?? c.detail).replace(FIX_AVAILABLE, '')}</p>
-        ${c.source ? html`<p class="row-note">${t('home.howChecked', { source: c.source })}</p>` : ''}
       </div>
+      ${c.source ? howChecked(c.source) : ''}
       ${problem ? impactTag(c.penalty) : statusMark(c.status)}
       ${canIgnore
         ? html`<button class="link row-ignore" data-action="toggleIgnoreCheck" data-arg="${c.area}" data-key="ignore-${c.area}"
             aria-label="${ignored ? t('home.stopIgnoringLabel', { area: c.area }) : t('home.ignoreLabel', { area: c.area })}">${ignored ? t('home.stopIgnoring') : t('home.ignore')}</button>`
         : ''}
     </li>`;
+}
+
+/** "How we checked" folded behind a small (i) button, so the rows stay calm.
+ *  The text is always in the page, so screen readers and Find still reach it. */
+function howChecked(source: string): SafeHtml {
+  return html`
+    <details class="how-check">
+      <summary class="info-btn" title="${t('home.howCheckedShow')}">${icon('info')}<span class="sr-only">${t('home.howCheckedShow')}</span></summary>
+      <p class="row-note">${t('home.howChecked', { source })}</p>
+    </details>`;
 }
 
 /** Big, some or small difference, from the points the check takes off the
@@ -133,7 +143,7 @@ function safeFixes(s: AppState) {
 function hero(s: AppState): SafeHtml {
   const { phase, found } = s.scan;
   const score = phase === 'idle' ? null : shownScore(s);
-  const ring = html`<div class="hero-ring ${phase === 'running' ? 'is-dim' : ''}">${scoreRing(score, 148)}</div>`;
+  const ring = html`<div class="hero-ring ${phase === 'running' ? 'is-dim' : ''}">${scoreRing(score, 112)}</div>`;
 
   if (phase === 'idle') {
     return html`
@@ -146,6 +156,7 @@ function hero(s: AppState): SafeHtml {
             <button class="btn btn-primary btn-big" data-action="startScan" data-key="home-scan" ${isBusy(s) ? html`aria-disabled="true"` : ''}>${t('home.scan')}</button>
           </div>
         </div>
+        ${liveCard(s)}
       </header>`;
   }
 
@@ -168,6 +179,7 @@ function hero(s: AppState): SafeHtml {
             ? html`<div class="progress progress-busy" role="progressbar" aria-label="${t('home.running.label')}"><span></span></div>`
             : html`<div class="progress" role="progressbar" aria-label="${t('home.running.progress')}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span data-w="${pct}"></span></div>`}
         </div>
+        ${liveCard(s)}
       </header>`;
   }
 
@@ -194,6 +206,7 @@ function hero(s: AppState): SafeHtml {
         </div>
         <p class="hint">${scoreLabel(score ?? 0)} · ${s.lastScan.date ? t('home.score.last', { when: timeAgo(s.lastScan.date) }) : t('home.score.never')}</p>
       </div>
+      ${liveCard(s)}
     </header>`;
 }
 
@@ -213,7 +226,7 @@ function steps(s: AppState): SafeHtml {
       ${action}
     </li>`;
   return html`
-    <ol class="steps" aria-label="${t('home.steps')}">
+    <ol class="steps home-steps" aria-label="${t('home.steps')}">
       ${step(1, t('home.step.check'), checked && s.lastScan.date ? t('home.step.checkDone', { when: timeAgo(s.lastScan.date) }) : t('home.step.checkTodo'), checked, !checked)}
       ${step(2, t('home.step.fix'), fixed ? t('home.step.fixDone') : t('home.step.fixTodo'), fixed, checked && !fixed)}
       ${step(3, t('home.step.test'), tested ? (runs === 1 ? t('home.step.testDoneOne') : t('home.step.testDone', { n: runs })) : t('home.step.testTodo'), tested, fixed && !tested,
@@ -222,9 +235,11 @@ function steps(s: AppState): SafeHtml {
 }
 
 /** One line of live numbers, under More details. */
-function strip(s: AppState): SafeHtml {
+/** Live CPU, memory and, where Windows reports them, graphics card use and
+ *  heat, in a small card on the right of the hero. Only real readings show. */
+function liveCard(s: AppState): SafeHtml {
   return html`
-    <section class="strip" aria-label="${t('home.strip')}">
+    <section class="hero-live" aria-label="${t('home.strip')}">
       ${stats(s).map(meter)}
     </section>`;
 }
@@ -383,30 +398,45 @@ function sourceRow(x: NoiseSource, n: BackgroundNoise): SafeHtml {
     </li>`;
 }
 
-/** "Background noise": what runs besides Windows, read only. Nothing on it
+/** "Background noise" on the right of Home: what runs besides Windows, the
+ *  programs using the most memory with a bar each, read only. Nothing on it
  *  closes or changes a program. Fixes live on the Fixes screen. */
-function noiseCard(s: AppState): SafeHtml {
+function noiseCard(s: AppState, more: boolean): SafeHtml {
   const n = s.noise;
   if (!n || s.scan.phase !== 'done') return html``;
   const lead = n.count === null
     ? t('home.noise.unread')
     : n.count === 1 ? t('home.noise.countOne') : t('home.noise.count', { n: n.count });
+  const most = Math.max(1, ...n.top.map((a) => a.ramMb));
   return html`
-    <section class="group" aria-labelledby="noise-title">
-      <div class="group-head">
+    <section class="card side-panel noise-card" aria-labelledby="noise-title">
+      <div class="card-top">
         <h2 class="group-title" id="noise-title">${t('home.noise.title')}</h2>
       </div>
-      <p class="group-note">${lead}</p>
+      <p class="card-sub">${lead}</p>
       ${n.top.length
-        ? html`<ul class="list" aria-label="${t('home.noise.top')}">
+        ? html`<ul class="app-bars" aria-label="${t('home.noise.top')}">
             ${n.top.map((a) => html`
-              <li class="row">
-                <div class="row-text"><p class="row-title">${a.name}</p></div>
-                <span class="row-value">${t('home.noise.app', { ram: a.ramMb.toLocaleString(LOCALE), cpu: a.cpu.toFixed(1) })}</span>
+              <li class="app-bar">
+                <span class="app-name">${a.name}</span>
+                <span class="app-value">${t('home.noise.app', { ram: a.ramMb.toLocaleString(LOCALE), cpu: a.cpu.toFixed(1) })}</span>
+                <span class="app-track" aria-hidden="true"><span class="app-fill" data-w="${Math.max(2, Math.round((a.ramMb / most) * 100))}"></span></span>
               </li>`)}
           </ul>`
         : ''}
-      <ul class="list" aria-label="${t('home.noise.sources')}">
+      ${more ? '' : html`<button class="link noise-more" data-action="toggleHomeMore" data-key="home-noise-more" aria-controls="more-body" aria-expanded="false">${t('home.noise.more')}</button>`}
+    </section>`;
+}
+
+/** What can wake up in the background, overlays and preinstalled apps: the
+ *  longer part of Background noise, under More details. */
+function noiseSources(s: AppState): SafeHtml {
+  const n = s.noise;
+  if (!n || s.scan.phase !== 'done') return html``;
+  return html`
+    <section class="group" aria-labelledby="noise-sources-title">
+      <h3 class="group-sub" id="noise-sources-title">${t('home.noise.sources')}</h3>
+      <ul class="list">
         ${n.sources.length
           ? n.sources.map((x) => sourceRow(x, n))
           : html`<li class="row"><div class="row-text"><p class="row-title">${t('home.noise.quiet')}</p></div></li>`}
@@ -482,34 +512,42 @@ export function renderHome(s: AppState): SafeHtml {
     ${driftBanner(s)}
     ${steps(s)}
 
-    <section class="group" aria-labelledby="found-title">
-      <div class="group-head">
-        <h2 class="group-title" id="found-title">${t('home.slow')}</h2>
+    <div class="bento">
+      <section class="card bento-main" aria-labelledby="found-title">
+        <div class="card-top">
+          <h2 class="group-title" id="found-title">${t('home.slow')}</h2>
+          ${done && problems.length > 0
+            ? html`<span class="count-pill">${problems.length === 1 ? t('home.issueOne') : t('home.issueMany', { n: problems.length })}</span>`
+            : ''}
+        </div>
+        <ul class="list issue-list">
+          ${(s.showAllProblems ? problems : problems.slice(0, TOP_PROBLEMS)).map((c) => checkRow(c))}
+          ${done && problems.length === 0
+            ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.allGood.title')}</p><p class="row-sub">${t('home.allGood.sub')}</p></div></li>`
+            : ''}
+          ${s.scan.phase === 'idle'
+            ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.none.title')}</p><p class="row-sub">${t('home.none.sub')}</p></div></li>`
+            : ''}
+          ${s.scan.phase === 'running'
+            ? html`<li class="row row-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li>`
+            : ''}
+          ${done ? unsure.map((c) => checkRow(c)) : ''}
+        </ul>
+        ${problems.length > TOP_PROBLEMS
+          ? html`<button class="link problems-more" data-action="toggleAllProblems" data-key="home-problems" aria-expanded="${String(s.showAllProblems)}">${s.showAllProblems
+              ? t('home.problemsFewer')
+              : t('home.problemsMore', { n: problems.length - TOP_PROBLEMS })}</button>`
+          : ''}
+      </section>
+      <div class="bento-side">
+        ${noiseCard(s, more)}
+        ${results}
       </div>
-      <ul class="list">
-        ${(s.showAllProblems ? problems : problems.slice(0, TOP_PROBLEMS)).map((c) => checkRow(c))}
-        ${done && problems.length === 0
-          ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.allGood.title')}</p><p class="row-sub">${t('home.allGood.sub')}</p></div></li>`
-          : ''}
-        ${s.scan.phase === 'idle'
-          ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.none.title')}</p><p class="row-sub">${t('home.none.sub')}</p></div></li>`
-          : ''}
-        ${s.scan.phase === 'running'
-          ? html`<li class="row row-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li>`
-          : ''}
-        ${done ? unsure.map((c) => checkRow(c)) : ''}
-      </ul>
-      ${problems.length > TOP_PROBLEMS
-        ? html`<button class="link problems-more" data-action="toggleAllProblems" data-key="home-problems" aria-expanded="${String(s.showAllProblems)}">${s.showAllProblems
-            ? t('home.problemsFewer')
-            : t('home.problemsMore', { n: problems.length - TOP_PROBLEMS })}</button>`
-        : ''}
-    </section>
+    </div>
 
-    <section class="cards cards-3" aria-label="${t('home.quick')}">
+    <section class="cards cards-2" aria-label="${t('home.quick')}">
       ${gameModeCard(s)}
       ${presetCard(s)}
-      ${results}
     </section>
 
     <section class="group home-more" aria-labelledby="more-title">
@@ -520,8 +558,7 @@ export function renderHome(s: AppState): SafeHtml {
       </h2>
       ${more ? html`
         <div id="more-body">
-          ${strip(s)}
-          ${noiseCard(s)}
+          ${noiseSources(s)}
           ${done && passed.length > 0
             ? html`<section class="group" aria-labelledby="passed-title">
                 <div class="group-head">

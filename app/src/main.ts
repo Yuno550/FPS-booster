@@ -36,7 +36,7 @@ interface Screen {
 }
 
 // Each screen puts its own big title at the top. USB ports opens from
-// Settings, so the top bar keeps to the five a gamer needs.
+// Settings, so the sidebar keeps to the five a gamer needs.
 const screens: Record<Route, Screen> = {
   home: { label: 'nav.home', icon: 'home', render: renderHome },
   fixes: { label: 'nav.fixes', icon: 'fixes', render: renderFixes },
@@ -46,7 +46,7 @@ const screens: Record<Route, Screen> = {
   settings: { label: 'nav.settings', icon: 'settings', render: renderSettings },
 };
 
-/** The screens in the top bar, in order. */
+/** The screens in the sidebar, in order. */
 const NAV: Route[] = ['home', 'fixes', 'presets', 'results', 'settings'];
 
 /** The result of Apply, Undo or Game mode, shown above the screen until dismissed. */
@@ -65,14 +65,13 @@ function notice(n: Notice | null): SafeHtml {
 
 /**
  * The frame, the same on every screen:
- *   top bar    = the name on the left, the five screens in the middle, a quick
- *                "check again" on the right
+ *   sidebar    = the name at the top, the five screens as labeled tabs, and
+ *                Guide, Check again and Undo everything at the bottom
  *   page       = the screen itself
- *   status bar = live CPU and memory, Game mode, and the version
- * Screens sit in the middle of the top bar instead of a sidebar, so every
- * screen gets the full width of the window.
+ *   status bar = Game mode, what TweakHawk itself uses, and the version
+ * On a narrow window the sidebar turns into a bar across the top (CSS only).
  */
-function topbar(s: AppState): SafeHtml {
+function sidebar(s: AppState): SafeHtml {
   // The same count as the plan card on Fixes: a Startup apps or Scheduled
   // tasks row with nothing ticked, or the Recycle Bin without its size box,
   // does nothing, so it isn't counted.
@@ -81,76 +80,62 @@ function topbar(s: AppState): SafeHtml {
   // USB ports lives under Settings, so Settings stays lit there.
   const here: Route = s.route === 'ports' ? 'settings' : s.route;
   return html`
-    <header class="topbar">
+    <header class="sidebar">
       <div class="brand">
-        <img src="assets/logo.svg" alt="" width="22" height="22"/>
+        <img src="assets/logo.svg" alt="" width="28" height="28"/>
         <span>${APP_NAME}</span>
       </div>
-      <nav class="topnav" aria-label="${t('nav.label')}">
+      <nav class="sidenav" aria-label="${t('nav.label')}">
         <ul>
           ${NAV.map((r) => html`
             <li>
               <button class="tab ${r === here ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
-                ${r === here ? html`aria-current="page"` : ''} title="${t(screens[r].label)}">
+                ${r === here ? html`aria-current="page"` : ''}>
                 ${icon(screens[r].icon)}<span class="tab-label">${t(screens[r].label)}</span>
                 ${r === 'fixes' && picked > 0 ? html`<span class="nav-count">${picked}<span class="sr-only">${t('nav.selected')}</span></span>` : ''}
               </button>
             </li>`)}
         </ul>
       </nav>
-      <div class="top-tools">
-        <button class="btn btn-small top-guide" data-action="openHowTo" data-key="top-howto" title="${t('shell.guideTitle')}">${t('shell.guide')}</button>
-        <button class="btn btn-small top-undo" data-action="askUndoAll" data-key="top-undo" title="${t('shell.undoAllTitle')}"
-          ${checking ? html`aria-disabled="true"` : ''}>${t('shell.undoAll')}</button>
-        <button class="icon-btn" data-action="startScan" data-key="top-scan" aria-label="${t('shell.checkAgain')}" title="${t('shell.checkAgain')}"
-          ${checking ? html`aria-disabled="true"` : ''}>${icon('scan')}</button>
+      <div class="side-tools">
+        <button class="side-tool" data-action="openHowTo" data-key="top-howto" title="${t('shell.guideTitle')}">${icon('info')}<span>${t('shell.guide')}</span></button>
+        <button class="side-tool" data-action="startScan" data-key="top-scan" title="${t('shell.checkAgain')}"
+          ${checking ? html`aria-disabled="true"` : ''}>${icon('scan')}<span>${t('shell.checkAgain')}</span></button>
+        <button class="btn side-undo" data-action="askUndoAll" data-key="top-undo" title="${t('shell.undoAllTitle')}"
+          ${checking ? html`aria-disabled="true"` : ''}>${icon('undo')}<span>${t('shell.undoAll')}</span></button>
       </div>
     </header>`;
 }
 
-/** The live numbers in the status bar, also used by the once-a-second update. */
-function statusNumbers(s: AppState): { cpu: string; ram: string } {
-  const last = (a: number[]) => a[a.length - 1];
-  const cpu = s.live.cpu.length ? `${Math.round(last(s.live.cpu))}%` : '–';
-  const ram = s.live.ramUsed.length && s.live.ramTotal
-    ? `${last(s.live.ramUsed).toFixed(1)} / ${s.live.ramTotal} GB`
-    : '–';
-  return { cpu, ram };
-}
-
+/** The slim bar along the bottom of the page. In the preview (sample data)
+ *  it also says so, docked here so it never covers a card. */
 function statusbar(s: AppState): SafeHtml {
-  const n = statusNumbers(s);
   return html`
     <footer class="statusbar">
-      <span>${t('shell.cpu')} <b data-status="cpu">${n.cpu}</b></span>
-      <span class="sep" aria-hidden="true"></span>
-      <span>${t('shell.memory')} <b data-status="ram">${n.ram}</b></span>
-      <span class="sep" aria-hidden="true"></span>
       <span class="status-gm ${s.gameMode ? 'is-on' : ''}"><span class="dot" aria-hidden="true"></span>${s.gameMode ? t('shell.gameModeOn') : t('shell.gameModeOff')}</span>
       <span class="sep" aria-hidden="true"></span>
       <span title="${t('shell.ownTitle')}">${t('shell.own')} <b data-status="own">${ownText(s.own)}</b></span>
+      <span class="sep" aria-hidden="true"></span>
+      <span>v${APP_VERSION}</span>
       ${s.activeProfile ? html`<span class="status-paused">${t('shell.paused', { game: s.activeProfile })}</span>` : ''}
-      <span class="statusbar-end">${s.real ? `v${APP_VERSION}` : `${t('shell.sample')} · v${APP_VERSION}`}</span>
+      ${s.real ? '' : html`<span class="statusbar-end status-preview">${t('shell.previewNote')}</span>`}
     </footer>`;
 }
 
 function shell(s: AppState): SafeHtml {
   return html`
     <a class="skip-link" href="#content">${t('shell.skip')}</a>
-    ${topbar(s)}
-    <main class="main" id="content" tabindex="-1">
-      <div class="page page-${s.route}">${applyBanner(s)}${notice(s.notice)}${screens[s.route].render(s)}</div>
-    </main>
-    ${statusbar(s)}`;
+    ${sidebar(s)}
+    <div class="workspace">
+      <main class="main" id="content" tabindex="-1">
+        <div class="page page-${s.route}">${applyBanner(s)}${notice(s.notice)}${screens[s.route].render(s)}</div>
+      </main>
+      ${statusbar(s)}
+    </div>`;
 }
 
 /** Swaps the status bar numbers without redrawing. */
 function tickStatus(root: HTMLElement, s: AppState): void {
-  const n = statusNumbers(s);
-  const cpu = root.querySelector('[data-status="cpu"]');
-  if (cpu) cpu.textContent = n.cpu;
-  const ram = root.querySelector('[data-status="ram"]');
-  if (ram) ram.textContent = n.ram;
   const own = root.querySelector('[data-status="own"]');
   if (own) own.textContent = ownText(s.own);
 }
@@ -351,6 +336,8 @@ const FOCUS_AFTER: Record<string, string> = {
   'share-close': 'share-open',
   // Back on the guide's second step: step 1 has no Back button.
   'howto-back': 'howto-next',
+  // The Background noise link opens More details and goes away.
+  'home-noise-more': 'home-details',
 };
 
 /** The last notice the page was scrolled to, so it happens once per notice. */

@@ -34,7 +34,12 @@ const { sampleChanges, sampleRestart } = await import(`${dist}/js/samplePreview.
   assert.ok(overlays.includes('Info only') && !overlays.includes('See fix'));
   assert.ok(o.includes('data-key="noise-widgets"') && o.includes('data-key="noise-tips"'), 'fixable sources link to Fixes');
   assert.ok(!o.includes('data-key="noise-overlays"') && !o.includes('data-key="noise-rgb"'));
-  assert.ok(!/fps/i.test(o.slice(o.indexOf('Background noise'), o.indexOf('What we found'))), 'no fps claim on the card');
+  // Dec 10 (Obsidian layout): the card sits beside Before & After FPS, and its
+  // sources list sits under More details, so each part is checked on its own.
+  const card = o.slice(o.indexOf('Background noise'), o.indexOf('</section>', o.indexOf('Background noise')));
+  const sources = o.slice(o.indexOf('id="noise-sources-title"'), o.indexOf('What we found'));
+  assert.ok(card.length > 0 && sources.length > 0, 'the card and its sources show');
+  assert.ok(!/fps/i.test(card) && !/fps/i.test(sources), 'no fps claim on the card');
 }
 
 // --- 2. Names from Windows are escaped ------------------------------------

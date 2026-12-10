@@ -113,12 +113,18 @@ const { actions } = await import(`${dist}/js/actions.js`);
   const s = initialState();
   let o = renderHome(s).value;
   assert.ok(o.includes('data-key="home-details" aria-expanded="false"'));
-  for (const hidden of ['Background noise', 'My saved good setup', 'data-live="cpu"']) assert.ok(!o.includes(hidden), `${hidden} folded away`);
+  // Dec 10 (Obsidian layout): the live numbers sit in the hero and the
+  // Background noise card on the right, always in view. Its longer list
+  // (what can wake up, overlays, preinstalled apps) stays under More details.
+  for (const shown of ['Background noise', 'data-live="cpu"', 'data-key="home-noise-more"']) assert.ok(o.includes(shown), `${shown} in view`);
+  for (const hidden of ['My saved good setup', 'What can wake up in the background']) assert.ok(!o.includes(hidden), `${hidden} folded away`);
+  assert.equal((o.match(/data-live="cpu"/g) ?? []).length, 1, 'one live CPU number, so the once-a-second update finds it');
   update((x) => { Object.assign(x, initialState()); });
   actions.toggleHomeMore();
   o = renderHome(getState()).value;
   assert.ok(o.includes('aria-expanded="true"') && o.includes('id="more-body"'));
-  for (const shown of ['Background noise', 'My saved good setup', 'data-live="cpu"']) assert.ok(o.includes(shown), `${shown} under More details`);
+  for (const shown of ['My saved good setup', 'What can wake up in the background']) assert.ok(o.includes(shown), `${shown} under More details`);
+  assert.ok(!o.includes('data-key="home-noise-more"'), 'the card link goes once More details is open');
   actions.toggleHomeMore();
   assert.equal(getState().showHomeMore, false);
 }
