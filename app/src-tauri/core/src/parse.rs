@@ -357,7 +357,7 @@ fn deny_list_value(rest: &str, name: &str, data: Option<&crate::backup::RegData>
     place
         && match data {
             None => true,
-            Some(d @ (RegData::Multi(_) | RegData::Str(_))) => crate::bloat::deny_entries(Some(d)).is_some_and(|e| crate::bloat::deny_list_ok(&e)),
+            Some(d @ (RegData::Multi(_) | RegData::Str(_) | RegData::ExpandStr(_))) => crate::bloat::deny_entries(Some(d)).is_some_and(|e| crate::bloat::deny_list_ok(&e)),
             Some(_) => false,
         }
 }

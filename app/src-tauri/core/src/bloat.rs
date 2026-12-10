@@ -599,6 +599,8 @@ mod tests {
                 assert_eq!((checked.entries.len(), skipped), (1, 0), "the recovery kit keeps {}", tg.name);
             }
         }
+        // A list kept as text, plain or expandable, can go back too.
+        assert!(undo_may_write_value(APP_PRIVACY, DENY_VALUE, Some(&RegData::ExpandStr("Microsoft.BingNews_8wekyb3d8bbwe".into()))));
         // Planted values are refused.
         assert!(!undo_may_write_value(APP_PRIVACY, DENY_VALUE, Some(&RegData::Multi(list(&["Microsoft.SecHealthUI_8wekyb3d8bbwe"])))));
         assert!(!undo_may_write_value(APP_PRIVACY, DENY_VALUE, Some(&RegData::Multi(list(&["C:\\x.exe"])))));
