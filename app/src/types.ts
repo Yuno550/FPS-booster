@@ -795,6 +795,10 @@ export interface AppState {
   noise: BackgroundNoise | null;
   /** True until the person closes the first-run welcome. */
   welcome: boolean;
+  /** "How to use TweakHawk" is open. */
+  howToOpen: boolean;
+  /** The guide's step, kept when it closes so it opens where you left off. */
+  howToStep: number;
   /** "Back up before applying?", open until Cancel or Back up & apply. */
   applyConfirm: ApplyConfirm | null;
   /** "Keep or Undo" after Fixes or a GPU preset changed something. Stays on

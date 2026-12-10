@@ -16,12 +16,12 @@ import type { AppState, ChangeRow, Settings, SettingsArea } from '../types.js';
 
 type BoolSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
-function row(s: AppState, key: BoolSetting, titleKey: TextKey, descKey: TextKey, notBuilt = false): SafeHtml {
+function row(s: AppState, key: BoolSetting, titleKey: TextKey, descKey: TextKey, notBuilt = false, tag?: TextKey): SafeHtml {
   const title = t(titleKey);
   const desc = t(descKey);
   return html`
     <li class="row">
-      <div class="row-text"><p class="row-title">${title}</p><p class="row-sub">${notBuilt ? `${desc} ${t('settings.notBuilt')}` : desc}</p></div>
+      <div class="row-text"><p class="row-title">${title}${tag ? html` <span class="tag tag-safety">${t(tag)}</span>` : ''}</p><p class="row-sub">${notBuilt ? `${desc} ${t('settings.notBuilt')}` : desc}</p></div>
       ${toggle({ on: notBuilt ? false : s.settings[key], label: title, action: 'toggleSetting', arg: key, key: `set-${key}`, disabled: notBuilt })}
     </li>`;
 }
@@ -231,6 +231,10 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
             ${startupRow(s)}
             ${row(s, 'closeToTray', 'settings.closeToTray', 'settings.closeToTray.sub')}
             ${languageRow(s)}
+            <li class="row">
+              <div class="row-text"><p class="row-title">${t('settings.guide')}</p><p class="row-sub">${t('settings.guide.sub')}</p></div>
+              <button class="btn btn-small" data-action="openHowTo" data-arg="start" data-key="set-howto">${t('settings.guide.button')}</button>
+            </li>
           </ul>
         </section>`;
     case 'safety':
@@ -239,7 +243,7 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
           <h2 class="group-title" id="set-safety">${t('settings.safety')}</h2>
           <ul class="list">
             ${undoRow(s)}
-            ${row(s, 'restorePoint', 'settings.restorePoint', 'settings.restorePoint.sub')}
+            ${row(s, 'restorePoint', 'settings.restorePoint', 'settings.restorePoint.sub', false, 'guide.safetyTag')}
             ${row(s, 'applyReminder', 'settings.applyReminder', 'settings.applyReminder.sub')}
             ${recoveryRow(s)}
           </ul>

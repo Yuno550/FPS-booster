@@ -10,6 +10,7 @@ import { refreshGpuChoices, watchGames } from './profiles.js';
 import { isBusy } from './busy.js';
 import { CONFIRM_FROM } from './applySafety.js';
 import { applyBanner, applyConfirm } from './components/applySafety.js';
+import { guide } from './components/guide.js';
 import { gameModeNews, shownFixes, shownScore } from './format.js';
 import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
 import { SHARE_MAX_CHARS } from './share.js';
@@ -98,6 +99,7 @@ function topbar(s: AppState): SafeHtml {
         </ul>
       </nav>
       <div class="top-tools">
+        <button class="btn btn-small top-guide" data-action="openHowTo" data-key="top-howto" title="${t('shell.guideTitle')}">${t('shell.guide')}</button>
         <button class="btn btn-small top-undo" data-action="askUndoAll" data-key="top-undo" title="${t('shell.undoAllTitle')}"
           ${checking ? html`aria-disabled="true"` : ''}>${t('shell.undoAll')}</button>
         <button class="icon-btn" data-action="startScan" data-key="top-scan" aria-label="${t('shell.checkAgain')}" title="${t('shell.checkAgain')}"
@@ -176,6 +178,7 @@ function welcome(): SafeHtml {
           <li>${icon('shield')}<span>${t('welcome.safe')}</span></li>
         </ul>
         <button class="btn btn-primary btn-large" data-action="dismissWelcome" data-arg="scan" data-key="welcome-start">${t('welcome.start')}</button>
+        <button class="btn btn-large welcome-guide" data-action="openHowTo" data-arg="start" data-key="welcome-howto">${t('welcome.guide')}</button>
         <button class="link" data-action="dismissWelcome" data-key="welcome-skip">${t('welcome.skip')}</button>
       </div>
     </div>`;
@@ -184,6 +187,7 @@ function welcome(): SafeHtml {
 function frame(s: AppState): SafeHtml {
   if (s.welcome) return html`<div class="frame-behind" inert>${shell(s)}</div>${welcome()}`;
   if (s.applyConfirm) return html`<div class="frame-behind" inert>${shell(s)}</div>${applyConfirm(s)}`;
+  if (s.howToOpen) return html`<div class="frame-behind" inert>${shell(s)}</div>${guide(s)}`;
   return shell(s);
 }
 
@@ -353,6 +357,7 @@ let shownNotice: AppState['notice'] = null;
 let lastRoute: Route | null = null;
 let lastPhase = '';
 let lastWelcome = true;
+let lastGuide = false;
 let lastConfirm: AppState['applyConfirm'] = null;
 
 function render(): void {
@@ -412,6 +417,11 @@ function render(): void {
   // "Back up before applying?": focus goes in when it opens, and back to the
   // button that opened it when it closes.
   if (s.applyConfirm && !focusedKey?.startsWith('confirm-')) app.querySelector<HTMLElement>('[data-key="confirm-go"]')?.focus();
+  // The guide: focus goes to Next when it opens, and back to what opened it
+  // (or the screen "Take me there" opened) when it closes.
+  if (s.howToOpen && !focusedKey?.startsWith('howto-')) app.querySelector<HTMLElement>('[data-key="howto-next"]')?.focus();
+  if (lastGuide && !s.howToOpen && !newScreen) app.querySelector<HTMLElement>('[data-key="top-howto"]')?.focus();
+  lastGuide = s.howToOpen;
   if (lastConfirm && !s.applyConfirm) {
     app.querySelector<HTMLElement>(`[data-key="${CONFIRM_FROM[lastConfirm.kind]}"]`)?.focus({ preventScroll: !!s.notice });
   }
@@ -463,10 +473,11 @@ app.addEventListener('keydown', (event) => {
   actions[box.dataset.enter]?.('');
 });
 
-// Esc closes the welcome and "Back up before applying?", like most dialogs.
+// Esc closes the welcome, the guide and "Back up before applying?", like most dialogs.
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (getState().welcome) actions.dismissWelcome('');
+  else if (getState().howToOpen) actions.closeHowTo('');
   else if (getState().applyConfirm) actions.cancelApply('');
 });
 

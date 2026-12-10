@@ -700,6 +700,37 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .btn-glow { box-shadow: 0 0 0 1px rgba(63, 184, 242, 0.5), 0 0 18px -2px var(--glow-blue); }
 .reduce-motion .apply-confirm, .reduce-motion .confirm-card { animation: none; }
 
+/* How to use TweakHawk: the confirm dialog's glass, one step at a time. */
+.guide-card { width: min(520px, 100%); }
+.guide-top { display: flex; justify-content: space-between; align-items: center; }
+.guide-top .hint { margin: 0; }
+.guide-dots { display: flex; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.guide-dot {
+  width: 10px; height: 10px; padding: 0; border: 0; border-radius: 5px; cursor: pointer;
+  background: rgba(255, 255, 255, 0.16); transition: width 0.2s var(--ease), background 0.2s var(--ease);
+}
+.guide-dot.is-safety { background: rgba(76, 195, 138, 0.45); }
+.guide-dot.is-active { width: 24px; background: var(--blue); box-shadow: 0 0 8px var(--glow-blue); }
+.guide-dot:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.guide-how { display: grid; gap: var(--s-1); padding: var(--s-3) var(--s-4); border-radius: var(--radius-small); background: rgba(255, 255, 255, 0.04); }
+.guide-how p { margin: 0; color: var(--text); font-size: var(--t-sm); }
+.guide-how .guide-how-title { color: var(--blue); font-size: var(--t-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+.guide-safety { display: grid; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--radius-small); border: 1px solid rgba(76, 195, 138, 0.25); background: rgba(76, 195, 138, 0.06); }
+.guide-safety .hint { margin: 0; }
+.guide-kit { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.guide-news { display: grid; gap: var(--s-1); }
+.guide-news p { margin: 0; }
+.guide-news-title { font-weight: 600; font-size: var(--t-sm); }
+.guide-news-good .guide-news-title { color: var(--green); }
+.guide-news-bad .guide-news-title { color: var(--orange); }
+.guide-actions { align-items: center; flex-wrap: wrap; }
+.guide-spacer { flex: 1; }
+.tag-safety { color: var(--green); background: rgba(76, 195, 138, 0.12); vertical-align: middle; }
+h1 .tag-safety { font-family: var(--font); font-size: var(--t-xs); letter-spacing: 0; }
+.top-guide { margin-right: var(--s-1); }
+.welcome-card .welcome-guide { width: 100%; margin-top: calc(var(--s-2) * -1); }
+.reduce-motion .guide-dot { transition: none; }
+
 /* "Keep or Undo" after Fixes or a preset: on every screen, above notices. */
 .apply-banner {
   display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center;

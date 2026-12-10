@@ -69,6 +69,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Where TweakHawk names OneDrive, it says how to unlink and uninstall it yourself, with a button that opens **Settings > Apps > Installed apps**.
 - **Reduce motion** in Settings (or Windows' own animation setting) stops the moving lights.
 - After an update, Home offers **See what's new** once.
+- **Guide:** a short, step-by-step guide to using TweakHawk, from the welcome screen, the **Guide** button in the top bar, or **Settings > General**. Its second step sets up a **safety point** (a Windows restore point and the recovery kit) before you change anything.
 
 ### Bug fixes
 

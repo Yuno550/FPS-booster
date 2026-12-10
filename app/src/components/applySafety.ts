@@ -26,7 +26,7 @@ export function applyConfirm(s: AppState): SafeHtml {
             ? html`<p class="confirm-box-sub">${t('confirm.presetNote')}</p>`
             : html`<label class="confirm-box">
               <input type="checkbox" data-action="confirmRestorePoint" data-key="confirm-restore" ${s.settings.restorePoint ? html`checked` : ''}>
-              <span><span class="confirm-box-title">${t('confirm.restorePoint')}</span><span class="confirm-box-sub">${t('confirm.restorePointSub')}</span></span>
+              <span><span class="confirm-box-title">${t('confirm.restorePoint')} <span class="tag tag-safety">${t('guide.safetyTag')}</span></span><span class="confirm-box-sub">${t('confirm.restorePointSub')}</span></span>
             </label>`}
           <label class="confirm-box">
             <input type="checkbox" data-action="confirmHide" data-key="confirm-hide" ${c.hide ? html`checked` : ''}>
