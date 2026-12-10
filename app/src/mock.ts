@@ -324,6 +324,8 @@ export function initialState(): AppState {
     own: { ramMb: 148, cpu: 0.3, processes: 5 },
     noise: sampleNoise(),
     welcome: true,
+    howToOpen: false,
+    howToStep: 0,
     applyConfirm: null,
     applyBanner: null,
     gameMode: false,

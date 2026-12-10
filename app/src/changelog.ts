@@ -472,6 +472,40 @@ export const changelog: ChangelogVersion[] = [
                   "text": " once.",
                   "bold": false
                 }
+              ],
+              [
+                {
+                  "text": "Guide:",
+                  "bold": true
+                },
+                {
+                  "text": " a short, step-by-step guide to using TweakHawk, from the welcome screen, the ",
+                  "bold": false
+                },
+                {
+                  "text": "Guide",
+                  "bold": true
+                },
+                {
+                  "text": " button in the top bar, or ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > General",
+                  "bold": true
+                },
+                {
+                  "text": ". Its second step sets up a ",
+                  "bold": false
+                },
+                {
+                  "text": "safety point",
+                  "bold": true
+                },
+                {
+                  "text": " (a Windows restore point and the recovery kit) before you change anything.",
+                  "bold": false
+                }
               ]
             ]
           }

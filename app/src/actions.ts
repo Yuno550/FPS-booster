@@ -20,6 +20,7 @@ import { APP_VERSION } from './version.js';
 import { restorableFixes, shownFixes, shownScore } from './format.js';
 import { getState, saveFixResults, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import { FIX_FILTERS, recordResults, SETTLES_AT_ONCE } from './fixResults.js';
+import { GUIDE_STEPS, guideIndex } from './components/guide.js';
 import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
 import type { AppState, Fix, FixFilter, Notice, Route, Settings } from './types.js';
 
@@ -569,6 +570,41 @@ export const actions: Record<string, (arg: string) => void> = {
     update((s) => { s.welcome = false; s.route = 'home'; });
     saveWelcomed();
     if (arg === 'scan') actions.startScan('');
+  },
+
+  /** Opens "How to use TweakHawk". "start" begins at step 1, otherwise it
+   *  opens where it was left. From the welcome, it closes the welcome too. */
+  openHowTo(arg) {
+    const s0 = getState();
+    if (s0.applyConfirm) return;
+    if (s0.welcome) saveWelcomed();
+    update((s) => {
+      s.welcome = false;
+      s.howToOpen = true;
+      if (arg === 'start') s.howToStep = 0;
+    });
+  },
+
+  /** Next, Back, or a step's dot (its number, from 0). */
+  howToStep(arg) {
+    update((s) => {
+      if (arg === 'next') s.howToStep = guideIndex(s.howToStep + 1);
+      else if (arg === 'back') s.howToStep = guideIndex(s.howToStep - 1);
+      else if (/^\d+$/.test(arg)) s.howToStep = guideIndex(Number(arg));
+    });
+  },
+
+  closeHowTo() {
+    update((s) => { s.howToOpen = false; });
+  },
+
+  /** "Take me there": closes the guide and opens the step's screen. Reading
+   *  only, like the top bar. The guide opens on the same step next time. */
+  howToGo() {
+    const step = GUIDE_STEPS[guideIndex(getState().howToStep)];
+    update((s) => { s.howToOpen = false; });
+    if (step.area) actions.setSettingsArea(step.area);
+    if (step.go) actions.go(step.go);
   },
 
   dismissNotice() {
