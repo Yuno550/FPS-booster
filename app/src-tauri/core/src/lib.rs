@@ -5,6 +5,8 @@
 //! - `parse`  : small readers for text Windows gives us (powercfg, dates...).
 //! - `rules`  : readings in, checks + score + fixes out.
 //! - `backup` : remembers originals and plans the Undo.
+//! - `bloat`  : the Bloatware Radar (read only), the Store and browser
+//!   background blockers' lists, and what they may never touch.
 //! - `busy`   : counts changes running now, so Quit can wait for them.
 //! - `device` : desktop, laptop or gaming laptop, and built-in graphics.
 //! - `gpu`    : NVIDIA / AMD presets (Most fps, Balanced, Best looks).
@@ -44,6 +46,7 @@
 
 pub mod autopsy;
 pub mod backup;
+pub mod bloat;
 pub mod busy;
 pub mod calm;
 pub mod cleanup;

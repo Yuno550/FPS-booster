@@ -52,6 +52,18 @@
     snapshots (Windows deletes saved snapshots then, and -Undo can't bring
     those back). The PC's own policies are only ever read.
 
+    RAM bloat: the scan lists preinstalled Store apps many people never use,
+    with the RAM each uses now. It never removes an app: remove one yourself
+    in Settings > Apps > Installed apps. Three optional fixes, each saved
+    first and put back by -Undo: keeping noisy preinstalled Store apps from
+    running in the background (as administrator, adds them to the PC's
+    blocked list; Windows Security, the Store, Gaming Services, the Xbox app
+    and driver panels are never listed), stopping Edge and Chrome running
+    after you close them (as administrator, only policy values that aren't
+    set yet), and not reopening apps after you sign in. Xbox mode is only
+    read from the Windows version: hidden Windows features are never
+    turned on or off.
+
     Other companies' scheduled tasks can be turned off one by one, as
     administrator, only the ones you say y to. Windows' own tasks, security,
     driver, backup and anti-cheat tasks are never offered. Nothing is
@@ -993,6 +1005,310 @@ function Test-RecallPolicySupported([int]$Build) {
     return ($newEnough -and $notHome)
 }
 
+# ===========================================================================
+# RAM bloat: preinstalled Store apps, browsers and apps that come back.
+# Same lists and rules as the app (core/src/bloat.rs). The radar only
+# reads: this script never removes an app. The Store and browser fixes only
+# add policy values, and a value someone else set is left alone.
+$script:AppPrivacyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'
+$script:EdgePolicyKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+$script:ChromePolicyKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+$script:WinlogonUser = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
+$script:AppPackagesKey = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages'
+$script:DenyValue = 'LetAppsRunInBackground_ForceDenyTheseApps'
+$script:StoreFromPolicy = 'Set by a policy on this PC (Let Windows apps run in the background)'
+$script:StoreSource = "Read from your Store app list and the PC's background apps policy"
+$script:BrowserFromPolicy = 'Set by a policy on this PC (Edge or Chrome)'
+$script:XboxModeSource = 'Read from your Windows version. Windows keeps no switch TweakHawk can read for Xbox mode'
+$script:MaxDeny = 256
+
+# Preinstalled apps many people never open. Bg = the Store fix may keep it
+# from running in the background (not music and video apps, or Copilot).
+$script:BloatCatalog = @(
+    @{ Name = 'Microsoft.YourPhone'; Label = 'Phone Link'; What = "Shows your phone's texts, calls and photos on the PC. It keeps running to stay in sync."; Bg = $true },
+    @{ Name = 'MicrosoftTeams'; Label = 'Microsoft Teams (free)'; What = 'The free, personal Teams chat app. Not Teams for work or school.'; Bg = $true },
+    @{ Name = 'Clipchamp.Clipchamp'; Label = 'Microsoft Clipchamp'; What = 'A video editor that came with Windows.'; Bg = $true },
+    @{ Name = 'Microsoft.BingNews'; Label = 'Microsoft News'; What = 'A news reader. It can fetch stories in the background.'; Bg = $true },
+    @{ Name = 'Microsoft.BingWeather'; Label = 'MSN Weather'; What = 'A weather app. It can check the forecast in the background.'; Bg = $true },
+    @{ Name = 'Microsoft.MicrosoftSolitaireCollection'; Label = 'Microsoft Solitaire Collection'; What = 'Card games, with ads unless you pay.'; Bg = $true },
+    @{ Name = 'Microsoft.WindowsFeedbackHub'; Label = 'Feedback Hub'; What = 'Sends feedback and problem reports to Microsoft.'; Bg = $true },
+    @{ Name = 'Microsoft.GetHelp'; Label = 'Get Help'; What = "Microsoft's support chat app."; Bg = $true },
+    @{ Name = 'Microsoft.Getstarted'; Label = 'Tips'; What = 'Tours and tips for Windows.'; Bg = $true },
+    @{ Name = 'Microsoft.WindowsMaps'; Label = 'Maps'; What = "Microsoft's map app. It can update maps in the background."; Bg = $true },
+    @{ Name = 'Microsoft.MicrosoftOfficeHub'; Label = 'Microsoft 365 (Office)'; What = 'A launcher that points you to Office apps and offers.'; Bg = $true },
+    @{ Name = 'Microsoft.549981C3F5F10'; Label = 'Cortana'; What = "Microsoft's older voice assistant, which Microsoft has retired."; Bg = $true },
+    @{ Name = 'Microsoft.PowerAutomateDesktop'; Label = 'Power Automate'; What = 'Records and runs office automations.'; Bg = $true },
+    @{ Name = 'Microsoft.ZuneVideo'; Label = 'Films & TV'; What = "Microsoft's older video player and store."; Bg = $true },
+    @{ Name = 'Microsoft.People'; Label = 'People'; What = 'An older contacts app.'; Bg = $true },
+    @{ Name = 'Microsoft.SkypeApp'; Label = 'Skype'; What = "Microsoft's video call app, which Microsoft closed in May 2025."; Bg = $true },
+    @{ Name = 'Microsoft.MixedReality.Portal'; Label = 'Mixed Reality Portal'; What = 'Sets up Windows Mixed Reality headsets.'; Bg = $true },
+    @{ Name = 'Microsoft.Microsoft3DViewer'; Label = '3D Viewer'; What = 'Opens 3D model files.'; Bg = $true },
+    @{ Name = 'Microsoft.Copilot'; Label = 'Microsoft Copilot'; What = "Microsoft's AI chat app."; Bg = $false },
+    @{ Name = 'BytedancePte.Ltd.TikTok'; Label = 'TikTok'; What = "TikTok's video app, often preinstalled as a promotion."; Bg = $true },
+    @{ Name = 'Facebook.Instagram'; Label = 'Instagram'; What = "Instagram's app, often preinstalled as a promotion."; Bg = $true },
+    @{ Name = '7EE7776C.LinkedInforWindows'; Label = 'LinkedIn'; What = "LinkedIn's app, often preinstalled as a promotion."; Bg = $true },
+    @{ Name = 'king.com.CandyCrushSaga'; Label = 'Candy Crush Saga'; What = 'A game preinstalled as a promotion.'; Bg = $true },
+    @{ Name = 'king.com.CandyCrushSodaSaga'; Label = 'Candy Crush Soda Saga'; What = 'A game preinstalled as a promotion.'; Bg = $true },
+    @{ Name = 'SpotifyAB.SpotifyMusic'; Label = 'Spotify'; What = "Spotify's music app, often preinstalled as a promotion."; Bg = $false },
+    @{ Name = 'Disney.37853FC22B2CE'; Label = 'Disney+'; What = "Disney's streaming app, often preinstalled as a promotion."; Bg = $false },
+    @{ Name = '4DF9E0F8.Netflix'; Label = 'Netflix'; What = "Netflix's app, often preinstalled as a promotion."; Bg = $false },
+    @{ Name = 'AmazonVideo.PrimeVideo'; Label = 'Prime Video'; What = "Amazon's streaming app, often preinstalled as a promotion."; Bg = $false },
+    @{ Name = 'AD2F1837.HPJumpStarts'; Label = 'HP JumpStart'; What = "HP's welcome and offers app."; Bg = $true }
+)
+
+# Never listed, flagged or blocked: Windows Security, the Store, Gaming
+# Services, the Xbox app and its parts, the App Installer, Edge, graphics
+# and audio driver panels, and Windows' own parts.
+$script:BloatNever = @(
+    'Microsoft.SecHealthUI', 'Microsoft.WindowsStore', 'Microsoft.StorePurchaseApp', 'Microsoft.GamingServices',
+    'Microsoft.GamingApp', 'Microsoft.XboxApp', 'Microsoft.XboxGamingOverlay', 'Microsoft.XboxGameOverlay',
+    'Microsoft.XboxIdentityProvider', 'Microsoft.XboxSpeechToTextOverlay', 'Microsoft.Xbox.TCUI',
+    'Microsoft.DesktopAppInstaller', 'Microsoft.MicrosoftEdge', 'Microsoft.MicrosoftEdge.Stable', 'Microsoft.WebExperience',
+    'Microsoft.AAD.BrokerPlugin', 'Microsoft.AccountsControl', 'Microsoft.LockApp', 'NVIDIACorp.NVIDIAControlPanel',
+    'AdvancedMicroDevicesInc-2.AMDRadeonSoftware', 'AppUp.IntelGraphicsExperience', 'AppUp.IntelArcSoftware',
+    'RealtekSemiconductorCorp.RealtekAudioControl'
+)
+$script:BloatNeverPrefixes = @(
+    'Microsoft.Windows.', 'MicrosoftWindows.', 'Windows.', 'Microsoft.VCLibs', 'Microsoft.UI.Xaml', 'Microsoft.NET.',
+    'Microsoft.WindowsAppRuntime', 'Microsoft.Services.Store'
+)
+
+function Test-BloatNever([string]$Name) {
+    $n = $Name.Trim()
+    foreach ($x in $script:BloatNever) { if ($n -ieq $x) { return $true } }
+    foreach ($p in $script:BloatNeverPrefixes) { if ($n.StartsWith($p, [StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    return $false
+}
+
+# Name, version, architecture, resource id and publisher id, or $null.
+function Split-PackageFullName([string]$Full) {
+    $parts = $Full.Trim().Split('_')
+    if ($parts.Count -ne 5 -or -not $parts[0] -or -not $parts[1] -or -not $parts[2] -or -not $parts[4]) { return $null }
+    return , $parts
+}
+
+# A package family name as Windows makes them: Name_PublisherId.
+function Test-PackageFamily([string]$Text) {
+    return ($Text -cmatch '^[A-Za-z0-9.\-]{3,50}_[A-Za-z0-9]{13}$')
+}
+
+function Get-PackageFamily([string]$Full) {
+    $p = Split-PackageFullName $Full
+    if ($null -eq $p) { return $null }
+    $f = "$($p[0])_$($p[4])"
+    if (Test-PackageFamily $f) { return $f }
+    return $null
+}
+
+# The Store app packages installed for you (full names). Value $null when
+# Windows wouldn't list them.
+function Get-InstalledPackages {
+    $parts = Split-RegPath $script:AppPackagesKey
+    try {
+        $key = $parts[0].OpenSubKey($parts[1])
+        if ($null -eq $key) { return [pscustomobject]@{ Value = @(); Error = $null } }
+        try { return [pscustomobject]@{ Value = @($key.GetSubKeyNames() | Select-Object -First 4000); Error = $null } }
+        finally { $key.Close() }
+    }
+    catch { return [pscustomobject]@{ Value = $null; Error = (Get-ReadError $_) } }
+}
+
+# Store app processes running now: package full name and RAM (MB).
+function Get-PackageProcesses {
+    $out = New-Object System.Collections.ArrayList
+    foreach ($p in @(Get-Process -ErrorAction SilentlyContinue)) {
+        $path = $null
+        try { $path = $p.Path } catch { $path = $null }
+        if (-not $path) { continue }
+        $m = [regex]::Match($path, '(?i)\\WindowsApps\\([^\\]+)\\')
+        if (-not $m.Success) { continue }
+        if ($null -eq (Split-PackageFullName $m.Groups[1].Value)) { continue }
+        [void]$out.Add([pscustomobject]@{ Package = $m.Groups[1].Value; RamMb = [double]$p.WorkingSet64 / 1MB })
+    }
+    return , $out.ToArray()
+}
+
+# What the radar shows: each catalog app installed for you, once, with
+# what it does and the RAM it uses now. Running ones first, biggest first.
+function Get-BloatRadar($Installed, $Running) {
+    $out = New-Object System.Collections.ArrayList
+    foreach ($full in $Installed) {
+        $p = Split-PackageFullName $full
+        if ($null -eq $p -or (Test-BloatNever $p[0])) { continue }
+        $entry = $script:BloatCatalog | Where-Object { $_.Name -ieq $p[0] } | Select-Object -First 1
+        if (-not $entry) { continue }
+        if ($out | Where-Object { $_.Id -ieq $entry.Name }) { continue }
+        $procs = @($Running | Where-Object { $q = Split-PackageFullName $_.Package; $q -and $q[0] -ieq $entry.Name })
+        $ram = 0.0
+        foreach ($x in $procs) { if ($x.RamMb -gt 0) { $ram += $x.RamMb } }
+        [void]$out.Add([pscustomobject]@{ Id = $entry.Name; Name = $entry.Label; What = $entry.What; Running = ($procs.Count -gt 0); RamMb = if ($procs.Count -gt 0) { [int][math]::Round($ram) } else { $null } })
+    }
+    return , @($out | Sort-Object @{ Expression = { $_.Running }; Descending = $true }, @{ Expression = { if ($null -eq $_.RamMb) { -1 } else { $_.RamMb } }; Descending = $true }, Name)
+}
+
+# The blocked apps list. Value: its entries (empty when not set); Kind:
+# MultiString, String or ExpandString, $null when not set. Value is $null
+# for any other kind, so it's left alone. Error says why Windows wouldn't
+# give it.
+function Read-DenyList {
+    $parts = Split-RegPath $script:AppPrivacyKey
+    try { $key = $parts[0].OpenSubKey($parts[1]) }
+    catch { return [pscustomobject]@{ Value = $null; Kind = $null; Error = (Get-ReadError $_) } }
+    if ($null -eq $key) { return [pscustomobject]@{ Value = @(); Kind = $null; Error = $null } }
+    try {
+        if (-not ($key.GetValueNames() -contains $script:DenyValue)) { return [pscustomobject]@{ Value = @(); Kind = $null; Error = $null } }
+        $kind = $key.GetValueKind($script:DenyValue).ToString()
+        $raw = $key.GetValue($script:DenyValue, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        if ($kind -eq 'MultiString') { $items = @($raw) }
+        elseif ($kind -eq 'String' -or $kind -eq 'ExpandString') { $items = @(([string]$raw).Split(';')) }
+        else { return [pscustomobject]@{ Value = $null; Kind = $kind; Error = $null } }
+        $clean = @($items | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+        return [pscustomobject]@{ Value = $clean; Kind = $kind; Error = $null }
+    }
+    catch { return [pscustomobject]@{ Value = $null; Kind = $null; Error = (Get-ReadError $_) } }
+    finally { $key.Close() }
+}
+
+# Every entry looks like a package family name and none is a package this
+# script never touches. Only then may the fix add to the list.
+function Test-DenyListOk($Entries) {
+    $all = @($Entries)
+    if ($all.Count -gt $script:MaxDeny) { return $false }
+    foreach ($e in $all) {
+        $t = ([string]$e).Trim()
+        if (-not (Test-PackageFamily $t)) { return $false }
+        if (Test-BloatNever ($t.Split('_')[0])) { return $false }
+    }
+    return $true
+}
+
+# The noisy catalog apps installed for you and not on the list yet, as
+# Family and Label, in catalog order.
+function Get-PendingDeny($Installed, $Entries) {
+    $out = New-Object System.Collections.ArrayList
+    foreach ($entry in ($script:BloatCatalog | Where-Object { $_.Bg })) {
+        if (Test-BloatNever $entry.Name) { continue }
+        foreach ($full in $Installed) {
+            $p = Split-PackageFullName $full
+            if ($null -eq $p -or $p[0] -ine $entry.Name) { continue }
+            $f = Get-PackageFamily $full
+            if (-not $f) { continue }
+            if ($out | Where-Object { $_.Family -ieq $f }) { continue }
+            if (@($Entries) | Where-Object { ([string]$_).Trim() -ieq $f }) { continue }
+            [void]$out.Add([pscustomobject]@{ Family = $f; Label = $entry.Label })
+        }
+    }
+    return , $out.ToArray()
+}
+
+# Whether noisy preinstalled Store apps may run in the background (On =
+# some may). $null when the app list wasn't read or none is installed.
+function Get-StoreBackgroundState($Mode, $Deny, $Installed) {
+    $why = Get-FirstError @($Mode, $Deny)
+    if ($why) { return Get-BlockedState $why }
+    if ($null -eq $Installed) { return $null }
+    $all = @(Get-PendingDeny $Installed @())
+    if ($all.Count -eq 0) { return $null }
+    $m = $Mode.Value
+    if ($m -eq 2) { return New-State 'Off' $script:StoreFromPolicy }
+    if ($m -eq 1) { return New-State 'On' $script:StoreFromPolicy }
+    if ($null -ne $m -and $m -ne 0) { return New-State 'Unknown' $script:StoreFromPolicy "Couldn't verify: the background apps policy has an unexpected value ($m)" }
+    if ($null -eq $Deny.Value) { return New-State 'Unknown' $script:StoreFromPolicy "Couldn't verify: the blocked apps list is an unexpected kind of value" }
+    if (@(Get-PendingDeny $Installed $Deny.Value).Count -eq 0) { return New-State 'Off' $script:StoreSource }
+    return New-State 'On' $script:StoreSource
+}
+
+# The Store fix's plan from the policy as it reads now: Write = the new list
+# (in the list's own kind) and SetMode = LetAppsRunInBackground 0 where it
+# isn't set. Error = left alone, and why. Nothing to do = no Write.
+function Get-StorePlan($Mode, $Deny, $Installed) {
+    $m = $Mode.Value
+    if ($m -eq 2) { return [pscustomobject]@{ Write = $null; Error = $null } }
+    if ($m -eq 1) { return [pscustomobject]@{ Write = $null; Error = 'A policy on this PC lets every app run in the background, so this script leaves it alone.' } }
+    if ($null -ne $m -and $m -ne 0) { return [pscustomobject]@{ Write = $null; Error = "The background apps policy has a value this script doesn't know ($m), so it leaves it alone." } }
+    if ($null -eq $Deny.Value) { return [pscustomobject]@{ Write = $null; Error = "The blocked apps list is a kind of value this script doesn't know, so it leaves it alone." } }
+    if (-not (Test-DenyListOk $Deny.Value)) { return [pscustomobject]@{ Write = $null; Error = "The blocked apps list holds entries this script can't check, so it leaves it alone." } }
+    $add = @(Get-PendingDeny $Installed $Deny.Value)
+    if ($add.Count -eq 0) { return [pscustomobject]@{ Write = $null; Error = $null } }
+    $merged = @($Deny.Value) + @($add | ForEach-Object { $_.Family })
+    $kind = if ($Deny.Kind) { $Deny.Kind } else { 'MultiString' }
+    $value = if ($kind -eq 'MultiString') { [string[]]$merged } else { $merged -join ';' }
+    return [pscustomobject]@{ Write = [pscustomobject]@{ Value = $value; Kind = $kind }; SetMode = ($null -eq $m); Labels = @($add | ForEach-Object { $_.Label }); Error = $null }
+}
+
+# Windows follows the background apps policy on every edition but Home
+# (EditionID "Core..."). An unread edition is a no.
+function Test-PolicyEdition {
+    $edition = (Read-RegSetting $script:WindowsVersionKey 'EditionID' 'Text').Value
+    return ($null -ne $edition -and $edition.Trim().Length -gt 0 -and $edition.Trim() -notmatch '^(?i)core')
+}
+
+# Edge or Chrome installed: listed under App Paths for the PC or for you.
+function Test-AppPath([string]$Exe) {
+    foreach ($root in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths')) {
+        $parts = Split-RegPath "$root\$Exe"
+        try { $key = $parts[0].OpenSubKey($parts[1]) } catch { continue }
+        if ($null -ne $key) { $key.Close(); return $true }
+    }
+    return $false
+}
+
+# The browser values the fix may set: Name, Key, Value, Chrome, Read.
+function Get-BrowserReads {
+    $edge = Test-AppPath 'msedge.exe'
+    $chrome = Test-AppPath 'chrome.exe'
+    $list = @(
+        [pscustomobject]@{ Label = 'Edge startup boost'; Key = $script:EdgePolicyKey; Name = 'StartupBoostEnabled'; Found = $edge; Read = (Read-RegSetting $script:EdgePolicyKey 'StartupBoostEnabled') },
+        [pscustomobject]@{ Label = 'Edge background'; Key = $script:EdgePolicyKey; Name = 'BackgroundModeEnabled'; Found = $edge; Read = (Read-RegSetting $script:EdgePolicyKey 'BackgroundModeEnabled') },
+        [pscustomobject]@{ Label = 'Chrome background'; Key = $script:ChromePolicyKey; Name = 'BackgroundModeEnabled'; Found = $chrome; Read = (Read-RegSetting $script:ChromePolicyKey 'BackgroundModeEnabled') }
+    )
+    $names = @()
+    if ($edge) { $names += 'Edge' }
+    if ($chrome) { $names += 'Chrome' }
+    return [pscustomobject]@{ Names = $names; Values = $list }
+}
+
+# Whether an installed browser may keep running in the background (On = a
+# value isn't set, so the browser's default applies). $null = none found.
+function Get-BrowserBackgroundState($Reads) {
+    $found = @($Reads.Values | Where-Object { $_.Found })
+    if ($found.Count -eq 0) { return $null }
+    $why = Get-FirstError @($found | ForEach-Object { $_.Read })
+    if ($why) { return Get-BlockedState $why }
+    if ($found | Where-Object { $null -eq $_.Read.Value }) { return New-State 'On' 'Browser default: on (no policy set)' }
+    if ($found | Where-Object { $_.Read.Value -ne 0 }) { return New-State 'On' $script:BrowserFromPolicy }
+    return New-State 'Off' $script:BrowserFromPolicy
+}
+
+# "Restart apps after signing in" (RestartApps: 1 = on). Not set is off.
+function Get-RestartAppsState($Read) {
+    if ($Read.Error) { return Get-BlockedState $Read.Error }
+    if ($null -eq $Read.Value) { return New-State 'Off' 'Windows default, off (not set)' }
+    if ($Read.Value -eq 0) { return New-State 'Off' $script:FromSettings }
+    if ($Read.Value -eq 1) { return New-State 'On' $script:FromSettings }
+    return New-State 'Unknown' $script:FromSettings "Couldn't verify: the setting has an unexpected value ($($Read.Value))"
+}
+
+# Xbox mode, only from the Windows version: this script never reads or
+# changes Windows' hidden feature switches. $null before Windows 11.
+function Get-XboxModeState([int]$Build) {
+    if ($Build -lt 22000) { return $null }
+    if ($Build -eq 26100 -or $Build -eq 26200) {
+        $ubr = (Read-RegSetting $script:WindowsVersionKey 'UBR').Value
+        if ($null -eq $ubr) { return New-State 'Unknown' $script:XboxModeSource "Couldn't verify: Windows' update number wasn't read" }
+        $can = ($ubr -ge 8328)
+    }
+    else { $can = ($Build -gt 26200) }
+    if ($can) { return New-State 'Unknown' $script:XboxModeSource "Windows doesn't say whether it's on here" }
+    return New-State 'Off' $script:XboxModeSource
+}
+
+function Join-Names($Names) {
+    $n = @($Names)
+    if ($n.Count -le 1) { return ($n -join '') }
+    return ((($n[0..($n.Count - 2)]) -join ', ') + ' and ' + $n[-1])
+}
+
 # After Undo puts a shortcut's saved Flags back, makes the live shortcut bit
 # match it. Only that bit changes live. A missing value is Windows' default,
 # shortcut on.
@@ -1165,8 +1481,28 @@ $script:UndoMachineValues = @(
     @{ Key = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power'; Name = 'HiberbootEnabled'; Allowed = @(0, 1) },
     @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'; Name = 'DODownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) },
     # Older backups only: Settings' copy was looked for here before Dec 5.
-    @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'; Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) }
+    @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'; Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) },
+    # The background apps policy (0 = you decide, 1 = all may, 2 = none
+    # may), and Edge's and Chrome's background policies (0 = off, 1 = on),
+    # from their optional fixes.
+    @{ Key = 'SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'; Name = 'LetAppsRunInBackground'; Allowed = @(0, 1, 2) },
+    @{ Key = 'SOFTWARE\Policies\Microsoft\Edge'; Name = 'StartupBoostEnabled'; Allowed = @(0, 1) },
+    @{ Key = 'SOFTWARE\Policies\Microsoft\Edge'; Name = 'BackgroundModeEnabled'; Allowed = @(0, 1) },
+    @{ Key = 'SOFTWARE\Policies\Google\Chrome'; Name = 'BackgroundModeEnabled'; Allowed = @(0, 1) }
 )
+
+# The blocked apps list Undo may put back: deleted, or a list (or text split
+# by ";") of package family names, none of them a package this script never
+# touches. The app's Undo uses the same rule.
+function Test-DenyListEntry([string]$Rest, $Entry) {
+    if ($Rest.TrimEnd('\') -ine 'SOFTWARE\Policies\Microsoft\Windows\AppPrivacy' -or ([string]$Entry.Name) -ine 'LetAppsRunInBackground_ForceDenyTheseApps') { return $false }
+    if ($Entry.Existed -eq $false) { return $true }
+    $kind = [string]$Entry.Kind
+    if ($kind -cne 'MultiString' -and $kind -cne 'String' -and $kind -cne 'ExpandString') { return $false }
+    try { $v = ConvertFrom-BackupValue -Kind $kind -Value $Entry.Value } catch { return $false }
+    $items = if ($kind -ceq 'MultiString') { @($v) } else { @(([string]$v).Split(';')) }
+    return (Test-DenyListOk @($items | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }))
+}
 
 # Values under HKEY_USERS Undo may write: only Delivery Optimization's
 # download mode in the Network Service account, where Windows Settings
@@ -1224,7 +1560,7 @@ function Test-UndoMayWriteEntry($Entry) {
         try { $bytes = ConvertFrom-BackupValue -Kind 'Binary' -Value $Entry.Value } catch { return $false }
         return ($bytes.Length -gt 0 -and ($bytes[0] -band 1) -eq 0)
     }
-    return (Test-ListedValue $script:UndoMachineValues $rest $Entry)
+    return ((Test-ListedValue $script:UndoMachineValues $rest $Entry) -or (Test-DenyListEntry $rest $Entry))
 }
 
 # Power plan settings Undo may put back, with the values each may hold:
@@ -2583,6 +2919,115 @@ function Invoke-Scan {
         }
     }
 
+    # --- RAM bloat: Store apps, browsers and apps that come back ---------
+    # The Store and browser fixes only add policy values; a policy someone
+    # else set is left alone. The radar only reads: nothing is removed.
+    $pk = Get-InstalledPackages
+    $installed = $pk.Value
+    $scan.Bloat = @()
+    $scan.StorePlan = $null
+    $scan.BrowserFix = $null
+    $denyRead = Read-DenyList
+    if ($null -ne $installed) {
+        $scan.Bloat = @(Get-BloatRadar $installed (Get-PackageProcesses))
+        $bNames = @($scan.Bloat | ForEach-Object { $_.Name })
+        if ($bNames.Count -eq 0) {
+            $checks.Add((New-Check 'Preinstalled apps' 'Info' 'None of the usual preinstalled apps found' 0 '')) | Out-Null
+        }
+        else {
+            $shown = if ($bNames.Count -gt 4) { "$(($bNames[0..3]) -join ', ') and $($bNames.Count - 4) more" } else { Join-Names $bNames }
+            $live = @($scan.Bloat | Where-Object { $_.Running } | ForEach-Object { "$($_.Name) ($($_.RamMb) MB)" })
+            $liveText = if ($live.Count -gt 0) { " Running now: $($live -join ', ')." } else { '' }
+            $checks.Add((New-Check 'Preinstalled apps' 'Info' "Found: $shown" 0 "If you don't use one, remove it yourself in Settings > Apps > Installed apps. This script never removes apps.$liveText")) | Out-Null
+        }
+    }
+    if ($scan.IsWin11) {
+        $modeRead = Read-RegSetting $script:AppPrivacyKey 'LetAppsRunInBackground'
+        $store = Get-StoreBackgroundState $modeRead $denyRead $installed
+        if ($null -ne $store) {
+            $perApp = 'Settings > Apps > Installed apps > the app > Advanced options > Background apps permissions'
+            $denyNow = if ($null -ne $denyRead.Value) { $denyRead.Value } else { @() }
+            $pendingNow = @(Get-PendingDeny $installed $denyNow)
+            $adds = @($pendingNow | ForEach-Object { $_.Label })
+            if ($store.State -eq 'Unknown') {
+                $checks.Add((New-UnknownCheck 'Store apps in background' $store)) | Out-Null
+            }
+            elseif ($store.Source -eq $script:StoreFromPolicy) {
+                $sd = if ($store.State -eq 'On') { 'A policy lets every app run in the background' } else { 'A policy keeps every app from running in the background' }
+                $checks.Add((New-Check 'Store apps in background' 'Info' $sd 0 'A policy on this PC decides this, so this script leaves it alone.' $store)) | Out-Null
+            }
+            elseif ($store.State -eq 'On') {
+                $sd = "$(Join-Names $adds) can run in the background"
+                if (-not (Test-PolicyEdition)) {
+                    $checks.Add((New-Check 'Store apps in background' 'Info' $sd 0 "Windows Home doesn't follow the background apps policy, so turn each one off yourself in ${perApp}: Never." $store)) | Out-Null
+                }
+                else {
+                    $plan = Get-StorePlan $modeRead $denyRead $installed
+                    if ($plan.Error) {
+                        $checks.Add((New-Check 'Store apps in background' 'Info' $sd 0 "$($plan.Error) You can still turn each one off in $perApp." $store)) | Out-Null
+                    }
+                    elseif ($plan.Write) {
+                        $scan.StorePlan = $plan
+                        $checks.Add((New-Check 'Store apps in background' 'Info' $sd 0 'They use RAM even when you never open them. This script can keep them from running in the background (optional fix, needs admin).' $store)) | Out-Null
+                    }
+                    else {
+                        $checks.Add((New-Check 'Store apps in background' 'Info' $sd 0 '' $store)) | Out-Null
+                    }
+                }
+            }
+            else {
+                $checks.Add((New-Check 'Store apps in background' 'Info' "Noisy preinstalled apps can't run in the background" 0 '' $store)) | Out-Null
+            }
+        }
+    }
+
+    $br = Get-BrowserReads
+    $brState = Get-BrowserBackgroundState $br
+    if ($null -ne $brState) {
+        $brNames = Join-Names $br.Names
+        $brTargets = @($br.Values | Where-Object { $_.Found -and $null -eq $_.Read.Value })
+        if ($brState.State -eq 'Unknown') {
+            $checks.Add((New-UnknownCheck 'Browsers in background' $brState)) | Out-Null
+        }
+        elseif ($brTargets.Count -gt 0) {
+            $scan.BrowserFix = $br.Names
+            $checks.Add((New-Check 'Browsers in background' 'Info' "$brNames can keep running after you close it" 0 'It stays in memory to open faster. This script can turn that off (optional fix, needs admin).' $brState)) | Out-Null
+        }
+        elseif ($brState.State -eq 'On') {
+            $checks.Add((New-Check 'Browsers in background' 'Info' "A policy lets $brNames keep running after you close it" 0 'A policy on this PC decides this, so this script leaves it alone.' $brState)) | Out-Null
+        }
+        else {
+            $checks.Add((New-Check 'Browsers in background' 'Info' "$brNames closes when you close it" 0 '' $brState)) | Out-Null
+        }
+    }
+
+    $restart = Get-RestartAppsState (Read-RegSetting $script:WinlogonUser 'RestartApps')
+    $scan.RestartAppsOn = ($restart.State -eq 'On')
+    if ($restart.State -eq 'Unknown') {
+        $checks.Add((New-UnknownCheck 'Restart apps' $restart)) | Out-Null
+    }
+    elseif ($scan.RestartAppsOn) {
+        $checks.Add((New-Check 'Restart apps' 'Info' 'Apps you left open come back after you sign in' 0 'They start before your game and use RAM. This script can turn this off (optional fix), or use Settings > Accounts > Sign-in options.' $restart)) | Out-Null
+    }
+    else {
+        $checks.Add((New-Check 'Restart apps' 'Info' "Apps you left open don't come back after you sign in" 0 '' $restart)) | Out-Null
+    }
+
+    # --- Xbox mode: read only, from the Windows version -------------------
+    # Windows keeps no switch this script can read, and it never turns
+    # hidden Windows features on or off.
+    $xbox = Get-XboxModeState $build
+    if ($null -ne $xbox) {
+        $noXboxApp = ($null -ne $installed -and -not ($installed | Where-Object { $q = Split-PackageFullName $_; $q -and $q[0] -ieq 'Microsoft.GamingApp' }))
+        $appNote = if ($noXboxApp) { " It opens the Xbox app, which isn't installed." } else { '' }
+        if ($xbox.State -eq 'Off') {
+            $checks.Add((New-Check 'Xbox mode' 'Info' 'Not on this Windows version yet' 0 "Xbox mode, a full screen view for playing with a controller, comes with Windows 11 24H2 and 25H2 updates from April 2026. Microsoft turns it on a few PCs at a time.$appNote" $xbox)) | Out-Null
+        }
+        else {
+            $checks.Add((New-Check 'Xbox mode' 'Info' "Windows doesn't say whether Xbox mode is on" 0 "To check it yourself, go to Settings > Gaming > Xbox mode. Microsoft turns it on a few PCs at a time, so it may not show yet. This script never turns hidden Windows features on or off.$appNote" $xbox)) | Out-Null
+        }
+    }
+
     # --- GPU and driver age -----------------------------------------------
     $scan.HasDedicatedGpu = $false
     try {
@@ -3139,6 +3584,15 @@ function Get-FixList($Scan) {
     if ($Scan.RecallFix) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'recall-off'; Title = 'Stop Recall saving snapshots (optional, needs admin)'; Why = "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed. Undo needs administrator too. Sign out and back in to see it."; Admin = $true; Undoable = $true })
     }
+    if ($Scan.StorePlan -and $Scan.StorePlan.Write) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'store-bg-deny'; Title = 'Keep preinstalled Store apps from running in the background (optional, needs admin)'; Why = "Adds $(Join-Names $Scan.StorePlan.Labels) to the PC's list of apps that may never run in the background. Apps already on the list stay, and the apps stay installed and open as normal. Windows Settings will say some settings are managed by your organization. Phone Link stops showing phone notifications until you open it. Undo needs administrator too. Sign out and back in to see it."; Admin = $true; Undoable = $true })
+    }
+    if ($Scan.BrowserFix) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'browser-bg'; Title = "Stop $(Join-Names $Scan.BrowserFix) running after you close it (optional, needs admin)"; Why = "Sets the browser's own policies so it closes fully and doesn't start early with Windows. It may open a moment slower. The browser will say it's managed by your organization. A value a policy already set is left alone. Undo needs administrator too. Close the browser to see it."; Admin = $true; Undoable = $true })
+    }
+    if ($Scan.RestartAppsOn) {
+        [void]$fixes.Add([pscustomobject]@{ Id = 'restart-apps'; Title = "Don't reopen apps after you sign in (optional)"; Why = "Apps you left open won't start again by themselves after a restart, so they don't take RAM before your game. Same as Settings > Accounts > Sign-in options. Takes effect the next time you sign out."; Admin = $false; Undoable = $true })
+    }
     if ($Scan.TempBytes -gt 50MB) {
         $mb = [math]::Round($Scan.TempBytes / 1MB)
         [void]$fixes.Add([pscustomobject]@{ Id = 'temp'; Title = "Clean $mb MB of old files in your temp folder"; Why = 'Only files older than 1 day in your own temp folder. This one CAN''T be undone, but apps don''t need these files.'; Admin = $false; Undoable = $false })
@@ -3160,7 +3614,8 @@ $script:FixArea = @{
     vfx = 'Visual effects'; transparency = 'Transparency'; bgapps = 'Background apps'
     widgets = 'Widgets'; tips = 'Tips and ads'; temp = 'Temp files'; 'fast-startup' = 'Fast Startup'
     'delivery-opt' = 'Delivery Optimization'; 'access-hotkeys' = 'Accessibility shortcuts'
-    'copilot-off' = 'Copilot'; 'recall-off' = 'Recall'; 'usb-hub-power' = 'USB hub power saving'
+    'copilot-off' = 'Copilot'; 'recall-off' = 'Recall'; 'usb-hub-power' = 'USB hub power saving'; 'store-bg-deny' = 'Store apps in background'
+    'browser-bg' = 'Browsers in background'; 'restart-apps' = 'Restart apps'
 }
 
 # Every name -Ignore understands (the report's row names).
@@ -3171,7 +3626,7 @@ $script:CheckAreas = @(
     'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
     'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime', 'Delivery Optimization', 'Accessibility shortcuts',
     'Copilot', 'Recall', 'Other optimizers', 'RAM sticks', 'Page file', 'Graphics driver resets', 'Hardware errors',
-    'Secure Boot', 'USB hub power saving'
+    'Secure Boot', 'USB hub power saving', 'Preinstalled apps', 'Store apps in background', 'Browsers in background', 'Restart apps', 'Xbox mode'
 )
 
 function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
@@ -3376,6 +3831,46 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             if (-not $IsAdmin) { throw 'needs this script running as administrator' }
             Set-RegValue $script:WindowsAiPolicyUser 'DisableAIDataAnalysis' 1 'DWord'
             Write-Host "    Recall stops saving snapshots after you sign out and back in, and Windows deletes the ones it saved. Undo puts the setting back, not the deleted snapshots." -ForegroundColor DarkGray
+        }
+        'store-bg-deny' {
+            # The PC's policy, as administrator. Only adds to the list; what's
+            # there stays. A policy that decides for every app is left alone.
+            $b = [Environment]::OSVersion.Version.Build
+            if ($b -lt 22000) { throw 'this setting is only on Windows 11' }
+            if (-not (Test-PolicyEdition)) { throw "Windows Home doesn't follow the background apps policy, so nothing changed" }
+            $pk = Get-InstalledPackages
+            if ($pk.Error) { throw "Windows wouldn't list your Store apps, so nothing changed" }
+            $mode = Read-RegSetting $script:AppPrivacyKey 'LetAppsRunInBackground'
+            $deny = Read-DenyList
+            $why = Get-FirstError @($mode, $deny)
+            if ($why) { throw "Windows wouldn't let this script read the background apps policy, so nothing changed" }
+            $plan = Get-StorePlan $mode $deny $pk.Value
+            if ($plan.Error) { throw $plan.Error }
+            if (-not $plan.Write) { Write-Host '    Those apps were already kept from running in the background.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            Set-RegValue $script:AppPrivacyKey $script:DenyValue $plan.Write.Value $plan.Write.Kind
+            if ($plan.SetMode) { Set-RegValue $script:AppPrivacyKey 'LetAppsRunInBackground' 0 'DWord' }
+            Write-Host "    $(Join-Names $plan.Labels) can't run in the background after you sign out and back in. They stay installed." -ForegroundColor DarkGray
+        }
+        'browser-bg' {
+            # The browsers' own policies, as administrator. Only values that
+            # aren't set yet; a value a policy set is left alone.
+            $br = Get-BrowserReads
+            $found = @($br.Values | Where-Object { $_.Found })
+            if ($found.Count -eq 0) { throw "neither Edge nor Chrome is installed, so nothing changed" }
+            if (Get-FirstError @($found | ForEach-Object { $_.Read })) { throw "Windows wouldn't let this script read the browser policies, so nothing changed" }
+            $todo = @($found | Where-Object { $null -eq $_.Read.Value })
+            if ($todo.Count -eq 0) { Write-Host '    The browser policies were already set, so nothing changed.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            foreach ($t in $todo) { Set-RegValue $t.Key $t.Name 0 'DWord' }
+            Write-Host "    $(Join-Names $br.Names) closes fully the next time you close it." -ForegroundColor DarkGray
+        }
+        'restart-apps' {
+            $now = Get-RestartAppsState (Read-RegSetting $script:WinlogonUser 'RestartApps')
+            if ($now.State -eq 'Off') { Write-Host '    Apps already stay closed after you sign in.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
+            if ($now.State -ne 'On') { throw "Windows wouldn't say how this is set, so nothing changed" }
+            Set-RegValue $script:WinlogonUser 'RestartApps' 0 'DWord'
+            Write-Host "    Apps you left open won't come back the next time you sign in." -ForegroundColor DarkGray
         }
         'crash-dumps' {
             $root = Get-SafeLocalRoot 'CrashDumps'   # checked again right before deleting

@@ -356,6 +356,47 @@ pub fn recall_policy_supported(build: u32, ubr: Option<u32>, edition: Option<&st
     new_enough && not_home
 }
 
+/// "Restart apps after signing in" (RestartApps: 1 = on). Not set is
+/// Windows' default, off.
+pub fn restart_apps(raw: Option<u32>, failed: Option<&str>) -> Verdict {
+    if let Some(why) = failed {
+        return blocked(why);
+    }
+    match raw {
+        None => Verdict::off("Windows default, off (not set)"),
+        Some(0) => Verdict::off(REGISTRY),
+        Some(1) => Verdict::on(REGISTRY),
+        Some(n) => Verdict::unknown(format!("Couldn't verify: the setting has an unexpected value ({n})"), REGISTRY),
+    }
+}
+
+/// The first Windows 11 update with Xbox mode (the full screen
+/// experience on PCs): build 26100 or 26200, update 8328 (April 2026).
+/// Microsoft turns it on for PCs a few at a time, and not in every country.
+pub const XBOX_MODE_FROM: u32 = 8328;
+pub const XBOX_MODE_SOURCE: &str = "Read from your Windows version. Windows keeps no switch TweakHawk can read for Xbox mode";
+
+/// Xbox mode, only from the Windows version: TweakHawk never reads or
+/// changes Windows' hidden feature switches. Unknown where this Windows
+/// can have it, Off where it's too old. None before Windows 11.
+pub fn xbox_mode(build: u32, ubr: Option<u32>) -> Option<Verdict> {
+    if build < WIN11 {
+        return None;
+    }
+    let can_have = match build {
+        26100 | 26200 => match ubr {
+            Some(u) => u >= XBOX_MODE_FROM,
+            None => return Some(Verdict::unknown("Couldn't verify: Windows' update number wasn't read", XBOX_MODE_SOURCE)),
+        },
+        b => b > 26200,
+    };
+    Some(if can_have {
+        Verdict::unknown("Windows doesn't say whether it's on here", XBOX_MODE_SOURCE)
+    } else {
+        Verdict::off(XBOX_MODE_SOURCE)
+    })
+}
+
 /// Days of uptime from which the Uptime row suggests a clean restart.
 pub const LONG_UPTIME_DAYS: u64 = 7;
 
@@ -521,6 +562,7 @@ pub fn source_for(area: &str) -> Option<&'static str> {
         "Uptime" => "Read live from Windows' uptime counter",
         "Widgets" | "Tips and ads" => REGISTRY,
         "X3D driver" | "Xbox Game Bar" => "Read from your installed drivers and apps",
+        "Preinstalled apps" => "Read from your Store app list and the apps running now",
         _ => return None,
     })
 }
@@ -542,6 +584,26 @@ mod tests {
         assert!(switch_default_on(None, 1, None).is_on());
         assert!(switch_default_on(Some(1), 1, None).is_off());
         assert!(game_mode(None, 22631, None).source.contains("not set"));
+    }
+
+    #[test]
+    fn restart_apps_is_off_by_default() {
+        assert!(restart_apps(None, None).is_off());
+        assert!(restart_apps(Some(1), None).is_on());
+        assert!(restart_apps(Some(0), None).is_off());
+        assert!(restart_apps(Some(5), None).is_unknown());
+        assert!(restart_apps(Some(1), Some("denied")).is_unknown());
+    }
+
+    #[test]
+    fn xbox_mode_only_follows_the_windows_version() {
+        assert_eq!(xbox_mode(19045, Some(5000)), None, "Windows 10: no row");
+        assert!(xbox_mode(22631, Some(5000)).unwrap().is_off());
+        assert!(xbox_mode(26100, Some(8327)).unwrap().is_off());
+        assert!(xbox_mode(26100, Some(8328)).unwrap().is_unknown(), "can have it, but Windows doesn't say");
+        assert!(xbox_mode(26200, Some(9000)).unwrap().is_unknown());
+        assert!(xbox_mode(26200, None).unwrap().is_unknown());
+        assert!(xbox_mode(27000, None).unwrap().is_unknown());
     }
 
     #[test]

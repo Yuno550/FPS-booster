@@ -85,6 +85,33 @@ pub const COPILOT_POLICY_USER: &str = r"HKCU:\Software\Policies\Microsoft\Window
 /// https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowsai#disableaidataanalysis
 pub const WINDOWS_AI_POLICY_MACHINE: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI";
 pub const WINDOWS_AI_POLICY_USER: &str = r"HKCU:\Software\Policies\Microsoft\Windows\WindowsAI";
+/// The PC's "Let Windows apps run in the background" policy:
+/// LetAppsRunInBackground (0 = you decide per app, 1 = every app may,
+/// 2 = no app may) and its list of apps that may never run in the
+/// background (LetAppsRunInBackground_ForceDenyTheseApps, package family
+/// names). The optional Store background fix only adds to that list.
+/// https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy
+pub const APP_PRIVACY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows\AppPrivacy";
+/// Microsoft Edge and Google Chrome policies (StartupBoostEnabled,
+/// BackgroundModeEnabled). The optional browser fix only writes a value
+/// that isn't there yet, and never one another policy set.
+/// https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/startupboostenabled
+/// https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/backgroundmodeenabled
+/// https://chromeenterprise.google/policies/#BackgroundModeEnabled
+pub const EDGE_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Microsoft\Edge";
+pub const CHROME_POLICY: &str = r"HKLM:\SOFTWARE\Policies\Google\Chrome";
+/// Where Windows finds an installed program by its file name. Read only,
+/// to see whether Edge or Chrome is installed.
+pub const APP_PATHS_MACHINE: &str = r"HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths";
+pub const APP_PATHS_USER: &str = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths";
+/// Your sign-in settings. RestartApps: 1 = apps you left open come back
+/// after you sign in, 0 or not set = they don't (Windows' default). This is
+/// the value behind Settings > Accounts > Sign-in options > Automatically
+/// save my restartable apps; real-PC test item 66 confirms it.
+pub const WINLOGON_USER: &str = r"HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
+/// The Store apps installed for you, one key per package full name. Only
+/// ever listed.
+pub const APP_PACKAGES: &str = r"HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
 /// Windows' own version facts: CurrentBuildNumber, UBR (the update
 /// revision, the part after the dot) and EditionID. Read only.
 pub const WINDOWS_VERSION: &str = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion";

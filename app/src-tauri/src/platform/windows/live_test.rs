@@ -1775,3 +1775,92 @@ fn live_old_kit_copy_is_used_up_after_undo_all() {
     assert!(text.contains("already put back by Undo all"), "the script refuses the used-up copy");
     assert_eq!(now, Some(0), "your own later change is kept");
 }
+
+/// The RAM bloat fixes (Dec 10): the Store background list, the browser
+/// policies and "Restart apps". Each is applied, read back, and Undo puts
+/// every value back exactly, the list included. The radar only reads.
+#[test]
+#[ignore = "changes the PC; run on CI with --ignored"]
+fn live_ram_bloat_fixes_apply_then_undo() {
+    use frameforge_core::{bloat, paths as p};
+    assert!(!files::backup_path().unwrap().exists(), "start with no backup");
+    let mut findings: Vec<String> = Vec::new();
+    let mut watched: Vec<(&str, &str)> = bloat::store_places().to_vec();
+    watched.extend(bloat::browser_places());
+    watched.push((p::WINLOGON_USER, "RestartApps"));
+    let snap = |w: &[(&str, &str)]| -> Vec<Option<RegData>> { w.iter().map(|(path, name)| reg::read(path, name)).collect() };
+    let runner = snap(&watched);
+    // Seed "Restart apps" on, so its fix has something to change.
+    let _ = reg::restore(p::WINLOGON_USER, "RestartApps", &RegData::Dword(1));
+    let before = snap(&watched);
+
+    let packages = super::packages::installed();
+    let running = super::packages::running();
+    println!("store packages: {:?}, running package processes: {:?}", packages.as_ref().map(|v| v.len()), running.as_ref().map(|v| v.len()));
+    if packages.is_none() {
+        findings.push("the Store app list couldn't be read".into());
+    }
+    println!("edge {:?}, chrome {:?}", super::packages::has_app_path("msedge.exe"), super::packages::has_app_path("chrome.exe"));
+
+    let scan_before = super::scan().expect("scan before");
+    save_json("scan-before-ram-bloat.json", &scan_before);
+    for c in scan_before.checks.iter().filter(|c| ["Preinstalled apps", "Store apps in background", "Browsers in background", "Restart apps", "Xbox mode"].contains(&c.area.as_str())) {
+        println!("  before: {} {:?} {:?} {} | how: {:?}", c.area, c.status, c.state, c.detail, c.source);
+        if c.area != "Preinstalled apps" && (c.state.is_none() || c.source.is_none()) {
+            findings.push(format!("{} has no On/Off/Unknown state or no How we checked", c.area));
+        }
+    }
+    for b in &scan_before.noise.bloat {
+        println!("  radar: {} running {} ram {:?}", b.name, b.running, b.ram_mb);
+        if bloat::is_never(&b.id) {
+            findings.push(format!("the radar listed a protected package: {}", b.id));
+        }
+    }
+
+    let ids: Vec<String> = ["store-bg-deny", "browser-bg", "restart-apps"].iter().map(|s| s.to_string()).collect();
+    let report = super::apply(&ids, &[], &[], None).expect("apply runs");
+    save_json("apply-ram-bloat.json", &report);
+    println!("applied: {:?}\nunchanged: {:?}\nproblems: {:?}\nnotes: {:?}", report.applied, report.unchanged, report.problems, report.notes);
+    let applied = |t: &str| report.applied.iter().any(|a| a == t);
+    if !applied("Reopen apps after sign-in") || reg::read_u32(p::WINLOGON_USER, "RestartApps") != Some(0) {
+        findings.push("Restart apps wasn't turned off".into());
+    }
+    if applied("Browsers in the background") && reg::read_u32(p::EDGE_POLICY, bloat::STARTUP_BOOST).is_none() && super::packages::has_app_path("msedge.exe") == Some(true) {
+        findings.push("Edge startup boost says applied but isn't set".into());
+    }
+    if applied("Store apps in the background") {
+        let list = bloat::deny_entries(reg::read(p::APP_PRIVACY, bloat::DENY_VALUE).as_ref()).unwrap_or_default();
+        println!("blocked list now: {list:?}");
+        if list.iter().any(|e| e.split_once('_').is_some_and(|(n, _)| bloat::is_never(n))) {
+            findings.push("the blocked list holds a protected package".into());
+        }
+    } else if windows_build() >= frameforge_core::state::WIN11 && is_admin() && !report.unchanged.iter().any(|u| u == "Store apps in the background") {
+        println!("store fix not applied: {:?}", report.problems);
+    }
+
+    let undo = super::undo().expect("undo runs");
+    println!("undo: {undo:?}");
+    if !undo.left.is_empty() {
+        findings.push(format!("Undo left {:?}", undo.left));
+    }
+    for (((path, name), was), now) in watched.iter().zip(&before).zip(&snap(&watched)) {
+        if was != now {
+            findings.push(format!("Undo didn't put back {path}\\{name}: was {was:?}, now {now:?}"));
+        }
+    }
+    if files::backup_path().unwrap().exists() {
+        findings.push("the backup is still there after a full Undo".into());
+        let _ = std::fs::remove_file(files::backup_path().unwrap());
+    }
+    for ((path, name), was) in watched.iter().zip(&runner) {
+        let _ = match was {
+            Some(v) => reg::restore(path, name, v),
+            None => reg::delete(path, name),
+        };
+    }
+    for f in &findings {
+        println!("FINDING: {f}");
+    }
+    save_json("ram-bloat-findings.json", &findings);
+    assert!(findings.is_empty(), "{} finding(s), listed above as FINDING", findings.len());
+}

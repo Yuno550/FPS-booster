@@ -10,13 +10,10 @@ use frameforge_core::temp;
 
 use wmi::WMIConnection;
 
-use super::{apply_now, display, events, files, games, pcie, power, presets, registry as reg, sched, wlan, wmi_reads};
+use super::{apply_now, display, events, files, games, packages, pcie, power, presets, registry as reg, sched, wlan, wmi_reads};
 
 // Registry places, written the script's way (shared with the core).
 pub use frameforge_core::paths::*;
-
-/// The apps installed for this user, one subkey per app package.
-const APP_PACKAGES: &str = r"HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
 
 /// Reads a number and notes, under `id`, why Windows wouldn't give it.
 /// Missing stays None with no note: that's Windows' default.
@@ -491,6 +488,26 @@ pub fn read_all() -> Readings {
     } else {
         None
     };
+    // RAM bloat: Store apps, the PC's background apps policy, browsers and
+    // apps that come back after sign-in. Only read here.
+    let app_packages = packages::installed();
+    let package_processes = app_packages.as_ref().and_then(|_| packages::running());
+    let app_privacy_mode = noted_u32("appPrivacy", APP_PRIVACY, frameforge_core::bloat::MODE_VALUE, &mut unreadable);
+    let app_privacy_deny = match reg::read_error(APP_PRIVACY, frameforge_core::bloat::DENY_VALUE) {
+        Some(why) => {
+            unreadable.push(("appPrivacy".into(), why));
+            None
+        }
+        None => reg::read(APP_PRIVACY, frameforge_core::bloat::DENY_VALUE),
+    };
+    let browsers = frameforge_core::bloat::BrowserReads {
+        edge: packages::has_app_path("msedge.exe"),
+        chrome: packages::has_app_path("chrome.exe"),
+        edge_startup_boost: noted_u32("browserPolicy", EDGE_POLICY, frameforge_core::bloat::STARTUP_BOOST, &mut unreadable),
+        edge_background: noted_u32("browserPolicy", EDGE_POLICY, frameforge_core::bloat::BACKGROUND_MODE, &mut unreadable),
+        chrome_background: noted_u32("browserPolicy", CHROME_POLICY, frameforge_core::bloat::BACKGROUND_MODE, &mut unreadable),
+    };
+    let restart_apps = noted_u32("restartApps", WINLOGON_USER, "RestartApps", &mut unreadable);
     let windows_ubr = reg::read_u32(WINDOWS_VERSION, "UBR");
     let edition_id = reg::read_text(WINDOWS_VERSION, "EditionID");
     let visual_fx = noted_u32("visualFx", VISUAL_FX, "VisualFXSetting", &mut unreadable);
@@ -611,6 +628,12 @@ pub fn read_all() -> Readings {
         gpu_api_found: presets::driver_found(&gpu_name),
         preset_applied: files::applied_preset(),
         gpu_backup_held: files::load_gpu_backup().is_ok_and(|b| b.preset_held()),
+        app_packages,
+        package_processes,
+        app_privacy_mode,
+        app_privacy_deny,
+        browsers,
+        restart_apps,
     }
 }
 

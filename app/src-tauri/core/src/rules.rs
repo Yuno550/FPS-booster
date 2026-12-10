@@ -189,6 +189,14 @@ struct Facts {
     /// Recall may save snapshots, no PC policy decides it, and the policy
     /// works on this Windows (24H2 26100.3915+, not Home).
     recall_fix: bool,
+    /// The Store background fix: what it writes and the preview lines, and
+    /// the apps it adds, by name. None = not offered.
+    store_fix: Option<(Vec<FixChange>, Vec<&'static str>)>,
+    /// The browser background fix: the preview lines and the browsers it
+    /// covers. None = not offered.
+    browser_fix: Option<(Vec<FixChange>, Vec<&'static str>)>,
+    /// "Restart apps after signing in" is on.
+    restart_apps_on: bool,
     /// Bytes in shader caches older than a day (0 = none or not checked).
     shader_bytes: u64,
     /// Bytes of your own crash dumps older than a day (0 = none or not checked).
@@ -1241,7 +1249,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
     let overlays_found = crate::overlays::find(&r.overlay_files, r.processes.as_ref().ok().map(|_| running.as_slice()));
     let overlays_row = crate::overlays::row(&overlays_found, r.processes.is_ok());
     let rgb_row = crate::overlays::rgb_row(&noise::rgb_running(r.processes.as_deref().ok()));
-    let noise = noise::summary(r.processes.as_deref().ok(), &r.calm_regs, is_win11, bg_apps_on && !is_win11, overlays_found);
+    let mut noise = noise::summary(r.processes.as_deref().ok(), &r.calm_regs, is_win11, bg_apps_on && !is_win11, overlays_found);
     // Other optimizers: read only, never changed, closed or removed.
     let others = crate::optimizers::found(r.installed_apps.as_deref().unwrap_or_default(), &running);
     if !others.is_empty() {
@@ -1633,6 +1641,158 @@ pub fn build_report(r: &Readings) -> ScanReport {
         }
     }
 
+    // --- RAM bloat: Store apps, browsers and apps that come back -----------
+    // The Store and browser fixes only add policy values; a policy someone
+    // else set is left alone. The radar only reads: nothing is removed.
+    let packages = r.app_packages.as_deref();
+    let deny_now = crate::bloat::deny_entries(r.app_privacy_deny.as_ref()).unwrap_or_default();
+    if let Some(installed) = packages {
+        noise.bloat = crate::bloat::radar(installed, r.package_processes.as_deref(), &deny_now);
+        let names: Vec<&str> = noise.bloat.iter().map(|b| b.name.as_str()).collect();
+        if names.is_empty() {
+            checks.push(Check::new("Preinstalled apps", Status::Info, "None of the usual preinstalled apps found", 0, ""));
+        } else {
+            let shown = if names.len() > 4 { format!("{} and {} more", names[..4].join(", "), names.len() - 4) } else { join_and(&names) };
+            checks.push(Check::new(
+                "Preinstalled apps",
+                Status::Info,
+                format!("Found: {shown}"),
+                0,
+                "See what each one does under Background noise. If you don't use one, remove it yourself in Settings > Apps > Installed apps. TweakHawk never removes apps.",
+            ));
+        }
+    }
+    let mut store_fix = None;
+    if is_win11 {
+        let store = crate::bloat::store_background(r.app_privacy_mode, r.app_privacy_deny.as_ref(), packages, state::failed(&r.unreadable, "appPrivacy"));
+        if let Some(v) = store {
+            let installed = packages.unwrap_or_default();
+            let adds: Vec<&'static str> = crate::bloat::pending(installed, &deny_now).into_iter().map(|(_, label)| label).collect();
+            let per_app = "Settings > Apps > Installed apps > the app > Advanced options > Background apps permissions";
+            if v.is_unknown() {
+                checks.push(Check::unknown("Store apps in background", &v));
+            } else if v.source == crate::bloat::STORE_FROM_POLICY {
+                let detail = if v.is_on() { "A policy lets every app run in the background" } else { "A policy keeps every app from running in the background" };
+                checks.push(Check::new("Store apps in background", Status::Info, detail, 0, "A policy on this PC decides this, so TweakHawk leaves it alone.").with(&v));
+            } else if v.is_on() {
+                let detail = format!("{} can run in the background", join_and(&adds));
+                if !crate::bloat::policy_edition(r.edition_id.as_deref()) {
+                    checks.push(Check::new(
+                        "Store apps in background",
+                        Status::Info,
+                        detail,
+                        0,
+                        format!("Windows Home doesn't follow the background apps policy, so turn each one off yourself in {per_app}: Never."),
+                    ).with(&v));
+                } else {
+                    match crate::bloat::store_targets(r.app_privacy_mode, r.app_privacy_deny.as_ref(), installed) {
+                        Ok(targets) if !targets.is_empty() => {
+                            let changes = preview::registry_changes(&targets, |_, name| {
+                                if name == crate::bloat::MODE_VALUE {
+                                    r.app_privacy_mode.map(RegData::Dword)
+                                } else {
+                                    r.app_privacy_deny.clone()
+                                }
+                            });
+                            store_fix = Some((changes, adds.clone()));
+                            checks.push(Check::new(
+                                "Store apps in background",
+                                Status::Info,
+                                detail,
+                                0,
+                                "They use RAM even when you never open them. You can keep them from running in the background in Fixes (optional).",
+                            ).with(&v));
+                        }
+                        Ok(_) => checks.push(Check::new("Store apps in background", Status::Info, detail, 0, "").with(&v)),
+                        Err(why) => checks.push(Check::new("Store apps in background", Status::Info, detail, 0, format!("{why} You can still turn each one off in {per_app}.")).with(&v)),
+                    }
+                }
+            } else {
+                checks.push(Check::new("Store apps in background", Status::Info, "Noisy preinstalled apps can't run in the background", 0, "").with(&v));
+            }
+        }
+    }
+    if let Some((_, adds)) = &store_fix {
+        noise.sources.retain(|x| x.id != "storeApps");
+        noise.sources.push(NoiseSource {
+            id: "storeApps".into(),
+            // Only the ones running now: the card says "Running".
+            apps: noise.bloat.iter().filter(|b| b.running && adds.contains(&b.name.as_str())).map(|b| b.name.clone()).collect(),
+            fix: Some("store-bg-deny".into()),
+        });
+    }
+
+    let mut browser_fix = None;
+    if let Some(v) = crate::bloat::browser_background(&r.browsers, state::failed(&r.unreadable, "browserPolicy")) {
+        let names = crate::bloat::browser_names(&r.browsers);
+        let targets = crate::bloat::browser_targets(&r.browsers);
+        if v.is_unknown() {
+            checks.push(Check::unknown("Browsers in background", &v));
+        } else if !targets.is_empty() {
+            let changes = preview::registry_changes(&targets, |_, _| None);
+            browser_fix = Some((changes, names.clone()));
+            checks.push(Check::new(
+                "Browsers in background",
+                Status::Info,
+                format!("{} can keep running after you close it", join_and(&names)),
+                0,
+                "It stays in memory to open faster. You can turn that off in Fixes (optional).",
+            ).with(&v));
+        } else if v.is_on() {
+            checks.push(Check::new(
+                "Browsers in background",
+                Status::Info,
+                format!("A policy lets {} keep running after you close it", join_and(&names)),
+                0,
+                "A policy on this PC decides this, so TweakHawk leaves it alone.",
+            ).with(&v));
+        } else {
+            checks.push(Check::new("Browsers in background", Status::Info, format!("{} closes when you close it", join_and(&names)), 0, "").with(&v));
+        }
+    }
+
+    let restart = state::restart_apps(r.restart_apps, state::failed(&r.unreadable, "restartApps"));
+    let restart_apps_on = restart.is_on();
+    if restart.is_unknown() {
+        checks.push(Check::unknown("Restart apps", &restart));
+    } else if restart_apps_on {
+        checks.push(Check::new(
+            "Restart apps",
+            Status::Info,
+            "Apps you left open come back after you sign in",
+            0,
+            "They start before your game and use RAM. You can turn this off in Fixes (optional), or in Settings > Accounts > Sign-in options.",
+        ).with(&restart));
+    } else {
+        checks.push(Check::new("Restart apps", Status::Info, "Apps you left open don't come back after you sign in", 0, "").with(&restart));
+    }
+
+    // --- Xbox mode: read only, from the Windows version --------------------
+    // Windows keeps no switch TweakHawk can read, and TweakHawk never turns
+    // hidden Windows features on or off.
+    if let Some(v) = state::xbox_mode(r.windows_build, r.windows_ubr) {
+        let place = "Settings > Gaming > Xbox mode";
+        let no_xbox_app = packages.is_some_and(|p| !p.iter().any(|f| crate::bloat::package_name(f).is_some_and(|n| n.eq_ignore_ascii_case("Microsoft.GamingApp"))));
+        let app_note = if no_xbox_app { " It opens the Xbox app, which isn't installed." } else { "" };
+        if v.is_off() {
+            checks.push(Check::new(
+                "Xbox mode",
+                Status::Info,
+                "Not on this Windows version yet",
+                0,
+                format!("Xbox mode, a full screen view for playing with a controller, comes with Windows 11 24H2 and 25H2 updates from April 2026. Microsoft turns it on a few PCs at a time.{app_note}"),
+            ).with(&v));
+        } else {
+            checks.push(Check::new(
+                "Xbox mode",
+                Status::Info,
+                "Windows doesn't say whether Xbox mode is on",
+                0,
+                format!("To check it yourself, go to {place}. Microsoft turns it on a few PCs at a time, so it may not show yet. TweakHawk never turns hidden Windows features on or off.{app_note}"),
+            ).with(&v));
+        }
+    }
+
     // Every row says how it was checked.
     for c in checks.iter_mut() {
         if c.source.is_none() {
@@ -1688,6 +1848,9 @@ pub fn build_report(r: &Readings) -> ScanReport {
         access_saved: r.access_saved.clone(),
         copilot_on,
         recall_fix,
+        store_fix,
+        browser_fix,
+        restart_apps_on,
         shader_bytes,
         crash_bytes: r.crash_dump_bytes.unwrap_or(0),
         recycle_bin: r.recycle_bin,
@@ -2252,6 +2415,46 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         );
         c.selected = false;
         c.needs_admin = true;
+        fixes.push(c);
+    }
+    if let Some((changes, apps)) = &f.store_fix {
+        let mut c = fix(
+            "store-bg-deny",
+            "Keep preinstalled Store apps from running in the background".into(),
+            &format!(
+                "Adds {} to the PC's list of apps that may never run in the background. Apps already on the list stay, and the apps stay installed and open as normal. Windows Settings will say some settings are managed by your organization. Phone Link stops showing phone notifications until you open it. Undo needs administrator too.",
+                join_and(apps)
+            ),
+            Risk::Moderate,
+            0,
+        );
+        c.selected = false;
+        c.needs_admin = true;
+        c.changes = changes.clone();
+        fixes.push(c);
+    }
+    if let Some((changes, names)) = &f.browser_fix {
+        let mut c = fix(
+            "browser-bg",
+            format!("Stop {} running after you close it", join_and(names)),
+            "Sets the browser's own policies so it closes fully and doesn't start early with Windows. It may open a moment slower. The browser will say it's managed by your organization. A value a policy already set is left alone. Undo needs administrator too.",
+            Risk::Moderate,
+            0,
+        );
+        c.selected = false;
+        c.needs_admin = true;
+        c.changes = changes.clone();
+        fixes.push(c);
+    }
+    if f.restart_apps_on {
+        let mut c = fix(
+            "restart-apps",
+            "Don't reopen apps after you sign in".into(),
+            "Apps you left open won't start again by themselves after a restart, so they don't take RAM before your game. Same as Settings > Accounts > Sign-in options.",
+            Risk::Moderate,
+            0,
+        );
+        c.selected = false;
         fixes.push(c);
     }
 
@@ -3144,8 +3347,8 @@ mod tests {
     fn every_area_the_rules_can_emit_has_a_source() {
         // Rows built from a setting's verdict carry their own source with
         // `.with`; every other row needs an entry in `state::source_for`.
-        const FROM_A_VERDICT: [&str; 19] = [
-            "Accessibility shortcuts", "Background apps", "Copilot", "Delivery Optimization", "Do Not Disturb", "Fast Startup", "GPU scheduling", "GPU MSI mode", "Hibernation",
+        const FROM_A_VERDICT: [&str; 23] = [
+            "Accessibility shortcuts", "Background apps", "Browsers in background", "Copilot", "Restart apps", "Store apps in background", "Xbox mode", "Delivery Optimization", "Do Not Disturb", "Fast Startup", "GPU scheduling", "GPU MSI mode", "Hibernation",
             "Game Bar capture", "Game Mode", "Mouse", "Recall", "Transparency", "USB hub power saving", "USB power saving", "Visual effects", "Wi-Fi power saving", "Windowed games",
         ];
         let mut found = 0;
@@ -3214,6 +3417,94 @@ mod tests {
         let a = check(&rep, "Accessibility shortcuts");
         assert_eq!((a.status, a.tip.clone()), (Status::Unknown, None));
         assert!(find(&rep, "access-hotkeys").is_none());
+    }
+
+    #[test]
+    fn ram_bloat_rows_and_their_optional_fixes() {
+        use crate::bloat::PackageProcess;
+        let news = "Microsoft.BingNews_4.55.1.0_x64__8wekyb3d8bbwe".to_string();
+        let phone = "Microsoft.YourPhone_1.2.3.0_x64__8wekyb3d8bbwe".to_string();
+        let store = "Microsoft.WindowsStore_1.0.0.0_x64__8wekyb3d8bbwe".to_string();
+        let mut r = gaming_pc();
+        r.windows_build = 26100;
+        r.windows_ubr = Some(8400);
+        r.edition_id = Some("Professional".into());
+        r.app_packages = Some(vec![news.clone(), phone.clone(), store]);
+        r.package_processes = Some(vec![PackageProcess { package: phone.clone(), ram_mb: 210.0 }]);
+        r.browsers = crate::bloat::BrowserReads { edge: Some(true), chrome: Some(true), ..Default::default() };
+        let mut plain = gaming_pc();
+        plain.windows_build = 26100;
+        plain.windows_ubr = Some(8400);
+        plain.edition_id = Some("Professional".into());
+        let base = build_report(&plain).score;
+        r.restart_apps = Some(1);
+        let rep = build_report(&r);
+        assert_eq!(rep.score, base, "these rows take no points");
+
+        // Radar: read only, never the Store.
+        let ids: Vec<&str> = rep.noise.bloat.iter().map(|b| b.id.as_str()).collect();
+        assert_eq!(ids, ["Microsoft.YourPhone", "Microsoft.BingNews"]);
+        assert_eq!(rep.noise.bloat[0].ram_mb, Some(210));
+        assert_eq!(check(&rep, "Preinstalled apps").detail, "Found: Phone Link and Microsoft News");
+        assert!(check(&rep, "Preinstalled apps").tip.as_deref().unwrap().contains("never removes"));
+
+        // Store apps: optional, as administrator, adds both.
+        let c = check(&rep, "Store apps in background");
+        assert_eq!((c.status, c.penalty, c.state.clone()), (Status::Info, 0, Some(SettingState::On)));
+        let f = find(&rep, "store-bg-deny").expect("fix offered");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain), (Risk::Moderate, false, true, 0));
+        assert!(f.why.contains("Phone Link and Microsoft News") && f.why.contains("managed by your organization"));
+        assert_eq!(f.changes.len(), 2);
+        assert!(f.changes[0].new.contains("Microsoft.YourPhone_8wekyb3d8bbwe"));
+        assert!(!f.changes[0].new.contains("WindowsStore"));
+        assert!(rep.noise.sources.iter().any(|s| s.id == "storeApps" && s.fix.as_deref() == Some("store-bg-deny")));
+
+        // Home: no fix, the per-app path instead.
+        r.edition_id = Some("Core".into());
+        let home = build_report(&r);
+        assert!(find(&home, "store-bg-deny").is_none());
+        assert!(check(&home, "Store apps in background").tip.as_deref().unwrap().contains("Background apps permissions"));
+        r.edition_id = Some("Professional".into());
+
+        // A policy that allows every app is left alone.
+        r.app_privacy_mode = Some(1);
+        let managed = build_report(&r);
+        assert!(find(&managed, "store-bg-deny").is_none());
+        assert!(check(&managed, "Store apps in background").tip.as_deref().unwrap().contains("leaves it alone"));
+        r.app_privacy_mode = None;
+
+        // Browsers.
+        let b = find(&rep, "browser-bg").expect("fix offered");
+        assert_eq!(b.title, "Stop Edge and Chrome running after you close it");
+        assert_eq!((b.selected, b.needs_admin, b.changes.len()), (false, true, 3));
+        assert!(b.why.contains("managed by your organization"));
+        r.browsers.chrome = Some(false);
+        r.browsers.edge_startup_boost = Some(1);
+        r.browsers.edge_background = Some(1);
+        let pol = build_report(&r);
+        assert!(find(&pol, "browser-bg").is_none(), "a policy's values are left alone");
+        assert!(check(&pol, "Browsers in background").detail.starts_with("A policy lets Edge"));
+
+        // Restart apps.
+        let ra = find(&rep, "restart-apps").expect("fix offered");
+        assert_eq!((ra.selected, ra.needs_admin), (false, false));
+        r.restart_apps = None;
+        let off = build_report(&r);
+        assert!(find(&off, "restart-apps").is_none());
+        assert_eq!(check(&off, "Restart apps").state, Some(SettingState::Off));
+
+        // Xbox mode: read only, never a fix.
+        let x = check(&rep, "Xbox mode");
+        assert!(matches!(x.state, Some(SettingState::Unknown { .. })));
+        assert!(x.tip.as_deref().unwrap().contains("Settings > Gaming > Xbox mode"));
+        assert!(x.tip.as_deref().unwrap().contains("isn't installed"), "no Xbox app in the list");
+        assert!(rep.fixes.iter().all(|f| !f.id.contains("xbox")));
+        r.windows_ubr = Some(4000);
+        assert_eq!(check(&build_report(&r), "Xbox mode").detail, "Not on this Windows version yet");
+        r.windows_build = 19045;
+        let ten = build_report(&r);
+        assert!(ten.checks.iter().all(|c| c.area != "Xbox mode" && c.area != "Store apps in background"));
+        assert!(!ten.noise.bloat.is_empty(), "the radar works on Windows 10 too");
     }
 
     #[test]

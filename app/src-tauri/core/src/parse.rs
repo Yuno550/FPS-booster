@@ -327,7 +327,7 @@ fn user_policy_key(rest: &str) -> bool {
 /// Startup: 0 = off, 1 = on. Delivery Optimization: Microsoft's download
 /// modes only (0, 1, 2, 3, 99, 100), never its policy.
 const DO_MODES: &[u32] = &[0, 1, 2, 3, 99, 100];
-const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 4] = [
+const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 8] = [
     (r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2]),
     (r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", &[0, 1]),
     (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config", "DODownloadMode", DO_MODES),
@@ -335,7 +335,32 @@ const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 4] = [
     // before Dec 5. It's never written now, but Undo may still put back a
     // value saved from it.
     (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings", "DownloadMode", DO_MODES),
+    // Let Windows apps run in the background: 0 = you decide, 1 = all may,
+    // 2 = none may. Its list of blocked apps is checked on its own (see
+    // `deny_list_value`).
+    (r"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy", "LetAppsRunInBackground", &[0, 1, 2]),
+    // Edge startup boost and Edge and Chrome running after you close them:
+    // 0 = off, 1 = on.
+    (r"SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", &[0, 1]),
+    (r"SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", &[0, 1]),
+    (r"SOFTWARE\Policies\Google\Chrome", "BackgroundModeEnabled", &[0, 1]),
 ];
+
+/// The PC's list of apps that may never run in the background. Undo may
+/// delete it, or put back a list (or text split by ";") of package family
+/// names only, never one naming Windows Security, the Store, Gaming
+/// Services or another package TweakHawk never touches.
+fn deny_list_value(rest: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
+    use crate::backup::RegData;
+    let place = rest.trim_end_matches('\\').eq_ignore_ascii_case(r"SOFTWARE\Policies\Microsoft\Windows\AppPrivacy")
+        && name.eq_ignore_ascii_case(crate::bloat::DENY_VALUE);
+    place
+        && match data {
+            None => true,
+            Some(d @ (RegData::Multi(_) | RegData::Str(_) | RegData::ExpandStr(_))) => crate::bloat::deny_entries(Some(d)).is_some_and(|e| crate::bloat::deny_list_ok(&e)),
+            Some(_) => false,
+        }
+}
 
 /// Values under HKEY_USERS that Undo may write: only the download mode
 /// Windows Settings keeps for Delivery Optimization, in the Network Service
@@ -416,7 +441,7 @@ pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup:
                     Some(_) => false,
                 };
             }
-            listed_value(&UNDO_MACHINE_VALUES, rest, name, data)
+            listed_value(&UNDO_MACHINE_VALUES, rest, name, data) || deny_list_value(rest, name, data)
         }
         Some((Hive::Users, rest)) if plain_key(rest) => listed_value(&UNDO_USERS_VALUES, rest, name, data),
         _ => false,

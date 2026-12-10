@@ -109,6 +109,7 @@ export const FIX_AREAS: Record<string, string> = {
   'wifi-power': 'Wi-Fi power saving', 'usb-hub-power': 'USB hub power saving',
   'fast-startup': 'Fast Startup', 'delivery-opt': 'Delivery Optimization', 'access-hotkeys': 'Accessibility shortcuts',
   'copilot-off': 'Copilot', 'recall-off': 'Recall', 'windows-temp': 'Temp files', 'hibernate-off': 'Hibernation', 'ultimate-plan': 'Power plan',
+  'store-bg-deny': 'Store apps in background', 'browser-bg': 'Browsers in background', 'restart-apps': 'Restart apps',
 };
 
 /** The fixes to show and apply: none for a check the person ignored. */

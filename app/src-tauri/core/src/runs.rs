@@ -379,9 +379,10 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 21] = [
+pub const REVERTABLE_FIXES: [&str; 24] = [
     "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend", "wifi-power",
     "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan", "usb-hub-power",
+    "store-bg-deny", "browser-bg", "restart-apps",
 ];
 
 /// Each fix TweakHawk has applied and not undone, with the backup entries
@@ -394,7 +395,7 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         crate::preview::targets_for(id, false, now, true).iter().map(|t| crate::backup::registry_id(t.path, t.name)).collect()
     };
     let mut wanted: Vec<(&str, Vec<String>)> = Vec::new();
-    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup", "delivery-opt", "copilot-off", "recall-off"] {
+    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup", "delivery-opt", "copilot-off", "recall-off", "restart-apps"] {
         let mut ids = reg_ids(id, None);
         // A backup from before Dec 5 may hold Settings' copy at its old place.
         if id == "delivery-opt" {
@@ -408,6 +409,9 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
     hags.extend(reg_ids("hags", Some(HAGS_OFF)));
     wanted.push(("hags", hags));
     wanted.push(("windowed", vec![crate::backup::registry_id(DIRECTX_USER, DIRECTX_GLOBAL)]));
+    // These two only add values, so every place they may set.
+    wanted.push(("store-bg-deny", crate::bloat::store_places().iter().map(|(p, n)| crate::backup::registry_id(p, n)).collect()));
+    wanted.push(("browser-bg", crate::bloat::browser_places().iter().map(|(p, n)| crate::backup::registry_id(p, n)).collect()));
 
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
     for (id, ids) in wanted {

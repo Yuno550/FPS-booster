@@ -19,6 +19,8 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - A background noise list shows what's running besides Windows and what can wake up while you play.
 - **USB hub power saving:** **Settings > USB ports** shows whether Windows may turn off each USB hub your mouse, keyboard or receiver is on. On a desktop, an optional fix (needs admin) unticks Device Manager's power box on just those hubs, named first, and Undo ticks it again. Laptops only see it, so sleep and battery stay as they are.
 - Where it finds OneDrive, a tip says how to unlink and uninstall it yourself in Windows Settings if you don't use it. An **Open Installed Apps** button opens that Settings page, and only that page. TweakHawk never uninstalls it or touches your files.
+- **Preinstalled apps:** the background noise list names preinstalled Store apps many people never open, like Phone Link, Clipchamp and Microsoft News, says what each one does and shows the RAM it uses right now. Remove one yourself with **Open Installed Apps**: TweakHawk never removes apps, and Windows Security, the Store, Gaming Services, the Xbox app and graphics driver panels are never listed.
+- **Xbox mode:** says whether your Windows version can have Xbox mode, the full screen view for playing with a controller, and where to find it. TweakHawk never turns hidden Windows features on or off.
 
 #### Fix it, only with your OK
 
@@ -27,6 +29,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Every change saves the old value first, is read back from Windows, and comes back with **Undo all**. **Settings > History** lists each change, with **Put back** for one change at a time.
 - Optional Windows restore point before fixes.
 - Fixes include the power plan, Game Mode, Game Bar capture, startup apps, Widgets, Windows tips and ads, mouse acceleration, USB selective suspend, Wi-Fi power saving, Fast Startup, hibernation and the Ultimate Performance plan (both desktops only), Accessibility shortcut hotkeys, the older Copilot sidebar, Recall snapshots, and sharing Windows updates with other PCs.
+- Three optional RAM fixes: keep noisy preinstalled Store apps from running in the background (Windows 11 Pro and up; apps already on the PC's blocked list stay), stop Edge and Chrome running after you close them, and stop Windows reopening apps after you sign in.
 - **Clean up** removes old temp files, GPU shader caches and game launcher caches. These can't be undone, so they're never picked for you.
 - **Recovery Kit:** export a folder with a copy of your backup and a double-click Undo script.
 
