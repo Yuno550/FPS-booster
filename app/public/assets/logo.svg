@@ -1,23 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs>
-    <linearGradient id="th-feather" x1="0" y1="0" x2="0.6" y2="1">
+    <linearGradient id="th-head" x1="0" y1="0" x2="0.5" y2="1">
       <stop offset="0" stop-color="#F8FAFC"/>
-      <stop offset="0.5" stop-color="#C3CDDA"/>
-      <stop offset="1" stop-color="#6B7A90"/>
+      <stop offset="0.55" stop-color="#CBD5E1"/>
+      <stop offset="1" stop-color="#8090A6"/>
     </linearGradient>
-    <linearGradient id="th-beak" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="th-shade" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#94A3B8"/>
-      <stop offset="1" stop-color="#475569"/>
+      <stop offset="1" stop-color="#5B6B82"/>
     </linearGradient>
-    <linearGradient id="th-bolt" x1="0" y1="0" x2="0.3" y2="1">
-      <stop offset="0" stop-color="#BAE6FD"/>
-      <stop offset="0.45" stop-color="#38BDF8"/>
-      <stop offset="1" stop-color="#0284C7"/>
+    <linearGradient id="th-beak" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#CBD5E1"/>
+      <stop offset="1" stop-color="#64748B"/>
+    </linearGradient>
+    <linearGradient id="th-bolt" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#E0F7FF"/>
+      <stop offset="0.35" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#0369A1"/>
     </linearGradient>
   </defs>
-  <path fill="url(#th-feather)" d="M17 23 C22 19.5 27 18 33 17.5 L44 11 L40 18.5 L50 16.5 L43 23.5 L48 24.5 L41 28.5 C39 36 35 45 29 54 C26 48 21.5 43.5 16 40 C15.2 37.5 15 35 15.5 33 Z"/>
-  <path fill="url(#th-beak)" d="M17 23 C11 22.8 6 26.5 3.5 32.5 C3.6 35 4.6 37 6.3 38.5 C6.4 36.5 7.4 35 9 34.6 C11 34.4 13.4 34.6 15.5 33 C15.6 29.5 16 26 17 23 Z"/>
-  <path fill="#0B1118" d="M16.5 27 C19 25 23.5 24.6 27 26 C24.2 28.4 20 28.8 16.5 27 Z"/>
-  <path fill="none" stroke="#0B1118" stroke-width="1.8" stroke-linecap="round" d="M25 35 L34.5 27.5 M25.5 42.5 L34 35.5"/>
-  <path fill="url(#th-bolt)" d="M52 7 L38 35 H46.5 L40 59 L59 29 H50 L56 7 Z"/>
+  <path fill="url(#th-head)" d="M15 25.5 L25 18.5 L35 6.5 L32.5 17 L43 10.5 L38 20.5 L48 18 L40.5 28 L37.5 42 L31 52 L19.5 41.5 L12.5 37.5 Z"/>
+  <path fill="url(#th-shade)" d="M19.5 41.5 L27 35.5 L39 32 L37.5 42 L31 52 Z"/>
+  <path fill="url(#th-beak)" d="M15 25.5 L8.5 28 L4 34 L7.5 40.5 L9.2 37 L12.5 37.5 L16.3 33.5 Z"/>
+  <path fill="#0B1118" d="M16.8 29.6 L27.5 25.6 L24.6 30.4 Z"/>
+  <path fill="url(#th-bolt)" d="M53 3 L39.5 31.5 H48 L41.5 61 L61 27 H52 L59 3 Z"/>
 </svg>
