@@ -92,6 +92,34 @@ export const changelog: ChangelogVersion[] = [
                   "text": " button opens that Settings page, and only that page. TweakHawk never uninstalls it or touches your files.",
                   "bold": false
                 }
+              ],
+              [
+                {
+                  "text": "Preinstalled apps:",
+                  "bold": true
+                },
+                {
+                  "text": " the background noise list names preinstalled Store apps many people never open, like Phone Link, Clipchamp and Microsoft News, says what each one does and shows the RAM it uses right now. Remove one yourself with ",
+                  "bold": false
+                },
+                {
+                  "text": "Open Installed Apps",
+                  "bold": true
+                },
+                {
+                  "text": ": TweakHawk never removes apps, and Windows Security, the Store, Gaming Services, the Xbox app and graphics driver panels are never listed.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Xbox mode:",
+                  "bold": true
+                },
+                {
+                  "text": " says whether your Windows version can have Xbox mode, the full screen view for playing with a controller, and where to find it. TweakHawk never turns hidden Windows features on or off.",
+                  "bold": false
+                }
               ]
             ]
           },
@@ -153,6 +181,12 @@ export const changelog: ChangelogVersion[] = [
               [
                 {
                   "text": "Fixes include the power plan, Game Mode, Game Bar capture, startup apps, Widgets, Windows tips and ads, mouse acceleration, USB selective suspend, Wi-Fi power saving, Fast Startup, hibernation and the Ultimate Performance plan (both desktops only), Accessibility shortcut hotkeys, the older Copilot sidebar, Recall snapshots, and sharing Windows updates with other PCs.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Three optional RAM fixes: keep noisy preinstalled Store apps from running in the background (Windows 11 Pro and up; apps already on the PC's blocked list stay), stop Edge and Chrome running after you close them, and stop Windows reopening apps after you sign in.",
                   "bold": false
                 }
               ],

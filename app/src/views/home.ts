@@ -13,6 +13,7 @@ import { samplePcs } from '../samplePcs.js';
 import { icon } from '../icons.js';
 import { oneDriveTip } from '../components/oneDriveTip.js';
 import { overlayList } from '../components/overlayList.js';
+import { bloatRadar } from '../components/bloatRadar.js';
 import { html, SafeHtml } from '../ui.js';
 import { CLOSE_PCT, presetName } from '../compare.js';
 import { smoothLine } from '../components/charts.js';
@@ -410,6 +411,7 @@ function noiseCard(s: AppState): SafeHtml {
           ? n.sources.map((x) => sourceRow(x, n))
           : html`<li class="row"><div class="row-text"><p class="row-title">${t('home.noise.quiet')}</p></div></li>`}
       </ul>
+      ${bloatRadar(n.bloat)}
     </section>`;
 }
 

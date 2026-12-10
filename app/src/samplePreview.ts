@@ -14,6 +14,18 @@ const DO_CONFIG = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Delivery
 const ACCESS = 'HKCU:\\Control Panel\\Accessibility';
 const COPILOT_USER = 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot';
 const WINDOWS_AI_USER = 'HKCU:\\Software\\Policies\\Microsoft\\Windows\\WindowsAI';
+const APP_PRIVACY = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy';
+const EDGE_POLICY = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge';
+const CHROME_POLICY = 'HKLM:\\SOFTWARE\\Policies\\Google\\Chrome';
+const WINLOGON_USER = 'HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon';
+/** The sample's noisy apps by package family name, in catalog order. */
+const SAMPLE_DENY = [
+  'Microsoft.YourPhone_8wekyb3d8bbwe',
+  'MicrosoftTeams_8wekyb3d8bbwe',
+  'Clipchamp.Clipchamp_yxz26nhyzhsrt',
+  'Microsoft.BingNews_8wekyb3d8bbwe',
+  'Microsoft.MicrosoftSolitaireCollection_8wekyb3d8bbwe',
+];
 const VISUAL_FX = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects';
 const WINDOW_METRICS = 'HKCU:\\Control Panel\\Desktop\\WindowMetrics';
 const EXPLORER_ADVANCED = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced';
@@ -48,6 +60,9 @@ export function sampleRestart(id: string): string | undefined {
     'delivery-opt': 'Restart your PC',
     'copilot-off': 'Sign out and back in',
     'recall-off': 'Sign out and back in',
+    'store-bg-deny': 'Sign out and back in',
+    'browser-bg': 'Close the browser',
+    'restart-apps': 'Next time you sign out',
   } as Record<string, string>)[id];
 }
 
@@ -139,6 +154,19 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       return [reg('Older Copilot sidebar (your policy, as administrator)', COPILOT_USER, 'TurnOffWindowsCopilot', NOT_SET, '1')];
     case 'recall-off':
       return [reg('Recall snapshots (your policy, as administrator)', WINDOWS_AI_USER, 'DisableAIDataAnalysis', NOT_SET, '1')];
+    case 'store-bg-deny':
+      return [
+        reg('Apps that may never run in the background (PC policy, as administrator)', APP_PRIVACY, 'LetAppsRunInBackground_ForceDenyTheseApps', NOT_SET, SAMPLE_DENY.join(', ')),
+        reg('Let apps run in the background: you decide per app (PC policy)', APP_PRIVACY, 'LetAppsRunInBackground', NOT_SET, '0'),
+      ];
+    case 'browser-bg':
+      return [
+        reg('Edge startup boost (policy, as administrator)', EDGE_POLICY, 'StartupBoostEnabled', NOT_SET, '0'),
+        reg('Edge keeps running after you close it (policy, as administrator)', EDGE_POLICY, 'BackgroundModeEnabled', NOT_SET, '0'),
+        reg('Chrome keeps running after you close it (policy, as administrator)', CHROME_POLICY, 'BackgroundModeEnabled', NOT_SET, '0'),
+      ];
+    case 'restart-apps':
+      return [reg('Restart apps after signing in', WINLOGON_USER, 'RestartApps', '1', '0')];
     case 'sched-tasks':
       return [{ setting: 'Each task you tick', place: 'Task Scheduler (its Enabled switch)', now: 'On', new: 'Off (nothing is deleted)' }];
     case 'startup':

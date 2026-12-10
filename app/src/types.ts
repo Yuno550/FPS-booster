@@ -483,6 +483,24 @@ export interface BackgroundNoise {
   sources: NoiseSource[];
   /** Game overlays found, shown under Overlays. Missing in older reports. */
   overlays?: OverlayFinding[];
+  /** Preinstalled Store apps found, read only. Missing in older reports. */
+  bloat?: BloatFinding[];
+}
+
+/** One preinstalled Store app (core/src/bloat.rs). Read only: TweakHawk
+ *  never removes an app. */
+export interface BloatFinding {
+  /** Its package name, like Microsoft.BingNews. */
+  id: string;
+  /** Its name as Windows shows it. */
+  name: string;
+  /** What it does, in plain words. */
+  what: string;
+  running: boolean;
+  /** RAM it uses now, in MB. null when it isn't running. */
+  ramMb: number | null;
+  /** On the PC's "never run in the background" list. */
+  backgroundBlocked: boolean;
 }
 
 export interface ApplyReport {

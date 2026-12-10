@@ -1663,7 +1663,8 @@ pub fn build_report(r: &Readings) -> ScanReport {
         noise.sources.retain(|x| x.id != "storeApps");
         noise.sources.push(NoiseSource {
             id: "storeApps".into(),
-            apps: adds.iter().map(|a| a.to_string()).collect(),
+            // Only the ones running now: the card says "Running".
+            apps: noise.bloat.iter().filter(|b| b.running && adds.contains(&b.name.as_str())).map(|b| b.name.clone()).collect(),
             fix: Some("store-bg-deny".into()),
         });
     }

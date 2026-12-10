@@ -84,6 +84,11 @@ const SAMPLE_SOURCES: Record<string, string> = {
   'Accessibility shortcuts': 'Read live from Windows (SystemParametersInfo)',
   Copilot: 'Windows default: allowed (no policy set)',
   Recall: 'Windows default: allowed (no policy set)',
+  'Preinstalled apps': 'Read from your Store app list and the apps running now',
+  'Store apps in background': "Read from your Store app list and the PC's background apps policy",
+  'Browsers in background': 'Browser default: on (no policy set)',
+  'Restart apps': "Read from Windows' settings",
+  'Xbox mode': 'Read from your Windows version. Windows keeps no switch TweakHawk can read for Xbox mode',
   Uptime: "Read live from Windows' uptime counter",
 };
 
@@ -143,6 +148,11 @@ export const sampleChecks: Check[] = withSources([
   { area: 'Delivery Optimization', status: 'info', detail: 'Sharing updates with PCs on your local network', penalty: 0, state: { kind: 'on' }, tip: 'Windows can upload parts of updates and Store apps it downloaded to other PCs. Turning sharing off stops those uploads, and Windows Update keeps working, downloading straight from Microsoft. You can turn it off in Fixes (optional).' },
   { area: 'Accessibility shortcuts', status: 'info', detail: 'Sticky Keys, Filter Keys and Toggle Keys can switch on from the keyboard mid-game', penalty: 0, state: { kind: 'on' }, tip: 'Pressing Shift five times, or holding right Shift or Num Lock, can open an Accessibility box mid-game. You can turn off just the shortcuts in Fixes (optional). The features stay in Settings > Accessibility > Keyboard.' },
   { area: 'Copilot', status: 'info', detail: 'The older Copilot sidebar is allowed', penalty: 0, state: { kind: 'on' }, tip: "You can turn the older sidebar off in Fixes (optional). The new Copilot app doesn't follow this setting. To remove it, go to Settings > Apps > Installed apps." },
+  { area: 'Preinstalled apps', status: 'info', detail: 'Found: Phone Link, Microsoft Teams (free), Microsoft Clipchamp, Microsoft News and 1 more', penalty: 0, tip: "See what each one does under Background noise. If you don't use one, remove it yourself in Settings > Apps > Installed apps. TweakHawk never removes apps." },
+  { area: 'Store apps in background', status: 'info', detail: 'Phone Link, Microsoft Teams (free), Microsoft Clipchamp, Microsoft News and Microsoft Solitaire Collection can run in the background', penalty: 0, state: { kind: 'on' }, tip: 'They use RAM even when you never open them. You can keep them from running in the background in Fixes (optional).' },
+  { area: 'Browsers in background', status: 'info', detail: 'Edge and Chrome can keep running after you close it', penalty: 0, state: { kind: 'on' }, tip: 'It stays in memory to open faster. You can turn that off in Fixes (optional).' },
+  { area: 'Restart apps', status: 'info', detail: 'Apps you left open come back after you sign in', penalty: 0, state: { kind: 'on' }, tip: 'They start before your game and use RAM. You can turn this off in Fixes (optional), or in Settings > Accounts > Sign-in options.' },
+  { area: 'Xbox mode', status: 'info', detail: "Windows doesn't say whether Xbox mode is on", penalty: 0, state: { kind: 'unknown', reason: "Windows doesn't say whether it's on here" }, tip: 'To check it yourself, go to Settings > Gaming > Xbox mode. Microsoft turns it on a few PCs at a time, so it may not show yet. TweakHawk never turns hidden Windows features on or off.' },
   { area: 'Recall', status: 'info', detail: 'Recall is installed and allowed to save snapshots', penalty: 0, state: { kind: 'on' }, tip: "Recall only saves snapshots if you turned it on in Settings > Privacy & security > Recall & snapshots. You can stop it saving them in Fixes (optional). Windows then deletes the snapshots it has, and Undo can't bring those back." },
 ]);
 
@@ -188,6 +198,9 @@ export const sampleFixes: Fix[] = withPreview([
   { id: 'access-hotkeys', title: 'Turn off the Sticky, Filter and Toggle Keys shortcuts', why: 'Stops Shift five times, or holding right Shift or Num Lock, from opening an Accessibility box mid-game. Only the shortcuts change: the features stay in Settings > Accessibility > Keyboard, and any you have on are left alone.', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'copilot-off', title: 'Turn off the older Copilot sidebar', why: 'Sets your own Turn off Windows Copilot policy. The new Copilot app ignores it: to remove that app, go to Settings > Apps > Installed apps. Undo needs administrator too.', risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
   { id: 'recall-off', title: 'Stop Recall saving snapshots', why: "Sets your own policy so Recall stops saving snapshots. Windows also deletes the snapshots it already saved, and Undo can't bring those back. Recall itself stays installed. Undo needs administrator too.", risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
+  { id: 'store-bg-deny', title: 'Keep preinstalled Store apps from running in the background', why: "Adds Phone Link, Microsoft Teams (free), Microsoft Clipchamp, Microsoft News and Microsoft Solitaire Collection to the PC's list of apps that may never run in the background. Apps already on the list stay, and the apps stay installed and open as normal. Windows Settings will say some settings are managed by your organization. Phone Link stops showing phone notifications until you open it. Undo needs administrator too.", risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
+  { id: 'browser-bg', title: 'Stop Edge and Chrome running after you close it', why: "Sets the browser's own policies so it closes fully and doesn't start early with Windows. It may open a moment slower. The browser will say it's managed by your organization. A value a policy already set is left alone. Undo needs administrator too.", risk: 'moderate', undoable: true, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
+  { id: 'restart-apps', title: "Don't reopen apps after you sign in", why: "Apps you left open won't start again by themselves after a restart, so they don't take RAM before your game. Same as Settings > Accounts > Sign-in options.", risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'temp', title: 'Clean 1,840 MB of old temp files', bytes: 1_840 * 1_048_576, why: 'Only files older than 1 day in your own temp folder. Frees space, but this one can\'t be undone.', risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
   { id: 'windows-temp', title: 'Clean 1.1 GB of old Windows temp files', bytes: 1_181_116_006, why: "Only files older than 7 days in Windows' own Temp folder, the same rule Disk Cleanup uses. Installers and updates leave these behind. Frees space, not fps, and this one can't be undone.", risk: 'moderate', undoable: false, needsAdmin: true, infoOnly: false, gain: 0, selected: false },
   { id: 'shader-cache', title: 'Clear 612 MB of old GPU shader caches', bytes: 612 * 1_048_576, why: "Only files older than 1 day in DirectX's, NVIDIA's and AMD's cache folders. Close your games first. Games rebuild the cache, so the first minutes may stutter, and this one can't be undone.", risk: 'moderate', undoable: false, needsAdmin: false, infoOnly: false, gain: 0, selected: false },
@@ -229,6 +242,7 @@ export function sampleNoise(): BackgroundNoise {
     sources: [
       { id: 'widgets', apps: ['Widgets', 'msedgewebview2'], fix: 'widgets' },
       { id: 'cloud', apps: ['OneDrive'], fix: null },
+      { id: 'storeApps', apps: ['Phone Link', 'Microsoft Teams (free)'], fix: 'store-bg-deny' },
       { id: 'tips', apps: [], fix: 'tips' },
       { id: 'overlays', apps: ['Discord', 'NVIDIA Overlay', 'RTSS'], fix: null },
       { id: 'rgb', apps: ['iCUE', 'lghub'], fix: null },
@@ -238,6 +252,14 @@ export function sampleNoise(): BackgroundNoise {
       { id: 'discord', name: 'Discord overlay', state: { kind: 'unknown', reason: "Couldn't verify: Discord keeps this switch inside its own app, which TweakHawk doesn't read" }, source: 'Seen running now', toggle: 'Discord > User Settings > Game Overlay > Enable in-game overlay' },
       { id: 'nvidia', name: 'NVIDIA overlay', state: { kind: 'on' }, source: 'Seen running now', toggle: 'NVIDIA App > Settings > Features > NVIDIA Overlay (GeForce Experience: Settings > General > In-Game Overlay)' },
       { id: 'rtss', name: 'RivaTuner (RTSS)', state: { kind: 'on' }, source: 'Seen running now', toggle: 'RivaTuner Statistics Server (tray icon) > Show On-Screen Display: Off' },
+    ],
+    // Same words as core/src/bloat.rs. Running ones first, biggest first.
+    bloat: [
+      { id: 'Microsoft.YourPhone', name: 'Phone Link', what: "Shows your phone's texts, calls and photos on the PC. It keeps running to stay in sync.", running: true, ramMb: 186, backgroundBlocked: false },
+      { id: 'MicrosoftTeams', name: 'Microsoft Teams (free)', what: 'The free, personal Teams chat app. Not Teams for work or school.', running: true, ramMb: 142, backgroundBlocked: false },
+      { id: 'Clipchamp.Clipchamp', name: 'Microsoft Clipchamp', what: 'A video editor that came with Windows.', running: false, ramMb: null, backgroundBlocked: false },
+      { id: 'Microsoft.BingNews', name: 'Microsoft News', what: 'A news reader. It can fetch stories in the background.', running: false, ramMb: null, backgroundBlocked: false },
+      { id: 'Microsoft.MicrosoftSolitaireCollection', name: 'Microsoft Solitaire Collection', what: 'Card games, with ads unless you pay.', running: false, ramMb: null, backgroundBlocked: false },
     ],
   };
 }
