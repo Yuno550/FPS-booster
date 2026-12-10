@@ -20,7 +20,7 @@
  * animation setting, or a running game (.quiet) stops them.
  *
  * The frame on every screen:
- *   - A sidebar on the left: the name, the five screens as labeled tabs, and
+ *   - A sidebar on the left: the name, the six screens as labeled tabs, and
  *     Guide, Check again and Undo everything at the bottom. On a narrow window
  *     it becomes a bar across the top.
  *   - The page in the middle, and a slim status bar along its bottom.
@@ -1081,7 +1081,6 @@ select.field option { background: var(--surface); color: var(--text); }
 .problems-more { justify-self: start; padding: var(--s-1) var(--s-1) 0; }
 
 /* Back to Settings, above the USB ports title. */
-.back-link { display: inline-block; margin-bottom: var(--s-2); }
 
 /* Lists: a touch more light on hover so they feel pressable. */
 .row-link:hover, .list:not(.issue-list) > li:hover { background: rgba(255, 255, 255, 0.025); }

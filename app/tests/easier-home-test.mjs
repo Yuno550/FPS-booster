@@ -145,15 +145,27 @@ const { actions } = await import(`${dist}/js/actions.js`);
   assert.equal(getState().notice, null, 'not while something else runs');
   update((x) => { x.busy = null; x.real = false; });
   const main = readFileSync(resolve('src', 'main.ts'), 'utf8').replace(/\r\n/g, '\n');
-  assert.ok(/const NAV: Route\[\] = \['home', 'fixes', 'presets', 'results', 'settings'\];/.test(main), 'USB ports left the top bar');
+  assert.ok(/const NAV: Route\[\] = \['home', 'fixes', 'presets', 'results', 'ports', 'settings'\];/.test(main), 'USB ports has its own tab in the sidebar');
   assert.ok(main.includes('data-action="askUndoAll"'), 'the top bar button asks, it never undoes straight away');
 }
 
-// --- 6. USB ports from Settings, with a way back ----------------------------
+// --- 6. USB ports is its own screen, not a Settings link -------------------
 {
   const s = initialState();
-  assert.ok(renderSettings(s).value.includes('data-arg="ports" data-key="area-ports"'));
-  assert.ok(renderPorts(s).value.includes('data-arg="settings" data-key="ports-back"'));
+  assert.ok(!renderSettings(s).value.includes('data-key="area-ports"'), 'Settings no longer hides USB ports');
+  assert.ok(!renderPorts(s).value.includes('data-key="ports-back"'), 'no Back to Settings on its own screen');
+  assert.ok(renderPorts(s).value.includes('data-key="ports-refresh"'));
+  // History and This PC get sidebar tabs that open Settings at that part.
+  const main = readFileSync(resolve('src', 'main.ts'), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(main.includes("area: 'history'") && main.includes("area: 'pc'"), 'History and This PC have sidebar tabs');
+  assert.ok(main.includes('data-action="openSettingsArea"'));
+  actions.openSettingsArea('pc');
+  assert.equal(getState().route, 'settings');
+  assert.equal(getState().settingsArea, 'pc');
+  actions.openSettingsArea('safety');
+  assert.equal(getState().settingsArea, 'pc', 'only History and This PC open from the sidebar');
+  actions.setSettingsArea('general');
+  actions.go('home');
 }
 
 // --- 7. Plain names ---------------------------------------------------------

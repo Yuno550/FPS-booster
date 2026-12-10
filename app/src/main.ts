@@ -23,7 +23,7 @@ import { renderPorts, usbChanges } from './views/ports.js';
 import { renderPresets } from './views/presets.js';
 import { renderResults } from './views/results.js';
 import { renderSettings } from './views/settings.js';
-import type { AppState, Notice, Route } from './types.js';
+import type { AppState, Notice, Route, SettingsArea } from './types.js';
 import { APP_VERSION } from './version.js';
 
 /** The app's name. It's also in src-tauri/tauri.conf.json. */
@@ -35,8 +35,7 @@ interface Screen {
   render: (s: AppState) => SafeHtml;
 }
 
-// Each screen puts its own big title at the top. USB ports opens from
-// Settings, so the sidebar keeps to the five a gamer needs.
+// Each screen puts its own big title at the top.
 const screens: Record<Route, Screen> = {
   home: { label: 'nav.home', icon: 'home', render: renderHome },
   fixes: { label: 'nav.fixes', icon: 'fixes', render: renderFixes },
@@ -47,7 +46,14 @@ const screens: Record<Route, Screen> = {
 };
 
 /** The screens in the sidebar, in order. */
-const NAV: Route[] = ['home', 'fixes', 'presets', 'results', 'settings'];
+const NAV: Route[] = ['home', 'fixes', 'presets', 'results', 'ports', 'settings'];
+
+/** Parts of Settings people come back to often enough to want in plain
+ *  sight. They also stay in Settings' own list. */
+const SIDE_AREAS: { area: SettingsArea; label: TextKey; icon: IconName }[] = [
+  { area: 'history', label: 'settings.history', icon: 'history' },
+  { area: 'pc', label: 'settings.thisPc', icon: 'cpu' },
+];
 
 /** The result of Apply, Undo or Game mode, shown above the screen until dismissed. */
 function notice(n: Notice | null): SafeHtml {
@@ -65,7 +71,8 @@ function notice(n: Notice | null): SafeHtml {
 
 /**
  * The frame, the same on every screen:
- *   sidebar    = the name at the top, the five screens as labeled tabs, and
+ *   sidebar    = the name at the top, the screens and the most used parts
+ *                of Settings as labeled tabs, and
  *                Guide, Check again and Undo everything at the bottom
  *   page       = the screen itself
  *   status bar = Game mode, what TweakHawk itself uses, and the version
@@ -77,8 +84,25 @@ function sidebar(s: AppState): SafeHtml {
   // does nothing, so it isn't counted.
   const picked = fixesThatDoSomething(shownFixes(s), s.recycleOk).filter((f) => f.selected).length;
   const checking = isBusy(s);
-  // USB ports lives under Settings, so Settings stays lit there.
-  const here: Route = s.route === 'ports' ? 'settings' : s.route;
+  // History and This PC are parts of Settings with their own tab, so when
+  // one is open its tab is lit, not Settings.
+  const sideArea = s.route === 'settings' ? SIDE_AREAS.find((a) => a.area === s.settingsArea) : undefined;
+  const here: Route | null = sideArea ? null : s.route;
+  const navTab = (r: Route) => html`
+            <li>
+              <button class="tab ${r === here ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
+                ${r === here ? html`aria-current="page"` : ''}>
+                ${icon(screens[r].icon)}<span class="tab-label">${t(screens[r].label)}</span>
+                ${r === 'fixes' && picked > 0 ? html`<span class="nav-count">${picked}<span class="sr-only">${t('nav.selected')}</span></span>` : ''}
+              </button>
+            </li>`;
+  const areaTab = (a: (typeof SIDE_AREAS)[number]) => html`
+            <li>
+              <button class="tab ${a === sideArea ? 'is-active' : ''}" data-action="openSettingsArea" data-arg="${a.area}" data-key="nav-${a.area}"
+                ${a === sideArea ? html`aria-current="page"` : ''}>
+                ${icon(a.icon)}<span class="tab-label">${t(a.label)}</span>
+              </button>
+            </li>`;
   return html`
     <header class="sidebar">
       <div class="brand">
@@ -87,14 +111,9 @@ function sidebar(s: AppState): SafeHtml {
       </div>
       <nav class="sidenav" aria-label="${t('nav.label')}">
         <ul>
-          ${NAV.map((r) => html`
-            <li>
-              <button class="tab ${r === here ? 'is-active' : ''}" data-action="go" data-arg="${r}" data-key="nav-${r}"
-                ${r === here ? html`aria-current="page"` : ''}>
-                ${icon(screens[r].icon)}<span class="tab-label">${t(screens[r].label)}</span>
-                ${r === 'fixes' && picked > 0 ? html`<span class="nav-count">${picked}<span class="sr-only">${t('nav.selected')}</span></span>` : ''}
-              </button>
-            </li>`)}
+          ${NAV.filter((r) => r !== 'settings').map(navTab)}
+          ${SIDE_AREAS.map(areaTab)}
+          ${navTab('settings')}
         </ul>
       </nav>
       <div class="side-tools">
