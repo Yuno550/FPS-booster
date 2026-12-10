@@ -18,7 +18,8 @@ pub fn running() -> Vec<String> {
 pub fn full_path(exe: &str) -> Option<String> {
     let mut found = None;
     each(|name, pid| {
-        if !name.eq_ignore_ascii_case(exe) {
+        // Full case folding, like normalize_exe, so "Игра.exe" matches "игра.exe".
+        if name.to_lowercase() != exe.to_lowercase() {
             return false;
         }
         found = image_path(pid);
