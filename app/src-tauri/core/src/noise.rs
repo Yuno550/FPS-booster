@@ -295,6 +295,7 @@ pub fn summary(processes: Option<&[ProcessSample]>, regs: &[RegReading], is_win1
         top,
         sources,
         overlays,
+        bloat: Vec::new(),
     }
 }
 

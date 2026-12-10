@@ -310,6 +310,30 @@ pub struct BackgroundNoise {
     /// off yourself (see `overlays.rs`). TweakHawk never changes them.
     #[cfg_attr(feature = "serde", serde(default))]
     pub overlays: Vec<OverlayFinding>,
+    /// The Bloatware Radar: preinstalled Store apps found on this PC, with
+    /// what each does and the RAM it uses now (see `bloat.rs`). Only read.
+    /// TweakHawk never removes an app: the card opens Installed apps.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub bloat: Vec<BloatFinding>,
+}
+
+/// One preinstalled app the Bloatware Radar found. Only read.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct BloatFinding {
+    /// Its package name, like "Microsoft.BingNews".
+    pub id: String,
+    /// Its name as Windows shows it, like "Microsoft News".
+    pub name: String,
+    /// What it does, in plain words.
+    pub what: String,
+    /// It runs right now.
+    pub running: bool,
+    /// The RAM it uses now (working set, every process it runs), in MB.
+    /// None when it isn't running or Windows didn't say.
+    pub ram_mb: Option<u32>,
+    /// The PC's policy already keeps it from running in the background.
+    pub background_blocked: bool,
 }
 
 /// One game overlay, as `overlays::find` judged it. Only read.
@@ -697,6 +721,21 @@ pub struct Readings {
     pub preset_applied: Option<String>,
     /// The GPU backup holds originals, so Undo has something to put back.
     pub gpu_backup_held: bool,
+    /// The Store apps installed for you, as package full names
+    /// (`Name_Version_Arch_ResourceId_PublisherId`). None = not read.
+    pub app_packages: Option<Vec<String>>,
+    /// Store app processes running now, by package, with their RAM. None =
+    /// not read.
+    pub package_processes: Option<Vec<crate::bloat::PackageProcess>>,
+    /// LetAppsRunInBackground from the PC's AppPrivacy policy.
+    pub app_privacy_mode: Option<u32>,
+    /// LetAppsRunInBackground_ForceDenyTheseApps as Windows keeps it (a
+    /// list, or text split by ";"). None = not set.
+    pub app_privacy_deny: Option<crate::backup::RegData>,
+    /// Edge and Chrome: installed, and their background policies.
+    pub browsers: crate::bloat::BrowserReads,
+    /// RestartApps in your sign-in settings: 1 = apps come back after sign-in.
+    pub restart_apps: Option<u32>,
 }
 
 impl Readings {
@@ -786,6 +825,12 @@ impl Readings {
             gpu_api_found: false,
             preset_applied: None,
             gpu_backup_held: false,
+            app_packages: None,
+            package_processes: None,
+            app_privacy_mode: None,
+            app_privacy_deny: None,
+            browsers: crate::bloat::BrowserReads::default(),
+            restart_apps: None,
         }
     }
 }

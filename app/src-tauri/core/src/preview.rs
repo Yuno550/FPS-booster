@@ -130,6 +130,9 @@ pub fn registry_targets(id: &str, x3d: bool, hags_now: Option<u32>) -> Vec<RegTa
         // Your own policy only, as administrator. Windows stops saving Recall
         // snapshots and deletes the ones it has; Undo can't bring those back.
         "recall-off" => vec![t("Recall snapshots (your policy, as administrator)", WINDOWS_AI_POLICY_USER, "DisableAIDataAnalysis", Dword(1))],
+        // Your own sign-in setting, the same switch Settings > Accounts >
+        // Sign-in options flips. Off is Windows' default.
+        "restart-apps" => vec![t("Restart apps after signing in", WINLOGON_USER, "RestartApps", Dword(0))],
         "hags" => match hags_target(hags_now) {
             Some(new) => vec![t("Hardware-accelerated GPU scheduling", GRAPHICS, "HwSchMode", Dword(new))],
             None => vec![],
@@ -248,6 +251,9 @@ pub fn restart_for(id: &str) -> Option<&'static str> {
         "fast-startup" => Some("Next time you shut down"),
         "delivery-opt" => Some("Restart your PC"),
         "copilot-off" | "recall-off" => Some("Sign out and back in"),
+        "store-bg-deny" => Some("Sign out and back in"),
+        "browser-bg" => Some("Close the browser"),
+        "restart-apps" => Some("Next time you sign out"),
         _ => None,
     }
 }
