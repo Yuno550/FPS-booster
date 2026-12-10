@@ -426,18 +426,25 @@ export const actions: Record<string, (arg: string) => void> = {
   },
 
   /** Real fps test: is PresentMon in the tools folder? */
-  checkPresentMon() {
+  /** 'manual' is the Check again button: it says what it found either way,
+   *  so pressing it is never silent. The quiet look at every start only
+   *  remembers the answer, so most people (who don't have PresentMon) don't
+   *  get a red notice each time they open the app. */
+  checkPresentMon(arg) {
     if (!getState().real) return;
+    const manual = arg === 'manual';
     backend
       .presentMonStatus()
-      // Says what it found either way, so pressing Check again is never silent.
       .then((p) => update((s) => {
         s.presentMon = p;
+        if (!manual) return;
         s.notice = p.found
           ? { tone: 'good', title: t('notice.presentMonFound'), lines: [] }
           : { tone: 'bad', title: t('notice.presentMonMissing'), lines: [t('results.setup.step2')] };
       }))
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.couldntLookForPresentmon'), lines: [errorText(e)] }; }));
+      .catch((e) => {
+        if (manual) update((s) => { s.notice = { tone: 'bad', title: t('notice.couldntLookForPresentmon'), lines: [errorText(e)] }; });
+      });
   },
 
   /** The button under the OneDrive tip. Opens Settings > Apps > Installed

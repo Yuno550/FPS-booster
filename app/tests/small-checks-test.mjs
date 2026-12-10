@@ -49,16 +49,23 @@ const WIFI_SET = '12bbebe6-58d6-4636-95bb-3217ef867c1a';
 // --- 2. The Windows side: plugged-in value only, backup, read-back, Undo ----
 {
   const fx = win('fixes.rs');
-  const body = between(fx, 'fn fix_wifi_power', '/// The opt-in trial');
+  const wifi = between(fx, 'fn fix_wifi_power', '/// The opt-in trial');
+  assert.ok(wifi.includes('set_ac_off(backup, WIFI_SUBGROUP, WIFI_POWER_SAVING'), 'the shared plan setting step');
+  assert.ok(wifi.includes('WIFI_POWER_SAVING_MAX'), 'never a value Windows lacks');
+  // Dec 10: the shared step sets the plan in use and, while Game mode is on,
+  // the plan Game mode goes back to, each with its own backup.
+  const plans = between(fx, 'fn plans_for_setting', 'fn set_ac_off');
+  assert.ok(plans.includes('read_game_mode_plan'), 'the plan Game mode goes back to');
+  const body = between(fx, 'fn set_ac_off', 'fn fix_usb_suspend');
   for (const [what, needle] of [
-    ['read first', 'power::read_ac(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING)'],
-    ['never a value Windows lacks', 'WIFI_POWER_SAVING_MAX'],
+    ['read first', 'power::read_ac(scheme, sub, setting)'],
+    ['never a value Windows lacks', 'now > max'],
     ['backup first', 'record_power_setting'],
     ['saved', 'save_backup'],
-    ['plugged in only, read back by write_ac', 'power::write_ac(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING, 0)'],
+    ['plugged in only, read back by write_ac', 'power::write_ac(scheme, sub, setting, 0)'],
   ]) assert.ok(body.includes(needle), what);
   assert.ok(body.indexOf('save_backup') < body.indexOf('write_ac'), 'saved before it changes');
-  assert.ok(!/write_dc|PowerWriteDCValueIndex/.test(body), 'the battery value is left alone');
+  assert.ok(!/write_dc|PowerWriteDCValueIndex/.test(body + wifi), 'the battery value is left alone');
   const power = win('power.rs');
   assert.ok(between(power, 'pub fn write_ac', '\n}\n').includes('read_ac(scheme, sub, setting)'), 'read back');
   const b = core('backup.rs');

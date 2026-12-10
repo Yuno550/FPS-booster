@@ -26,7 +26,7 @@ npm run tauri dev      # the real app (Windows only)
 
 ## Tests
 
-Run these before you open a pull request. GitHub runs them too, on Windows, for every push.
+Run these before you open a pull request. GitHub runs them too, on Windows, for every push to `main` and whenever a maintainer starts the build by hand.
 
 ```powershell
 cd app

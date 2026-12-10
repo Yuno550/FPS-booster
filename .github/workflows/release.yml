@@ -56,6 +56,14 @@ jobs:
           if (-not (Select-String -Path src/version.ts -SimpleMatch "'$version'" -Quiet)) {
             throw "src/version.ts doesn't say $version. Set the same version there."
           }
+          if ((Get-Content package.json -Raw | ConvertFrom-Json).version -ne $version) {
+            throw "package.json doesn't say $version. Set the same version there."
+          }
+          foreach ($toml in @('src-tauri/Cargo.toml', 'src-tauri/core/Cargo.toml')) {
+            if (-not (Select-String -Path $toml -Pattern ('^version = "' + [regex]::Escape($version) + '"$') -Quiet)) {
+              throw "$toml doesn't say $version. Set the same version there."
+            }
+          }
           # The app shows this heading in What's new, so a release must carry
           # its date, not "Unreleased" (that would read "not released yet").
           $heading = Get-Content ../CHANGELOG.md | Where-Object { $_.StartsWith("## [$version]") } | Select-Object -First 1

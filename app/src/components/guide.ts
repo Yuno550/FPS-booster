@@ -67,7 +67,7 @@ function safetyTools(s: AppState): SafeHtml {
           <span class="confirm-box-sub">${on ? t('guide.safety.on') : t('guide.safety.off')}</span>
         </span>
       </label>
-      ${s.real && !s.isAdmin ? html`<p class="hint text-orange">${t('guide.safety.notAdmin')}</p>` : ''}
+      ${s.real && s.scan.phase === 'done' && !s.isAdmin ? html`<p class="hint text-orange">${t('guide.safety.notAdmin')}</p>` : ''}
       <div class="guide-kit">
         <button class="btn btn-small" data-action="exportRecovery" data-key="howto-kit" ${busy ? html`aria-disabled="true"` : ''}>
           ${s.busy === 'recovery' ? t('settings.recovery.busy') : t('settings.recovery')}</button>

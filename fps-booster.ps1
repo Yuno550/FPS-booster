@@ -602,6 +602,16 @@ $script:OverlaySafeNote = 'This script never blocks, renames or changes overlay 
 $script:OverlayMaxBytes = 8MB
 $script:OverlayMaxAccounts = 32
 
+# A graphics card, not graphics built into the CPU. Intel Arc counts only as
+# a card (A380, A770, B580, Arc Pro); Core Ultra's built-in "Arc Graphics" and
+# Arc B370/B390 don't. Windows writes "Intel(R) Arc(TM) A770 Graphics". Same
+# rule as the app's gpu.rs intel_arc_card.
+function Test-DedicatedGpuName([string]$Name) {
+    if (-not $Name) { return $false }
+    if ($Name -match '(?i)NVIDIA|Radeon RX|Radeon Pro') { return $true }
+    return ($Name -match '(?i)\bArc(\(TM\))?\s*(Pro|A\d|B[5-9])')
+}
+
 # True for a link or junction, which this script never follows.
 function Test-OverlayLink([string]$Path) {
     try { return [bool]((Get-Item -LiteralPath $Path -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) }
@@ -618,22 +628,29 @@ function Get-SteamOverlayState {
     if ($root -notmatch '^[A-Za-z]:\\' -or $root.Length -gt 260) { return $null }
     $source = "Read from Steam's own settings file"
     $userdata = Join-Path $root 'userdata'
+    # An uninstalled Steam can leave SteamPath behind.
+    if (-not (Test-Path -LiteralPath (Join-Path $root 'steam.exe')) -and -not (Test-Path -LiteralPath $userdata)) { return $null }
     if (Test-OverlayLink $userdata) { return New-State 'Unknown' $source "Couldn't verify: Steam's userdata folder is a link, so this script didn't follow it" }
-    $accounts = @(Get-ChildItem -LiteralPath $userdata -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{1,20}$' } | Select-Object -First $script:OverlayMaxAccounts)
-    $off = $false; $err = $null
+    $all = @(Get-ChildItem -LiteralPath $userdata -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{1,20}$' })
+    $accounts = @($all | Select-Object -First $script:OverlayMaxAccounts)
+    $more = $all.Count -gt $script:OverlayMaxAccounts
+    $off = $false; $notSaved = $false; $err = $null
     foreach ($a in $accounts) {
         $file = Join-Path (Join-Path $a.FullName 'config') 'localconfig.vdf'
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
         if ((Test-OverlayLink $a.FullName) -or (Test-OverlayLink (Split-Path $file)) -or (Test-OverlayLink $file)) { if (-not $err) { $err = "it's a link, so this script didn't follow it" }; continue }
-        $len = (Get-Item -LiteralPath $file -Force).Length
+        try { $len = (Get-Item -LiteralPath $file -Force -ErrorAction Stop).Length } catch { if (-not $err) { $err = "it couldn't be opened" }; continue }
         if ($len -gt $script:OverlayMaxBytes) { if (-not $err) { $err = "Steam's settings file is too big to read" }; continue }
         try { $text = [IO.File]::ReadAllText($file) } catch { if (-not $err) { $err = "it couldn't be read" }; continue }
         $m = [regex]::Match($text, '"EnableGameOverlay"\s+"([^"]*)"', 'IgnoreCase')
         if ($m.Success -and $m.Groups[1].Value.Trim() -eq '1') { return New-State 'On' $source }
-        if ($m.Success -and $m.Groups[1].Value.Trim() -eq '0') { $off = $true }
+        if ($m.Success -and $m.Groups[1].Value.Trim() -eq '0') { $off = $true } else { $notSaved = $true }
     }
-    if ($off) { return New-State 'Off' $source }
+    if ($more) { if (-not $err) { $err = "this PC has more than $($script:OverlayMaxAccounts) Steam accounts, so not all were read" } }
+    # Off only when every account read says off (same as the app).
     if ($err) { return New-State 'Unknown' $source "Couldn't verify: $err" }
+    if ($off -and $notSaved) { return New-State 'Unknown' $source "Couldn't verify: some Steam accounts on this PC haven't saved this switch" }
+    if ($off) { return New-State 'Off' $source }
     return New-State 'Unknown' $source "Couldn't verify: Steam hasn't saved this switch"
 }
 
@@ -657,7 +674,15 @@ function Get-OverlayFindings($ProcessNames) {
     }
     return , $found.ToArray()
 }
-$script:RgbApps = @('icue', 'armourycrate', 'armourycrate.service', 'asus_framework', 'lightingservice', 'lghub', 'lghub_agent', 'razer synapse', 'razer synapse 3', 'razer central', 'steelseriesgg', 'steelseriesengine', 'nzxt cam', 'signalrgb')
+# RGB and device suites: program name -> the suite it belongs to. Same list
+# as the app's core/src/noise.rs RGB_SUITE.
+$script:RgbApps = [ordered]@{
+    'icue' = 'Corsair iCUE'; 'armourycrate' = 'ASUS Armoury Crate'; 'armourycrate.service' = 'ASUS Armoury Crate'
+    'asus_framework' = 'ASUS Armoury Crate'; 'lightingservice' = 'ASUS Armoury Crate'; 'lghub' = 'Logitech G HUB'
+    'lghub_agent' = 'Logitech G HUB'; 'razer synapse' = 'Razer Synapse'; 'razer synapse 3' = 'Razer Synapse'
+    'razer central' = 'Razer Synapse'; 'steelseriesgg' = 'SteelSeries GG'; 'steelseriesengine' = 'SteelSeries GG'
+    'nzxt cam' = 'NZXT CAM'; 'signalrgb' = 'SignalRGB'; 'openrgb' = 'OpenRGB'
+}
 
 # 'HKCU:\Software\X' -> the hive and 'Software\X'. Only the parts of the
 # registry this script uses (HKU only for Delivery Optimization's Settings
@@ -2335,10 +2360,13 @@ function Invoke-Scan {
     $scan.HasDedicatedGpu = $false
     try {
         $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction Stop)
-        $main = $gpus | Where-Object { $_.Name -match 'NVIDIA|Radeon RX|Radeon Pro|Arc' } | Select-Object -First 1
+        # Same order as the app (rules.rs main_gpu): the graphics card first,
+        # then any real chip, then whatever Windows lists.
+        $main = $gpus | Where-Object { Test-DedicatedGpuName $_.Name } | Select-Object -First 1
+        if (-not $main) { $main = $gpus | Where-Object { $_.Name -notmatch '(?i)hyper-v|virtual|vmware|vbox|parallels|qxl|red hat|remote display|citrix|spacedesk' } | Select-Object -First 1 }
         if (-not $main) { $main = $gpus | Select-Object -First 1 }
         $scan.GpuName = $main.Name
-        $scan.HasDedicatedGpu = ($main.Name -match 'NVIDIA|Radeon RX|Radeon Pro|Arc A|Arc B')
+        $scan.HasDedicatedGpu = Test-DedicatedGpuName $main.Name
 
         if ($main.Name -match 'Basic Display|Basic Render') {
             $checks.Add((New-Check 'GPU driver' 'Bad' 'No real graphics driver installed!' 25 'Install the driver from your GPU maker''s website')) | Out-Null
@@ -2695,8 +2723,11 @@ function Invoke-Scan {
         $unclear = @($overlays | Where-Object { $_.State -eq 'Unknown' })
         $paths = { param($list) ($list | ForEach-Object { "$($_.Name): $($_.Path)." }) -join ' ' }
         $unclearNote = if ($unclear.Count -gt 0) { ". Couldn't tell for: " + (($unclear | ForEach-Object { $_.Name }) -join ', ') } else { '' }
+        if (-not $scan.ProcessNames) { $unclearNote += ". The running apps couldn't be read, so the others weren't checked" }
         $ovSource = New-State '' "Read from Steam's settings file and the apps running now"
-        if ($overlays.Count -eq 0 -and -not $scan.ProcessNames) {
+        # Without the running apps the other overlays weren't checked, so
+        # "None on" can't be said (same as the app).
+        if ($on.Count -eq 0 -and -not $scan.ProcessNames) {
             $checks.Add((New-UnknownCheck 'Game overlays' (New-State 'Unknown' $ovSource.Source "Couldn't verify: the list of running apps couldn't be read"))) | Out-Null
         }
         elseif ($on.Count -ge 2) {
@@ -2714,7 +2745,8 @@ function Invoke-Scan {
     }
     catch { }   # a bonus row; skip quietly if Windows won't say
     if ($scan.ProcessNames) {
-        $rgb = @($script:RgbApps | Where-Object { $scan.ProcessNames -contains $_ })
+        # Counted by suite: G HUB runs lghub and lghub_agent, but it's one app.
+        $rgb = @($script:RgbApps.Keys | Where-Object { $scan.ProcessNames -contains $_ } | ForEach-Object { $script:RgbApps[$_] } | Select-Object -Unique)
         if ($rgb.Count -ge 2) {
             $checks.Add((New-Check 'RGB and device apps' 'Info' ("$($rgb.Count) running at once: " + ($rgb -join ', ')) 0 'This script never closes these. TweakHawk''s Game mode lowers the priority of the common ones while you play, and your lighting and fans keep working.')) | Out-Null
         }
@@ -2765,7 +2797,8 @@ function Write-Check($c) {
     Write-Host ('  {0} ' -f $tag) -ForegroundColor $color -NoNewline
     Write-Host ('{0,-17}' -f $c.Area) -ForegroundColor White -NoNewline
     Write-Host $c.Detail
-    if ($c.Tip -and $c.Status -ne 'Good' -and $c.Status -ne 'Unknown') { Write-Host ('                         -> ' + $c.Tip) -ForegroundColor DarkGray }
+    # The Game overlays row says where each overlay's switch is even when it's Good.
+    if ($c.Tip -and (($c.Status -ne 'Good' -and $c.Status -ne 'Unknown') -or ($c.Status -eq 'Good' -and $c.Area -eq 'Game overlays'))) { Write-Host ('                         -> ' + $c.Tip) -ForegroundColor DarkGray }
     if ($c.Source) { Write-Host ('                         how: ' + $c.Source) -ForegroundColor DarkGray }
 }
 
@@ -2926,6 +2959,7 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             if (-not $Scan.DualX3D) { Set-RegValue 'HKCU:\System\GameConfigStore' 'GameDVR_Enabled' 0 'DWord' }
         }
         'startup' {
+            $changed = 0
             Write-Host '    Pick each app. Enter = keep it. Anything you disable can be turned back on in Task Manager > Startup, or with -Undo.' -ForegroundColor DarkGray
             foreach ($item in $Scan.StartupOffer) {
                 $hint = if ($item.UsuallySafe) { ' (usually safe to disable)' } else { '' }
@@ -2942,13 +2976,16 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
                     try {
                         Disable-StartupItem $item
                         Write-Host '      Disabled.' -ForegroundColor Green
+                        $changed++
                     }
                     catch { Write-Host "      Could not disable: $($_.Exception.Message)" -ForegroundColor Red }
                 }
             }
+            if ($changed -eq 0) { $script:FixNoChange = $true }
         }
         'sched-tasks' {
             if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            $changed = 0
             Write-Host '    Pick each task. Enter = keep it on. Nothing is deleted, and -Undo turns them back on.' -ForegroundColor DarkGray
             foreach ($task in $Scan.TaskOffer) {
                 Write-Host ''
@@ -2959,10 +2996,12 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
                     try {
                         Disable-ThirdPartyTask $task.Path $task.Name
                         Write-Host '      Turned off.' -ForegroundColor Green
+                        $changed++
                     }
                     catch { Write-Host "      Could not turn it off: $($_.Exception.Message)" -ForegroundColor Red }
                 }
             }
+            if ($changed -eq 0) { $script:FixNoChange = $true }
         }
         'vfx' {
             Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects' 'VisualFXSetting' 3 'DWord'   # 3 = custom
@@ -2977,6 +3016,8 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
         }
         'bgapps' {
             Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications' 'GlobalUserDisabled' 1 'DWord'
+            # Settings' own copy of the switch, so Settings shows it off too (same as the app).
+            Set-RegValue $script:SearchKey 'BackgroundAppGlobalToggle' 0 'DWord'
         }
         'widgets' {
             # Some Windows 11 builds won't let any app change the Widgets
@@ -3008,7 +3049,7 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             if (-not $IsAdmin) { throw 'needs this script running as administrator' }
             $now = Get-FastStartupNow
             if ($now.State -eq 'On' -and $now.Source -eq $script:FastStartupRequired) { throw 'a policy on this PC requires Fast Startup, so this script left it alone' }
-            if ($now.State -eq 'Off') { Write-Host '    Fast Startup was already off.' -ForegroundColor DarkGray; return }
+            if ($now.State -eq 'Off') { Write-Host '    Fast Startup was already off.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
             if ($now.State -ne 'On') { throw "Windows wouldn't say whether Fast Startup is on, so nothing changed" }
             # Backed up first, then written and read back.
             Set-RegValue $script:SessionPowerKey 'HiberbootEnabled' 0 'DWord'
@@ -3020,7 +3061,7 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             if (-not $IsAdmin) { throw 'needs this script running as administrator' }
             $now = Get-DeliveryNow
             if ($now.Source -eq $script:DoFromPolicy) { throw 'a policy on this PC decides update sharing, so this script left it alone' }
-            if ($now.State -eq 'Off') { Write-Host '    Update sharing was already off.' -ForegroundColor DarkGray; return }
+            if ($now.State -eq 'Off') { Write-Host '    Update sharing was already off.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
             if ($now.State -ne 'On') { throw "Windows wouldn't say whether update sharing is on, so nothing changed" }
             # Backed up first, then written and read back. Settings' copy is
             # kept in step only where Windows already keeps one.
@@ -3034,7 +3075,7 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             # Your own account, no admin. Read again right before. Only bit
             # 0x4 of each shortcut that can pop up; every other bit stays.
             $now = Get-AccessNow
-            if ($now.State.State -eq 'Off') { Write-Host '    The Accessibility shortcuts were already off.' -ForegroundColor DarkGray; return }
+            if ($now.State.State -eq 'Off') { Write-Host '    The Accessibility shortcuts were already off.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
             if ($now.State.State -ne 'On') { throw "Windows wouldn't say how its Accessibility shortcuts are set, so nothing changed" }
             $later = $false
             for ($i = 0; $i -lt 3; $i++) {
@@ -3056,7 +3097,7 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             if ([Environment]::OSVersion.Version.Build -lt 22000) { throw 'this setting is only on Windows 11' }
             $now = Get-CopilotNow
             if ($now.Source -eq $script:CopilotFromPolicy) { throw 'a policy on this PC decides Copilot, so this script left it alone' }
-            if ($now.State -eq 'Off') { Write-Host '    The older Copilot sidebar was already off.' -ForegroundColor DarkGray; return }
+            if ($now.State -eq 'Off') { Write-Host '    The older Copilot sidebar was already off.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
             if ($now.State -ne 'On') { throw "Windows wouldn't say how the Copilot policy is set, so nothing changed" }
             if (-not $IsAdmin) { throw 'needs this script running as administrator' }
             Set-RegValue $script:CopilotPolicyUser 'TurnOffWindowsCopilot' 1 'DWord'
@@ -3067,9 +3108,9 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             $b = [Environment]::OSVersion.Version.Build
             if (-not (Test-RecallPolicySupported $b)) { throw 'this needs Windows 11 24H2 (26100.3915 or later) on Pro, Enterprise or Education' }
             $now = Get-RecallNow $b
-            if ($null -eq $now) { Write-Host "    Recall isn't switched on in Windows here, so there was nothing to change." -ForegroundColor DarkGray; return }
+            if ($null -eq $now) { Write-Host "    Recall isn't switched on in Windows here, so there was nothing to change." -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
             if ($now.Source -eq $script:RecallFromPolicy) { throw 'a policy on this PC decides Recall, so this script left it alone' }
-            if ($now.State -eq 'Off') { Write-Host '    Recall was already set not to save snapshots.' -ForegroundColor DarkGray; return }
+            if ($now.State -eq 'Off') { Write-Host '    Recall was already set not to save snapshots.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
             if ($now.State -ne 'On') { throw "Windows wouldn't say how Recall is set, so nothing changed" }
             if (-not $IsAdmin) { throw 'needs this script running as administrator' }
             Set-RegValue $script:WindowsAiPolicyUser 'DisableAIDataAnalysis' 1 'DWord'
@@ -3085,10 +3126,10 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
         'recycle-bin' {
             $before = Get-RecycleBin
             if (-not $before) { throw "Windows didn't say what's in the Recycle Bin, so it was left as it is" }
-            if ($before.Bytes -le 0) { Write-Host '    The Recycle Bin is already empty.' -ForegroundColor DarkGray; return }
+            if ($before.Bytes -le 0) { Write-Host '    The Recycle Bin is already empty.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
             # The second yes, with the size, like the app's second box.
             if (-not (Read-YesNo ("    Delete {0} in {1} item(s) in the Recycle Bin for good?" -f (Format-Size $before.Bytes), $before.Items))) {
-                Write-Host '    Left as it is.' -ForegroundColor DarkGray; return
+                Write-Host '    Left as it is.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return
             }
             # Something put in it while you answered wasn't part of your yes.
             $now = Get-RecycleBin
@@ -3167,8 +3208,8 @@ if ($isAdmin) {
     Write-Host '  Running as admin: every fix is available.' -ForegroundColor DarkGray
 }
 else {
-    Write-Host '  Not running as admin. That is fine for almost everything. Only startup' -ForegroundColor DarkGray
-    Write-Host '  apps installed "for all users" need admin; those get skipped.' -ForegroundColor DarkGray
+    Write-Host '  Not running as admin. That is fine for most fixes. Fixes marked' -ForegroundColor DarkGray
+    Write-Host '  "(needs admin)" and startup apps installed "for all users" will be skipped.' -ForegroundColor DarkGray
 }
 Write-Host "  Backup file: $BackupPath" -ForegroundColor DarkGray
 Write-Host '  While the questions below are open, the TweakHawk app can''t change settings.' -ForegroundColor DarkGray
@@ -3195,10 +3236,18 @@ try {
         $i++
         Write-Host ("  [{0}/{1}] {2}" -f $i, $fixes.Count, $fix.Title) -ForegroundColor White
         Write-Host "        $($fix.Why)" -ForegroundColor DarkGray
+        # Asked only when it can work: without admin it would just fail and
+        # leave a "Didn't work" line in History.
+        if ($fix.Admin -and -not $isAdmin) { Write-Host '        Needs this script running as administrator. Skipped.' -ForegroundColor Yellow; Write-Host ''; continue }
         if (-not (Read-YesNo '        Apply this fix?')) { Write-Host '        Skipped.' -ForegroundColor DarkGray; Write-Host ''; continue }
         $mark = $script:BackupEntries.Count
         try {
+            # Set by Invoke-Fix when it changed nothing (already set, every
+            # app kept, or "no" to deleting for good), so History and the
+            # Applied list only show what really changed.
+            $script:FixNoChange = $false
             Invoke-Fix -Fix $fix -Scan $before -IsAdmin $isAdmin
+            if ($script:FixNoChange) { Write-Host '        Nothing changed.' -ForegroundColor DarkGray; Write-Host ''; continue }
             [void]$applied.Add($fix.Title)
             $texts = if ($fix.Id -eq 'startup') { @('Starting with Windows', 'Turned off') } else { Get-HistoryTexts $mark }
             if ($null -eq $texts) {

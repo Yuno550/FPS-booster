@@ -76,18 +76,18 @@ jobs:
 
       # Only when a commit message says [shots]: some pictures again, as
       # notes on this run, for when the download above can't be reached.
-      - name: Picture wide-ports as notes
+      - name: Picture wide-settings-area-ports as notes
         if: contains(github.event.head_commit.message, '[shots]')
         shell: pwsh
-        run: ./scripts/shots-to-notes.ps1 wide-ports
+        run: ./scripts/shots-to-notes.ps1 wide-settings-area-ports
       - name: Picture wide-presets-driver as notes
         if: contains(github.event.head_commit.message, '[shots]')
         shell: pwsh
         run: ./scripts/shots-to-notes.ps1 wide-presets-driver
-      - name: Picture small-ports as notes
+      - name: Picture small-settings-area-ports as notes
         if: contains(github.event.head_commit.message, '[shots]')
         shell: pwsh
-        run: ./scripts/shots-to-notes.ps1 small-ports
+        run: ./scripts/shots-to-notes.ps1 small-settings-area-ports
       - name: Picture small-presets-driver as notes
         if: contains(github.event.head_commit.message, '[shots]')
         shell: pwsh
@@ -104,7 +104,9 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       # Built and kept before anything is downloaded and run as administrator
-      # below, so nothing from outside this repo can touch the installer.
+      # below. The one outside tool run before this point is playwright-core
+      # for the pictures above: a fixed version, installed with
+      # --ignore-scripts, but not pinned by hash in package-lock.json.
       - name: Build the installer
         run: npx tauri build --bundles nsis -- --locked
 

@@ -51,7 +51,7 @@ function fpsTest(s: AppState): SafeHtml {
           </ol>
           <div class="field-row">
             <button class="btn" data-action="openToolsFolder" data-key="fps-folder">${t('results.setup.folder')}</button>
-            <button class="btn" data-action="checkPresentMon" data-key="fps-recheck">${t('results.setup.recheck')}</button>
+            <button class="btn" data-action="checkPresentMon" data-arg="manual" data-key="fps-recheck">${t('results.setup.recheck')}</button>
           </div>
         </div>
       </section>

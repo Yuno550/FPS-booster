@@ -610,6 +610,92 @@ export const changelog: ChangelogVersion[] = [
                   "text": ".",
                   "bold": false
                 }
+              ],
+              [
+                {
+                  "text": "Background CPU:",
+                  "bold": true
+                },
+                {
+                  "text": " a busy Windows part, like Defender or Search, is no longer named as an app to close. It shows as a note to let it finish, and the score doesn't drop for it.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "USB selective suspend",
+                  "bold": true
+                },
+                {
+                  "text": " and ",
+                  "bold": false
+                },
+                {
+                  "text": "Wi-Fi power saving",
+                  "bold": true
+                },
+                {
+                  "text": " now also change the power plan Game mode switches to, so the fix still holds while Game mode is on. Undo puts both plans back.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Game overlays:",
+                  "bold": true
+                },
+                {
+                  "text": " Steam reads as Off only when every Steam account on the PC has its overlay off. A Steam folder left over from an uninstall no longer counts, and a row the running apps couldn't be read for says so instead of reading as fine.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "RGB and device apps:",
+                  "bold": true
+                },
+                {
+                  "text": " one suite running several programs (like Armoury Crate) now counts once.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "RAM:",
+                  "bold": true
+                },
+                {
+                  "text": " when Windows lists no memory sizes, the row says Couldn't verify instead of showing 0 GB.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The fps test no longer shows a red PresentMon notice every time the app opens. Only ",
+                  "bold": false
+                },
+                {
+                  "text": "Check again",
+                  "bold": true
+                },
+                {
+                  "text": " says what it found.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The script now skips fixes that need administrator when it isn't running as one, and says ",
+                  "bold": false
+                },
+                {
+                  "text": "Nothing changed",
+                  "bold": true
+                },
+                {
+                  "text": " when a setting was already right.",
+                  "bold": false
+                }
               ]
             ]
           }

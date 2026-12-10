@@ -349,6 +349,8 @@ const FOCUS_AFTER: Record<string, string> = {
   'drift-open': 'drift-restore-now',
   'share-cancel': 'share-open',
   'share-close': 'share-open',
+  // Back on the guide's second step: step 1 has no Back button.
+  'howto-back': 'howto-next',
 };
 
 /** The last notice the page was scrolled to, so it happens once per notice. */
@@ -358,6 +360,8 @@ let lastRoute: Route | null = null;
 let lastPhase = '';
 let lastWelcome = true;
 let lastGuide = false;
+/** The button that opened the guide, so closing it goes back there. */
+let guideOpener: string | null = null;
 let lastConfirm: AppState['applyConfirm'] = null;
 
 function render(): void {
@@ -420,7 +424,11 @@ function render(): void {
   // The guide: focus goes to Next when it opens, and back to what opened it
   // (or the screen "Take me there" opened) when it closes.
   if (s.howToOpen && !focusedKey?.startsWith('howto-')) app.querySelector<HTMLElement>('[data-key="howto-next"]')?.focus();
-  if (lastGuide && !s.howToOpen && !newScreen) app.querySelector<HTMLElement>('[data-key="top-howto"]')?.focus();
+  if (s.howToOpen && !lastGuide) guideOpener = focusedKey && !focusedKey.startsWith('howto-') ? focusedKey : null;
+  if (lastGuide && !s.howToOpen && !newScreen) {
+    (app.querySelector<HTMLElement>(`[data-key="${CSS.escape(guideOpener ?? 'top-howto')}"]`)
+      ?? app.querySelector<HTMLElement>('[data-key="top-howto"]'))?.focus();
+  }
   lastGuide = s.howToOpen;
   if (lastConfirm && !s.applyConfirm) {
     app.querySelector<HTMLElement>(`[data-key="${CONFIRM_FROM[lastConfirm.kind]}"]`)?.focus({ preventScroll: !!s.notice });

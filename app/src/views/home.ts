@@ -9,6 +9,7 @@ import { statusMark, toggle } from '../components/controls.js';
 import { scoreRing } from '../components/scoreRing.js';
 import { isIgnored, isOneDrive, percentChange, plainTitle, scoreLabel, shownFixes, shownScore, temp, timeAgo } from '../format.js';
 import { sampleChecks } from '../mock.js';
+import { samplePcs } from '../samplePcs.js';
 import { icon } from '../icons.js';
 import { oneDriveTip } from '../components/oneDriveTip.js';
 import { overlayList } from '../components/overlayList.js';
@@ -149,8 +150,10 @@ function hero(s: AppState): SafeHtml {
 
   if (phase === 'running') {
     // The real check runs in one go on the Rust side, so there's no "4 of 14" to show.
-    const total = sampleChecks.length;
-    const current = sampleChecks[Math.min(found.length, total - 1)];
+    // The list the preview walks: the chosen sample PC's, or the desktop's.
+    const list = samplePcs[s.samplePc]?.checks ?? sampleChecks;
+    const total = list.length;
+    const current = list[Math.min(found.length, total - 1)];
     const pct = Math.round((found.length / total) * 100);
     return html`
       <header class="page-head hero">
