@@ -670,9 +670,29 @@ export interface UsbDevice {
   fastPollNote?: string;
 }
 
+/** Device Manager's "Allow the computer to turn off this device to save
+ *  power" box on one USB hub a mouse, keyboard or receiver is on
+ *  (core/src/usb.rs HubPower). Read only; the optional fix is in Fixes. */
+export interface UsbHubPower {
+  id: string;
+  /** Device Manager's name and the controller, like "Generic USB Hub on Controller 1". */
+  name: string;
+  controller: string | null;
+  root: boolean;
+  /** The mice, keyboards and receivers on it, by name. */
+  holds: string[];
+  deviceIds: string[];
+  instance?: string;
+  state: SettingState;
+  /** How we checked. */
+  source: string;
+}
+
 export interface UsbReport {
   devices: UsbDevice[];
   controllers: UsbController[];
+  /** Missing from an older app or a read that failed: no hub line. */
+  hubPower?: UsbHubPower[];
 }
 
 export interface UsbState {

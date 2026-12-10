@@ -32,6 +32,7 @@ const FIX_KEYS: Record<string, TextKey> = {
   'access-hotkeys': 'name.fix.accessHotkeys',
   'copilot-off': 'name.fix.copilotOff',
   'recall-off': 'name.fix.recallOff',
+  'usb-hub-power': 'name.fix.usbHubPower',
   'sched-tasks': 'name.fix.schedTasks',
   refresh: 'name.fix.refresh',
   startup: 'name.fix.startup',

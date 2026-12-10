@@ -17,6 +17,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Hardware checks: whether your screen is plugged into the graphics card, the card's PCIe lanes, Resizable BAR, RAM left at its default speed, your screen's top refresh rate and variable refresh, and Memory Integrity (shown, never changed).
 - Knows whether it's on a desktop, a laptop or a gaming laptop, and whether there's a graphics card, and gives advice that fits.
 - A background noise list shows what's running besides Windows and what can wake up while you play.
+- **USB hub power saving:** **Settings > USB ports** shows whether Windows may turn off each USB hub your mouse, keyboard or receiver is on. On a desktop, an optional fix (needs admin) unticks Device Manager's power box on just those hubs, named first, and Undo ticks it again. Laptops only see it, so sleep and battery stay as they are.
 - Where it finds OneDrive, a tip says how to unlink and uninstall it yourself in Windows Settings if you don't use it. An **Open Installed Apps** button opens that Settings page, and only that page. TweakHawk never uninstalls it or touches your files.
 
 #### Fix it, only with your OK

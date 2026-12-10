@@ -1,12 +1,14 @@
 //! The USB port finder's Windows side: lists the device tree (what Device
 //! Manager shows under "Devices by connection") and asks each USB hub what
-//! speed its devices run at and how often they ask to be read. Only reads:
-//! no driver, nothing installed, nothing changed. The rules are in
-//! core/src/usb.rs.
+//! speed its devices run at and how often they ask to be read, and reads
+//! each hub's "Allow the computer to turn off this device to save power"
+//! box from WMI. Only reads: no driver, nothing installed, nothing changed
+//! (the optional USB hub fix in fixes.rs makes the one change). The rules
+//! are in core/src/usb.rs.
 
 use std::ffi::c_void;
 
-use frameforge_core::usb::{self, Node, UsbReport};
+use frameforge_core::usb::{self, HubPower, Node, UsbReport};
 
 use super::devnode::{
     all_present_ids, locate, parent_id, property_text, registry_number, registry_text, split_multi, wide, DevInst, DevPropKey, Guid,
@@ -203,11 +205,34 @@ fn ask_hubs(nodes: &mut [Node]) {
     }
 }
 
-/// The USB screen: every mouse and keyboard, where it's plugged in, and a badge.
+/// The USB screen: every mouse and keyboard, where it's plugged in, a
+/// badge, and the power box of each hub they're on.
 pub fn read() -> Result<UsbReport, String> {
     let mut nodes = read_nodes()?;
     ask_hubs(&mut nodes);
-    Ok(usb::report(&nodes))
+    let mut report = usb::report(&nodes);
+    report.hub_power = hub_power(&nodes, &report);
+    Ok(report)
+}
+
+/// The device tree only, without asking any hub about its ports. For the
+/// scan, the USB hub fix and its Undo, which each read it again.
+pub(super) fn tree() -> Result<Vec<Node>, String> {
+    read_nodes()
+}
+
+/// The hubs each USB mouse, keyboard or receiver is on, with Device
+/// Manager's power box for each, read from WMI now.
+pub(super) fn hub_power(nodes: &[Node], report: &UsbReport) -> Vec<HubPower> {
+    let rows = super::wmi_reads::device_power_rows();
+    usb::hub_power(usb::input_hubs(nodes, report), rows.as_deref().map_err(String::as_str))
+}
+
+/// For the scan: None when Windows wouldn't list its devices.
+pub(super) fn scan_hubs() -> Option<Vec<HubPower>> {
+    let nodes = read_nodes().ok()?;
+    let report = usb::report(&nodes);
+    Some(hub_power(&nodes, &report))
 }
 
 /// The raw tree, for the live test.

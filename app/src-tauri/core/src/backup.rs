@@ -309,6 +309,14 @@ pub enum UndoStep {
         back_to: String,
         back_label: String,
     },
+    /// Tick a USB hub's "Allow the computer to turn off this device to save
+    /// power" box again (MSPower_DeviceEnable.Enable = true). The only thing
+    /// Undo ever does to it: never untick. `instance` is WMI's InstanceName.
+    UsbHubPower {
+        id: String,
+        instance: String,
+        label: String,
+    },
     /// The entry can't be used (a damaged file). Kept, never guessed at.
     Broken {
         id: String,
@@ -326,6 +334,7 @@ impl UndoStep {
             | UndoStep::EnableTask { id, .. }
             | UndoStep::Hibernate { id }
             | UndoStep::DeletePlanCopy { id, .. }
+            | UndoStep::UsbHubPower { id, .. }
             | UndoStep::Broken { id, .. } => id,
         }
     }
@@ -353,6 +362,11 @@ pub fn registry_id(path: &str, name: &str) -> String {
 /// A scheduled task's entry: "task|" and its full name (folder + name).
 pub fn task_entry_id(path: &str, name: &str) -> String {
     format!("task|{path}{name}")
+}
+
+/// A USB hub's power entry: "usbhub|" and WMI's InstanceName.
+pub fn usb_hub_id(instance: &str) -> String {
+    format!("usbhub|{instance}")
 }
 
 pub fn power_setting_id(scheme: &str, setting: &str) -> String {
@@ -474,6 +488,28 @@ impl Backup {
             kind: Some("On".into()),
             value: Some(BackupValue::Number(1)),
             label: Some("Hibernation".into()),
+            ..Entry::default()
+        });
+        true
+    }
+
+    /// Remembers that a USB hub's "Allow the computer to turn off this
+    /// device" box was ticked, before unticking it. `label` is the hub's name.
+    /// Returns true if this is new, meaning the file must be saved first.
+    /// Refuses (false, nothing added) a name that isn't a USB hub's shape.
+    pub fn record_usb_hub(&mut self, instance: &str, label: &str) -> bool {
+        let id = usb_hub_id(instance);
+        if !crate::usb::hub_instance_ok(instance) || self.entries.iter().any(|e| e.id.eq_ignore_ascii_case(&id)) {
+            return false;
+        }
+        self.entries.push(Entry {
+            id,
+            kind_of_entry: "UsbHubPower".into(),
+            path: Some(instance.to_string()),
+            existed: Some(true),
+            kind: Some("Enable".into()),
+            value: Some(BackupValue::Number(1)),
+            label: Some(label.to_string()),
             ..Entry::default()
         });
         true
@@ -663,6 +699,28 @@ fn step_for(e: &Entry) -> UndoStep {
                     back_label: e.label.clone().unwrap_or_default(),
                 },
                 _ => broken("the saved power plan copy doesn't look right"),
+            }
+        }
+        "UsbHubPower" => {
+            // Only ever "the box was ticked" on a USB hub's own power row:
+            // Undo ticks it again and does nothing else. The live device
+            // tree is checked again before anything is written (usb::live_hub).
+            let Some(instance) = e.path.as_deref() else {
+                return broken("the saved USB hub is missing its name");
+            };
+            if !crate::usb::hub_instance_ok(instance) {
+                return broken("the saved entry isn't a USB hub TweakHawk changes");
+            }
+            if !e.id.eq_ignore_ascii_case(&usb_hub_id(instance)) {
+                return broken("the saved entry's name doesn't match its USB hub");
+            }
+            if e.kind.as_deref() != Some("Enable") || e.value != Some(BackupValue::Number(1)) {
+                return broken("the saved USB hub entry doesn't say Windows was allowed to turn it off");
+            }
+            UndoStep::UsbHubPower {
+                id,
+                instance: instance.to_string(),
+                label: e.label.clone().unwrap_or_else(|| "USB hub".into()),
             }
         }
         _ => broken("unknown kind of entry"),
@@ -1152,5 +1210,38 @@ mod tests {
         let later = RegData::Str("GpuPreference=2;".into());
         assert!(!b.record_registry(r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences", r"c:\games\foo\FOO.exe", Some(&later)));
         assert_eq!(b.entries.len(), 1);
+    }
+
+    #[test]
+    fn usb_hub_entries_round_trip_and_tampered_ones_are_broken() {
+        let mut b = Backup::new("PC");
+        let root = r"USB\ROOT_HUB30\4&1A2B&0&0_0";
+        assert!(b.record_usb_hub(root, "USB Root Hub (USB 3.0) on Controller 1"));
+        assert!(!b.record_usb_hub(&root.to_lowercase(), "again"), "one entry per hub");
+        // Never a device that isn't shaped like a USB hub.
+        assert!(!b.record_usb_hub(r"HID\VID_046D&PID_C08B\7&1_0", "mouse"));
+        assert!(!b.record_usb_hub(r"USB\ROOT_HUB30\*_0", "wildcard"));
+        assert_eq!(b.entries.len(), 1);
+        assert_eq!(
+            b.undo_steps(),
+            [UndoStep::UsbHubPower { id: usb_hub_id(root), instance: root.into(), label: "USB Root Hub (USB 3.0) on Controller 1".into() }]
+        );
+        let good = b.entries[0].clone();
+        let bad = |f: &dyn Fn(&mut Entry)| {
+            let mut e = good.clone();
+            f(&mut e);
+            matches!(step_for(&e), UndoStep::Broken { .. })
+        };
+        assert!(bad(&|e| e.path = None));
+        assert!(bad(&|e| e.path = Some(r"PCI\VEN_8086&DEV_7AE0\3&1_0".into())));
+        assert!(bad(&|e| e.path = Some(r"USB\ROOT_HUB30\9&9_0".into())), "id no longer matches");
+        assert!(bad(&|e| e.value = Some(BackupValue::Number(0))), "Undo only ever ticks the box");
+        assert!(bad(&|e| e.kind = Some("Disable".into())));
+        // An edited file can aim at a mouse with a hub's id shape: the live
+        // device tree check (usb::live_hub) refuses it before any write.
+        let mouse = r"USB\VID_046D&PID_C08B\0001_0";
+        let mut m = Backup::new("PC");
+        assert!(m.record_usb_hub(mouse, "mouse"));
+        assert!(matches!(m.undo_steps()[0], UndoStep::UsbHubPower { .. }));
     }
 }

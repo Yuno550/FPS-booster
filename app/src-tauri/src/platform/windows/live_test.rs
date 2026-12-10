@@ -966,6 +966,15 @@ fn live_usb_ports_read_this_pc() {
     for d in &report.devices {
         println!("  {} -> {:?} {:?} {:?}Hz {:?}", d.name, d.verdict, d.speed, d.poll_hz, d.reasons);
     }
+    // The hub power box is only read here, never changed.
+    match super::wmi_reads::device_power_rows() {
+        Ok(rows) => println!("Device power boxes Windows lists: {}", rows.len()),
+        Err(e) => println!("Device power boxes: couldn't read ({e})"),
+    }
+    for h in &report.hub_power {
+        println!("  hub {} holds {:?}: {:?}", h.name, h.holds, h.state);
+        assert!(!h.source.is_empty(), "every hub says how it was checked");
+    }
     save_json("usb-ports.json", &report);
 }
 

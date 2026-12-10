@@ -624,6 +624,10 @@ pub struct Readings {
     /// Wi-Fi Power Saving Mode on the active power plan, plugged in:
     /// 0 = Maximum Performance up to 3 = Maximum Power Saving.
     pub wifi_power_ac: Option<u32>,
+    /// The hubs your USB mice, keyboards and receivers are on, with
+    /// Device Manager's "Allow the computer to turn off this device" box
+    /// for each (see `usb::hub_power`). None = the device list wasn't read.
+    pub usb_hubs: Option<Vec<crate::usb::HubPower>>,
     /// Bytes in DirectX, NVIDIA and AMD shader caches older than a day.
     /// None when no cache folder passed the safety check.
     pub shader_cache_bytes: Option<u64>,
@@ -758,6 +762,7 @@ impl Readings {
             mouse_speed: None,
             usb_suspend_ac: None,
             wifi_power_ac: None,
+            usb_hubs: None,
             shader_cache_bytes: None,
             crash_dump_bytes: None,
             windows_temp_bytes: None,

@@ -81,6 +81,24 @@ export const changelog: ChangelogVersion[] = [
               ],
               [
                 {
+                  "text": "USB hub power saving:",
+                  "bold": true
+                },
+                {
+                  "text": " ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > USB ports",
+                  "bold": true
+                },
+                {
+                  "text": " shows whether Windows may turn off each USB hub your mouse, keyboard or receiver is on. On a desktop, an optional fix (needs admin) unticks Device Manager's power box on just those hubs, named first, and Undo ticks it again. Laptops only see it, so sleep and battery stay as they are.",
+                  "bold": false
+                }
+              ],
+              [
+                {
                   "text": "Where it finds OneDrive, a tip says how to unlink and uninstall it yourself in Windows Settings if you don't use it. An ",
                   "bold": false
                 },

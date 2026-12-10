@@ -592,6 +592,8 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .port-reasons li { display: flex; gap: var(--s-2); }
 .port-reasons li::before { content: ""; flex: none; width: 4px; height: 4px; margin-top: 9px; border-radius: 50%; background: var(--text-3); }
 .port-tip { margin-top: auto; }
+.port-hub-power { font-size: var(--t-sm); }
+.port-hub-power p:first-child { font-weight: 500; }
 
 /* ---------- Results ---------- */
 

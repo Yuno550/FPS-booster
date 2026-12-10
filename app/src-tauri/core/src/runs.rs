@@ -379,9 +379,9 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 20] = [
+pub const REVERTABLE_FIXES: [&str; 21] = [
     "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend", "wifi-power",
-    "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan",
+    "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan", "usb-hub-power",
 ];
 
 /// Each fix TweakHawk has applied and not undone, with the backup entries
@@ -447,6 +447,10 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         .collect();
     if !wifi.is_empty() {
         out.push(("wifi-power".into(), wifi));
+    }
+    let hubs: Vec<String> = backup.entries.iter().filter(|e| e.kind_of_entry == "UsbHubPower").map(|e| e.id.clone()).collect();
+    if !hubs.is_empty() {
+        out.push(("usb-hub-power".into(), hubs));
     }
     if backup.entries.iter().any(|e| e.id == crate::backup::HIBERNATE_ID) {
         out.push(("hibernate-off".into(), vec![crate::backup::HIBERNATE_ID.to_string()]));
@@ -817,5 +821,21 @@ mod tests {
         let mut only = Backup::new("PC");
         only.entries.push(reg_entry(EXPLORER_POLICY, "DisableSearchBoxSuggestions"));
         assert_eq!(applied_fixes(&only), ["widgets"]);
+    }
+
+    #[test]
+    fn usb_hub_entries_are_their_own_fix() {
+        let mut b = Backup::new("PC");
+        assert!(b.record_usb_hub(r"USB\ROOT_HUB30\4&1_0", "Root"));
+        assert!(b.record_usb_hub(r"USB\VID_05E3&PID_0610\HUB_0", "Hub"));
+        assert_eq!(fix_entries(&b), [("usb-hub-power".to_string(), vec![r"usbhub|USB\ROOT_HUB30\4&1_0".to_string(), r"usbhub|USB\VID_05E3&PID_0610\HUB_0".to_string()])]);
+        assert_eq!(entries_to_revert(&b, &["usb-hub-power".into()]).len(), 2);
+        assert!(REVERTABLE_FIXES.contains(&"usb-hub-power"));
+        assert_eq!(crate::history::saved_text(&b.undo_steps()[0]), "Ticked (Windows may turn it off)");
+        // The recovery kit keeps a hub entry and drops one aimed elsewhere.
+        let mut kit = b.clone();
+        kit.entries[1].path = Some(r"HID\VID_046D&PID_C08B\7&1_0".into());
+        let (out, skipped) = crate::recovery::checked_backup(&kit);
+        assert_eq!((out.entries.len(), skipped), (1, 1));
     }
 }
