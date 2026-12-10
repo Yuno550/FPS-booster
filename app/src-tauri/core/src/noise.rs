@@ -97,6 +97,9 @@ pub const OVERLAYS: &[&str] = &[
     "msiafterburner",
     "gamebar",
     "medal",
+    // Same names as overlays::KNOWN, so both cards agree.
+    "gameoverlayui64",
+    "amdow",
 ];
 
 /// RGB and device suites. Listed only here (Game mode may calm them).
@@ -295,9 +298,37 @@ pub fn summary(processes: Option<&[ProcessSample]>, regs: &[RegReading], is_win1
     }
 }
 
+/// Which suite each RGB program belongs to. One suite often runs several
+/// programs (G HUB runs lghub and lghub_agent), so the RGB row counts suites.
+const RGB_SUITE: &[(&str, &str)] = &[
+    ("icue", "Corsair iCUE"),
+    ("armourycrate", "ASUS Armoury Crate"),
+    ("armourycrate.service", "ASUS Armoury Crate"),
+    ("asus_framework", "ASUS Armoury Crate"),
+    ("lightingservice", "ASUS Armoury Crate"),
+    ("lghub", "Logitech G HUB"),
+    ("lghub_agent", "Logitech G HUB"),
+    ("razer synapse", "Razer Synapse"),
+    ("razer synapse 3", "Razer Synapse"),
+    ("razer central", "Razer Synapse"),
+    ("steelseriesgg", "SteelSeries GG"),
+    ("steelseriesengine", "SteelSeries GG"),
+    ("nzxt cam", "NZXT CAM"),
+    ("signalrgb", "SignalRGB"),
+    ("openrgb", "OpenRGB"),
+];
+
 /// The RGB and device suites running now, each named once.
 pub fn rgb_running(processes: Option<&[ProcessSample]>) -> Vec<String> {
-    processes.map(group).unwrap_or_default().into_iter().filter(|p| on(RGB, &p.name)).map(|p| p.name).collect()
+    let mut out: Vec<String> = Vec::new();
+    for p in processes.map(group).unwrap_or_default() {
+        let b = bare(&p.name);
+        let Some((_, suite)) = RGB_SUITE.iter().find(|(exe, _)| *exe == b) else { continue };
+        if !out.iter().any(|s| s == suite) {
+            out.push((*suite).to_string());
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -439,4 +470,25 @@ mod tests {
         assert!(is_windows_own("SvcHost.exe"));
         assert!(!is_windows_own("chrome.exe"));
     }
+
+    #[test]
+    fn every_rgb_program_has_a_suite_and_one_suite_counts_once() {
+        for name in RGB {
+            assert!(RGB_SUITE.iter().any(|(exe, _)| exe == name), "{name} has no suite");
+        }
+        let rows = [p("lghub.exe", 1.0, 50.0), p("lghub_agent.exe", 1.0, 40.0), p("chrome.exe", 1.0, 40.0)];
+        assert_eq!(rgb_running(Some(&rows)), vec!["Logitech G HUB".to_string()]);
+        let rows = [p("lghub.exe", 1.0, 50.0), p("iCUE.exe", 1.0, 40.0), p("ArmouryCrate.Service.exe", 1.0, 40.0)];
+        assert_eq!(rgb_running(Some(&rows)).len(), 3);
+    }
+
+    #[test]
+    fn the_overlays_list_holds_every_known_overlay_program() {
+        for o in &crate::overlays::KNOWN {
+            for exe in o.exes {
+                assert!(OVERLAYS.contains(exe), "{exe} missing from OVERLAYS");
+            }
+        }
+    }
+
 }

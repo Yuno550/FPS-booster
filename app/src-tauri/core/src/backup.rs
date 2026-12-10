@@ -377,8 +377,11 @@ impl Backup {
         }
     }
 
+    /// Registry paths and value names ignore case in Windows, so ids do too:
+    /// the same value seen as `C:\Games\a.exe` and `c:\games\A.EXE` keeps
+    /// its very first original.
     pub fn has(&self, id: &str) -> bool {
-        self.entries.iter().any(|e| e.id == id)
+        self.entries.iter().any(|e| e.id.eq_ignore_ascii_case(id))
     }
 
     /// Remembers a registry value before it changes. `current` is what's
@@ -1139,5 +1142,15 @@ mod tests {
         // Other keys pass through as they are.
         let other = UndoStep::DeleteRegistry { id: "y".into(), path: GAMEBAR.into(), name: "X".into() };
         assert_eq!(merge_layers(other.clone(), None), other);
+    }
+
+    #[test]
+    fn the_same_value_in_another_case_keeps_its_first_original() {
+        let mut b = Backup::new("");
+        let first = RegData::Str("GpuPreference=1;".into());
+        assert!(b.record_registry(r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences", r"C:\Games\Foo\foo.exe", Some(&first)));
+        let later = RegData::Str("GpuPreference=2;".into());
+        assert!(!b.record_registry(r"HKCU\Software\Microsoft\DirectX\UserGpuPreferences", r"c:\games\foo\FOO.exe", Some(&later)));
+        assert_eq!(b.entries.len(), 1);
     }
 }

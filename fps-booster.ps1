@@ -1787,9 +1787,10 @@ $ProtectedStartup = '\b(SecurityHealth|Defender|MsMpEng|Realtek|RtkAud|RTHDVCPL|
                     'Avast|AVG|Norton|McAfee|Bitdefender|Kaspersky|ESET|Malwarebytes|Sophos|Webroot|Avira)'
 
 # Apps that are usually fine to start yourself when you need them.
-$UsuallySafeStartup = 'Discord|Steam|Epic|Spotify|OneDrive|Teams|Skype|Adobe|CCleaner|EADesktop|Origin|' +
+# Matched at the start of a word, so "Patriot" isn't Riot and "Ledger" isn't Edge.
+$UsuallySafeStartup = '\b(Discord|Steam|Epic|Spotify|OneDrive|Teams|Skype|Adobe|CCleaner|EADesktop|Origin|' +
                       'Battle\.net|Ubisoft|Opera|Chrome|Edge|Zoom|Slack|Dropbox|iCloud|GoogleDrive|Riot|' +
-                      'Overwolf|Wallpaper|uTorrent|qBittorrent|Cortana|Medal|Outplayed'
+                      'Overwolf|Wallpaper|uTorrent|qBittorrent|Cortana|Medal|Outplayed)'
 
 # Startup apps that keep running in the background (sync, launchers, chat,
 # RGB). Only a tag in the prompt: it never picks an app for you. Same list
@@ -2554,8 +2555,16 @@ function Invoke-Scan {
         $cpuText = ($topCpu | ForEach-Object { "$($_.Name) $($_.Cpu)%" }) -join ', '
         $ramText = ($topRam | ForEach-Object { "$($_.Name) $($_.RamMB) MB" }) -join ', '
 
-        if ($topCpu.Count -gt 0 -and $topCpu[0].Cpu -ge 15) {
-            $checks.Add((New-Check 'Background CPU' 'Warn' $cpuText 5 "Close $($topCpu[0].Name) before gaming if you don't need it")) | Out-Null
+        # Only ever suggest closing an app. Windows' own parts (Defender, the
+        # update installer, svchost...) and TweakHawk are never named to close.
+        # Same list as noise.rs WINDOWS_OWN.
+        $windowsOwn = @('idle', 'system', 'system idle process', 'registry', 'memory compression', 'secure system', 'smss', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'lsaiso', 'svchost', 'fontdrvhost', 'dwm', 'explorer', 'sihost', 'taskhostw', 'ctfmon', 'runtimebroker', 'searchhost', 'searchindexer', 'searchapp', 'searchprotocolhost', 'searchfilterhost', 'startmenuexperiencehost', 'shellexperiencehost', 'shellhost', 'textinputhost', 'lockapp', 'applicationframehost', 'systemsettings', 'systemsettingsbroker', 'useroobebroker', 'dllhost', 'conhost', 'spoolsv', 'wudfhost', 'audiodg', 'wmiprvse', 'dashost', 'sgrmbroker', 'smartscreen', 'msmpeng', 'nissrv', 'mpdefendercoreservice', 'securityhealthservice', 'securityhealthsystray', 'wlanext', 'unsecapp', 'backgroundtaskhost', 'crossdeviceresume', 'dataexchangehost', 'compattelrunner', 'musnotification', 'trustedinstaller', 'tiworker', 'tweakhawk', 'frameforge')
+        $busyApp = @($grouped | Where-Object { $_.Cpu -ge 15 -and $windowsOwn -notcontains ([string]$_.Name).ToLowerInvariant() } | Sort-Object Cpu -Descending | Select-Object -First 1)
+        if ($busyApp.Count -gt 0) {
+            $checks.Add((New-Check 'Background CPU' 'Warn' $cpuText 5 "Close $($busyApp[0].Name) before gaming if you don't need it")) | Out-Null
+        }
+        elseif ($topCpu.Count -gt 0 -and $topCpu[0].Cpu -ge 15) {
+            $checks.Add((New-Check 'Background CPU' 'Info' "Windows is busy: $cpuText" 0 "$($topCpu[0].Name) is part of Windows. Let it finish before you play. TweakHawk never closes it")) | Out-Null
         }
         else { $checks.Add((New-Check 'Background CPU' 'Good' "Quiet. Top: $cpuText" 0 '')) | Out-Null }
         $checks.Add((New-Check 'Top RAM users' 'Info' $ramText 0 '')) | Out-Null

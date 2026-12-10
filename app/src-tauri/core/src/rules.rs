@@ -475,6 +475,10 @@ pub fn build_report(r: &Readings) -> ScanReport {
     let mut ram_slow = false;
     let mut ram_text = String::from("Unknown");
     match &r.ram {
+        // Windows answered but listed no sizes: that's not "0 GB installed".
+        Ok(ram) if ram_total_gb(ram) == 0 => {
+            checks.push(could_not_read("RAM", "Windows didn't list how much RAM is installed"))
+        }
         Ok(ram) => {
             let total = ram_total_gb(ram);
             let sticks: Vec<RamStick> = if ram.sticks.is_empty() {
@@ -695,13 +699,24 @@ pub fn build_report(r: &Readings) -> ScanReport {
                 .take(3)
                 .map(|p| format!("{} {} MB", p.name, p.ram_mb.round()))
                 .collect();
-            match by_cpu.first() {
-                Some(top) if top.cpu >= 15.0 => checks.push(Check::new(
+            // Only ever suggest closing an app. Windows' own parts (Defender,
+            // the update installer, svchost...) and TweakHawk itself are
+            // never named as something to close: busy Windows gets a note.
+            let busy_app = by_cpu.iter().find(|p| p.cpu >= 15.0 && !noise::is_windows_own(&p.name));
+            match (busy_app, by_cpu.first()) {
+                (Some(app), _) => checks.push(Check::new(
                     "Background CPU",
                     Status::Warn,
                     cpu_text.join(", "),
                     5,
-                    format!("Close {} before gaming if you don't need it", top.name),
+                    format!("Close {} before gaming if you don't need it", app.name),
+                )),
+                (None, Some(top)) if top.cpu >= 15.0 => checks.push(Check::new(
+                    "Background CPU",
+                    Status::Info,
+                    format!("Windows is busy: {}", cpu_text.join(", ")),
+                    0,
+                    format!("{} is part of Windows. Let it finish before you play. TweakHawk never closes it", top.name),
                 )),
                 _ => checks.push(Check::new(
                     "Background CPU",
@@ -4257,7 +4272,7 @@ mod tests {
         assert!(c.tip.as_deref().unwrap().contains("anti-cheat stays safe"));
         let rgb = check(&rep, "RGB and device apps");
         assert_eq!((rgb.status, rgb.penalty), (Status::Info, 0));
-        assert_eq!(rgb.detail, "2 running at once: iCUE, lghub");
+        assert_eq!(rgb.detail, "2 running at once: Corsair iCUE, Logitech G HUB");
         assert_eq!(rgb.source.as_deref(), Some("Measured over 2 seconds"));
         assert_eq!(rep.score, base, "no points off");
         assert_eq!(rep.noise.overlays.len(), 3);
@@ -4274,7 +4289,7 @@ mod tests {
             steam_configs: vec![Ok("\"UserLocalConfigStore\" { \"EnableGameOverlay\" \"1\" }".into())],
         };
         let rep = build_report(&r);
-        assert_eq!(check(&rep, "Game overlays").detail, "One on: Steam overlay");
+        assert!(check(&rep, "Game overlays").detail.starts_with("One on: Steam overlay. The running apps couldn't be read"));
         assert!(rep.noise.sources.iter().any(|s| s.id == "overlays" && s.apps.is_empty()));
         r.overlay_files = Default::default();
         let c = check(&build_report(&r), "Game overlays").clone();
@@ -4365,5 +4380,36 @@ mod tests {
         assert!(!build_report(&r).fixes.iter().any(|f| f.id == "sched-tasks"));
         r.scheduled_tasks = Err("timed out".into());
         assert!(!build_report(&r).fixes.iter().any(|f| f.id == "sched-tasks"));
+    }
+
+    #[test]
+    fn busy_windows_parts_are_never_named_to_close() {
+        let mut r = gaming_pc();
+        let p = |n: &str, cpu: f64| ProcessSample { name: n.into(), cpu, ram_mb: 100.0 };
+        for name in ["MsMpEng.exe", "TiWorker.exe", "svchost.exe", "TweakHawk.exe"] {
+            r.processes = Ok(vec![p(name, 35.0), p("chrome.exe", 2.0)]);
+            let rep = build_report(&r);
+            let c = check(&rep, "Background CPU");
+            assert_eq!((c.status, c.penalty), (Status::Info, 0), "{name}");
+            let tip = c.tip.as_deref().unwrap_or_default();
+            assert!(!tip.contains("Close"), "{name}: {tip}");
+            assert!(tip.contains("part of Windows"), "{tip}");
+        }
+        // A busy app is still named, even when Windows is busier.
+        r.processes = Ok(vec![p("MsMpEng.exe", 40.0), p("chrome.exe", 20.0)]);
+        let rep = build_report(&r);
+        let c = check(&rep, "Background CPU");
+        assert_eq!((c.status, c.penalty), (Status::Warn, 5));
+        assert_eq!(c.tip.as_deref(), Some("Close chrome before gaming if you don't need it"));
+    }
+
+    #[test]
+    fn ram_with_no_sizes_is_couldnt_verify_not_zero_gb() {
+        let mut r = gaming_pc();
+        r.ram = Ok(RamReading { sticks: vec![RamStick::default()], total_bytes_fallback: 0 });
+        let rep = build_report(&r);
+        assert!(rep.checks.iter().all(|c| !c.detail.contains("0 GB installed")));
+        let c = check(&rep, "RAM");
+        assert_eq!((c.status, c.penalty), (Status::Unknown, 0));
     }
 }

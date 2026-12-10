@@ -8,7 +8,7 @@
 //! anti-cheat has nothing to object to. It only says where each overlay's
 //! own switch is.
 
-use crate::library::{vdf_tokens, Token};
+use crate::library::{vdf_tokens_capped, Token};
 use crate::model::{Check, OverlayFiles, OverlayFinding, SettingState, Status};
 use crate::noise::bare;
 use crate::state::Verdict;
@@ -88,7 +88,7 @@ pub fn steam_flag(vdf: &str) -> Result<Option<bool>, String> {
     if vdf.len() > MAX_CONFIG_BYTES {
         return Err("Steam's settings file is too big to read".into());
     }
-    let Some(tokens) = vdf_tokens(vdf) else {
+    let Some(tokens) = vdf_tokens_capped(vdf, MAX_CONFIG_BYTES) else {
         return Err("Steam's settings file couldn't be read".into());
     };
     for pair in tokens.windows(2) {
@@ -116,26 +116,33 @@ fn finding(o: &Overlay, v: Verdict) -> OverlayFinding {
 }
 
 /// Steam's switch from every account's settings file. On when any account
-/// has it on; Off when every account that saved it has it off.
+/// has it on. Off only when every account read has it saved off: an account
+/// that never saved it (Steam's default is on), a file that couldn't be
+/// read, or accounts past the limit make it Unknown.
 fn steam_from_files(files: &OverlayFiles) -> Verdict {
     let mut saved_off = false;
+    let mut not_saved = false;
     let mut error = None;
     for read in files.steam_configs.iter().take(MAX_STEAM_ACCOUNTS) {
         match read.as_ref().map_err(String::clone).and_then(|t| steam_flag(t)) {
             Ok(Some(true)) => return Verdict::on(FROM_STEAM),
             Ok(Some(false)) => saved_off = true,
-            Ok(None) => {}
+            Ok(None) => not_saved = true,
             Err(e) => {
                 error.get_or_insert(e);
             }
         }
     }
-    if saved_off {
-        return Verdict::off(FROM_STEAM);
+    if files.steam_configs.len() > MAX_STEAM_ACCOUNTS {
+        error.get_or_insert_with(|| format!("this PC has more than {MAX_STEAM_ACCOUNTS} Steam accounts, so not all were read"));
     }
-    match error {
-        Some(e) => Verdict::unknown(format!("Couldn't verify: {e}"), FROM_STEAM),
-        None => Verdict::unknown("Couldn't verify: Steam hasn't saved this switch", FROM_STEAM),
+    match (saved_off, not_saved, error) {
+        (true, false, None) => Verdict::off(FROM_STEAM),
+        (_, _, Some(e)) => Verdict::unknown(format!("Couldn't verify: {e}"), FROM_STEAM),
+        (true, true, None) => {
+            Verdict::unknown("Couldn't verify: some Steam accounts on this PC haven't saved this switch", FROM_STEAM)
+        }
+        (false, _, None) => Verdict::unknown("Couldn't verify: Steam hasn't saved this switch", FROM_STEAM),
     }
 }
 
@@ -185,12 +192,17 @@ fn joined(list: &[&OverlayFinding]) -> String {
 /// TweakHawk has nothing to fix) for 2 or more. Unknown when nothing could
 /// be read at all.
 pub fn row(found: &[OverlayFinding], processes_read: bool) -> Check {
-    if found.is_empty() && !processes_read {
+    let on = names(found, |s| *s == SettingState::On);
+    // Without the running apps, NVIDIA, AMD, Overwolf and RTSS weren't
+    // checked, so "None on" can't be said, and "One on" says so.
+    if !processes_read && on.is_empty() {
         return Check::unknown(AREA, &Verdict::unknown("Couldn't verify: the list of running apps couldn't be read", SOURCE));
     }
-    let on = names(found, |s| *s == SettingState::On);
     let unclear = names(found, |s| matches!(s, SettingState::Unknown { .. }));
-    let unclear_note = if unclear.is_empty() { String::new() } else { format!(". Couldn't tell for: {}", joined(&unclear)) };
+    let mut unclear_note = if unclear.is_empty() { String::new() } else { format!(". Couldn't tell for: {}", joined(&unclear)) };
+    if !processes_read {
+        unclear_note.push_str(". The running apps couldn't be read, so the others weren't checked");
+    }
     let check = if on.len() >= 2 {
         let mut tip = format!(
             "Each overlay hooks into the game to draw on top of it, and stacking them can hurt your 1% lows. Turn off the ones you don't use in their own settings. {}",
@@ -270,9 +282,9 @@ mod tests {
         assert!(steam_flag(&big).is_ok());
         let huge = " ".repeat(MAX_CONFIG_BYTES + 1);
         assert_eq!(steam_flag(&huge), Err("Steam's settings file is too big to read".into()));
-        // A string longer than the reader allows is refused, not truncated.
-        let long = format!("\"EnableGameOverlay\" \"{}\"", "1".repeat(5000));
-        assert!(steam_flag(&long).is_err());
+        // Steam keeps long JSON text in some values: a long string is fine.
+        let long = format!("\"a\" {{ \"json\" \"{}\" \"EnableGameOverlay\" \"0\" }}", "x".repeat(50_000));
+        assert_eq!(steam_flag(&long), Ok(Some(false)));
     }
 
     #[test]
@@ -293,8 +305,16 @@ mod tests {
             SettingState::Unknown { reason } => assert!(reason.contains("it's a link"), "{reason}"),
             other => panic!("{other:?}"),
         }
-        // A broken file next to one that says off still reads as off.
+        // Off only when every account says off: a broken file, or an account
+        // that never saved it (Steam's default is on), makes it Unknown.
         let found = find(&files(vec![Err("too big".into()), Ok(steam_file("0"))]), Some(&[]));
+        assert!(matches!(state_of(&found, "steam"), SettingState::Unknown { .. }));
+        let found = find(&files(vec![Ok(steam_file("0")), Ok("\"UserLocalConfigStore\" { }".into())]), Some(&[]));
+        match state_of(&found, "steam") {
+            SettingState::Unknown { reason } => assert!(reason.contains("some Steam accounts"), "{reason}"),
+            other => panic!("{other:?}"),
+        }
+        let found = find(&files(vec![Ok(steam_file("0")), Ok(steam_file("0"))]), Some(&[]));
         assert_eq!(state_of(&found, "steam"), &SettingState::Off);
     }
 
@@ -315,7 +335,10 @@ mod tests {
         let mut configs: Vec<Result<String, String>> = (0..MAX_STEAM_ACCOUNTS).map(|_| Ok(steam_file("0"))).collect();
         configs.push(Ok(steam_file("1")));
         let found = find(&files(configs), Some(&[]));
-        assert_eq!(state_of(&found, "steam"), &SettingState::Off, "the account past the cap is skipped");
+        match state_of(&found, "steam") {
+            SettingState::Unknown { reason } => assert!(reason.contains("not all were read"), "{reason}"),
+            other => panic!("the account past the cap isn't read, so it can't be Off: {other:?}"),
+        }
     }
 
     #[test]
@@ -382,9 +405,15 @@ mod tests {
         assert_eq!((c.status, c.penalty), (Status::Unknown, 0));
         assert!(c.tip.is_none());
         assert!(c.source.as_deref().is_some_and(|s| !s.is_empty()));
-        // Steam's file alone is still enough for a row.
+        // Steam's file alone is still enough for a row, and it says the
+        // others weren't checked.
         let found = find(&files(vec![Ok(steam_file("1"))]), None);
-        assert_eq!(row(&found, false).status, Status::Good);
+        let c = row(&found, false);
+        assert_eq!(c.status, Status::Good);
+        assert!(c.detail.contains("the others weren't checked"), "{}", c.detail);
+        // Steam saved off and nothing else could be read: not "None on".
+        let found = find(&files(vec![Ok(steam_file("0"))]), None);
+        assert_eq!(row(&found, false).status, Status::Unknown);
     }
 
     #[test]
