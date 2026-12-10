@@ -39,6 +39,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "PC type", status: 'info', detail: "Gaming laptop with NVIDIA GeForce RTX 4060 Laptop GPU", penalty: 0, tip: "Gaming laptop advice is on: plug in to play, and make games use the graphics card" },
       { area: "Charger", status: 'bad', detail: "Running on battery (64% left)", penalty: 15, tip: "On battery the graphics chip gets much less power, and NVIDIA's Battery Boost can cap games at 30 fps. Plug in the charger to play" },
       { area: "Connection", status: 'info', detail: "Online on Wi-Fi", penalty: 0, tip: "An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router" },
+      { area: "Game overlays", status: 'good', detail: "One on: Steam overlay", penalty: 0, source: "Read from Steam's settings file and the apps running now", tip: "Not stacked. If you don't use it, turn it off in its own settings. Steam overlay: Steam > Settings > In game > Enable the Steam Overlay while in-game. TweakHawk never blocks, renames or changes overlay files and never closes apps, so online anti-cheat stays safe." },
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 2, tip: "Matters most on weaker PCs (fix available)" },
       { area: "Windowed games", status: 'warn', detail: "Optimizations for windowed games are off", penalty: 2, tip: "Lowers input lag in borderless and windowed games (fix available)" },
       { area: "USB power saving", status: 'info', detail: "USB selective suspend is on", penalty: 0, tip: "Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available)." },
@@ -132,6 +133,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "GPU MSI mode", status: 'warn', detail: "Off: the card uses older line-based interrupts", penalty: 0, state: { kind: 'off' }, tip: "Your card can use MSI, the newer way it tells the CPU it needs attention. Graphics drivers normally turn it on when they install, so a clean reinstall of your graphics driver usually sets it. TweakHawk never changes device settings" },
       { area: "Game drives", status: 'good', detail: "Your games are on SSDs: D:", penalty: 0, tip: "DirectStorage: ready on D: (NVMe SSD on Windows 11). Only the few games built for it use it, and it speeds up loading, not fps." },
       { area: "Connection", status: 'good', detail: "Online with a cable", penalty: 0 },
+      { area: "Game overlays", status: 'good', detail: "None on", penalty: 0, source: "Read from Steam's settings file and the apps running now" },
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 2, tip: "Matters most on weaker PCs (fix available)" },
       { area: "Windowed games", status: 'good', detail: "Optimizations for windowed games are on", penalty: 0 },
       // A policy requires Fast Startup here, so no turn-off fix is offered.
@@ -174,6 +176,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Charger", status: 'good', detail: "Plugged in", penalty: 0 },
       { area: "Battery saver", status: 'warn', detail: "Battery saver is on", penalty: 8, tip: "It lowers CPU speed and pauses background work. Turn it off while you play (steps in Fixes)" },
       { area: "Connection", status: 'info', detail: "Online on Wi-Fi", penalty: 0, tip: "An Ethernet cable gives steadier ping. If lag spikes when someone streams or downloads, turn on SQM or QoS in your router" },
+      { area: "Game overlays", status: 'good', detail: "None on", penalty: 0, source: "Read from Steam's settings file and the apps running now" },
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 6, tip: "Switch to best performance (fix available)" },
       { area: "Windowed games", status: 'warn', detail: "Optimizations for windowed games are off", penalty: 2, tip: "Lowers input lag in borderless and windowed games (fix available)" },
       { area: "Transparency", status: 'warn', detail: "See-through taskbar and menus are on", penalty: 2, tip: "Turn off (fix available)" },

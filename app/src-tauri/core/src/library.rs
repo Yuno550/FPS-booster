@@ -70,7 +70,7 @@ fn sane_path(p: &str) -> bool {
 
 /// A piece of a Valve KeyValues (.vdf) file.
 #[derive(Debug, Clone, PartialEq)]
-enum Token {
+pub(crate) enum Token {
     Text(String),
     Open,
     Close,
@@ -78,7 +78,7 @@ enum Token {
 
 /// The quoted strings and braces of a .vdf file. Inside a string, \\ is a
 /// backslash and \" a quote. None when the text is broken.
-fn vdf_tokens(text: &str) -> Option<Vec<Token>> {
+pub(crate) fn vdf_tokens(text: &str) -> Option<Vec<Token>> {
     let mut out = Vec::new();
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {

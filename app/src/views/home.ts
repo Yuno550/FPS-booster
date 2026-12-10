@@ -11,11 +11,12 @@ import { isIgnored, isOneDrive, percentChange, plainTitle, scoreLabel, shownFixe
 import { sampleChecks } from '../mock.js';
 import { icon } from '../icons.js';
 import { oneDriveTip } from '../components/oneDriveTip.js';
+import { overlayList } from '../components/overlayList.js';
 import { html, SafeHtml } from '../ui.js';
 import { CLOSE_PCT, presetName } from '../compare.js';
 import { smoothLine } from '../components/charts.js';
 import type { TextKey } from '../i18n/en.js';
-import type { AppState, Check, FpsRun, NoiseSource, NoiseSourceId } from '../types.js';
+import type { AppState, BackgroundNoise, Check, FpsRun, NoiseSource, NoiseSourceId } from '../types.js';
 import { fixesThatDoSomething } from './fixes.js';
 import { tierOf } from '../fixResults.js';
 import { driftBanner, knownGoodPanel } from '../components/drift.js';
@@ -357,8 +358,9 @@ const SOURCE_WHY: Record<NoiseSourceId, TextKey> = {
   rgb: 'home.noise.why.rgb',
 };
 
-/** One noise source: what it is, what's running, and a fix or "info only". */
-function sourceRow(x: NoiseSource): SafeHtml {
+/** One noise source: what it is, what's running, and a fix or "info only".
+ *  Overlays also list each overlay with where to turn it off. */
+function sourceRow(x: NoiseSource, n: BackgroundNoise): SafeHtml {
   // Widgets already off, but web views still running: other apps use them too.
   const why = x.id === 'widgets' && !x.fix ? t('home.noise.why.webviews') : t(SOURCE_WHY[x.id] ?? 'home.noise.why.cloud');
   return html`
@@ -367,7 +369,9 @@ function sourceRow(x: NoiseSource): SafeHtml {
         <p class="row-title">${t(SOURCE_TITLE[x.id] ?? 'home.noise.src.cloud')}</p>
         <p class="row-sub">${why}</p>
         ${x.apps.length ? html`<p class="row-meta">${t('home.noise.running', { apps: x.apps.join(', ') })}</p>` : ''}
+        ${x.id === 'rgb' && x.apps.length >= 2 ? html`<p class="row-note">${t('home.noise.rgbCount', { n: x.apps.length })}</p>` : ''}
         ${x.id === 'cloud' && x.apps.some(isOneDrive) ? oneDriveTip('home') : ''}
+        ${x.id === 'overlays' ? overlayList(n.overlays) : ''}
       </div>
       ${x.fix
         ? html`<button class="btn btn-small" data-action="go" data-arg="fixes" data-key="noise-${x.id}" aria-label="${t('home.noise.seeFixFor', { name: t(SOURCE_TITLE[x.id] ?? 'home.noise.src.cloud') })}">${t('home.noise.seeFix')}</button>`
@@ -400,7 +404,7 @@ function noiseCard(s: AppState): SafeHtml {
         : ''}
       <ul class="list" aria-label="${t('home.noise.sources')}">
         ${n.sources.length
-          ? n.sources.map(sourceRow)
+          ? n.sources.map((x) => sourceRow(x, n))
           : html`<li class="row"><div class="row-text"><p class="row-title">${t('home.noise.quiet')}</p></div></li>`}
       </ul>
     </section>`;

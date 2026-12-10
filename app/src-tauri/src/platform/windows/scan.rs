@@ -553,6 +553,8 @@ pub fn read_all() -> Readings {
         cpu_name,
         startup: startup_items(),
         processes: with_wmi(&wmi, |c| wmi_reads::processes(c, cores)),
+        // Steam's overlay switch from its own settings file. Only reads.
+        overlay_files: super::overlays::read(),
         disk: with_wmi(&wmi, |c| wmi_reads::disk(c, &drive)),
         drive_media: media,
         trim_on: if media == MediaType::Ssd && admin { trim_on() } else { None },

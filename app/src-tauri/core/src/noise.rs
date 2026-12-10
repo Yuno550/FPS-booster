@@ -6,7 +6,7 @@
 //! Overlays and RGB suites are only ever listed. Overlays draw inside the
 //! game, so TweakHawk never slows or closes them.
 
-use crate::model::{BackgroundNoise, NoiseSource, NoisyApp, ProcessSample, RegReading};
+use crate::model::{BackgroundNoise, NoiseSource, NoisyApp, OverlayFinding, ProcessSample, RegReading};
 use crate::parse::contains_word;
 use crate::preview::{registry_targets, RegTarget};
 use crate::backup::RegData;
@@ -236,7 +236,9 @@ pub fn read_error(id: &str, regs: &[RegReading]) -> Option<String> {
 
 /// The Background noise card, from the process list and the registry.
 /// `processes` is None when the list couldn't be read.
-pub fn summary(processes: Option<&[ProcessSample]>, regs: &[RegReading], is_win11: bool, store_apps_fix: bool) -> BackgroundNoise {
+/// `overlays` is what `overlays::find` judged, shown on the card with
+/// where to turn each one off.
+pub fn summary(processes: Option<&[ProcessSample]>, regs: &[RegReading], is_win11: bool, store_apps_fix: bool, overlays: Vec<OverlayFinding>) -> BackgroundNoise {
     let grouped: Vec<ProcessSample> = processes.map(group).unwrap_or_default().into_iter().filter(|p| !is_windows_own(&p.name)).collect();
 
     let mut top = grouped.clone();
@@ -276,9 +278,9 @@ pub fn summary(processes: Option<&[ProcessSample]>, regs: &[RegReading], is_win1
     if still_on("tips", regs) {
         add("tips", Vec::new(), Some("tips"));
     }
-    let overlays = running(OVERLAYS);
-    if !overlays.is_empty() {
-        add("overlays", overlays, None);
+    let overlay_apps = running(OVERLAYS);
+    if !overlay_apps.is_empty() || !overlays.is_empty() {
+        add("overlays", overlay_apps, None);
     }
     let rgb = running(RGB);
     if !rgb.is_empty() {
@@ -289,7 +291,13 @@ pub fn summary(processes: Option<&[ProcessSample]>, regs: &[RegReading], is_win1
         count: processes.map(|_| grouped.len() as u32),
         top,
         sources,
+        overlays,
     }
+}
+
+/// The RGB and device suites running now, each named once.
+pub fn rgb_running(processes: Option<&[ProcessSample]>) -> Vec<String> {
+    processes.map(group).unwrap_or_default().into_iter().filter(|p| on(RGB, &p.name)).map(|p| p.name).collect()
 }
 
 #[cfg(test)]
@@ -321,7 +329,7 @@ mod tests {
             p("Discord.exe", 0.5, 250.0),
             p("OneDrive.exe", 0.1, 90.0),
         ];
-        let n = summary(Some(rows.as_slice()), &[], true, false);
+        let n = summary(Some(rows.as_slice()), &[], true, false, Vec::new());
         assert_eq!(n.count, Some(3), "chrome, Discord, OneDrive");
         assert_eq!(n.top[0].name, "chrome");
         assert_eq!(n.top[0].ram_mb, 500);
@@ -332,7 +340,7 @@ mod tests {
     #[test]
     fn top_list_is_short_and_ordered() {
         let rows: Vec<ProcessSample> = (0..9).map(|i| p(&format!("app{i}.exe"), i as f64, 100.0 * i as f64)).collect();
-        let n = summary(Some(rows.as_slice()), &[], true, false);
+        let n = summary(Some(rows.as_slice()), &[], true, false, Vec::new());
         assert_eq!(n.top.len(), TOP);
         assert_eq!(n.top[0].name, "app8");
         assert!(n.top.windows(2).all(|w| w[0].ram_mb >= w[1].ram_mb));
@@ -340,7 +348,7 @@ mod tests {
 
     #[test]
     fn no_process_list_means_no_count() {
-        let n = summary(None, &[], true, false);
+        let n = summary(None, &[], true, false, Vec::new());
         assert_eq!(n.count, None);
         assert!(n.top.is_empty());
     }
@@ -348,7 +356,7 @@ mod tests {
     #[test]
     fn overlays_and_rgb_are_listed_without_a_fix() {
         let rows = vec![p("Discord.exe", 0.2, 200.0), p("Overwolf.exe", 0.1, 150.0), p("iCUE.exe", 0.3, 120.0), p("lghub.exe", 0.1, 90.0)];
-        let n = summary(Some(rows.as_slice()), &[], true, false);
+        let n = summary(Some(rows.as_slice()), &[], true, false, Vec::new());
         let overlays = n.sources.iter().find(|s| s.id == "overlays").unwrap();
         assert_eq!(overlays.apps, vec!["Discord", "Overwolf"]);
         assert_eq!(overlays.fix, None);
@@ -360,17 +368,17 @@ mod tests {
     #[test]
     fn widgets_are_flagged_from_the_registry_or_a_running_widget() {
         // Not set: Windows' default, so Widgets are on.
-        let n = summary(Some(&[][..]), &all_regs(None), true, false);
+        let n = summary(Some(&[][..]), &all_regs(None), true, false, Vec::new());
         let w = n.sources.iter().find(|s| s.id == "widgets").unwrap();
         assert_eq!(w.fix.as_deref(), Some("widgets"));
         // Already off, but the web views are still running: info only.
         let rows = vec![p("msedgewebview2.exe", 0.4, 120.0), p("msedgewebview2.exe", 0.1, 60.0)];
-        let n = summary(Some(rows.as_slice()), &all_regs(Some(0)), true, false);
+        let n = summary(Some(rows.as_slice()), &all_regs(Some(0)), true, false, Vec::new());
         let w = n.sources.iter().find(|s| s.id == "widgets").unwrap();
         assert_eq!(w.apps, vec!["msedgewebview2"]);
         assert_eq!(w.fix, None);
         // Windows 10 has no Widgets button: no fix.
-        let n = summary(Some(&[][..]), &all_regs(None), false, false);
+        let n = summary(Some(&[][..]), &all_regs(None), false, false, Vec::new());
         assert!(n.sources.iter().all(|s| s.id != "widgets"));
     }
 
@@ -384,14 +392,14 @@ mod tests {
         regs.iter_mut().find(|r| r.path == ADVERTISING).unwrap().value = Some(1);
         assert!(still_on("tips", &regs));
         assert!(!still_on("widgets", &regs));
-        let n = summary(Some(&[][..]), &regs, true, false);
+        let n = summary(Some(&[][..]), &regs, true, false, Vec::new());
         assert_eq!(n.sources.iter().find(|s| s.id == "tips").unwrap().fix.as_deref(), Some("tips"));
     }
 
     #[test]
     fn cloud_and_store_apps() {
         let rows = vec![p("OneDrive.exe", 0.1, 90.0), p("Dropbox.exe", 0.1, 80.0)];
-        let n = summary(Some(rows.as_slice()), &all_regs(Some(0)), true, true);
+        let n = summary(Some(rows.as_slice()), &all_regs(Some(0)), true, true, Vec::new());
         let ids: Vec<&str> = n.sources.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, vec!["cloud", "storeApps"]);
         assert_eq!(n.sources[0].apps, vec!["OneDrive", "Dropbox"]);
@@ -402,7 +410,7 @@ mod tests {
     #[test]
     fn a_quiet_pc_has_no_sources() {
         let rows = vec![p("svchost.exe", 1.0, 50.0), p("notepad.exe", 0.0, 10.0)];
-        let n = summary(Some(rows.as_slice()), &all_regs(Some(0)), true, false);
+        let n = summary(Some(rows.as_slice()), &all_regs(Some(0)), true, false, Vec::new());
         assert!(n.sources.is_empty());
         assert_eq!(n.count, Some(1));
     }

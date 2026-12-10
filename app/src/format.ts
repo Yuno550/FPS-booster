@@ -82,6 +82,7 @@ const PLAIN_TITLE: Record<string, TextKey> = {
   'Startup apps': 'home.plain.startup',
   Widgets: 'home.plain.widgets',
   'Tips and ads': 'home.plain.tips',
+  'Game overlays': 'home.plain.overlays',
   'Game drives': 'home.plain.gameDrives',
   'Game drive space': 'home.plain.gameSpace',
   'Cable speed': 'home.plain.cable',

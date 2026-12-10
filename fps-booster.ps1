@@ -16,8 +16,11 @@
 
     Calm Windows fixes (Widgets and web results in Start search, Windows tips
     and ads) change only your own settings, the same ones TweakHawk's app
-    changes. Overlays and RGB apps are listed, never closed, and so are other
-    optimizers and game boosters (named only, never changed or removed).
+    changes. Game overlays are checked read only (Steam's own settings file
+    and the apps running now), with where to turn each one off; overlay
+    files are never blocked, renamed or changed. Overlays and RGB apps are
+    listed, never closed, and so are other optimizers and game boosters
+    (named only, never changed or removed).
 
     The page file, graphics driver resets, hardware errors, Secure Boot and
     the RAM in each slot are read only, with steps where they help. None has
@@ -582,6 +585,78 @@ function Get-InstalledAppNames {
 }
 
 $script:OverlayApps = @('discord', 'overwolf', 'gameoverlayui', 'nvidia overlay', 'rtss', 'msiafterburner', 'gamebar', 'medal')
+
+# Game overlays, the same list and words as the app's core/src/overlays.rs.
+# Read only: Steam's own settings file and the apps running now. This script
+# never blocks, renames or changes overlay files, never touches game or
+# launcher program files, and never closes apps.
+$script:OverlayKnown = @(
+    @{ Id = 'steam'; Name = 'Steam overlay'; Exes = @('gameoverlayui', 'gameoverlayui64'); Path = 'Steam > Settings > In game > Enable the Steam Overlay while in-game' },
+    @{ Id = 'discord'; Name = 'Discord overlay'; Exes = @('discord'); Path = 'Discord > User Settings > Game Overlay > Enable in-game overlay' },
+    @{ Id = 'nvidia'; Name = 'NVIDIA overlay'; Exes = @('nvidia overlay'); Path = 'NVIDIA App > Settings > Features > NVIDIA Overlay (GeForce Experience: Settings > General > In-Game Overlay)' },
+    @{ Id = 'amd'; Name = 'AMD overlay'; Exes = @('amdow'); Path = 'AMD Software > Settings > Preferences > In-Game Overlay' },
+    @{ Id = 'overwolf'; Name = 'Overwolf'; Exes = @('overwolf'); Path = "Overwolf > Settings > Overlay & Hotkeys, then turn off each game's overlay" },
+    @{ Id = 'rtss'; Name = 'RivaTuner (RTSS)'; Exes = @('rtss'); Path = 'RivaTuner Statistics Server (tray icon) > Show On-Screen Display: Off' }
+)
+$script:OverlaySafeNote = 'This script never blocks, renames or changes overlay files and never closes apps, so online anti-cheat stays safe.'
+$script:OverlayMaxBytes = 8MB
+$script:OverlayMaxAccounts = 32
+
+# True for a link or junction, which this script never follows.
+function Test-OverlayLink([string]$Path) {
+    try { return [bool]((Get-Item -LiteralPath $Path -Force -ErrorAction Stop).Attributes -band [IO.FileAttributes]::ReparsePoint) }
+    catch { return $false }
+}
+
+# Steam's overlay switch from each account's localconfig.vdf: On, Off or
+# Unknown (with a reason). $null when Steam isn't installed.
+function Get-SteamOverlayState {
+    $root = $null
+    try { $root = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -Name SteamPath -ErrorAction Stop).SteamPath } catch { return $null }
+    if (-not $root) { return $null }
+    $root = ([string]$root).Trim().Replace('/', '\')
+    if ($root -notmatch '^[A-Za-z]:\\' -or $root.Length -gt 260) { return $null }
+    $source = "Read from Steam's own settings file"
+    $userdata = Join-Path $root 'userdata'
+    if (Test-OverlayLink $userdata) { return New-State 'Unknown' $source "Couldn't verify: Steam's userdata folder is a link, so this script didn't follow it" }
+    $accounts = @(Get-ChildItem -LiteralPath $userdata -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{1,20}$' } | Select-Object -First $script:OverlayMaxAccounts)
+    $off = $false; $err = $null
+    foreach ($a in $accounts) {
+        $file = Join-Path (Join-Path $a.FullName 'config') 'localconfig.vdf'
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+        if ((Test-OverlayLink $a.FullName) -or (Test-OverlayLink (Split-Path $file)) -or (Test-OverlayLink $file)) { if (-not $err) { $err = "it's a link, so this script didn't follow it" }; continue }
+        $len = (Get-Item -LiteralPath $file -Force).Length
+        if ($len -gt $script:OverlayMaxBytes) { if (-not $err) { $err = "Steam's settings file is too big to read" }; continue }
+        try { $text = [IO.File]::ReadAllText($file) } catch { if (-not $err) { $err = "it couldn't be read" }; continue }
+        $m = [regex]::Match($text, '"EnableGameOverlay"\s+"([^"]*)"', 'IgnoreCase')
+        if ($m.Success -and $m.Groups[1].Value.Trim() -eq '1') { return New-State 'On' $source }
+        if ($m.Success -and $m.Groups[1].Value.Trim() -eq '0') { $off = $true }
+    }
+    if ($off) { return New-State 'Off' $source }
+    if ($err) { return New-State 'Unknown' $source "Couldn't verify: $err" }
+    return New-State 'Unknown' $source "Couldn't verify: Steam hasn't saved this switch"
+}
+
+# Every overlay found, in the same order as the app.
+function Get-OverlayFindings($ProcessNames) {
+    $names = @($ProcessNames)
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($o in $script:OverlayKnown) {
+        $up = @($o.Exes | Where-Object { $names -contains $_ }).Count -gt 0
+        $state = $null
+        if ($o.Id -eq 'steam') {
+            if ($up) { $state = New-State 'On' 'Seen running now' }
+            else {
+                $state = Get-SteamOverlayState
+                if (-not $state -and ($names -contains 'steam')) { $state = New-State 'Unknown' "Read from Steam's own settings file" "Couldn't verify: Steam hasn't saved this switch" }
+            }
+        }
+        elseif ($up -and $o.Id -eq 'discord') { $state = New-State 'Unknown' 'Seen running now' "Couldn't verify: Discord keeps this switch inside its own app, which this script doesn't read" }
+        elseif ($up) { $state = New-State 'On' 'Seen running now' }
+        if ($state) { $found.Add([pscustomobject]@{ Id = $o.Id; Name = $o.Name; Path = $o.Path; State = $state.State }) | Out-Null }
+    }
+    return , $found.ToArray()
+}
 $script:RgbApps = @('icue', 'armourycrate', 'armourycrate.service', 'asus_framework', 'lightingservice', 'lghub', 'lghub_agent', 'razer synapse', 'razer synapse 3', 'razer central', 'steelseriesgg', 'steelseriesengine', 'nzxt cam', 'signalrgb')
 
 # 'HKCU:\Software\X' -> the hive and 'Software\X'. Only the parts of the
@@ -987,7 +1062,8 @@ function Get-CheckSource([string]$Area) {
         '^(PC type|Charger)$' { return "Read from Windows' system info" }
         '^(GPU driver|Other GPU|RAM size|RAM speed|RAM|RAM channels|CPU)$' { return "Read from Windows' hardware list" }
         '^Startup apps$' { return 'Read from your startup list' }
-        '^(Background CPU|Top RAM users|Background|Overlays and RGB apps)$' { return 'Measured over 2 seconds' }
+        '^(Background CPU|Top RAM users|Background|RGB and device apps)$' { return 'Measured over 2 seconds' }
+        '^Game overlays$' { return "Read from Steam's settings file and the apps running now" }
         '^(Disk space|Drive type|Temp files|Shader caches)$' { return 'Read from your drives' }
         '^(Widgets|Tips and ads)$' { return $script:FromSettings }
         '^Uptime$' { return "Read live from Windows' uptime counter" }
@@ -2603,10 +2679,35 @@ function Invoke-Scan {
         }
     }
     catch { }   # a bonus row; skip quietly if Windows won't say
+    # --- Game overlays and RGB apps (read only, never closed) --------------
+    try {
+        $overlays = @(Get-OverlayFindings $scan.ProcessNames)
+        $on = @($overlays | Where-Object { $_.State -eq 'On' })
+        $unclear = @($overlays | Where-Object { $_.State -eq 'Unknown' })
+        $paths = { param($list) ($list | ForEach-Object { "$($_.Name): $($_.Path)." }) -join ' ' }
+        $unclearNote = if ($unclear.Count -gt 0) { ". Couldn't tell for: " + (($unclear | ForEach-Object { $_.Name }) -join ', ') } else { '' }
+        $ovSource = New-State '' "Read from Steam's settings file and the apps running now"
+        if ($overlays.Count -eq 0 -and -not $scan.ProcessNames) {
+            $checks.Add((New-UnknownCheck 'Game overlays' (New-State 'Unknown' $ovSource.Source "Couldn't verify: the list of running apps couldn't be read"))) | Out-Null
+        }
+        elseif ($on.Count -ge 2) {
+            $tip = "Each overlay hooks into the game to draw on top of it, and stacking them can hurt your 1% lows. Turn off the ones you don't use in their own settings. " + (& $paths $on)
+            if ($unclear.Count -gt 0) { $tip += ' Check this one too: ' + (& $paths $unclear) }
+            $tip += ' ' + $script:OverlaySafeNote
+            $checks.Add((New-Check 'Game overlays' 'Warn' ("$($on.Count) stacked: " + (($on | ForEach-Object { $_.Name }) -join ', ') + $unclearNote) 0 $tip $ovSource)) | Out-Null
+        }
+        else {
+            $detail = if ($on.Count -eq 1) { "One on: $($on[0].Name)$unclearNote" } else { "None on$unclearNote" }
+            $shown = @($on) + @($unclear)
+            $tip = if ($shown.Count -gt 0) { "Not stacked. If you don't use it, turn it off in its own settings. " + (& $paths $shown) + ' ' + $script:OverlaySafeNote } else { '' }
+            $checks.Add((New-Check 'Game overlays' 'Good' $detail 0 $tip $ovSource)) | Out-Null
+        }
+    }
+    catch { }   # a bonus row; skip quietly if Windows won't say
     if ($scan.ProcessNames) {
-        $seen = @($script:OverlayApps + $script:RgbApps | Where-Object { $scan.ProcessNames -contains $_ })
-        if ($seen.Count -gt 0) {
-            $checks.Add((New-Check 'Overlays and RGB apps' 'Info' ("Running: " + ($seen -join ', ')) 0 'This script never closes these. Turn off any overlay you don''t use in its own settings.')) | Out-Null
+        $rgb = @($script:RgbApps | Where-Object { $scan.ProcessNames -contains $_ })
+        if ($rgb.Count -ge 2) {
+            $checks.Add((New-Check 'RGB and device apps' 'Info' ("$($rgb.Count) running at once: " + ($rgb -join ', ')) 0 'This script never closes these. TweakHawk''s Game mode lowers the priority of the common ones while you play, and your lighting and fans keep working.')) | Out-Null
         }
     }
 
@@ -2793,7 +2894,7 @@ $script:FixArea = @{
 $script:CheckAreas = @(
     'Power plan', 'Laptop power mode', 'Battery saver', 'PC type', 'Charger', 'GPU driver', 'Other GPU',
     'RAM size', 'RAM speed', 'RAM', 'RAM channels', 'CPU', 'Startup apps', 'Background CPU', 'Top RAM users',
-    'Background', 'Overlays and RGB apps', 'Disk space', 'Drive type', 'Temp files', 'Shader caches',
+    'Background', 'Game overlays', 'RGB and device apps', 'Disk space', 'Drive type', 'Temp files', 'Shader caches',
     'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
     'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime', 'Delivery Optimization', 'Accessibility shortcuts',
     'Copilot', 'Recall', 'Other optimizers', 'RAM sticks', 'Page file', 'Graphics driver resets', 'Hardware errors',
