@@ -2841,6 +2841,9 @@ function Invoke-Scan {
                 $scan.HubTargets = $targets
                 $checks.Add((New-Check 'USB hub power saving' 'Warn' $hubDetail 0 "$box If your mouse or keyboard cuts out or is slow to wake, unticking it can help (optional fix, needs admin)." $hubSetting)) | Out-Null
             }
+            elseif ($scan.HubDesktop) {
+                $checks.Add((New-Check 'USB hub power saving' 'Info' $hubDetail 0 "$box This script couldn't match this hub to the setting it changes, so it leaves it as it is. You can untick it in Device Manager > the hub > Power Management." $hubSetting)) | Out-Null
+            }
             elseif ($scan.IsLaptop) {
                 $checks.Add((New-Check 'USB hub power saving' 'Info' $hubDetail 0 "$box On a laptop this script leaves it as it is, so sleep (Modern Standby) and battery life aren't affected." $hubSetting)) | Out-Null
             }
@@ -2990,14 +2993,17 @@ function Invoke-Scan {
             $checks.Add((New-UnknownCheck 'Browsers in background' $brState)) | Out-Null
         }
         elseif ($brTargets.Count -gt 0) {
-            $scan.BrowserFix = $br.Names
-            $checks.Add((New-Check 'Browsers in background' 'Info' "$brNames can keep running after you close it" 0 'It stays in memory to open faster. This script can turn that off (optional fix, needs admin).' $brState)) | Out-Null
+            # Only the browsers the fix would change: one a policy already
+            # set is left alone, so it isn't named.
+            $brOpen = @(@('Edge', 'Chrome') | Where-Object { $n = $_; $brTargets | Where-Object { $_.Label -like "$n *" } })
+            $scan.BrowserFix = $brOpen
+            $checks.Add((New-Check 'Browsers in background' 'Info' "$(Join-Names $brOpen) can keep running after you close $(if ($brOpen.Count -gt 1) { 'them' } else { 'it' })" 0 'It stays in memory to open faster. This script can turn that off (optional fix, needs admin).' $brState)) | Out-Null
         }
         elseif ($brState.State -eq 'On') {
-            $checks.Add((New-Check 'Browsers in background' 'Info' "A policy lets $brNames keep running after you close it" 0 'A policy on this PC decides this, so this script leaves it alone.' $brState)) | Out-Null
+            $checks.Add((New-Check 'Browsers in background' 'Info' "A policy lets $brNames keep running after you close $(if (@($br.Names).Count -gt 1) { 'them' } else { 'it' })" 0 'A policy on this PC decides this, so this script leaves it alone.' $brState)) | Out-Null
         }
         else {
-            $checks.Add((New-Check 'Browsers in background' 'Info' "$brNames closes when you close it" 0 '' $brState)) | Out-Null
+            $checks.Add((New-Check 'Browsers in background' 'Info' "$brNames $(if (@($br.Names).Count -gt 1) { 'close' } else { 'closes' }) when you close it" 0 '' $brState)) | Out-Null
         }
     }
 
@@ -3588,7 +3594,7 @@ function Get-FixList($Scan) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'store-bg-deny'; Title = 'Keep preinstalled Store apps from running in the background (optional, needs admin)'; Why = "Adds $(Join-Names $Scan.StorePlan.Labels) to the PC's list of apps that may never run in the background. Apps already on the list stay, and the apps stay installed and open as normal. Windows Settings will say some settings are managed by your organization. Phone Link stops showing phone notifications until you open it. Undo needs administrator too. Sign out and back in to see it."; Admin = $true; Undoable = $true })
     }
     if ($Scan.BrowserFix) {
-        [void]$fixes.Add([pscustomobject]@{ Id = 'browser-bg'; Title = "Stop $(Join-Names $Scan.BrowserFix) running after you close it (optional, needs admin)"; Why = "Sets the browser's own policies so it closes fully and doesn't start early with Windows. It may open a moment slower. The browser will say it's managed by your organization. A value a policy already set is left alone. Undo needs administrator too. Close the browser to see it."; Admin = $true; Undoable = $true })
+        [void]$fixes.Add([pscustomobject]@{ Id = 'browser-bg'; Title = "Stop $(Join-Names $Scan.BrowserFix) running after you close $(if (@($Scan.BrowserFix).Count -gt 1) { 'them' } else { 'it' }) (optional, needs admin)"; Why = "Sets the browser's own policies so it closes fully and doesn't start early with Windows. It may open a moment slower. The browser will say it's managed by your organization. A value a policy already set is left alone. Undo needs administrator too. Close the browser to see it."; Admin = $true; Undoable = $true })
     }
     if ($Scan.RestartAppsOn) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'restart-apps'; Title = "Don't reopen apps after you sign in (optional)"; Why = "Apps you left open won't start again by themselves after a restart, so they don't take RAM before your game. Same as Settings > Accounts > Sign-in options. Takes effect the next time you sign out."; Admin = $false; Undoable = $true })
@@ -3863,7 +3869,10 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             if ($todo.Count -eq 0) { Write-Host '    The browser policies were already set, so nothing changed.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
             if (-not $IsAdmin) { throw 'needs this script running as administrator' }
             foreach ($t in $todo) { Set-RegValue $t.Key $t.Name 0 'DWord' }
-            Write-Host "    $(Join-Names $br.Names) closes fully the next time you close it." -ForegroundColor DarkGray
+            # Only the browsers this changed: one a policy already set stays as it was.
+            $changed = @(@('Edge', 'Chrome') | Where-Object { $n = $_; $todo | Where-Object { ($_.Label -like "$n *") } })
+            $verb = if ($changed.Count -gt 1) { 'close' } else { 'closes' }
+            Write-Host "    $(Join-Names $changed) $verb fully the next time you close $(if ($changed.Count -gt 1) { 'them' } else { 'it' })." -ForegroundColor DarkGray
         }
         'restart-apps' {
             $now = Get-RestartAppsState (Read-RegSetting $script:WinlogonUser 'RestartApps')

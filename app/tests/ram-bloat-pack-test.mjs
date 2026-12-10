@@ -162,8 +162,8 @@ const AREAS = ['Preinstalled apps', 'Store apps in background', 'Browsers in bac
   for (const line of [
     'None of the usual preinstalled apps found',
     "can't run in the background",
-    'can keep running after you close it',
-    'closes when you close it',
+    'can keep running after you close',
+    'when you close it',
     'Apps you left open come back after you sign in',
     "Apps you left open don't come back after you sign in",
     'Not on this Windows version yet',

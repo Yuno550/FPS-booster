@@ -871,8 +871,7 @@ fn fix_browser_background(backup: &mut Backup, admin: bool) -> FixResult {
         edge_background: reg::read_u32(EDGE_POLICY, bloat::BACKGROUND_MODE),
         chrome_background: reg::read_u32(CHROME_POLICY, bloat::BACKGROUND_MODE),
     };
-    let names = bloat::browser_names(&reads);
-    if names.is_empty() {
+    if bloat::browser_names(&reads).is_empty() {
         return Err("neither Edge nor Chrome was found, so nothing changed".into());
     }
     let targets = bloat::browser_targets(&reads);
@@ -882,12 +881,16 @@ fn fix_browser_background(backup: &mut Backup, admin: bool) -> FixResult {
     if !admin {
         return Err("needs TweakHawk running as administrator".into());
     }
+    // Only the browsers this changes: one a policy already set stays as it was.
+    let names = bloat::browser_target_names(&reads);
     for t in targets {
         reg::set_with_backup(backup, t.path, t.name, t.new)?;
     }
     Ok(Some(format!(
-        "{} closes fully the next time you close it. It may say it's managed by your organization.",
-        join_and(&names)
+        "{} {} fully the next time you close {}. It may say it's managed by your organization.",
+        join_and(&names),
+        bloat::closes(&names),
+        bloat::it_or_them(&names)
     )))
 }
 
