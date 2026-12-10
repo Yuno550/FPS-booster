@@ -45,6 +45,7 @@ fn now_text(step: &UndoStep) -> String {
             Some(false) => "Off".into(),
             None => "Couldn't read it back".into(),
         },
+        UndoStep::UsbHubPower { instance, .. } => super::hub_power::now_text(instance),
         UndoStep::Broken { .. } => "Changed".into(),
     }
 }

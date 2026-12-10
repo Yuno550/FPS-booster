@@ -226,6 +226,11 @@ pub fn note_fast_polling(report: &mut UsbReport, threads: u32) {
 pub struct UsbReport {
     pub devices: Vec<Device>,
     pub controllers: Vec<Controller>,
+    /// The hubs your mice, keyboards and receivers are on, and whether
+    /// Windows may turn each off to save power (see `hub_power`). Empty
+    /// until the app fills it in.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub hub_power: Vec<HubPower>,
 }
 
 fn lower(s: &str) -> String {
@@ -611,7 +616,7 @@ pub fn report(nodes: &[Node]) -> UsbReport {
 
     // Mice first, then keyboards, then by name, so the list stays put.
     devices.sort_by(|a, b| b.mouse.cmp(&a.mouse).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
-    UsbReport { devices, controllers }
+    UsbReport { devices, controllers, hub_power: Vec::new() }
 }
 
 /// The hubs between a device and its controller, sorted by what they mean.
@@ -886,6 +891,190 @@ pub fn parse_connection(b: &[u8]) -> Option<(Speed, Option<f64>)> {
         fastest = Some(fastest.map_or(ms, |f: f64| f.min(ms)));
     }
     Some((speed, fastest))
+}
+
+// ---------------------------------------------------------------------------
+// Hub power saving: Device Manager's "Allow the computer to turn off this
+// device to save power" box on the hubs a mouse, keyboard or receiver is on
+// ---------------------------------------------------------------------------
+
+/// Where the hub power setting is read from, for "How we checked".
+pub const HUB_POWER_SOURCE: &str =
+    "Read from Device Manager's Power Management setting for each hub (root\\wmi MSPower_DeviceEnable)";
+
+/// One row of Windows' MSPower_DeviceEnable list (namespace root\wmi): the
+/// "Allow the computer to turn off this device to save power" box of one
+/// device. `instance` is the device's instance id with `_0` (or another
+/// number) on the end. Only read here.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PowerRow {
+    pub instance: String,
+    /// Some(true) = ticked: Windows may turn the device off.
+    pub enable: Option<bool>,
+}
+
+/// One hub a mouse, keyboard or wireless receiver is on, and its power box.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct HubPower {
+    /// The hub's instance id, like `USB\ROOT_HUB30\4&1A2B3C&0&0`.
+    pub id: String,
+    /// The name Device Manager shows, with its controller so two root hubs
+    /// with the same name can be told apart.
+    pub name: String,
+    /// The controller's label from `UsbReport::controllers`.
+    pub controller: Option<String>,
+    /// The root hub inside the controller.
+    pub root: bool,
+    /// Names of the mice, keyboards and receivers on it.
+    pub holds: Vec<String>,
+    /// Their `Device::id`s, so the screen can show the line on each card.
+    pub device_ids: Vec<String>,
+    /// The MSPower_DeviceEnable row that matched: what the fix changes.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub instance: Option<String>,
+    /// On = the box is ticked, so Windows may turn the hub off.
+    pub state: crate::model::SettingState,
+    /// How we checked.
+    pub source: String,
+}
+
+impl HubPower {
+    pub fn is_on(&self) -> bool {
+        self.state == crate::model::SettingState::On
+    }
+}
+
+/// The device id inside an MSPower_DeviceEnable InstanceName: the name
+/// without its `_0` ending. None when it doesn't end in `_` and a number.
+pub fn instance_device(instance: &str) -> Option<&str> {
+    let at = instance.rfind('_')?;
+    let (id, tail) = (&instance[..at], &instance[at + 1..]);
+    (!id.is_empty() && !tail.is_empty() && tail.len() <= 3 && tail.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+}
+
+/// The shape of a hub's InstanceName that the fix and Undo may ever touch:
+/// `USB\ROOT_HUB...` or `USB\VID_xxxx&PID_xxxx...`, plain characters only
+/// (letters, digits, `\`, `&`, `_`, `.`, `-`), and the `_0` ending. The
+/// backup file can be edited by any program, so this is checked before
+/// Undo writes anything. A shape alone doesn't make it a hub: Undo also
+/// needs the live device tree to show a hub with that id (`live_hub`).
+pub fn hub_instance_ok(instance: &str) -> bool {
+    if instance.is_empty() || instance.len() > 200 {
+        return false;
+    }
+    let plain = instance.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'\\' | b'&' | b'_' | b'.' | b'-'));
+    let Some(id) = instance_device(instance) else { return false };
+    let up = id.to_ascii_uppercase();
+    let parts: Vec<&str> = up.split('\\').collect();
+    let shape = parts.len() == 3
+        && parts[0] == "USB"
+        && !parts[2].is_empty()
+        && (parts[1].starts_with("ROOT_HUB") || (parts[1].starts_with("VID_") && parts[1].contains("&PID_")));
+    plain && shape
+}
+
+/// The hub an Undo entry points at, from the device tree as it is now:
+/// it must have the allowed shape and Windows must list it as a USB hub.
+/// Anything else (a mouse, a drive, a device that isn't plugged in) is
+/// refused with a reason, and nothing is written.
+pub fn live_hub<'a>(instance: &str, nodes: &'a [Node]) -> Result<&'a Node, &'static str> {
+    if !hub_instance_ok(instance) {
+        return Err("the saved entry isn't a USB hub TweakHawk changes, so it was left alone");
+    }
+    let id = instance_device(instance).unwrap_or_default();
+    match nodes.iter().find(|n| n.id.eq_ignore_ascii_case(id)) {
+        Some(n) if is_hub(n) && is_usb_node(n) => Ok(n),
+        Some(_) => Err("Windows doesn't list that device as a USB hub, so it was left alone"),
+        None => Err("that hub isn't plugged in right now. Plug it back in and run Undo again"),
+    }
+}
+
+/// Every hub between each USB mouse, keyboard or receiver on the USB
+/// screen and its controller, root hub included, closest first, each once.
+/// A keyboard's own built-in hub counts too: devices behind a hub go off
+/// with it. Bluetooth and PS/2 devices have no USB hub, so none.
+pub fn input_hubs(nodes: &[Node], report: &UsbReport) -> Vec<HubPower> {
+    let tree = Tree { nodes };
+    let mut out: Vec<HubPower> = Vec::new();
+    for d in report.devices.iter().filter(|d| d.verdict != Verdict::NotUsb) {
+        let Some(dev) = tree.get(&d.id) else { continue };
+        for hub in tree.up(dev).into_iter().skip(1).filter(|n| is_hub(n) && is_usb_node(n)) {
+            match out.iter_mut().find(|h| h.id.eq_ignore_ascii_case(&hub.id)) {
+                Some(h) => {
+                    if !h.device_ids.iter().any(|i| i.eq_ignore_ascii_case(&d.id)) {
+                        h.device_ids.push(d.id.clone());
+                        h.holds.push(d.name.clone());
+                    }
+                }
+                None => {
+                    let shown = if hub.name.trim().is_empty() { display_name(hub) } else { hub.name.trim().to_string() };
+                    let shown = if shown.is_empty() { "USB hub".to_string() } else { shown };
+                    let name = match &d.controller {
+                        Some(c) => format!("{shown} on {c}"),
+                        None => shown,
+                    };
+                    out.push(HubPower {
+                        id: hub.id.clone(),
+                        name,
+                        controller: d.controller.clone(),
+                        root: is_root_hub(hub),
+                        holds: vec![d.name.clone()],
+                        device_ids: vec![d.id.clone()],
+                        instance: None,
+                        state: crate::model::SettingState::Unknown { reason: "Not read yet".into() },
+                        source: HUB_POWER_SOURCE.into(),
+                    });
+                }
+            }
+            if is_root_hub(hub) {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Fills in each hub's power box from Windows' MSPower_DeviceEnable rows.
+/// `rows` is Err with Windows' reason when the list couldn't be read. A
+/// hub with no row, or no clear answer, is Unknown: never guessed Off.
+pub fn hub_power(mut hubs: Vec<HubPower>, rows: Result<&[PowerRow], &str>) -> Vec<HubPower> {
+    use crate::model::SettingState;
+    for h in &mut hubs {
+        h.source = HUB_POWER_SOURCE.into();
+        h.instance = None;
+        h.state = match rows {
+            Err(why) => SettingState::Unknown { reason: format!("Couldn't verify: {why}") },
+            Ok(rows) => {
+                let found: Vec<&PowerRow> = rows
+                    .iter()
+                    .filter(|r| instance_device(&r.instance).is_some_and(|id| id.eq_ignore_ascii_case(&h.id)))
+                    .collect();
+                match found.as_slice() {
+                    [] => SettingState::Unknown { reason: "Couldn't verify: Windows lists no power setting for this hub".into() },
+                    [row] => {
+                        h.instance = Some(row.instance.clone());
+                        match row.enable {
+                            Some(true) => SettingState::On,
+                            Some(false) => SettingState::Off,
+                            None => SettingState::Unknown { reason: "Couldn't verify: Windows gave no answer for this hub".into() },
+                        }
+                    }
+                    _ => SettingState::Unknown { reason: "Couldn't verify: Windows lists this hub's power setting more than once".into() },
+                }
+            }
+        };
+    }
+    hubs
+}
+
+/// The hubs the optional fix may change: power saving on, a matched row,
+/// and the allowed shape.
+pub fn hub_fix_targets(hubs: &[HubPower]) -> Vec<HubPower> {
+    hubs.iter()
+        .filter(|h| h.is_on() && h.instance.as_deref().is_some_and(hub_instance_ok))
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -1649,5 +1838,120 @@ mod tests {
         let mut b = connection(1, 1, &[(0x81, 0x03, 2)]);
         b[27..31].copy_from_slice(&50u32.to_le_bytes());
         assert_eq!(parse_connection(&b), Some((Speed::Full, Some(2.0))));
+    }
+
+    // --- Hub power saving -------------------------------------------------
+
+    fn rows(list: &[(&str, Option<bool>)]) -> Vec<PowerRow> {
+        list.iter().map(|(i, e)| PowerRow { instance: (*i).into(), enable: *e }).collect()
+    }
+
+    #[test]
+    fn hub_matching_finds_every_hub_above_each_input_device_once() {
+        let nodes = sample();
+        let rep = report(&nodes);
+        let hubs = input_hubs(&nodes, &rep);
+        let ids: Vec<&str> = hubs.iter().map(|h| h.id.as_str()).collect();
+        // The mouse is straight in the root hub; the keyboard goes through
+        // the monitor's hub, then the same root hub. The webcam's root hub
+        // holds no mouse or keyboard, so it isn't here.
+        assert_eq!(ids, [r"USB\ROOT_HUB30\4&1", r"USB\VID_05E3&PID_0610\HUB"]);
+        assert_eq!(hubs[0].name, "USB Root Hub (USB 3.0) on Controller 1");
+        assert_eq!(hubs[1].name, "Generic USB Hub on Controller 1");
+        assert!(hubs[0].root && !hubs[1].root);
+        assert_eq!(hubs[0].holds, ["G502 HERO Gaming Mouse", "Razer Huntsman"]);
+        assert_eq!(hubs[1].holds, ["Razer Huntsman"]);
+        assert_eq!(hubs[1].device_ids, [r"USB\VID_1532&PID_0084\0002"]);
+        assert!(hubs.iter().all(|h| matches!(h.state, crate::model::SettingState::Unknown { .. }) && h.instance.is_none()));
+    }
+
+    #[test]
+    fn bluetooth_and_ps2_devices_have_no_hub() {
+        let nodes = vec![
+            node(INTEL, None, "USBXHCI", "USB", "Intel(R) USB 3.20 eXtensible Host Controller"),
+            node(r"USB\ROOT_HUB30\4&1", Some(INTEL), "USBHUB3", "USB", "USB Root Hub (USB 3.0)"),
+            node(r"USB\VID_8087&PID_0026\R", Some(r"USB\ROOT_HUB30\4&1"), "BTHUSB", "Bluetooth", "Intel(R) Wireless Bluetooth(R)"),
+            node(r"BTHENUM\{00001124}_VID&0002046D\8&X", Some(r"USB\VID_8087&PID_0026\R"), "HidBth", "HIDClass", "Bluetooth mouse"),
+            node(r"HID\{00001124}_VID&0002046D\9&Y", Some(r"BTHENUM\{00001124}_VID&0002046D\8&X"), "mouhid", "Mouse", "HID-compliant mouse"),
+            node(r"ACPI\PNP0303\4&Z", None, "i8042prt", "Keyboard", "Standard PS/2 Keyboard"),
+        ];
+        let rep = report(&nodes);
+        assert_eq!(rep.devices.len(), 2);
+        assert!(input_hubs(&nodes, &rep).is_empty());
+    }
+
+    #[test]
+    fn hub_power_reads_each_hub_from_its_own_row() {
+        let nodes = sample();
+        let rep = report(&nodes);
+        let list = rows(&[
+            (r"usb\root_hub30\4&1_0", Some(true)),
+            (r"USB\VID_05E3&PID_0610\HUB_0", Some(false)),
+            (r"USB\ROOT_HUB30\5&2_0", Some(true)),
+            (r"USB\VID_046D&PID_C08B\0001_0", Some(true)),
+        ]);
+        let hubs = hub_power(input_hubs(&nodes, &rep), Ok(&list));
+        use crate::model::SettingState;
+        assert_eq!(hubs[0].state, SettingState::On);
+        assert_eq!(hubs[0].instance.as_deref(), Some(r"usb\root_hub30\4&1_0"));
+        assert_eq!(hubs[1].state, SettingState::Off);
+        assert_eq!(hubs[0].source, HUB_POWER_SOURCE);
+        // Only hubs that are on, with a matched row, are the fix's.
+        let t = hub_fix_targets(&hubs);
+        assert_eq!(t.len(), 1);
+        assert_eq!(t[0].id, r"USB\ROOT_HUB30\4&1");
+
+        // No row, no answer, two rows, or a list Windows wouldn't give: Unknown, never Off.
+        let none = hub_power(input_hubs(&nodes, &rep), Ok(&[]));
+        assert!(none.iter().all(|h| matches!(&h.state, SettingState::Unknown { reason } if reason.contains("no power setting"))));
+        let blank = rows(&[(r"USB\ROOT_HUB30\4&1_0", None)]);
+        assert!(matches!(&hub_power(input_hubs(&nodes, &rep), Ok(&blank))[0].state, SettingState::Unknown { .. }));
+        let twice = rows(&[(r"USB\ROOT_HUB30\4&1_0", Some(true)), (r"USB\ROOT_HUB30\4&1_1", Some(true))]);
+        let h = hub_power(input_hubs(&nodes, &rep), Ok(&twice));
+        assert!(matches!(&h[0].state, SettingState::Unknown { reason } if reason.contains("more than once")));
+        assert!(hub_fix_targets(&h).is_empty());
+        let denied = hub_power(input_hubs(&nodes, &rep), Err("access denied"));
+        assert!(denied.iter().all(|h| matches!(&h.state, SettingState::Unknown { reason } if reason == "Couldn't verify: access denied")));
+        // A row whose name only starts the same isn't this hub's.
+        let longer = rows(&[(r"USB\ROOT_HUB30\4&10_0", Some(true))]);
+        assert!(matches!(hub_power(input_hubs(&nodes, &rep), Ok(&longer))[0].state, SettingState::Unknown { .. }));
+    }
+
+    #[test]
+    fn instance_names_have_a_strict_shape() {
+        assert_eq!(instance_device(r"USB\ROOT_HUB30\4&1A2B&0&0_0"), Some(r"USB\ROOT_HUB30\4&1A2B&0&0"));
+        assert_eq!(instance_device(r"USB\ROOT_HUB30\4&1"), None);
+        assert_eq!(instance_device("_0"), None);
+        for ok in [r"USB\ROOT_HUB30\4&1A2B3C&0&0_0", r"USB\ROOT_HUB\3&2&0_0", r"USB\VID_05E3&PID_0610\5&2B7C&0&5_0", r"usb\vid_05e3&pid_0610\abc.1-2_12"] {
+            assert!(hub_instance_ok(ok), "{ok}");
+        }
+        let long = format!(r"USB\ROOT_HUB30\{}_0", "A".repeat(200));
+        for bad in [
+            "",
+            r"USB\ROOT_HUB30\4&1",                      // no _0 ending
+            r"HID\VID_046D&PID_C08B\7&1_0",             // not USB
+            r"ACPI\PNP0303\4&1_0",                      // not USB
+            r"PCI\VEN_8086&DEV_7AE0\3&1_0",             // the controller
+            r"USB\ROOT_HUB30\*_0",                      // wildcard
+            r"USB\ROOT_HUB30\4&1' or 1=1_0",            // quotes and spaces
+            r"USB\ROOT_HUB30\..\..\4&1_0",               // more than three parts
+            r"HKLM\SYSTEM\CurrentControlSet\Enum\USB_0", // a registry key
+            r"USB\VID_05E3\HUB_0",                      // no product id
+            r"USB\ROOT_HUB30\_0",
+            long.as_str(),
+        ] {
+            assert!(!hub_instance_ok(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn undo_only_touches_a_usb_hub_windows_lists_now() {
+        let nodes = sample();
+        assert_eq!(live_hub(r"USB\ROOT_HUB30\4&1_0", &nodes).map(|n| n.id.as_str()), Ok(r"USB\ROOT_HUB30\4&1"));
+        assert!(live_hub(r"usb\vid_05e3&pid_0610\hub_0", &nodes).is_ok());
+        // The mouse has a hub's shape (VID and PID) but isn't a hub.
+        assert_eq!(live_hub(r"USB\VID_046D&PID_C08B\0001_0", &nodes), Err("Windows doesn't list that device as a USB hub, so it was left alone"));
+        assert!(live_hub(r"USB\ROOT_HUB30\9&9_0", &nodes).unwrap_err().contains("isn't plugged in"));
+        assert!(live_hub(r"HID\VID_046D&PID_C08B&MI_00\M_0", &nodes).unwrap_err().contains("isn't a USB hub"));
     }
 }

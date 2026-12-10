@@ -166,6 +166,9 @@ struct Facts {
     mouse_accel_on: bool,
     /// USB selective suspend is on for the plan in use, plugged in.
     usb_suspend_on: bool,
+    /// Desktop only: the hubs a mouse, keyboard or receiver is on whose
+    /// "Allow the computer to turn off this device" box is ticked.
+    usb_hub_offer: Vec<crate::usb::HubPower>,
     /// Wi-Fi Power Saving Mode, plugged in, when it isn't Maximum
     /// Performance and the PC is online over Wi-Fi.
     wifi_power_now: Option<u32>,
@@ -1313,6 +1316,56 @@ pub fn build_report(r: &Readings) -> ScanReport {
         checks.push(Check::unknown("USB power saving", &usb));
     }
 
+    // --- USB hub power saving (Device Manager, per hub) --------------------
+    // A different switch from selective suspend above: each hub's own
+    // "Allow the computer to turn off this device to save power" box. It
+    // belongs to the hub, not the power plan, so Game mode never changes it.
+    // Only the hubs a mouse, keyboard or receiver is on count. The fix is
+    // optional and only for a case that says desktop with no battery, so a
+    // laptop's Modern Standby and battery life are never touched.
+    let hub_desktop = !is_laptop && !r.device.has_battery && device::is_known_desktop(&r.device);
+    let mut usb_hub_offer: Vec<crate::usb::HubPower> = Vec::new();
+    if let Some(hubs) = r.usb_hubs.as_deref() {
+        if let Some(v) = state::usb_hub_power(hubs) {
+            let on: Vec<&crate::usb::HubPower> = hubs.iter().filter(|h| h.is_on()).collect();
+            if v.is_on() {
+                let names: Vec<&str> = on.iter().map(|h| h.name.as_str()).collect();
+                let detail = if on.len() == 1 {
+                    format!("Windows may turn off the hub your mouse or keyboard is on: {}", names[0])
+                } else {
+                    format!("Windows may turn off {} hubs your mouse or keyboard is on: {}", on.len(), join_and(&names))
+                };
+                let targets = crate::usb::hub_fix_targets(hubs);
+                let (status, tip) = if hub_desktop && !targets.is_empty() {
+                    (
+                        Status::Warn,
+                        "Device Manager's \"Allow the computer to turn off this device to save power\" box is ticked on it. If your mouse or keyboard cuts out or is slow to wake, unticking it can help (fix available, optional, needs admin).",
+                    )
+                } else if is_laptop || r.device.has_battery {
+                    (
+                        Status::Info,
+                        "Device Manager's \"Allow the computer to turn off this device to save power\" box is ticked on it. On a laptop TweakHawk leaves it as it is, so sleep (Modern Standby) and battery life aren't affected.",
+                    )
+                } else {
+                    (
+                        Status::Info,
+                        "Device Manager's \"Allow the computer to turn off this device to save power\" box is ticked on it. TweakHawk only offers to change it when Windows says this PC is a desktop.",
+                    )
+                };
+                checks.push(Check::new("USB hub power saving", status, detail, 0, tip).with(&v));
+                if hub_desktop {
+                    usb_hub_offer = targets;
+                }
+            } else if v.is_off() {
+                checks.push(
+                    Check::new("USB hub power saving", Status::Good, "Windows keeps the hubs your mouse and keyboard use awake", 0, "").with(&v),
+                );
+            } else {
+                checks.push(Check::unknown("USB hub power saving", &v));
+            }
+        }
+    }
+
     // --- Wi-Fi power saving (plugged in), only when online over Wi-Fi ------
     // The adapter can doze between packets to save power, which can make
     // ping jumpy. Only the plugged-in value is read or changed: on battery
@@ -1626,6 +1679,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         directx_now: r.directx_settings.clone(),
         mouse_accel_on,
         usb_suspend_on,
+        usb_hub_offer,
         wifi_power_now,
         hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
         fast_startup_on: fast_startup_on && !fast_required,
@@ -2048,6 +2102,21 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Off (0)",
         ));
         fixes.push(u);
+    }
+    if !f.usb_hub_offer.is_empty() {
+        // Optional and desktop-only. Never picked for you, no points and no
+        // fps claim. Only the hubs a mouse, keyboard or receiver is on.
+        let mut h = fix(
+            "usb-hub-power",
+            "Stop Windows turning off your mouse/keyboard USB hub".into(),
+            "Unticks \"Allow the computer to turn off this device to save power\" in Device Manager, only on the USB hubs your mouse, keyboard or receiver is on. That can stop them cutting out or waking up slowly. The hubs use a little more power. It's a separate switch from USB selective suspend and stays the same in every power plan. Undo ticks it again.",
+            Risk::Moderate,
+            0,
+        );
+        h.selected = false;
+        h.needs_admin = true;
+        h.changes = preview::usb_hub_lines(&f.usb_hub_offer);
+        fixes.push(h);
     }
     if let Some(now) = f.wifi_power_now {
         let why = if f.is_laptop {
@@ -3075,9 +3144,9 @@ mod tests {
     fn every_area_the_rules_can_emit_has_a_source() {
         // Rows built from a setting's verdict carry their own source with
         // `.with`; every other row needs an entry in `state::source_for`.
-        const FROM_A_VERDICT: [&str; 18] = [
+        const FROM_A_VERDICT: [&str; 19] = [
             "Accessibility shortcuts", "Background apps", "Copilot", "Delivery Optimization", "Do Not Disturb", "Fast Startup", "GPU scheduling", "GPU MSI mode", "Hibernation",
-            "Game Bar capture", "Game Mode", "Mouse", "Recall", "Transparency", "USB power saving", "Visual effects", "Wi-Fi power saving", "Windowed games",
+            "Game Bar capture", "Game Mode", "Mouse", "Recall", "Transparency", "USB hub power saving", "USB power saving", "Visual effects", "Wi-Fi power saving", "Windowed games",
         ];
         let mut found = 0;
         for src in [include_str!("rules.rs"), include_str!("library.rs"), include_str!("link.rs"), include_str!("tasks.rs")] {
@@ -4411,5 +4480,109 @@ mod tests {
         assert!(rep.checks.iter().all(|c| !c.detail.contains("0 GB installed")));
         let c = check(&rep, "RAM");
         assert_eq!((c.status, c.penalty), (Status::Unknown, 0));
+    }
+
+    fn hub(id: &str, name: &str, state: SettingState) -> crate::usb::HubPower {
+        crate::usb::HubPower {
+            id: id.into(),
+            name: name.into(),
+            controller: Some("Controller 1".into()),
+            root: id.contains("ROOT_HUB"),
+            holds: vec!["G502 HERO Gaming Mouse".into()],
+            device_ids: vec![r"USB\VID_046D&PID_C08B\0001".into()],
+            instance: Some(format!("{id}_0")),
+            state,
+            source: crate::usb::HUB_POWER_SOURCE.into(),
+        }
+    }
+
+    #[test]
+    fn usb_hub_power_row_and_the_desktop_only_fix() {
+        use crate::model::Tier;
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        r.usb_hubs = Some(vec![
+            hub(r"USB\ROOT_HUB30\4&1", "USB Root Hub (USB 3.0) on Controller 1", SettingState::On),
+            hub(r"USB\VID_05E3&PID_0610\HUB", "Generic USB Hub on Controller 1", SettingState::On),
+            hub(r"USB\VID_2109&PID_2817\5&2", "Generic USB Hub on Controller 2", SettingState::Off),
+        ]);
+        let rep = build_report(&r);
+        let c = check(&rep, "USB hub power saving");
+        assert_eq!((c.status, c.penalty, c.state.clone()), (Status::Warn, 0, Some(SettingState::On)));
+        assert_eq!(c.detail, "Windows may turn off 2 hubs your mouse or keyboard is on: USB Root Hub (USB 3.0) on Controller 1 and Generic USB Hub on Controller 1");
+        assert_eq!(c.source.as_deref(), Some(crate::usb::HUB_POWER_SOURCE));
+        assert!(c.tip.as_deref().unwrap().contains("fix available, optional"));
+        // Its own row: the selective suspend row is untouched.
+        assert!(rep.checks.iter().all(|c| c.area != "USB power saving" || !c.detail.contains("hub")));
+        let f = find(&rep, "usb-hub-power").expect("offered on a desktop");
+        assert_eq!(f.title, "Stop Windows turning off your mouse/keyboard USB hub");
+        assert_eq!((f.risk, f.selected, f.needs_admin, f.gain, f.undoable, f.tier), (Risk::Moderate, false, true, 0, true, Tier::Optional));
+        assert!(!f.why.to_lowercase().contains("fps") && f.why.contains("Undo"));
+        // Each hub by its exact name, only the ones that are on.
+        let names: Vec<&str> = f.changes.iter().map(|l| l.setting.as_str()).collect();
+        assert_eq!(names, ["USB Root Hub (USB 3.0) on Controller 1", "Generic USB Hub on Controller 1"]);
+        assert!(f.changes[0].place.contains(r"USB\ROOT_HUB30\4&1") && f.changes[0].place.contains(preview::HUB_POWER_BOX));
+        assert_eq!((f.changes[0].now.as_str(), f.changes[0].new.as_str()), ("Ticked (Windows may turn it off)", "Unticked"));
+        let mut none = r.clone();
+        none.usb_hubs = None;
+        assert_eq!(rep.score, build_report(&none).score, "it never costs points");
+
+        // One hub reads as one.
+        let mut one = r.clone();
+        one.usb_hubs = Some(vec![hub(r"USB\ROOT_HUB30\4&1", "USB Root Hub (USB 3.0) on Controller 1", SettingState::On)]);
+        assert_eq!(check(&build_report(&one), "USB hub power saving").detail, "Windows may turn off the hub your mouse or keyboard is on: USB Root Hub (USB 3.0) on Controller 1");
+    }
+
+    #[test]
+    fn usb_hub_power_laptop_gate() {
+        let mut r = gaming_pc();
+        r.usb_hubs = Some(vec![hub(r"USB\ROOT_HUB30\4&1", "USB Root Hub (USB 3.0) on Controller 1", SettingState::On)]);
+        // A laptop, a case type that isn't known, a desktop with a battery
+        // (a UPS): read only, never the fix.
+        for (chassis, battery) in [(vec![10], false), (vec![3, 10], false), (vec![], false), (vec![3], true)] {
+            let mut l = r.clone();
+            l.device.chassis_types = chassis.clone();
+            l.device.has_battery = battery;
+            let rep = build_report(&l);
+            let c = check(&rep, "USB hub power saving");
+            assert_eq!((c.status, c.penalty), (Status::Info, 0), "{chassis:?} {battery}");
+            assert!(find(&rep, "usb-hub-power").is_none(), "{chassis:?} {battery}");
+        }
+        let mut laptop = r.clone();
+        laptop.device.chassis_types = vec![10];
+        assert!(check(&build_report(&laptop), "USB hub power saving").tip.as_deref().unwrap().contains("Modern Standby"));
+        // A hub whose row didn't match is never changed, even on a desktop.
+        let mut desk = r.clone();
+        desk.device.chassis_types = vec![3];
+        let mut h = hub(r"USB\ROOT_HUB30\4&1", "Root", SettingState::On);
+        h.instance = None;
+        desk.usb_hubs = Some(vec![h]);
+        assert!(find(&build_report(&desk), "usb-hub-power").is_none());
+    }
+
+    #[test]
+    fn usb_hub_power_off_unknown_and_missing() {
+        let mut r = gaming_pc();
+        r.device.chassis_types = vec![3];
+        r.usb_hubs = Some(vec![hub(r"USB\ROOT_HUB30\4&1", "Root", SettingState::Off)]);
+        let rep = build_report(&r);
+        let c = check(&rep, "USB hub power saving");
+        assert_eq!((c.status, c.state.clone()), (Status::Good, Some(SettingState::Off)));
+        assert!(find(&rep, "usb-hub-power").is_none());
+        // One unreadable hub and none on: Couldn't verify, no fix.
+        r.usb_hubs = Some(vec![
+            hub(r"USB\ROOT_HUB30\4&1", "Root", SettingState::Off),
+            hub(r"USB\VID_05E3&PID_0610\HUB", "Hub", SettingState::Unknown { reason: "Couldn't verify: access denied".into() }),
+        ]);
+        let rep = build_report(&r);
+        let c = check(&rep, "USB hub power saving");
+        assert_eq!((c.status, c.penalty), (Status::Unknown, 0));
+        assert!(c.detail.contains("access denied"));
+        assert!(find(&rep, "usb-hub-power").is_none());
+        // No USB mouse or keyboard, or the list wasn't read: no row at all.
+        for hubs in [Some(vec![]), None] {
+            r.usb_hubs = hubs;
+            assert!(build_report(&r).checks.iter().all(|c| c.area != "USB hub power saving"));
+        }
     }
 }

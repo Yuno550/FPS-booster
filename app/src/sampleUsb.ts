@@ -45,6 +45,39 @@ const mouse: UsbReport['devices'][number] = {
   tip: null,
 };
 
+const HUB_SOURCE = "Read from Device Manager's Power Management setting for each hub (root\\wmi MSPower_DeviceEnable)";
+
+/** Each hub the mouse and keyboard are on, with its power box. Before the
+ *  move the keyboard also goes through the monitor's hub. */
+function hubPower(moved: boolean, keyboardId: string): NonNullable<UsbReport['hubPower']> {
+  const root = {
+    id: 'USB\\ROOT_HUB30\\4&1',
+    name: 'USB Root Hub (USB 3.0) on Controller 1',
+    controller: 'Controller 1',
+    root: true,
+    holds: ['G502 HERO Gaming Mouse', 'Razer Huntsman'],
+    deviceIds: [mouse.id, keyboardId],
+    instance: 'USB\\ROOT_HUB30\\4&1_0',
+    state: { kind: 'on' as const },
+    source: HUB_SOURCE,
+  };
+  if (moved) return [root];
+  return [
+    root,
+    {
+      id: 'USB\\VID_05E3&PID_0610\\5&HUB',
+      name: 'USB2.1 Hub on Controller 1',
+      controller: 'Controller 1',
+      root: false,
+      holds: ['Razer Huntsman'],
+      deviceIds: [keyboardId],
+      instance: 'USB\\VID_05E3&PID_0610\\5&HUB_0',
+      state: { kind: 'on' as const },
+      source: HUB_SOURCE,
+    },
+  ];
+}
+
 /** Before Refresh: the keyboard goes through the monitor's hub. */
 export function sampleUsb(moved = false): UsbReport {
   const keyboard: UsbReport['devices'][number] = moved
@@ -93,5 +126,5 @@ export function sampleUsb(moved = false): UsbReport {
       ],
       tip: 'Plug your keyboard straight into a port on the back of the PC, then press Refresh.',
     };
-  return { devices: [mouse, keyboard], controllers: controllers() };
+  return { devices: [mouse, keyboard], controllers: controllers(), hubPower: hubPower(moved, keyboard.id) };
 }

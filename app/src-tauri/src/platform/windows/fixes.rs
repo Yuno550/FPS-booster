@@ -40,6 +40,7 @@ const ORDER: &[&str] = &[
     "mouse",
     "usb-suspend",
     "wifi-power",
+    "usb-hub-power",
     "hags",
     "fast-startup",
     "hibernate-off",
@@ -96,6 +97,7 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
             "mouse" => fix_mouse(&mut backup),
             "usb-suspend" => fix_usb_suspend(&mut backup),
             "wifi-power" => fix_wifi_power(&mut backup),
+            "usb-hub-power" => fix_usb_hub_power(&mut backup, admin),
             "hags" => fix_hags(&mut backup, admin),
             "fast-startup" => fix_fast_startup(&mut backup, admin),
             "hibernate-off" => fix_hibernate_off(&mut backup, admin),
@@ -154,6 +156,7 @@ pub(super) fn title(id: &str) -> &'static str {
         "mouse" => "Enhance pointer precision",
         "usb-suspend" => "USB selective suspend",
         "wifi-power" => "Wi-Fi power saving",
+        "usb-hub-power" => "USB hub power saving",
         "hags" => "GPU scheduling",
         "fast-startup" => "Fast Startup",
         "hibernate-off" => "Hibernation",
@@ -600,6 +603,16 @@ fn fix_hibernate_off(backup: &mut Backup, admin: bool) -> FixResult {
         )),
         Some(true) => Err("Windows still shows hibernation on. Undo all can put it back as it was".into()),
         None => Err("Windows wouldn't say whether hibernation went off. Undo all can put it back as it was".into()),
+    }
+}
+
+/// Optional and desktop-only: unticks Device Manager's "Allow the computer to
+/// turn off this device to save power" on the USB hubs a mouse, keyboard or
+/// receiver is on, and on no other device. See hub_power.rs.
+fn fix_usb_hub_power(backup: &mut Backup, admin: bool) -> FixResult {
+    match super::hub_power::fix(backup, admin)? {
+        Some(note) => Ok(Some(note)),
+        None => unchanged("Windows already keeps the hubs your mouse and keyboard use awake."),
     }
 }
 
@@ -1375,6 +1388,8 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
             },
             UndoStep::Hibernate { .. } if !admin => Err(parse::NEEDS_ADMIN.into()),
             UndoStep::Hibernate { .. } => hibernation_on(),
+            UndoStep::UsbHubPower { .. } if !admin => Err(parse::NEEDS_ADMIN.into()),
+            UndoStep::UsbHubPower { instance, .. } => super::hub_power::turn_on(instance),
             UndoStep::DeletePlanCopy { guid, back_to, back_label, .. } => match undo_plan_copy(guid, back_to, back_label) {
                 Ok(None) => Ok(()),
                 Ok(Some(note)) => {
@@ -1555,6 +1570,7 @@ fn describe(step: &UndoStep) -> String {
         UndoStep::PowerSetting { label, .. } => label.clone(),
         UndoStep::EnableTask { path, name, .. } => format!("Scheduled task {path}{name}"),
         UndoStep::Hibernate { .. } => "Hibernation".into(),
+        UndoStep::UsbHubPower { label, .. } => format!("USB hub power saving ({label})"),
         UndoStep::DeletePlanCopy { .. } => "Ultimate Performance plan".into(),
         UndoStep::Broken { id, .. } => id.clone(),
     }

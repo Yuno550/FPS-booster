@@ -270,6 +270,26 @@ pub fn line(setting: impl Into<String>, place: impl Into<String>, now: impl Into
     }
 }
 
+/// The box the USB hub fix unticks, as Device Manager words it.
+pub const HUB_POWER_BOX: &str = "Allow the computer to turn off this device to save power";
+
+/// "What will this change?" for the USB hub fix: one line per hub, by the
+/// exact name Device Manager shows and its instance id. Only hubs that are
+/// on now (`usb::hub_fix_targets`) are passed in.
+pub fn usb_hub_lines(hubs: &[crate::usb::HubPower]) -> Vec<FixChange> {
+    hubs.iter()
+        .map(|h| {
+            let id = h.instance.as_deref().and_then(crate::usb::instance_device).unwrap_or(h.id.as_str());
+            line(
+                h.name.clone(),
+                format!("Device Manager > {} > Power Management > {HUB_POWER_BOX} ({id})", h.name),
+                "Ticked (Windows may turn it off)",
+                "Unticked",
+            )
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -560,5 +580,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn usb_hub_lines_name_each_hub_exactly() {
+        let h = crate::usb::HubPower {
+            id: r"USB\ROOT_HUB30\4&1".into(),
+            name: "USB Root Hub (USB 3.0) on Controller 1".into(),
+            controller: Some("Controller 1".into()),
+            root: true,
+            holds: vec![],
+            device_ids: vec![],
+            instance: Some(r"USB\ROOT_HUB30\4&1_0".into()),
+            state: crate::model::SettingState::On,
+            source: String::new(),
+        };
+        let l = usb_hub_lines(&[h]);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].setting, "USB Root Hub (USB 3.0) on Controller 1");
+        assert_eq!(
+            l[0].place,
+            r"Device Manager > USB Root Hub (USB 3.0) on Controller 1 > Power Management > Allow the computer to turn off this device to save power (USB\ROOT_HUB30\4&1)"
+        );
+        assert!(usb_hub_lines(&[]).is_empty());
     }
 }

@@ -43,6 +43,7 @@ export const samplePcs: Record<string, SamplePc> = {
       { area: "Visual effects", status: 'warn', detail: "Animations and shadows are on", penalty: 2, tip: "Matters most on weaker PCs (fix available)" },
       { area: "Windowed games", status: 'warn', detail: "Optimizations for windowed games are off", penalty: 2, tip: "Lowers input lag in borderless and windowed games (fix available)" },
       { area: "USB power saving", status: 'info', detail: "USB selective suspend is on", penalty: 0, tip: "Windows can put USB devices to sleep. If your mouse, headset or controller cuts out, turning this off can help (fix available)." },
+      { area: "USB hub power saving", status: 'info', detail: "Windows may turn off the hub your mouse or keyboard is on: USB Root Hub (USB 3.0) on Controller 1", penalty: 0, state: { kind: 'on' }, source: "Read from Device Manager's Power Management setting for each hub (root\\wmi MSPower_DeviceEnable)", tip: "Device Manager's \"Allow the computer to turn off this device to save power\" box is ticked on it. On a laptop TweakHawk leaves it as it is, so sleep (Modern Standby) and battery life aren't affected." },
       { area: "Wi-Fi power saving", status: 'info', detail: "Wi-Fi power saving is on while plugged in (Maximum Power Saving)", penalty: 0, state: { kind: 'on' }, tip: "Your Wi-Fi adapter can doze between packets to save power, which can make ping jumpy in online games. It doesn't change fps (fix available)." },
     ],
     fixes: withPreview([

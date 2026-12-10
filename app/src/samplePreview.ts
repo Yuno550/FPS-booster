@@ -6,6 +6,7 @@ import type { Fix, FixChange } from './types.js';
 import { sizeWords } from './format.js';
 
 const GAMEBAR = 'HKCU:\\Software\\Microsoft\\GameBar';
+const HUB_POWER_BOX = 'Allow the computer to turn off this device to save power';
 const GAMEDVR = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR';
 const GAMECONFIG = 'HKCU:\\System\\GameConfigStore';
 const GRAPHICS = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers';
@@ -121,6 +122,12 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       return [{ setting: 'USB selective suspend (plugged in)', place: `Power plan in use > USB settings (${USB_SUBGROUP} / ${USB_SELECTIVE_SUSPEND})`, now: 'On (1)', new: 'Off (0)' }];
     case 'wifi-power':
       return [{ setting: 'Wi-Fi power saving (plugged in)', place: `Power plan in use > Wireless Adapter Settings (${WIFI_SUBGROUP} / ${WIFI_POWER_SAVING})`, now: 'Medium Power Saving (2)', new: 'Maximum Performance (0)' }];
+    case 'usb-hub-power':
+      // One line per hub, by its exact name (core/src/preview.rs usb_hub_lines).
+      return [
+        { setting: 'USB Root Hub (USB 3.0) on Controller 1', place: `Device Manager > USB Root Hub (USB 3.0) on Controller 1 > Power Management > ${HUB_POWER_BOX} (USB\\ROOT_HUB30\\4&1)`, now: 'Ticked (Windows may turn it off)', new: 'Unticked' },
+        { setting: 'USB2.1 Hub on Controller 1', place: `Device Manager > USB2.1 Hub on Controller 1 > Power Management > ${HUB_POWER_BOX} (USB\\VID_05E3&PID_0610\\5&HUB)`, now: 'Ticked (Windows may turn it off)', new: 'Unticked' },
+      ];
     case 'hags':
       return [reg('Hardware-accelerated GPU scheduling', GRAPHICS, 'HwSchMode', '1', '2')];
     case 'fast-startup':

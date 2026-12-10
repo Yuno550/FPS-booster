@@ -239,6 +239,17 @@ struct OptionalFeature {
     install_state: Option<u64>,
 }
 
+/// One row of root\wmi MSPower_DeviceEnable: a device's "Allow the
+/// computer to turn off this device to save power" box.
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct DeviceEnable {
+    #[serde(default, deserialize_with = "flex_text")]
+    instance_name: Option<String>,
+    #[serde(default)]
+    enable: Option<bool>,
+}
+
 fn query<T: serde::de::DeserializeOwned>(conn: &WMIConnection, wql: &str) -> Result<Vec<T>, String> {
     conn.raw_query(wql).map_err(|e| e.to_string())
 }
@@ -434,4 +445,16 @@ pub fn device_guard() -> Option<DeviceGuardReading> {
 pub fn recall_feature(conn: &WMIConnection) -> Result<Option<u32>, String> {
     let rows: Vec<OptionalFeature> = query(conn, "SELECT InstallState FROM Win32_OptionalFeature WHERE Name='Recall'")?;
     Ok(rows.into_iter().next().and_then(|r| r.install_state).and_then(|v| u32::try_from(v).ok()))
+}
+
+/// Device Manager's "Allow the computer to turn off this device to save
+/// power" box for every device that has one (root\wmi MSPower_DeviceEnable).
+/// Read only: the USB hub fix changes it with its own read-back.
+pub fn device_power_rows() -> Result<Vec<frameforge_core::usb::PowerRow>, String> {
+    let conn = connect(Some("ROOT\\WMI"))?;
+    let rows: Vec<DeviceEnable> = query(&conn, "SELECT InstanceName, Enable FROM MSPower_DeviceEnable")?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| Some(frameforge_core::usb::PowerRow { instance: r.instance_name?, enable: r.enable }))
+        .collect())
 }

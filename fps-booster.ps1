@@ -38,6 +38,14 @@
     per-game Compatibility flags (fullscreen optimizations off, high DPI
     override) go back flag by flag: -Undo takes off only those two.
 
+    USB hub power saving is read for each hub your USB mouse, keyboard or
+    wireless receiver is on (Device Manager's "Allow the computer to turn
+    off this device to save power" box, through WMI's MSPower_DeviceEnable).
+    On a known desktop only, an optional fix (needs admin) unticks it on
+    exactly those hubs and nothing else, saved first and read back; -Undo
+    (as administrator) ticks it again, only for a device Windows lists as a
+    USB hub now. On a laptop it is only reported, for battery and sleep.
+
     Three more optional fixes, each saved first and put back by -Undo: the
     Sticky, Filter and Toggle Keys shortcuts (only the shortcut bit, never a
     feature you have on), the older Copilot sidebar's policy, and Recall
@@ -407,6 +415,7 @@ function Get-HistoryTexts([int]$From) {
             }
             'PowerPlan' { $b += [string]$e.Label; $a += 'Changed' }
             'PowerSetting' { $b += "$([string]$e.Label): $([string]$e.Value)"; $a += 'Changed' }
+            'UsbHubPower' { $b += 'Ticked (Windows may turn it off)'; $a += 'Unticked' }
             default { $b += 'On'; $a += 'Off' }
         }
     }
@@ -1096,6 +1105,7 @@ function Get-CheckSource([string]$Area) {
         '^Page file$' { return "Read from Windows' memory settings" }
         '^(Graphics driver resets|Hardware errors)$' { return "Read from Windows' event log" }
         '^Secure Boot$' { return "Read from Windows' boot settings" }
+        '^USB hub power saving$' { return $script:HubPowerSource }
         '^RAM sticks$' { return "Read from Windows' hardware list" }
     }
     return $null
@@ -1729,6 +1739,26 @@ function Invoke-Undo {
                 if ($now -ne 1) { throw 'Windows still shows hibernation off' }
                 Write-Host '  [ OK ] Hibernation is back on (Windows makes hiberfil.sys again)' -ForegroundColor Green
             }
+            elseif ($e.Type -eq 'UsbHubPower') {
+                # Saved by the desktop-only USB hub fix (app or script). Only
+                # ever "the box was ticked": Undo ticks it again, only on a
+                # device Windows lists as a USB hub now, and reads it back.
+                $inst = [string]$e.Path
+                if (-not (Test-HubInstanceOk $inst) -or [string]$e.Id -cne "usbhub|$inst" -or [string]$e.Kind -cne 'Enable' -or $e.Value -ne 1) {
+                    Write-Host "  [SKIP] $($e.Id) is not a USB hub TweakHawk changes, so Undo left it alone. It stays in the backup for the app to check." -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
+                    continue
+                }
+                if (-not $isAdmin) {
+                    Write-Host "  [SKIP] USB hub power saving ($($e.Label)) needs admin. Run -Undo as administrator." -ForegroundColor Yellow
+                    [void]$notRestored.Add($e)
+                    continue
+                }
+                Assert-LiveHub $inst
+                Set-HubEnable ([string[]]@($inst)) $true
+                if ((Get-HubEnable $inst) -ne $true) { throw 'Windows still shows the box unticked' }
+                Write-Host "  [ OK ] Windows may turn off $($e.Label) to save power again, as before" -ForegroundColor Green
+            }
             elseif ($e.Type -eq 'PowerPlanCopy') {
                 # Saved by the app's desktop-only Ultimate Performance fix: the
                 # copy it added and the plan from before. Undo switches back
@@ -2119,6 +2149,163 @@ function Get-RecycleBin {
 #    try/catch, so one thing failing never stops the whole scan.
 # ===========================================================================
 
+# --- USB hub power saving ----------------------------------------------------
+# Device Manager's "Allow the computer to turn off this device to save power"
+# box on the USB hubs a mouse, keyboard or receiver is on. Read through WMI's
+# MSPower_DeviceEnable, never the Enum registry keys. Same rules as the app's
+# core/src/usb.rs.
+$script:HubServices = @('usbhub', 'usbhub3', 'iusb3hub', 'amdhub3', 'nusb3hub', 'asmthub3')
+$script:HubPowerSource = "Read from Device Manager's Power Management setting for each hub (root\wmi MSPower_DeviceEnable)"
+$script:HubBox = 'Allow the computer to turn off this device to save power'
+# Case types, as in the app's core/src/device.rs.
+$script:PortableChassis = @(8, 9, 10, 11, 14, 30, 31, 32)
+$script:DesktopChassis = @(3, 4, 5, 6, 7, 13, 15, 16, 17, 23, 24, 35, 36)
+
+# Windows says this is a desktop: a desktop case type, no laptop one, no battery.
+function Test-KnownDesktop {
+    $types = @()
+    try { $types = @(Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop | ForEach-Object { $_.ChassisTypes } | ForEach-Object { [int]$_ }) } catch { return $false }
+    $battery = $null
+    try { $battery = Get-CimInstance Win32_Battery -ErrorAction Stop } catch { return $false }
+    if ($null -ne $battery) { return $false }
+    if (@($types | Where-Object { $script:PortableChassis -contains $_ }).Count -gt 0) { return $false }
+    return (@($types | Where-Object { $script:DesktopChassis -contains $_ }).Count -gt 0)
+}
+
+# The device id inside an InstanceName: without its _0 ending.
+function Get-HubDeviceId([string]$Instance) {
+    if ($Instance -match '^(.+)_[0-9]{1,3}$') { return $Matches[1] }
+    return $null
+}
+
+# The only InstanceName shape the fix and -Undo may touch: USB\ROOT_HUB... or
+# USB\VID_xxxx&PID_xxxx..., plain characters, and the _0 ending. The backup
+# file can be edited by any program, so -Undo checks this before writing.
+function Test-HubInstanceOk([string]$Instance) {
+    if ([string]::IsNullOrEmpty($Instance) -or $Instance.Length -gt 200) { return $false }
+    if ($Instance -cnotmatch '^[A-Za-z0-9\\&_.\-]+$') { return $false }
+    $id = Get-HubDeviceId $Instance
+    if ([string]::IsNullOrEmpty($id)) { return $false }
+    $parts = $id.ToUpperInvariant().Split('\')
+    if ($parts.Count -ne 3 -or $parts[0] -cne 'USB' -or $parts[2].Length -eq 0) { return $false }
+    return ($parts[1].StartsWith('ROOT_HUB') -or ($parts[1].StartsWith('VID_') -and $parts[1].Contains('&PID_')))
+}
+
+# A USB hub, a controller's root hub included.
+function Test-UsbHubNode($Dev) {
+    if ($null -eq $Dev) { return $false }
+    $id = ([string]$Dev.InstanceId).ToLowerInvariant()
+    if (-not $id.StartsWith('usb\')) { return $false }
+    if ($id.StartsWith('usb\root_hub')) { return $true }
+    if ($script:HubServices -contains ([string]$Dev.Service).ToLowerInvariant()) { return $true }
+    $name = ([string]$Dev.FriendlyName).ToLowerInvariant()
+    return (([string]$Dev.Class) -eq 'USB' -and $name.Contains('hub') -and -not $name.Contains('controller'))
+}
+
+# Asked once per device: input devices share most of their hubs.
+$script:PnpParents = @{}
+function Get-PnpParentId([string]$Id) {
+    $key = $Id.ToUpperInvariant()
+    if ($script:PnpParents.ContainsKey($key)) { return $script:PnpParents[$key] }
+    $parent = ''
+    try { $parent = [string](Get-PnpDeviceProperty -InstanceId $Id -KeyName 'DEVPKEY_Device_Parent' -ErrorAction Stop).Data } catch { $parent = '' }
+    $script:PnpParents[$key] = $parent
+    return $parent
+}
+
+# Every hub between each USB mouse, keyboard or receiver and its root hub,
+# once each. Bluetooth and PS/2 devices have none. Read only.
+function Get-InputHubs {
+    $script:PnpParents = @{}
+    $all = @{}
+    foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction Stop)) { $all[([string]$d.InstanceId).ToUpperInvariant()] = $d }
+    $hubs = New-Object System.Collections.ArrayList
+    foreach ($d in @($all.Values)) {
+        if (@('Mouse', 'Keyboard') -notcontains [string]$d.Class) { continue }
+        $chain = New-Object System.Collections.ArrayList
+        $id = [string]$d.InstanceId
+        $viaBluetooth = $false
+        for ($n = 0; $n -lt 16; $n++) {
+            $parent = Get-PnpParentId $id
+            if ([string]::IsNullOrEmpty($parent)) { break }
+            $node = $all[$parent.ToUpperInvariant()]
+            if ($null -eq $node) { break }
+            if ($parent -match '^(?i)BTH' -or ([string]$node.Class) -eq 'Bluetooth') { $viaBluetooth = $true; break }
+            [void]$chain.Add($node)
+            if (([string]$node.InstanceId) -match '^(?i)USB\\ROOT_HUB') { break }
+            $id = $parent
+        }
+        if ($viaBluetooth) { continue }
+        $holder = [string]$d.FriendlyName
+        if ([string]::IsNullOrEmpty($holder)) { $holder = [string]$d.Class }
+        foreach ($node in $chain) {
+            if (-not (Test-UsbHubNode $node)) { continue }
+            $hid = [string]$node.InstanceId
+            $hub = $hubs | Where-Object { $_.Id -eq $hid } | Select-Object -First 1
+            if ($null -eq $hub) {
+                $name = [string]$node.FriendlyName
+                if ([string]::IsNullOrEmpty($name)) { $name = 'USB hub' }
+                $hub = [pscustomobject]@{ Id = $hid; Name = $name; Holds = (New-Object System.Collections.ArrayList); Instance = $null; State = 'Unknown'; Reason = 'Not read yet' }
+                [void]$hubs.Add($hub)
+            }
+            if ($hub.Holds -notcontains $holder) { [void]$hub.Holds.Add($holder) }
+        }
+    }
+    return , $hubs
+}
+
+# Fills in each hub's box from MSPower_DeviceEnable. A hub with no row, or
+# no clear answer, is Unknown: never guessed Off.
+function Read-HubPower($Hubs) {
+    $rows = $null
+    $why = ''
+    try { $rows = @(Get-CimInstance -Namespace 'root\wmi' -ClassName 'MSPower_DeviceEnable' -ErrorAction Stop) } catch { $why = $_.Exception.Message }
+    foreach ($h in $Hubs) {
+        $h.Instance = $null
+        if ($null -eq $rows) { $h.State = 'Unknown'; $h.Reason = "Couldn't verify: $why"; continue }
+        $found = @($rows | Where-Object { (Get-HubDeviceId ([string]$_.InstanceName)) -eq $h.Id })
+        if ($found.Count -eq 0) { $h.State = 'Unknown'; $h.Reason = "Couldn't verify: Windows lists no power setting for this hub"; continue }
+        if ($found.Count -gt 1) { $h.State = 'Unknown'; $h.Reason = "Couldn't verify: Windows lists this hub's power setting more than once"; continue }
+        $h.Instance = [string]$found[0].InstanceName
+        if ($found[0].Enable -eq $true) { $h.State = 'On' }
+        elseif ($found[0].Enable -eq $false) { $h.State = 'Off' }
+        else { $h.State = 'Unknown'; $h.Reason = "Couldn't verify: Windows gave no answer for this hub" }
+    }
+}
+
+# What WMI shows now for one InstanceName: $true is ticked, $null unknown.
+function Get-HubEnable([string]$Instance) {
+    $rows = @()
+    try { $rows = @(Get-CimInstance -Namespace 'root\wmi' -ClassName 'MSPower_DeviceEnable' -ErrorAction Stop | Where-Object { $_.InstanceName -eq $Instance }) } catch { return $null }
+    if ($rows.Count -ne 1) { return $null }
+    if ($rows[0].Enable -eq $true) { return $true }
+    if ($rows[0].Enable -eq $false) { return $false }
+    return $null
+}
+
+# Ticks or unticks the box on each InstanceName. A name Windows doesn't list
+# exactly once stops it before anything is written.
+function Set-HubEnable([string[]]$Instances, [bool]$Enable) {
+    foreach ($i in $Instances) { if (-not (Test-HubInstanceOk $i)) { throw "$i isn't a USB hub this script changes, so it was left alone" } }
+    $all = @(Get-CimInstance -Namespace 'root\wmi' -ClassName 'MSPower_DeviceEnable' -ErrorAction Stop)
+    $rows = New-Object System.Collections.ArrayList
+    foreach ($i in $Instances) {
+        $m = @($all | Where-Object { $_.InstanceName -eq $i })
+        if ($m.Count -ne 1) { throw "Windows lists no power setting for $i" }
+        [void]$rows.Add($m[0])
+    }
+    foreach ($r in $rows) { Set-CimInstance -InputObject $r -Property @{ Enable = $Enable } -ErrorAction Stop }
+}
+
+# The hub an Undo entry points at must be plugged in and listed as a USB hub now.
+function Assert-LiveHub([string]$Instance) {
+    $id = Get-HubDeviceId $Instance
+    $dev = $null
+    try { $dev = Get-PnpDevice -InstanceId $id -PresentOnly -ErrorAction Stop | Select-Object -First 1 } catch { $dev = $null }
+    if ($null -eq $dev) { throw "that hub isn't plugged in right now. Plug it back in and run -Undo again" }
+    if (-not (Test-UsbHubNode $dev)) { throw "Windows doesn't list that device as a USB hub, so it was left alone" }
+}
+
 function Invoke-Scan {
     $checks = New-Object System.Collections.ArrayList
     $scan = [ordered]@{}
@@ -2294,6 +2481,46 @@ function Invoke-Scan {
     }
     else {
         $checks.Add((New-Check 'Delivery Optimization' 'Info' 'Not sharing updates with other PCs' 0 '' $dlv)) | Out-Null
+    }
+
+    # --- USB hub power saving (read only) ---------------------------------
+    # Only the hubs a USB mouse, keyboard or receiver is on. The fix is
+    # offered on a known desktop only; a laptop keeps it, for battery and sleep.
+    $scan.HubDesktop = (-not $scan.IsLaptop) -and (Test-KnownDesktop)
+    $scan.HubTargets = @()
+    $hubs = $null
+    try { $hubs = Get-InputHubs } catch { $hubs = $null }
+    if ($null -ne $hubs -and $hubs.Count -gt 0) {
+        Read-HubPower $hubs
+        $hubSetting = [pscustomobject]@{ State = 'Unknown'; Source = $script:HubPowerSource; Reason = '' }
+        $on = @($hubs | Where-Object { $_.State -eq 'On' })
+        $off = @($hubs | Where-Object { $_.State -eq 'Off' })
+        if ($on.Count -gt 0) {
+            $hubSetting.State = 'On'
+            $targets = @($on | Where-Object { Test-HubInstanceOk ([string]$_.Instance) })
+            $names = @($on | ForEach-Object { $_.Name })
+            $hubDetail = if ($on.Count -eq 1) { "Windows may turn off the hub your mouse or keyboard is on: $($names[0])" } else { "Windows may turn off $($on.Count) hubs your mouse or keyboard is on: $(($names[0..($names.Count - 2)] -join ', ') + ' and ' + $names[-1])" }
+            $box = "Device Manager's `"$($script:HubBox)`" box is ticked on it."
+            if ($scan.HubDesktop -and $targets.Count -gt 0) {
+                $scan.HubTargets = $targets
+                $checks.Add((New-Check 'USB hub power saving' 'Warn' $hubDetail 0 "$box If your mouse or keyboard cuts out or is slow to wake, unticking it can help (optional fix, needs admin)." $hubSetting)) | Out-Null
+            }
+            elseif ($scan.IsLaptop) {
+                $checks.Add((New-Check 'USB hub power saving' 'Info' $hubDetail 0 "$box On a laptop this script leaves it as it is, so sleep (Modern Standby) and battery life aren't affected." $hubSetting)) | Out-Null
+            }
+            else {
+                $checks.Add((New-Check 'USB hub power saving' 'Info' $hubDetail 0 "$box This script only offers to change it when Windows says this PC is a desktop." $hubSetting)) | Out-Null
+            }
+        }
+        elseif ($off.Count -eq $hubs.Count) {
+            $hubSetting.State = 'Off'
+            $checks.Add((New-Check 'USB hub power saving' 'Good' 'Windows keeps the hubs your mouse and keyboard use awake' 0 '' $hubSetting)) | Out-Null
+        }
+        else {
+            $first = $hubs | Where-Object { $_.State -eq 'Unknown' } | Select-Object -First 1
+            $hubSetting.Reason = [string]$first.Reason
+            $checks.Add((New-UnknownCheck 'USB hub power saving' $hubSetting)) | Out-Null
+        }
     }
 
     # --- Accessibility shortcuts (read only) -------------------------------
@@ -2899,6 +3126,10 @@ function Get-FixList($Scan) {
     if ($Scan.DeliverySharingOn) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'delivery-opt'; Title = 'Stop sharing Windows updates with other PCs (optional, needs admin)'; Why = 'Windows stops uploading parts of updates and Store apps to other PCs. Windows Update keeps working and downloads straight from Microsoft. No Windows service is changed. Takes effect after a restart.'; Admin = $true; Undoable = $true })
     }
+    if ($Scan.HubDesktop -and @($Scan.HubTargets).Count -gt 0) {
+        $hubList = (@($Scan.HubTargets) | ForEach-Object { "$($_.Name) ($($_.Id))" }) -join '; '
+        [void]$fixes.Add([pscustomobject]@{ Id = 'usb-hub-power'; Title = 'Stop Windows turning off your mouse/keyboard USB hub (optional, needs admin)'; Why = "Unticks Device Manager's `"$($script:HubBox)`" only on the hubs your mouse, keyboard or receiver is on: $hubList. Uses a little more power. It's a separate switch from USB selective suspend, and -Undo ticks it again."; Admin = $true; Undoable = $true })
+    }
     if ($Scan.AccessArmed) {
         [void]$fixes.Add([pscustomobject]@{ Id = 'access-hotkeys'; Title = 'Turn off the Sticky, Filter and Toggle Keys shortcuts (optional)'; Why = 'Stops Shift five times, or holding right Shift or Num Lock, from opening an Accessibility box mid-game. Only the shortcuts change: the features stay in Settings > Accessibility > Keyboard, and any you have on are left alone.'; Admin = $false; Undoable = $true })
     }
@@ -2929,7 +3160,7 @@ $script:FixArea = @{
     vfx = 'Visual effects'; transparency = 'Transparency'; bgapps = 'Background apps'
     widgets = 'Widgets'; tips = 'Tips and ads'; temp = 'Temp files'; 'fast-startup' = 'Fast Startup'
     'delivery-opt' = 'Delivery Optimization'; 'access-hotkeys' = 'Accessibility shortcuts'
-    'copilot-off' = 'Copilot'; 'recall-off' = 'Recall'
+    'copilot-off' = 'Copilot'; 'recall-off' = 'Recall'; 'usb-hub-power' = 'USB hub power saving'
 }
 
 # Every name -Ignore understands (the report's row names).
@@ -2940,7 +3171,7 @@ $script:CheckAreas = @(
     'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
     'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime', 'Delivery Optimization', 'Accessibility shortcuts',
     'Copilot', 'Recall', 'Other optimizers', 'RAM sticks', 'Page file', 'Graphics driver resets', 'Hardware errors',
-    'Secure Boot'
+    'Secure Boot', 'USB hub power saving'
 )
 
 function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
@@ -3054,6 +3285,36 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             # Backed up first, then written and read back.
             Set-RegValue $script:SessionPowerKey 'HiberbootEnabled' 0 'DWord'
             Write-Host '    Fast Startup is off. Your next Shut down fully restarts Windows and your drivers.' -ForegroundColor DarkGray
+        }
+        'usb-hub-power' {
+            # Desktops only, admin only. Read again right before, with the same
+            # rules as the scan, and only hubs Windows lists as USB hubs now.
+            if (-not $IsAdmin) { throw 'needs this script running as administrator' }
+            if ($Scan.IsLaptop -or -not (Test-KnownDesktop)) { throw "Windows doesn't say this PC is a desktop, so the USB hubs were left as they are" }
+            $hubs = Get-InputHubs
+            if ($hubs.Count -eq 0) { throw "Windows doesn't show a USB mouse, keyboard or receiver on a hub now, so nothing changed" }
+            Read-HubPower $hubs
+            $targets = @($hubs | Where-Object { $_.State -eq 'On' -and (Test-HubInstanceOk ([string]$_.Instance)) })
+            if ($targets.Count -eq 0) {
+                if (@($hubs | Where-Object { $_.State -ne 'Off' }).Count -eq 0) { Write-Host '    Windows already keeps those hubs awake.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return }
+                throw "Windows wouldn't say whether it may turn off those hubs, so nothing changed"
+            }
+            foreach ($t in $targets) { Assert-LiveHub ([string]$t.Instance) }
+            # Backed up first (only the first original is kept), then written and read back.
+            $added = $false
+            foreach ($t in $targets) {
+                $id = "usbhub|$($t.Instance)"
+                if ($script:BackupIds.ContainsKey($id)) { continue }
+                [void]$script:BackupEntries.Add([pscustomobject][ordered]@{ Id = $id; Type = 'UsbHubPower'; Path = [string]$t.Instance; Existed = $true; Kind = 'Enable'; Value = 1; Label = [string]$t.Name })
+                $script:BackupIds[$id] = $true
+                $added = $true
+            }
+            if ($added) { Save-Backup }
+            Set-HubEnable ([string[]]@($targets | ForEach-Object { [string]$_.Instance })) $false
+            foreach ($t in $targets) {
+                if ((Get-HubEnable ([string]$t.Instance)) -ne $false) { throw "Windows still shows power saving on for $($t.Name). -Undo can put it back as it was" }
+                Write-Host "    Windows won't turn off $($t.Name) any more." -ForegroundColor DarkGray
+            }
         }
         'delivery-opt' {
             # Machine-wide, so admin only. Read again right before with the
