@@ -65,7 +65,7 @@ What changed in each release is in [CHANGELOG.md](CHANGELOG.md).
 
 1. Set the same version in `app/package.json`, `app/src-tauri/tauri.conf.json`, both `Cargo.toml` files (and `app/src-tauri/Cargo.lock`) and `app/src/version.ts`. For a pre-release like `0.1.0-beta.1`, also set `bundle.windows.wix.version` in `tauri.conf.json` to a numbers-only version (like `0.1.0.1`), because the MSI installer can't take letters.
 2. Add the release to `CHANGELOG.md`.
-3. Push a tag like `v0.1.0-beta.1`. The release workflow checks the version, runs the tests, builds the installer and makes a **draft** release with `SHA256SUMS.txt`.
+3. Push a tag like `v0.1.0-beta.1`. The release workflow checks the version in `tauri.conf.json`, `package.json`, both `Cargo.toml` files and `version.ts`, runs the tests, builds the installer and makes a **draft** release with `SHA256SUMS.txt`.
 4. Read the draft, then publish it on GitHub.
 
 The `CHANGELOG.md` heading for the version must carry its date (`## [0.1.0-beta.1] - 2026-12-10`), not `Unreleased`: the app shows it in **What's new**, and the release workflow stops if it's missing.
@@ -103,7 +103,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 | `-Undo` | Restores every setting saved in the backup file (not GPU presets or Game mode's background apps: use the app's Undo for those). |
 | `-BackupPath <file>` | Use a different backup file. The PC's name is never written into it. |
 
-Temp file cleanup is the one fix that can't be undone. It only removes files older than a day from your own temp folder, and it asks first.
+The three cleanup fixes are the only ones that can't be undone: old temp files and old crash dumps (only files older than a day, in your own folders) and emptying the Recycle Bin, which asks a second time with its size. Each one asks first.
 
 ## License
 

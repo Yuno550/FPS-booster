@@ -55,24 +55,40 @@ pub fn read() -> OverlayFiles {
     if library::drive_of(&root).is_none() || root.chars().count() > library::MAX_PATH_CHARS || root.chars().any(char::is_control) {
         return OverlayFiles::default();
     }
+    let root = PathBuf::from(root);
+    let userdata = root.join("userdata");
+    // An uninstalled Steam can leave SteamPath behind: only count Steam as
+    // installed when its program or its userdata folder is there.
+    let here = |p: &PathBuf| std::fs::symlink_metadata(p).is_ok();
+    if !here(&root.join("steam.exe")) && !here(&userdata) {
+        return OverlayFiles::default();
+    }
     let mut out = OverlayFiles { steam_installed: true, steam_configs: Vec::new() };
-    let userdata = PathBuf::from(root).join("userdata");
     if files::is_link(&userdata) {
         out.steam_configs.push(Err("Steam's userdata folder is a link, so TweakHawk didn't follow it".into()));
         return out;
     }
-    let Ok(entries) = std::fs::read_dir(&userdata) else {
-        return out;
+    let entries = match std::fs::read_dir(&userdata) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return out,
+        Err(e) => {
+            out.steam_configs.push(Err(format!("Steam's userdata folder couldn't be read ({e})")));
+            return out;
+        }
     };
+    // One past the cap, so the core can say not every account was read.
     let accounts = entries
         .flatten()
         .filter(|e| is_account(&e.file_name().to_string_lossy()))
-        .take(MAX_STEAM_ACCOUNTS);
+        .take(MAX_STEAM_ACCOUNTS + 1);
     for account in accounts {
         let path = account.path().join("config").join("localconfig.vdf");
         // An account that never saved settings has no file: nothing to say.
-        if std::fs::symlink_metadata(&path).is_err() {
-            continue;
+        // Any other error (access denied) is read below and says why.
+        if let Err(e) = std::fs::symlink_metadata(&path) {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                continue;
+            }
         }
         out.steam_configs.push(read_config(&path));
     }

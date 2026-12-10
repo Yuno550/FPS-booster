@@ -79,6 +79,13 @@ pub(crate) enum Token {
 /// The quoted strings and braces of a .vdf file. Inside a string, \\ is a
 /// backslash and \" a quote. None when the text is broken.
 pub(crate) fn vdf_tokens(text: &str) -> Option<Vec<Token>> {
+    vdf_tokens_capped(text, 4096)
+}
+
+/// Like `vdf_tokens`, with a different longest string. Steam's
+/// localconfig.vdf keeps long JSON text in some values, so the overlay
+/// check allows more than the library list does.
+pub(crate) fn vdf_tokens_capped(text: &str, max_string: usize) -> Option<Vec<Token>> {
     let mut out = Vec::new();
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -100,7 +107,7 @@ pub(crate) fn vdf_tokens(text: &str) -> Option<Vec<Token>> {
                         },
                         other => s.push(other),
                     }
-                    if s.len() > 4096 {
+                    if s.len() > max_string {
                         return None;
                     }
                 }

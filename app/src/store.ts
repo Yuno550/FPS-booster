@@ -237,6 +237,10 @@ export function saveFixResults(): void {
 
 /** Keeps only entries with a short fix id, a known result and a real time,
  *  in case the file was edited. */
+/** The latest time a JavaScript date can hold. A saved time past it would
+ *  make the date text throw and break the Fixes screen. */
+const MAX_DATE_MS = 8.64e15;
+
 export function loadFixResults(): Record<string, FixResult> {
   const out: Record<string, FixResult> = {};
   try {
@@ -245,7 +249,7 @@ export function loadFixResults(): Record<string, FixResult> {
     for (const [id, r] of Object.entries(saved as Record<string, unknown>).slice(0, 60)) {
       if (!/^[a-z0-9-]{1,40}$/.test(id) || typeof r !== 'object' || r === null) continue;
       const { result, at } = r as Record<string, unknown>;
-      if ((result === 'applied' || result === 'unchanged' || result === 'failed') && typeof at === 'number' && Number.isFinite(at) && at > 0) {
+      if ((result === 'applied' || result === 'unchanged' || result === 'failed') && typeof at === 'number' && Number.isFinite(at) && at > 0 && at <= MAX_DATE_MS) {
         out[id] = { result, at };
       }
     }

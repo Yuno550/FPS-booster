@@ -266,7 +266,8 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     let seconds = seconds.clamp(10, 300);
     let (_, exe) = find()?;
     let exe = exe.ok_or("PresentMon isn't in TweakHawk's tools folder yet. Use Open tools folder, then put PresentMon's .exe file there.")?;
-    if !super::processes::running().iter().any(|r| r.eq_ignore_ascii_case(&game)) {
+    let wanted = game.to_lowercase();
+    if !super::processes::running().iter().any(|r| r.to_lowercase() == wanted) {
         return Err(format!("{game} isn't running. Start the game, get into a match or level, then run the test."));
     }
     // Copy first, then check and run the copy, so the file that was checked

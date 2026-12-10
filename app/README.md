@@ -222,7 +222,7 @@ There's no framework (React, Vue). The UI is plain TypeScript that builds HTML s
 | Windows structs (display, power status, process list, NVIDIA and AMD) | Size and layout tested against Microsoft's and the vendors' headers |
 | Screens (TypeScript) | Built. `npm test` checks the screens, the report, Compare two tests, shared profiles, Start with Windows, and simulates the buttons and game profiles against a pretend Windows side |
 | The full Windows app | Compiled, linted and packaged into an installer by GitHub Actions on Windows (`.github/workflows`) |
-| Live on a Windows machine (GitHub's, every push) | Scan, every safe fix, Undo all (every value back exactly), Game mode, game profile process check, install, start and uninstall all pass |
+| Live on a Windows machine (GitHub's, on pushes to `main` and builds started by hand) | Scan, every safe fix, Undo all (every value back exactly), Game mode, game profile process check, install, start and uninstall all pass |
 | USB ports | Rules tested with sample device trees. Live test reads the device list on GitHub's machine, which has no USB mouse or keyboard |
 | Driver panel | Choices, suggestions and reading values tested with sample readings; the AMD side against a fake ADLX. Live test reads the panel on GitHub's machine, which has no NVIDIA or AMD card |
 | Heat and power readings during an fps test | NVIDIA's and AMD's call numbers checked against their own headers and tested on fake drivers. The live test checks the readings change nothing on Windows. GitHub's machine has no graphics card, so real NVIDIA and AMD readings are **not tested yet** |

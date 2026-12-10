@@ -431,42 +431,70 @@ fn sync_mouse() -> Result<(), String> {
     }
 }
 
-/// USB selective suspend off, plugged in, on the power plan in use. Only
-/// that one plan setting changes; on battery Windows still saves power.
+/// The power plans a plan setting changes on: the one in use, and while
+/// Game mode is on, also the plan Game mode goes back to. Otherwise turning
+/// Game mode off would bring the old setting back.
+fn plans_for_setting() -> Result<Vec<String>, String> {
+    let active = power::read()?.active_guid;
+    let mut plans = vec![active.clone()];
+    if let Some(saved) = files::read_game_mode_plan()? {
+        if !saved.guid.eq_ignore_ascii_case(&active) {
+            plans.push(saved.guid);
+        }
+    }
+    Ok(plans)
+}
+
+/// Sets one plugged-in plan setting to 0 on every plan from
+/// `plans_for_setting`, each with its own backup entry, so Undo puts each
+/// plan back. The plan in use must be readable; a saved Game mode plan that
+/// Windows no longer lists is skipped. `max` refuses values Windows doesn't
+/// list. Ok(false) when it was already 0 everywhere.
+fn set_ac_off(backup: &mut Backup, sub: &str, setting: &str, label: &str, max: u32, unreadable: &str) -> Result<bool, String> {
+    let mut changed = false;
+    for (i, scheme) in plans_for_setting()?.iter().enumerate() {
+        let Some(now) = power::read_ac(scheme, sub, setting) else {
+            if i == 0 {
+                return Err(unreadable.into());
+            }
+            continue;
+        };
+        if now == 0 {
+            continue;
+        }
+        if now > max {
+            return Err(format!("Windows shows a {label} value it doesn't list ({now}), so nothing more was changed"));
+        }
+        if backup.record_power_setting(scheme, sub, setting, label, now) {
+            files::save_backup(backup)?;
+        }
+        power::write_ac(scheme, sub, setting, 0)?;
+        changed = true;
+    }
+    Ok(changed)
+}
+
+/// USB selective suspend off, plugged in, on the power plan in use (and the
+/// one Game mode goes back to). Only that one plan setting changes; on
+/// battery Windows still saves power.
 fn fix_usb_suspend(backup: &mut Backup) -> FixResult {
-    let scheme = power::read()?.active_guid;
-    let Some(now) = power::read_ac(&scheme, USB_SUBGROUP, USB_SELECTIVE_SUSPEND) else {
-        return Err("Windows wouldn't say how USB selective suspend is set on this power plan".into());
-    };
-    if now == 0 {
+    let unreadable = "Windows wouldn't say how USB selective suspend is set on this power plan";
+    if !set_ac_off(backup, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, "USB selective suspend", u32::MAX, unreadable)? {
         return unchanged("USB selective suspend was already off.");
     }
-    if backup.record_power_setting(&scheme, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, "USB selective suspend", now) {
-        files::save_backup(backup)?;
-    }
-    power::write_ac(&scheme, USB_SUBGROUP, USB_SELECTIVE_SUSPEND, 0)?;
     Ok(None)
 }
 
 /// Wi-Fi Power Saving Mode to Maximum Performance, plugged in, on the power
-/// plan in use. Only that one plan setting changes: the battery value is
-/// left alone, so on battery Windows still saves power. `write_ac` reads it
-/// back, and Undo puts the old mode back.
+/// plan in use (and the one Game mode goes back to). Only that one plan
+/// setting changes: the battery value is left alone, so on battery Windows
+/// still saves power. `write_ac` reads it back, and Undo puts the old mode
+/// back.
 fn fix_wifi_power(backup: &mut Backup) -> FixResult {
-    let scheme = power::read()?.active_guid;
-    let Some(now) = power::read_ac(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING) else {
-        return Err("Windows wouldn't say how Wi-Fi power saving is set on this power plan".into());
-    };
-    if now == 0 {
+    let unreadable = "Windows wouldn't say how Wi-Fi power saving is set on this power plan";
+    if !set_ac_off(backup, WIFI_SUBGROUP, WIFI_POWER_SAVING, "Wi-Fi power saving", WIFI_POWER_SAVING_MAX, unreadable)? {
         return unchanged("Wi-Fi was already set to Maximum Performance when plugged in.");
     }
-    if now > WIFI_POWER_SAVING_MAX {
-        return Err(format!("Windows shows a Wi-Fi power saving value it doesn't list ({now}), so nothing was changed"));
-    }
-    if backup.record_power_setting(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING, "Wi-Fi power saving", now) {
-        files::save_backup(backup)?;
-    }
-    power::write_ac(&scheme, WIFI_SUBGROUP, WIFI_POWER_SAVING, 0)?;
     Ok(None)
 }
 

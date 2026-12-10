@@ -141,7 +141,8 @@ pub fn profile_folders(s: &str) -> String {
         let at = i + found;
         // The drive before it ("C:"), if it's right there.
         let mut start = at;
-        if at >= 2 && s.as_bytes()[at - 1] == b':' && s.as_bytes()[at - 2].is_ascii_alphabetic() {
+        // Only if the drive letter is after where the last match ended.
+        if at >= i + 2 && s.as_bytes()[at - 1] == b':' && s.as_bytes()[at - 2].is_ascii_alphabetic() {
             start = at - 2;
         }
         out.push_str(&s[i..start]);
@@ -498,5 +499,11 @@ mod tests {
         assert_eq!(profile_folders(r"C:\Users\İsmail\AppData"), r"%USERPROFILE%\AppData");
         assert_eq!(replace_ignoring_case("ẞ on Müller-PC", "MÜLLER-PC", "this PC"), "ẞ on this PC");
         assert_eq!(replace_ignoring_case("abc", "", "x"), "abc");
+    }
+
+    #[test]
+    fn profile_folders_dont_panic_on_a_drive_before_the_last_match() {
+        let out = profile_folders(r"\Users\Z:\Users\b");
+        assert!(out.contains("%USERPROFILE%"), "{out}");
     }
 }

@@ -82,6 +82,13 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Exporting the Recovery Kit works when OneDrive syncs your Documents folder, and still refuses a folder that a link or junction points somewhere else.
 - The Copilot and Recall fixes now say that Undo needs administrator too, and Undo tells you how to finish when it couldn't put them back.
 - Clearer wording in **Settings > History**.
+- **Background CPU:** a busy Windows part, like Defender or Search, is no longer named as an app to close. It shows as a note to let it finish, and the score doesn't drop for it.
+- **USB selective suspend** and **Wi-Fi power saving** now also change the power plan Game mode switches to, so the fix still holds while Game mode is on. Undo puts both plans back.
+- **Game overlays:** Steam reads as Off only when every Steam account on the PC has its overlay off. A Steam folder left over from an uninstall no longer counts, and a row the running apps couldn't be read for says so instead of reading as fine.
+- **RGB and device apps:** one suite running several programs (like Armoury Crate) now counts once.
+- **RAM:** when Windows lists no memory sizes, the row says Couldn't verify instead of showing 0 GB.
+- The fps test no longer shows a red PresentMon notice every time the app opens. Only **Check again** says what it found.
+- The script now skips fixes that need administrator when it isn't running as one, and says **Nothing changed** when a setting was already right.
 
 ### Known limits
 

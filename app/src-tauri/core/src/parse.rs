@@ -67,7 +67,8 @@ pub fn nvidia_version(windows_version: &str) -> Option<String> {
 
 /// WMI dates look like `20240115000000.000000-000`. We only need the day.
 pub fn parse_cim_date(text: &str) -> Option<(i32, u32, u32)> {
-    if text.len() < 8 || !text[..8].chars().all(|c| c.is_ascii_digit()) {
+    // get() rather than [..8]: byte 8 can sit inside a non-English letter.
+    if !text.get(..8)?.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
     let year: i32 = text[0..4].parse().ok()?;
@@ -221,9 +222,11 @@ pub fn is_protected_startup(name: &str, command: &str) -> bool {
     PROTECTED_STARTUP.iter().any(|w| contains_word(&text, w, true))
 }
 
+/// Matched at the start of a word only, so "Patriot Viper RGB" isn't Riot
+/// and "Ledger Live" isn't Edge.
 pub fn is_usually_safe_startup(name: &str, command: &str) -> bool {
     let text = format!("{name} {command}");
-    USUALLY_SAFE_STARTUP.iter().any(|w| contains_word(&text, w, false))
+    USUALLY_SAFE_STARTUP.iter().any(|w| contains_word(&text, w, true))
 }
 
 /// Task Manager's on/off switch: first byte even = on, odd = off.
@@ -1060,5 +1063,29 @@ mod tests {
         assert_eq!(layers_undo(Some("~ DISABLEDXMAXIMIZEDWINDOWEDMODE"), Some("~ RUNASADMIN")), None);
         assert_eq!(layers_undo(None, Some("~ RUNASADMIN")), None);
         assert_eq!(layer_flags_added(Some("~ X HIGHDPIAWARE"), Some("~ X")), vec!["HIGHDPIAWARE".to_string()]);
+    }
+
+    #[test]
+    fn cim_dates_with_odd_letters_dont_panic() {
+        assert_eq!(parse_cim_date("1234567\u{e9}00000"), None);
+        assert_eq!(parse_cim_date("\u{e9}"), None);
+        assert_eq!(parse_cim_date("20240115000000.000000-000"), Some((2024, 1, 15)));
+    }
+
+    #[test]
+    fn usually_safe_startup_matches_whole_word_starts_only() {
+        for (name, command) in [
+            ("Patriot Viper RGB", r"C:\Program Files\Patriot\viper.exe"),
+            ("Ledger Live", r"C:\Program Files\Ledger Live\Ledger Live.exe"),
+            ("Knowledge Base Agent", r"C:\kb\agent.exe"),
+        ] {
+            assert!(!is_usually_safe_startup(name, command), "{name}");
+        }
+        assert!(is_usually_safe_startup("RiotClient", r"C:\Riot Games\RiotClientServices.exe"));
+        assert!(is_usually_safe_startup(
+            "MicrosoftEdgeAutoLaunch_1",
+            r#""C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --no-startup-window"#
+        ));
+        assert!(is_usually_safe_startup("Discord", r"C:\Users\a\AppData\Local\Discord\Update.exe"));
     }
 }
