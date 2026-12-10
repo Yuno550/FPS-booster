@@ -899,6 +899,9 @@ pub fn parse_connection(b: &[u8]) -> Option<(Speed, Option<f64>)> {
 // ---------------------------------------------------------------------------
 
 /// Where the hub power setting is read from, for "How we checked".
+/// Device Manager's Power Management tab reads and writes this box through
+/// the MSPower_DeviceEnable WMI class, which is what TweakHawk uses too.
+/// https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/wmi-and-the-power-management-tab
 pub const HUB_POWER_SOURCE: &str =
     "Read from Device Manager's Power Management setting for each hub (root\\wmi MSPower_DeviceEnable)";
 
