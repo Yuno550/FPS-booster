@@ -20,6 +20,7 @@ mod live;
 mod live_test;
 mod nvapi;
 mod overlays;
+mod packages;
 mod panel;
 mod pcie;
 mod power;

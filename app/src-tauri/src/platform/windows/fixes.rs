@@ -47,6 +47,9 @@ const ORDER: &[&str] = &[
     "access-hotkeys",
     "copilot-off",
     "recall-off",
+    "store-bg-deny",
+    "browser-bg",
+    "restart-apps",
     "sched-tasks",
     "startup",
     "temp",
@@ -103,6 +106,9 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
             "access-hotkeys" => fix_access_hotkeys(&mut backup),
             "copilot-off" => fix_copilot(&mut backup, admin),
             "recall-off" => fix_recall(&mut backup, admin),
+            "store-bg-deny" => fix_store_background(&mut backup, admin),
+            "browser-bg" => fix_browser_background(&mut backup, admin),
+            "restart-apps" => fix_restart_apps(&mut backup),
             "sched-tasks" => fix_sched_tasks(&mut backup, task_ids, admin, &mut report),
             "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
@@ -161,6 +167,9 @@ pub(super) fn title(id: &str) -> &'static str {
         "access-hotkeys" => "Accessibility shortcuts",
         "copilot-off" => "Older Copilot sidebar",
         "recall-off" => "Recall snapshots",
+        "store-bg-deny" => "Store apps in the background",
+        "browser-bg" => "Browsers in the background",
+        "restart-apps" => "Reopen apps after sign-in",
         "sched-tasks" => "Scheduled tasks",
         "startup" => "Startup apps",
         "temp" => "Temp files",
@@ -776,6 +785,112 @@ fn fix_recall(backup: &mut Backup, admin: bool) -> FixResult {
     }
     set_targets(backup, "recall-off")?;
     Ok(Some("Recall stops saving snapshots after you sign out and back in, and Windows deletes the ones it saved. Undo puts the setting back, not the deleted snapshots.".into()))
+}
+
+/// "A", "A and B", "A, B and C".
+fn join_and(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Optional: adds the noisy preinstalled Store apps installed here to the
+/// PC's list of apps that may never run in the background. Only on Windows
+/// 11 Pro, Enterprise or Education, only where no policy lets every app run,
+/// and only when every entry already on the list is one Undo can put back.
+/// Entries already there stay, in their order. Never removes an app.
+fn fix_store_background(backup: &mut Backup, admin: bool) -> FixResult {
+    use frameforge_core::{bloat, state};
+    if windows_build() < state::WIN11 {
+        return Err("this fix is only on Windows 11".into());
+    }
+    if !bloat::policy_edition(reg::read_text(WINDOWS_VERSION, "EditionID").as_deref()) {
+        return Err("Windows Home doesn't follow this policy. Turn each app off in Settings > Apps > Installed apps > the app > Advanced options".into());
+    }
+    for name in [bloat::MODE_VALUE, bloat::DENY_VALUE] {
+        if let Some(why) = reg::read_error(APP_PRIVACY, name) {
+            return Err(format!("Windows wouldn't let TweakHawk read the background apps policy ({why}), so nothing changed"));
+        }
+    }
+    let mode_raw = reg::read(APP_PRIVACY, bloat::MODE_VALUE);
+    let mode = mode_raw.as_ref().and_then(|d| d.as_u32());
+    if mode_raw.is_some() && mode.is_none() {
+        return Err("the background apps policy holds an unexpected kind of value, so TweakHawk left it alone".into());
+    }
+    let installed = super::packages::installed().ok_or("Windows' Store app list couldn't be read, so nothing changed")?;
+    let deny = reg::read(APP_PRIVACY, bloat::DENY_VALUE);
+    let targets = bloat::store_targets(mode, deny.as_ref(), &installed)?;
+    if targets.is_empty() {
+        return unchanged("Noisy preinstalled apps were already kept from running in the background.");
+    }
+    if !admin {
+        return Err("needs TweakHawk running as administrator".into());
+    }
+    let added: Vec<&str> = bloat::pending(&installed, &bloat::deny_entries(deny.as_ref()).unwrap_or_default()).into_iter().map(|(_, label)| label).collect();
+    for t in targets {
+        reg::set_with_backup(backup, t.path, t.name, t.new)?;
+    }
+    Ok(Some(format!(
+        "{} can't run in the background now. Sign out and back in to see it. Windows Settings will say some settings are managed by your organization.",
+        join_and(&added)
+    )))
+}
+
+/// Optional: Edge startup boost off, and Edge and Chrome close fully when
+/// you close them. Only writes a value that isn't set yet, for a browser
+/// that's installed; a value a policy set either way is left alone.
+fn fix_browser_background(backup: &mut Backup, admin: bool) -> FixResult {
+    use frameforge_core::bloat;
+    for (_, path, name, _) in bloat::BROWSER_PLACES {
+        if let Some(why) = reg::read_error(path, name) {
+            return Err(format!("Windows wouldn't let TweakHawk read the browser policies ({why}), so nothing changed"));
+        }
+        if reg::read(path, name).is_some_and(|d| d.as_u32().is_none()) {
+            return Err(format!("{path}\\{name} holds an unexpected kind of value, so TweakHawk left it alone"));
+        }
+    }
+    let reads = bloat::BrowserReads {
+        edge: super::packages::has_app_path("msedge.exe"),
+        chrome: super::packages::has_app_path("chrome.exe"),
+        edge_startup_boost: reg::read_u32(EDGE_POLICY, bloat::STARTUP_BOOST),
+        edge_background: reg::read_u32(EDGE_POLICY, bloat::BACKGROUND_MODE),
+        chrome_background: reg::read_u32(CHROME_POLICY, bloat::BACKGROUND_MODE),
+    };
+    let names = bloat::browser_names(&reads);
+    if names.is_empty() {
+        return Err("neither Edge nor Chrome was found, so nothing changed".into());
+    }
+    let targets = bloat::browser_targets(&reads);
+    if targets.is_empty() {
+        return unchanged("Your browsers' background policies were already set.");
+    }
+    if !admin {
+        return Err("needs TweakHawk running as administrator".into());
+    }
+    for t in targets {
+        reg::set_with_backup(backup, t.path, t.name, t.new)?;
+    }
+    Ok(Some(format!(
+        "{} closes fully the next time you close it. It may say it's managed by your organization.",
+        join_and(&names)
+    )))
+}
+
+/// Optional: turns off "Restart apps after signing in" (your own setting,
+/// the switch in Settings > Accounts > Sign-in options).
+fn fix_restart_apps(backup: &mut Backup) -> FixResult {
+    use frameforge_core::state;
+    let now = state::restart_apps(reg::read_u32(WINLOGON_USER, "RestartApps"), reg::read_error(WINLOGON_USER, "RestartApps").as_deref());
+    if now.is_off() {
+        return unchanged("Apps already don't come back after you sign in.");
+    }
+    if !now.is_on() {
+        return Err("Windows wouldn't say how this is set, so nothing changed".into());
+    }
+    set_targets(backup, "restart-apps")?;
+    Ok(None)
 }
 
 /// Turns off only the scheduled tasks the person picked. Each is matched by
