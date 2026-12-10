@@ -1217,27 +1217,21 @@ pub fn build_report(r: &Readings) -> ScanReport {
             checks.push(Check::new("Tips and ads", Status::Good, "Off", 0, ""));
         }
     }
-    let noise = noise::summary(r.processes.as_deref().ok(), &r.calm_regs, is_win11, bg_apps_on && !is_win11);
-    let listed: Vec<String> = noise
-        .sources
-        .iter()
-        .filter(|x| x.id == "overlays" || x.id == "rgb")
-        .flat_map(|x| x.apps.iter().cloned())
-        .collect();
-    // Other optimizers: read only, never changed, closed or removed.
+    // Game overlays: read only. Steam's switch from its settings file, the
+    // rest from the apps running now. Nothing is closed, blocked or changed.
     let running: Vec<String> = r.processes.as_deref().map(|p| p.iter().map(|x| x.name.clone()).collect()).unwrap_or_default();
+    let overlays_found = crate::overlays::find(&r.overlay_files, r.processes.as_ref().ok().map(|_| running.as_slice()));
+    let overlays_row = crate::overlays::row(&overlays_found, r.processes.is_ok());
+    let rgb_row = crate::overlays::rgb_row(&noise::rgb_running(r.processes.as_deref().ok()));
+    let noise = noise::summary(r.processes.as_deref().ok(), &r.calm_regs, is_win11, bg_apps_on && !is_win11, overlays_found);
+    // Other optimizers: read only, never changed, closed or removed.
     let others = crate::optimizers::found(r.installed_apps.as_deref().unwrap_or_default(), &running);
     if !others.is_empty() {
         checks.push(Check::new("Other optimizers", Status::Info, format!("Found: {}", others.join(", ")), 0, crate::optimizers::TIP));
     }
-    if !listed.is_empty() {
-        checks.push(Check::new(
-            "Overlays and RGB apps",
-            Status::Info,
-            format!("Running: {}", listed.join(", ")),
-            0,
-            "TweakHawk never closes these. Turn off any overlay you don't use in its own settings.",
-        ));
+    checks.push(overlays_row);
+    if let Some(c) = rgb_row {
+        checks.push(c);
     }
 
     // Windows 11's "Optimizations for windowed games" moves DirectX 10 and
@@ -3087,7 +3081,7 @@ mod tests {
         }
         }
         assert!(found > 30, "the scan of rules.rs found only {found} rows");
-        for area in ["Shader caches", "Screen max", "Screen cable", "Other screens", "Uptime"] {
+        for area in ["Shader caches", "Screen max", "Screen cable", "Other screens", "Uptime", "Game overlays", "RGB and device apps"] {
             assert!(state::source_for(area).is_some(), "{area}");
         }
     }
@@ -4230,14 +4224,61 @@ mod tests {
             ProcessSample { name: "svchost.exe".into(), cpu: 2.0, ram_mb: 900.0 },
         ]);
         let rep = build_report(&r);
-        let c = check(&rep, "Overlays and RGB apps");
-        assert_eq!(c.status, Status::Info);
-        assert_eq!(c.penalty, 0);
-        assert_eq!(c.detail, "Running: Discord, iCUE");
+        assert!(!rep.checks.iter().any(|c| c.area == "Overlays and RGB apps"), "the old row is gone");
+        let c = check(&rep, "Game overlays");
+        assert_eq!((c.status, c.penalty), (Status::Good, 0));
+        assert_eq!(c.detail, "None on. Couldn't tell for: Discord overlay");
+        assert!(!rep.checks.iter().any(|c| c.area == "RGB and device apps"), "only one RGB suite");
         assert_eq!(rep.noise.count, Some(2));
         assert_eq!(rep.noise.top[0].name, "Discord");
         assert!(rep.noise.sources.iter().filter(|s| s.id == "overlays" || s.id == "rgb").all(|s| s.fix.is_none()));
         assert!(rep.fixes.iter().all(|f| !f.title.contains("Discord") && !f.title.contains("iCUE")));
+    }
+
+    #[test]
+    fn stacked_overlays_warn_without_points_or_a_fix() {
+        let mut r = gaming_pc();
+        let base = build_report(&r).score;
+        r.overlay_files = crate::model::OverlayFiles {
+            steam_installed: true,
+            steam_configs: vec![Ok("\"UserLocalConfigStore\" { \"EnableGameOverlay\" \"1\" }".into())],
+        };
+        r.processes = Ok(vec![
+            ProcessSample { name: "NVIDIA Overlay.exe".into(), cpu: 0.3, ram_mb: 120.0 },
+            ProcessSample { name: "RTSS.exe".into(), cpu: 0.1, ram_mb: 20.0 },
+            ProcessSample { name: "iCUE.exe".into(), cpu: 0.2, ram_mb: 150.0 },
+            ProcessSample { name: "lghub.exe".into(), cpu: 0.1, ram_mb: 90.0 },
+        ]);
+        let rep = build_report(&r);
+        let c = check(&rep, "Game overlays");
+        assert_eq!((c.status, c.penalty), (Status::Warn, 0));
+        assert_eq!(c.detail, "3 stacked: Steam overlay, NVIDIA overlay, RivaTuner (RTSS)");
+        assert_eq!(c.source.as_deref(), Some(crate::overlays::SOURCE));
+        assert!(c.tip.as_deref().unwrap().contains("anti-cheat stays safe"));
+        let rgb = check(&rep, "RGB and device apps");
+        assert_eq!((rgb.status, rgb.penalty), (Status::Info, 0));
+        assert_eq!(rgb.detail, "2 running at once: iCUE, lghub");
+        assert_eq!(rgb.source.as_deref(), Some("Measured over 2 seconds"));
+        assert_eq!(rep.score, base, "no points off");
+        assert_eq!(rep.noise.overlays.len(), 3);
+        assert!(rep.noise.sources.iter().any(|s| s.id == "overlays" && s.fix.is_none()));
+        assert!(rep.fixes.iter().all(|f| !f.id.contains("overlay")), "nothing to apply");
+    }
+
+    #[test]
+    fn steam_overlay_on_from_its_file_alone_still_reaches_the_card() {
+        let mut r = gaming_pc();
+        r.processes = Err("access denied".into());
+        r.overlay_files = crate::model::OverlayFiles {
+            steam_installed: true,
+            steam_configs: vec![Ok("\"UserLocalConfigStore\" { \"EnableGameOverlay\" \"1\" }".into())],
+        };
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Game overlays").detail, "One on: Steam overlay");
+        assert!(rep.noise.sources.iter().any(|s| s.id == "overlays" && s.apps.is_empty()));
+        r.overlay_files = Default::default();
+        let c = check(&build_report(&r), "Game overlays").clone();
+        assert_eq!((c.status, c.penalty), (Status::Unknown, 0));
     }
 
     #[test]

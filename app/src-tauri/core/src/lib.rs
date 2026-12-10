@@ -36,6 +36,8 @@
 //! - `startup`: TweakHawk's own "Start with Windows" line in the Run list.
 //! - `settings_link`: the only Windows Settings pages TweakHawk may open.
 //! - `update` : auto-update rules (key, address, versions, release notes).
+//! - `overlays`: which game overlays are on, from Steam's settings file and
+//!   the apps running now. Only reads.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -62,6 +64,7 @@ pub mod live;
 pub mod model;
 pub mod noise;
 pub mod optimizers;
+pub mod overlays;
 pub mod stability;
 pub mod parse;
 pub mod paths;

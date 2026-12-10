@@ -306,6 +306,37 @@ pub struct BackgroundNoise {
     pub top: Vec<NoisyApp>,
     /// Known sources of background noise found on this PC.
     pub sources: Vec<NoiseSource>,
+    /// Game overlays found on, off or unclear, each with where to turn it
+    /// off yourself (see `overlays.rs`). TweakHawk never changes them.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub overlays: Vec<OverlayFinding>,
+}
+
+/// One game overlay, as `overlays::find` judged it. Only read.
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
+pub struct OverlayFinding {
+    /// "steam", "discord", "nvidia", "amd", "overwolf" or "rtss".
+    pub id: String,
+    /// Its name, like "Steam overlay".
+    pub name: String,
+    pub state: SettingState,
+    /// How we checked, in a few words.
+    pub source: String,
+    /// Where to turn it off yourself, like "Steam > Settings > In game".
+    pub toggle: String,
+}
+
+/// What the Windows side read for the overlay check. Steam's own
+/// per-account settings files only: never a game's or launcher's program
+/// files, and nothing is ever written.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OverlayFiles {
+    /// Steam's folder was found in the registry.
+    pub steam_installed: bool,
+    /// One entry per `userdata\<account>\config\localconfig.vdf`: its
+    /// text, or why it wasn't read (too big, a link, not text).
+    pub steam_configs: Vec<Result<String, String>>,
 }
 
 /// One program on the Background noise card.
@@ -558,6 +589,8 @@ pub struct Readings {
     pub cpu_name: String,
     pub startup: Result<Vec<StartupItem>, String>,
     pub processes: Result<Vec<ProcessSample>, String>,
+    /// Steam's overlay switch, read from its settings files (see `overlays.rs`).
+    pub overlay_files: OverlayFiles,
     pub disk: Result<DiskReading, String>,
     pub drive_media: MediaType,
     /// TRIM for NTFS, from fsutil (needs admin). None = not read.
@@ -707,6 +740,7 @@ impl Readings {
             cpu_name: "Unknown CPU".into(),
             startup: Ok(vec![]),
             processes: Ok(vec![]),
+            overlay_files: OverlayFiles::default(),
             disk: Err("not read".into()),
             drive_media: MediaType::Unknown,
             trim_on: None,
