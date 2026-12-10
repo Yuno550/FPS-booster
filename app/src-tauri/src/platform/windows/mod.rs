@@ -14,6 +14,7 @@ mod footprint;
 mod fps_test;
 mod games;
 mod history;
+mod hub_power;
 mod instance;
 mod live;
 #[cfg(test)]

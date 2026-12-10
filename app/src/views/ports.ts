@@ -8,7 +8,7 @@ import { t } from '../i18n/index.js';
 import { icon } from '../icons.js';
 import type { TextKey } from '../i18n/en.js';
 import { html, SafeHtml } from '../ui.js';
-import type { AppState, UsbController, UsbDevice, UsbReport, UsbVerdict } from '../types.js';
+import type { AppState, UsbController, UsbDevice, UsbHubPower, UsbReport, UsbVerdict } from '../types.js';
 
 const badges: Record<UsbVerdict, { key: TextKey; tone: string }> = {
   best: { key: 'ports.badge.best', tone: 'best' },
@@ -85,9 +85,43 @@ function deviceCard(d: UsbDevice, r: UsbReport, before: UsbReport | null): SafeH
       ${facts.length > 0 ? html`<p class="row-meta">${facts.join(' · ')}</p>` : ''}
       ${change ? html`<p class="port-change">${icon('refresh')}${change}</p>` : ''}
       ${d.verdict === 'notusb' ? '' : html`<ul class="port-reasons">${d.reasons.map((x) => html`<li>${x}</li>`)}</ul>`}
+      ${hubPowerLine(d, r)}
       ${d.tip ? html`<p class="callout port-tip">${icon('info')}<span>${d.tip}</span></p>` : ''}
       ${d.fastPollNote ? html`<p class="callout port-tip">${icon('info')}<span>${d.fastPollNote}</span></p>` : ''}
     </article>`;
+}
+
+/** The hubs a device is on, from the device up to its root hub. */
+export function hubsFor(d: UsbDevice, r: UsbReport): UsbHubPower[] {
+  const id = d.id.toLowerCase();
+  return (r.hubPower ?? []).filter((h) => h.deviceIds.some((x) => x.toLowerCase() === id));
+}
+
+/** "Hub power saving: ..." under a device on a USB hub, with how we checked.
+ *  Only read here: the optional desktop fix is in Fixes. */
+export function hubPowerText(hubs: UsbHubPower[]): { text: string; tone: 'on' | 'off' | 'unknown' } | null {
+  if (hubs.length === 0) return null;
+  const on = hubs.filter((h) => h.state.kind === 'on');
+  if (on.length > 0) {
+    const names = on.map((h) => h.name);
+    const list = names.length === 1 ? names[0] : t('ports.hubPower.and', { list: names.slice(0, -1).join(', '), last: names[names.length - 1] });
+    return { text: t('ports.hubPower.on', { hubs: list }), tone: 'on' };
+  }
+  const unsure = hubs.find((h) => h.state.kind === 'unknown');
+  if (unsure && unsure.state.kind === 'unknown') return { text: t('ports.hubPower.unknown', { reason: unsure.state.reason }), tone: 'unknown' };
+  return { text: hubs.length === 1 ? t('ports.hubPower.offOne') : t('ports.hubPower.offMany'), tone: 'off' };
+}
+
+function hubPowerLine(d: UsbDevice, r: UsbReport): SafeHtml | '' {
+  const hubs = hubsFor(d, r);
+  const line = hubPowerText(hubs);
+  if (!line) return '';
+  const look = line.tone === 'on' ? 'text-orange' : line.tone === 'off' ? 'text-good' : '';
+  return html`
+    <div class="port-hub-power">
+      <p class="${look}"><strong>${t('ports.hubPower.label')}</strong> ${line.text}</p>
+      <p class="row-meta">${t('ports.hubPower.how', { source: hubs[0].source })}</p>
+    </div>`;
 }
 
 /** What changed at the last Refresh, as plain sentences for screen readers.

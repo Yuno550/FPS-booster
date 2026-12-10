@@ -338,6 +338,7 @@ pub fn saved_text(step: &UndoStep) -> String {
         UndoStep::PowerPlan { label, .. } => label.clone(),
         UndoStep::PowerSetting { label, value, .. } => format!("{label}: {value}"),
         UndoStep::EnableTask { .. } | UndoStep::Hibernate { .. } => "On".into(),
+        UndoStep::UsbHubPower { .. } => "Ticked (Windows may turn it off)".into(),
         UndoStep::DeletePlanCopy { back_label, .. } if !back_label.is_empty() => format!("{back_label} (the added plan is removed)"),
         UndoStep::DeletePlanCopy { .. } => "Your plan from before (the added plan is removed)".into(),
         UndoStep::Broken { .. } => "Saved in the backup".into(),

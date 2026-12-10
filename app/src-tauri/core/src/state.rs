@@ -467,6 +467,31 @@ pub fn usb_suspend(ac: Option<u32>, failed: Option<&str>) -> Verdict {
     }
 }
 
+/// Device Manager's "Allow the computer to turn off this device to save
+/// power" box on the hubs a mouse, keyboard or receiver is on. On when any
+/// of them is ticked, Off only when every one says unticked, and Unknown
+/// otherwise (with the first hub's reason). None when there are no hubs.
+pub fn usb_hub_power(hubs: &[crate::usb::HubPower]) -> Option<Verdict> {
+    let source = crate::usb::HUB_POWER_SOURCE;
+    if hubs.is_empty() {
+        return None;
+    }
+    if hubs.iter().any(|h| h.state == SettingState::On) {
+        return Some(Verdict::on(source));
+    }
+    if hubs.iter().all(|h| h.state == SettingState::Off) {
+        return Some(Verdict::off(source));
+    }
+    let reason = hubs
+        .iter()
+        .find_map(|h| match &h.state {
+            SettingState::Unknown { reason } => Some(reason.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "Couldn't verify".into());
+    Some(Verdict::unknown(reason, source))
+}
+
 /// Wi-Fi power saving while plugged in, from the plan in use. On means any
 /// Power Saving Mode other than Maximum Performance (0). A value Windows
 /// doesn't have is Unknown, never a guess.

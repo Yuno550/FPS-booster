@@ -105,6 +105,7 @@ pub fn checked_backup(b: &Backup) -> (Backup, usize) {
             UndoStep::SetRegistry { id, path, name, data } => known(id, path, name) && crate::parse::undo_may_write_value(path, name, Some(data)),
             UndoStep::DeleteRegistry { id, path, name } => known(id, path, name) && crate::parse::undo_may_write_value(path, name, None),
             UndoStep::PowerPlan { .. } | UndoStep::PowerSetting { .. } | UndoStep::EnableTask { .. } | UndoStep::Hibernate { .. } | UndoStep::DeletePlanCopy { .. } => true,
+            UndoStep::UsbHubPower { instance, .. } => crate::usb::hub_instance_ok(instance),
             UndoStep::Broken { .. } => false,
         };
         // A second entry for the same setting is never guessed between.

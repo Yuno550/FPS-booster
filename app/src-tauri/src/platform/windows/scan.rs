@@ -598,6 +598,7 @@ pub fn read_all() -> Readings {
         unreadable,
         usb_suspend_ac,
         wifi_power_ac,
+        usb_hubs: super::usb::scan_hubs(),
         shader_cache_bytes: shader_cache_bytes(),
         crash_dump_bytes: crash_dump_bytes(),
         windows_temp_bytes: windows_temp_bytes(),
