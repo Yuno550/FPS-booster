@@ -21,9 +21,12 @@
  * They hold the accent color, which is gold now, not blue.
  *
  * Kept light on purpose, since this app runs next to games: no blur filters
- * on panels and no glows, and the only things that move are page fades and
- * bars easing to a new value. Reduce motion in Settings, Windows' own
- * animation setting, or a running game (.quiet) stops them.
+ * on panels and no glows. Motion is short and only moves transform, opacity
+ * and the score ring's stroke-dashoffset, which the graphics card handles
+ * without redoing the layout. Nothing loops but the hawk's blink. The
+ * timings are the --ease-* and --dur-* tokens below, and see "Motion" near
+ * the end. Reduce motion in Settings, Windows' own animation setting, or a
+ * running game (.quiet) stops all of it.
  *
  * The frame on every screen:
  *   - A sidebar on the left: the name, the six screens as labeled tabs, and
@@ -107,7 +110,13 @@
   --radius-card: 14px;
   --radius-small: 8px;
   --sidebar-w: 200px;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* Motion: a fast snap that settles smoothly, a small tactile bounce,
+     and two lengths. --ease is the older name, kept for older rules. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 140ms;
+  --dur-med: 220ms;
+  --ease: var(--ease-out);
   --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
 }
@@ -175,7 +184,12 @@ button { font: inherit; color: inherit; }
 .tab .icon { width: 18px; height: 18px; }
 .tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
 .tab:active { background: rgba(255, 255, 255, 0.07); }
-.tab.is-active { color: #fff; background: var(--blue-tint); font-weight: 600; }
+.tab { isolation: isolate; }
+.tab.is-active, .tab.is-active:hover, .tab.is-active:active { color: #fff; background: transparent; font-weight: 600; }
+/* The lit tab's tint is drawn on ::after, so it can slide with the bar (see Motion). */
+.tab.is-active::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--blue-tint);
+}
 .tab.is-active::before {
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0;
   background: var(--blue);
@@ -236,9 +250,9 @@ button { font: inherit; color: inherit; }
 .page { max-width: 1180px; margin: 0 auto; padding: var(--s-6) 28px var(--s-10); display: grid; gap: var(--s-5); align-content: start; }
 /* The charts scale with their width, so Results stays narrower to keep their labels small. */
 .page-results { max-width: 900px; }
-.page.enter { animation: page-in 0.24s var(--ease); }
+.page.enter { animation: page-in 150ms var(--ease-out); }
 @keyframes page-in {
-  from { opacity: 0; transform: translateY(4px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }
 }
 
@@ -266,10 +280,10 @@ h1 {
   height: 36px; padding: 0 var(--s-4); border-radius: var(--radius-small);
   border: 1px solid var(--line-strong); background: var(--inset); color: var(--text);
   font-weight: 600; cursor: pointer; white-space: nowrap;
-  transition: background 0.15s var(--ease), border-color 0.15s var(--ease), transform 0.1s var(--ease);
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .btn:hover { background: var(--surface-hover); border-color: rgba(255, 255, 255, 0.2); }
-.btn:active { transform: scale(0.98); background: var(--surface-press); }
+.btn:active { transform: translateY(0) scale(0.98); background: var(--surface-press); }
 .btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 /* Primary: a clean gold gradient with dark bold text. */
 .btn-primary {
@@ -306,7 +320,7 @@ h1 {
 .iris-stop-3 { stop-color: var(--iris-3); }
 .iris-stop-4 { stop-color: var(--iris-4); }
 .ring-track { stroke: var(--track); }
-.ring-arc { transition: stroke-dasharray 0.8s var(--ease); }
+.ring-arc { transition: stroke-dashoffset 0.8s var(--ease-out); }
 .tone-none .ring-arc { stroke: transparent; }
 .tone-none .score-number { color: var(--text-3); }
 .eye-socket { fill: var(--eye-socket); }
@@ -456,7 +470,7 @@ h1 {
 .switch-thumb {
   position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
   background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  transition: transform 0.2s var(--ease), width 0.1s var(--ease);
+  transition: transform var(--dur-med) var(--ease-spring), width 0.1s var(--ease-out);
 }
 .switch:active .switch-thumb { width: 22px; }
 .switch[aria-checked="true"] { background: linear-gradient(180deg, #f5c542, #e6b02e); }
@@ -493,7 +507,8 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .meter-value { grid-area: value; color: var(--text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .meter-unit { color: var(--text-2); font-weight: 500; font-size: var(--t-xs); }
 .meter-bar { grid-area: bar; width: 76px; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
-.meter-fill { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #e6b02e, #f5c542); transition: width 0.4s var(--ease); }
+.meter-fill { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, #e6b02e, #f5c542);
+  transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-med) var(--ease-out); }
 .meter-fill.tone-orange { background: linear-gradient(90deg, #fc734d, #d83995); }
 
 /* Shared by Results */
@@ -746,14 +761,12 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
      being cut off at the top and bottom. */
   place-items: safe center;
   overflow-y: auto; overscroll-behavior: contain;
-  animation: fade-in 0.25s var(--ease);
 }
 .welcome-card {
   width: min(440px, 100%);
   display: grid; justify-items: center; gap: var(--s-4); text-align: center;
   padding: var(--s-10) var(--s-8) var(--s-8);
   border-radius: 16px;
-  animation: page-in 0.3s var(--ease);
 }
 .welcome-card .lead { margin-top: 0; }
 .welcome-points { display: grid; gap: var(--s-3); width: 100%; margin: var(--s-2) 0 var(--s-4); text-align: left; }
@@ -895,11 +908,24 @@ h1 .tag-safety { font-family: var(--font); font-size: var(--t-xs); letter-spacin
   .how-check > .row-note { left: var(--s-2); right: var(--s-2); width: auto; max-width: none; }
 }
 
-/* Respect the Windows "show animations" setting and our own Reduce motion switch. */
+/* Respect the Windows "show animations" setting and our own Reduce motion
+   switch. Every animation and transition finishes at once (in a thousandth
+   of a millisecond) instead of being removed, so anything that fades in
+   still ends up shown, and the blink ends with the eye open. The same rule
+   is under Zero-overhead Gaming Mode below. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
+    transition-duration: 0.001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+  }
 }
-.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; }
+.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after {
+  animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
+  transition-duration: 0.001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+}
+/* The busy bar and the loading shimmer would end mid-slide, so they stay still instead. */
+@media (prefers-reduced-motion: reduce) { .progress-busy span, .skeleton { animation: none !important; } }
+.reduce-motion .progress-busy span, .reduce-motion .skeleton, .quiet .progress-busy span, .quiet .skeleton { animation: none !important; }
 /* With no sliding bar, a still one at 35% would read as "a third done". */
 @media (prefers-reduced-motion: reduce) { .progress-busy span { width: 100%; opacity: 0.45; } }
 .reduce-motion .progress-busy span { width: 100%; opacity: 0.45; }
@@ -1011,8 +1037,12 @@ select.field option { background: var(--surface); color: var(--text); }
 .known-good { display: grid; gap: var(--s-2); }
 
 /* Zero-overhead Gaming Mode: nothing moves while a profiled game runs or the
-   window is hidden. */
-.quiet *, .quiet *::before, .quiet *::after { animation: none !important; transition: none !important; }
+   window is hidden, so TweakHawk takes no graphics time from the game. */
+.quiet *, .quiet *::before, .quiet *::after {
+  animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important;
+  transition-duration: 0.001ms !important; transition-delay: 0s !important; scroll-behavior: auto !important;
+}
+.quiet .progress-busy span { width: 100%; opacity: 0.45; }
 .status-paused { color: var(--text-2); }
 
 
@@ -1114,7 +1144,8 @@ select.field option { background: var(--surface); color: var(--text); }
 .app-name { font-weight: 600; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
 .app-value { font-size: var(--t-xs); color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .app-track { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
-.app-fill { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #e6b02e, #f5c542); transition: width 0.4s var(--ease); }
+.app-fill { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, #e6b02e, #f5c542);
+  transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-med) var(--ease-out); }
 .noise-more { justify-self: start; margin-top: var(--s-2); }
 
 /* Before & After FPS: big numbers, a tinted badge and a gold-to-magenta line. */
@@ -1227,3 +1258,66 @@ select.field option { background: var(--surface); color: var(--text); }
 .news-list { margin: 0; padding-left: var(--s-5); color: var(--text-2); font-size: var(--t-sm); }
 .news-list li + li { margin-top: var(--s-1); }
 .news-list strong { color: var(--text); font-weight: 600; }
+
+/* ---------- Motion ----------
+   Seven small effects, all on transform and opacity (plus the score ring's
+   stroke-dashoffset, above). The page is redrawn on every change, so each
+   entrance below hangs on a one-time class that main.ts adds only when it's
+   earned (see motion.ts): .enter and .stagger-in on a new screen or a
+   finished check, .is-opening when a dialog or the Keep or Undo banner
+   opens, .pop when a switch, a step or the Fixes count changes,
+   .just-opened when a section opens, .tab-slide when the lit tab moves.
+   Live numbers update in place and never add one, so nothing flickers.
+   All of it stops under Reduce motion, Windows' setting and .quiet. */
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes scale-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { transform: scale(0.6); } to { transform: none; } }
+@keyframes thumb-on { from { transform: translateX(0); } to { transform: translateX(16px); } }
+@keyframes thumb-off { from { transform: translateX(16px); } to { transform: translateX(0); } }
+@keyframes chev-open { from { transform: rotate(90deg); } to { transform: rotate(-90deg); } }
+@keyframes chev-close { from { transform: rotate(-90deg); } to { transform: rotate(90deg); } }
+@keyframes tab-slide { from { transform: translate(var(--tab-dx, 0), var(--tab-dy, 0)); } to { transform: none; } }
+
+/* Rows come in one after another, 28ms apart. Only the first 8 wait their
+   turn; the rest come in with the 8th, so a long list never drags. */
+.stagger-in .stagger > li { animation: rise 180ms var(--ease-out) both; animation-delay: 196ms; }
+.stagger-in .stagger > li:nth-child(1) { animation-delay: 0ms; }
+.stagger-in .stagger > li:nth-child(2) { animation-delay: 28ms; }
+.stagger-in .stagger > li:nth-child(3) { animation-delay: 56ms; }
+.stagger-in .stagger > li:nth-child(4) { animation-delay: 84ms; }
+.stagger-in .stagger > li:nth-child(5) { animation-delay: 112ms; }
+.stagger-in .stagger > li:nth-child(6) { animation-delay: 140ms; }
+.stagger-in .stagger > li:nth-child(7) { animation-delay: 168ms; }
+
+/* Dialogs, the Keep or Undo banner, and How we checked scale in. */
+.welcome.is-opening { animation: fade-in 160ms var(--ease-out); }
+.welcome.is-opening .welcome-card { animation: scale-in 160ms var(--ease-out); }
+.apply-banner.is-opening { animation: scale-in 160ms var(--ease-out); transform-origin: top center; }
+.how-check[open] > .row-note { animation: scale-in 160ms var(--ease-out); transform-origin: top right; }
+
+/* A section that just opened (More details, Advanced, a preview list). */
+.just-opened { animation: rise var(--dur-med) var(--ease-out); }
+.just-toggled .more-icon.is-open { animation: chev-open var(--dur-med) var(--ease-out); }
+.just-toggled .more-icon:not(.is-open) { animation: chev-close var(--dur-med) var(--ease-out); }
+
+/* Springs: a switch you flipped, a checkbox you ticked, a step just done,
+   and the Fixes count when it changes. */
+.switch.pop[aria-checked="true"] .switch-thumb { animation: thumb-on var(--dur-med) var(--ease-spring); }
+.switch.pop[aria-checked="false"] .switch-thumb { animation: thumb-off var(--dur-med) var(--ease-spring); }
+input[type="checkbox"].pop, .step-n.pop, .nav-count.pop { animation: pop var(--dur-med) var(--ease-spring); }
+
+/* Hover lift on things you click: Graphics mode cards and buttons. A press
+   comes back down and shrinks a touch. */
+.preset { transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.preset:hover { transform: translateY(-2px); border-color: var(--line-hover); }
+.preset:active { transform: translateY(0) scale(0.98); }
+.btn:not([aria-disabled="true"]):not(:disabled):hover { transform: translateY(-2px); }
+.btn-primary:not([aria-disabled="true"]):not(:disabled):hover { border-color: rgba(255, 231, 163, 0.85); }
+.btn:not([aria-disabled="true"]):not(:disabled):active { transform: translateY(0) scale(0.98); }
+/* With motion off, a hover doesn't jump either. */
+@media (prefers-reduced-motion: reduce) { .btn:hover, .preset:hover { transform: none !important; } }
+.reduce-motion .btn:hover, .reduce-motion .preset:hover, .quiet .btn:hover, .quiet .preset:hover { transform: none !important; }
+
+/* The lit sidebar tab's bar and tint slide from the last lit tab. */
+.tab.tab-slide::before, .tab.tab-slide::after { animation: tab-slide var(--dur-med) var(--ease-out); }

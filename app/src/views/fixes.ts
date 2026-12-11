@@ -193,7 +193,7 @@ function group(s: AppState, id: string, title: string, note: string, all: Fix[])
     <section class="group" aria-labelledby="${id}">
       <h2 class="group-title" id="${id}">${title}</h2>
       <p class="group-note">${note}</p>
-      <ul class="list">${fixes.map((f) => fixRow(s, f))}</ul>
+      <ul class="list stagger">${fixes.map((f) => fixRow(s, f))}</ul>
     </section>`;
 }
 
@@ -221,7 +221,7 @@ function advancedGroup(s: AppState, all: Fix[]): SafeHtml {
           <p><strong>${t('fixes.adv.warnTitle')}</strong> ${t('fixes.adv.warn')}</p>
           <p>${s.settings.restorePoint ? t('fixes.adv.restoreOn') : t('fixes.adv.restoreOff')}</p>
         </div>
-        <ul class="list" id="adv-list">${fixes.map((f) => fixRow(s, f))}</ul>` : ''}
+        <ul class="list stagger" id="adv-list">${fixes.map((f) => fixRow(s, f))}</ul>` : ''}
     </section>`;
 }
 
@@ -253,7 +253,7 @@ function cleanupGroup(s: AppState, fixes: Fix[], picked: Fix[]): SafeHtml {
       <h2 class="group-title" id="g-clean">${t('fixes.group.clean')}</h2>
       <p class="group-note">${t('fixes.group.cleanNote')}</p>
       <p class="group-note"><strong>${free > 0 ? t('fixes.clean.free', { size: sizeWords(free) }) : t('fixes.clean.none')}</strong>${all > free ? html` · ${t('fixes.clean.upTo', { size: sizeWords(all) })}` : ''}</p>
-      <ul class="list">${rows.map((f) => fixRow(s, f))}</ul>
+      <ul class="list stagger">${rows.map((f) => fixRow(s, f))}</ul>
     </section>`;
 }
 
@@ -290,7 +290,7 @@ function notOfferedGroup(s: AppState, rows: NotOffered[], narrowed: boolean): Sa
       ${narrowed ? '' : html`<button class="link preview-toggle" data-action="toggleNotOffered" data-key="not-toggle"
         aria-expanded="${String(open)}" aria-controls="not-list">${open ? t('fixes.not.hide') : t('fixes.not.show')}</button>`}
       ${open ? html`
-        <ul class="list" id="not-list">
+        <ul class="list stagger" id="not-list">
           ${rows.map((n) => {
             const last = s.fixResults[n.id];
             return html`

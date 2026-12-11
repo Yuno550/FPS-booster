@@ -691,6 +691,24 @@ export const changelog: ChangelogVersion[] = [
               ],
               [
                 {
+                  "text": "Smoother feel:",
+                  "bold": true
+                },
+                {
+                  "text": " screens fade in fast, the lit sidebar tab slides, rows come in one after another after a check, bars and the score ease to new values, and switches, buttons and cards respond with a small spring or lift. It's all short and light on the graphics card, and it stops with ",
+                  "bold": false
+                },
+                {
+                  "text": "Reduce motion",
+                  "bold": true
+                },
+                {
+                  "text": ", Windows' animation setting, or while a game runs.",
+                  "bold": false
+                }
+              ],
+              [
+                {
                   "text": "After an update, Home offers ",
                   "bold": false
                 },
