@@ -1,4 +1,4 @@
-// Dec 11: the red-tail look and the hawk-eye score. This checks that every
+// Dec 11: the midnight and gold look (first built as red-tail) and the hawk-eye score. This checks that every
 // text color still reads on every surface (WCAG AA), that no old cyan is
 // left behind, and that the eye draws right in each state.
 import assert from 'node:assert/strict';
@@ -52,17 +52,17 @@ for (const fill of ['blue', 'blue-strong', 'blue-hover']) {
   assert.ok(r >= 4.5, `button text on --${fill} is ${r.toFixed(2)}:1, needs 4.5:1`);
 }
 
-// The canvas is the warm red-tail brown-black, and the accent is amber.
-assert.equal(token('bg').toLowerCase(), '#0d0a08', 'warm canvas');
-assert.equal(token('blue').toLowerCase(), '#ffb224', 'amber accent');
-assert.ok(tauri.includes('"backgroundColor": "#0D0A08"'), 'the window opens on the same canvas, no blue-black flash');
+// The canvas is midnight navy, and the accent is gold. The eye keeps its amber iris.
+assert.equal(token('bg').toLowerCase(), '#070c1a', 'midnight navy canvas');
+assert.equal(token('blue').toLowerCase(), '#f5c542', 'gold accent');
+assert.ok(tauri.includes('"backgroundColor": "#070C1A"'), 'the window opens on the same canvas, with no flash of another color');
 
 // No old cyan or old blue-black left anywhere the user sees.
 const oldColors = /#38bdf8|#0ea5e9|#7dd3fc|#0284c7|#bae6fd|#e0f2fe|#070b10|#0b1118|56,\s*189,\s*248/i;
 assert.ok(!oldColors.test(css), 'no old cyan left in styles.css');
 assert.ok(!oldColors.test(charts), 'no old cyan left in the charts');
-assert.ok(!/#8BE4FF|#3CB4F2|#2563EB|#0B1118/i.test(logo), 'the logo bolt is amber now');
-assert.ok(/#FFB224/i.test(logo), 'the logo bolt uses the amber accent');
+assert.ok(!/#8BE4FF|#3CB4F2|#2563EB|#0B1118/i.test(logo), 'the logo bolt is gold now');
+assert.ok(/#F5C542/i.test(logo), 'the logo bolt uses the gold accent');
 
 // ---------- The hawk eye ----------
 const eye = (score, size, scanning) => scoreRing(score, size, scanning).value;
@@ -146,4 +146,7 @@ assert.ok(/\.eye-lid-top\s*\{\s*transform-origin:\s*center top/.test(css) && /\.
 const [, w] = lidEye.match(/eye-lid-top"[^>]*width="([\d.]+)"/);
 assert.equal(Number(w), eyeParts(152).socketR * 2, 'the lids span the socket');
 
-console.log('red-tail look and hawk eye: all passed');
+assert.ok(css.includes('--iris-2: #ffb224'), 'the eye keeps its own amber iris');
+assert.ok(!/#0d0a08|#15100c|#1c1611/i.test(css), 'no red-tail brown left');
+
+console.log('midnight and gold look and hawk eye: all passed');

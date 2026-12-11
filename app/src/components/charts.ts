@@ -4,8 +4,8 @@ import { t } from '../i18n/index.js';
 import { html, SafeHtml } from '../ui.js';
 
 export type Tone = 'blue' | 'orange' | 'pink';
-// 'blue' is the old name for the accent, which is amber now (styles.css --blue).
-const toneColor: Record<Tone, string> = { blue: '#FFB224', orange: '#FC734D', pink: '#F06BB3' };
+// 'blue' is the old name for the accent, which is gold now (styles.css --blue).
+const toneColor: Record<Tone, string> = { blue: '#F5C542', orange: '#FC734D', pink: '#F06BB3' };
 
 /** Maps a list of numbers to "x,y x,y ..." points inside a width x height box. */
 function toPoints(values: number[], width: number, height: number, min: number, max: number): string {
@@ -84,7 +84,7 @@ export function trendChart(scores: number[], labels: string[]): SafeHtml {
         const y = pad + innerH - (v / 100) * innerH;
         return html`<line x1="${pad}" x2="${w - pad}" y1="${y}" y2="${y}" class="chart-grid"/>`;
       })}
-      <polyline points="${line}" fill="none" stroke="#FFB224" stroke-width="2" stroke-linejoin="round"/>
+      <polyline points="${line}" fill="none" stroke="#F5C542" stroke-width="2" stroke-linejoin="round"/>
       ${pts.map((p, i) => {
         const every = labelEvery(pts.length, innerW);
         const written = i === pts.length - 1 || ((pts.length - 1 - i) % every === 0 && pts.length - 1 - i >= every);
@@ -97,7 +97,7 @@ export function trendChart(scores: number[], labels: string[]): SafeHtml {
 }
 
 /**
- * A smooth line through a few points, for the Before & After card, amber to magenta. Each point
+ * A smooth line through a few points, for the Before & After card, gold to magenta. Each point
  * is one real test, so the line only bends between them, it adds no data.
  * The curve is a Catmull-Rom spline turned into Bezier segments, with flat
  * ends so two points make a soft S instead of a straight ramp.
@@ -134,11 +134,11 @@ export function smoothLine(values: number[], id: string): SafeHtml {
     <svg class="smooth-line" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
       <defs>
         <linearGradient id="${id}-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#FFB224" stop-opacity="0.22"/>
+          <stop offset="0" stop-color="#F5C542" stop-opacity="0.22"/>
           <stop offset="1" stop-color="#D83995" stop-opacity="0"/>
         </linearGradient>
         <linearGradient id="${id}-stroke" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stop-color="#FFB224"/>
+          <stop offset="0" stop-color="#F5C542"/>
           <stop offset="1" stop-color="#E25AA8"/>
         </linearGradient>
       </defs>

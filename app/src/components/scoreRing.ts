@@ -5,7 +5,7 @@
 //   - a faint track and the score arc on top. The arc length comes from
 //     stroke-dasharray ("how much line, then how much gap"), and its color
 //     from how good the score is (see scoreTone): coral to magenta while
-//     there's work to do, amber to emerald once it's good.
+//     there's work to do, gold to emerald once it's good.
 //   - a dark socket, then the amber iris with fine lines through it.
 //   - the dark pupil, which holds the number. The number is HTML on top, so
 //     it stays crisp and screen readers never see the drawing.

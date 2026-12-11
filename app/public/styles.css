@@ -1,23 +1,24 @@
-/* TweakHawk styles: Red-tail.
+/* TweakHawk styles: Midnight and gold.
  *
- * The look: the colors of a red-tailed hawk on a warm dark ground.
- *   - The canvas is a warm brown-black (#0d0a08) with one very faint amber
- *     light from the top. No fog, no grain, no colored haze over the cards.
+ * The look: a deep midnight navy with gold, and the hawk's amber eye.
+ *   - The canvas is a deep navy (#070c1a) with one very faint gold light
+ *     from the top. No fog, no grain, no colored haze over the cards.
  *   - Surfaces come in three steps, darkest to lightest: the sidebar, the
  *     cards (with a 1px edge and a razor-thin light along the top), and the
  *     rows inside a card. Each step is a little lighter, so the layout reads
  *     at a glance without shadows doing the work.
- *   - Text is feather cream for what matters and warm taupe for the rest.
+ *   - Text is near-white for what matters and soft blue-gray for the rest.
  *     Body text stays at 4.5:1 or better on every surface
  *     (tests/redtail-test.mjs checks this).
- *   - Color only where it means something: amber for the main button, the
+ *   - Color only where it means something: gold for the main button, the
  *     active tab and good live numbers; coral and magenta for problems;
  *     emerald for done and good.
- *   - The main button is a clean amber gradient with dark text. No glare.
- *   - The PC score on Home is drawn as the hawk's eye (scoreRing.ts).
+ *   - The main button is a clean gold gradient with dark text. No glare.
+ *   - The PC score on Home is drawn as the hawk's eye (scoreRing.ts). The
+ *     eye keeps its own amber iris, so it stands out from the gold.
  *
  * The --blue tokens keep their old names so no other file had to change.
- * They hold the accent color, which is amber now, not blue.
+ * They hold the accent color, which is gold now, not blue.
  *
  * Kept light on purpose, since this app runs next to games: no blur filters
  * on panels and no glows, and the only things that move are page fades and
@@ -39,49 +40,49 @@
   color-scheme: dark;
 
   /* Surfaces, darkest to lightest */
-  --bg: #0d0a08;          /* warm brown-black canvas */
-  --sidebar: #15100c;
-  --card: rgba(28, 22, 17, 0.9);
-  --card-solid: #1c1611;
-  --inset: #251d17;       /* rows and small cards inside a card */
-  --surface: #251d17;     /* solid stand-in for small things (menus, code) */
-  --surface-hover: #2c231c;
-  --surface-press: #33291f;
-  --track: #2e241c;       /* empty part of a bar or ring */
+  --bg: #070c1a;          /* midnight navy canvas */
+  --sidebar: #0c1326;
+  --card: rgba(16, 24, 46, 0.9);
+  --card-solid: #10182e;
+  --inset: #172140;       /* rows and small cards inside a card */
+  --surface: #172140;     /* solid stand-in for small things (menus, code) */
+  --surface-hover: #1c2749;
+  --surface-press: #222e54;
+  --track: #1d2845;       /* empty part of a bar or ring */
   --line: rgba(255, 255, 255, 0.08);
   --line-soft: rgba(255, 255, 255, 0.06);
   --line-strong: rgba(255, 255, 255, 0.12);
   /* Edges of things you type in or switch: 3:1 on the page, as WCAG asks. */
   --line-input: rgba(255, 255, 255, 0.38);
-  --line-hover: rgba(255, 178, 36, 0.25);
+  --line-hover: rgba(245, 197, 66, 0.25);
 
   /* Cards: a solid-looking fill and a plain 1px edge. Older rules write
      "var(--glass) padding-box, var(--rim) border-box", so these keep that
      working with the new flat surfaces. */
   --glass: linear-gradient(var(--card), var(--card));
-  --glass-hover: linear-gradient(rgba(36, 28, 22, 0.94), rgba(36, 28, 22, 0.94));
+  --glass-hover: linear-gradient(rgba(23, 33, 64, 0.94), rgba(23, 33, 64, 0.94));
   --rim: linear-gradient(var(--line), var(--line));
   --rim-hover: linear-gradient(rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.14));
-  --rim-blue: linear-gradient(rgba(255, 178, 36, 0.55), rgba(255, 178, 36, 0.55));
+  --rim-blue: linear-gradient(rgba(245, 197, 66, 0.55), rgba(245, 197, 66, 0.55));
   --inner-light: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --lift: 0 1px 2px rgba(0, 0, 0, 0.35);
 
   /* Text. Contrast is measured against the cards and rows. */
-  --text: #f7efe6;        /* 17:1 */
-  --text-2: #b8a898;      /* 6.9:1 */
-  --text-3: #a89786;      /* 5.4:1, hints only */
+  --text: #f4f6fb;        /* 17:1 */
+  --text-2: #a9b4cc;      /* 6.9:1 */
+  --text-3: #97a3bd;      /* 5.4:1, hints only */
 
   /* Meaning colors */
-  --blue: #ffb224;        /* amber, the accent (old name kept) */
-  --blue-strong: #f59e0b;
-  --blue-hover: #ffc95c;
-  --blue-ink: #1a0f05;    /* dark text on the amber button, 8:1 or better */
-  --blue-tint: rgba(255, 178, 36, 0.12);
+  --blue: #f5c542;        /* gold, the accent (old name kept) */
+  --blue-strong: #e6b02e;
+  --blue-hover: #ffd76a;
+  --blue-ink: #141006;    /* dark text on the gold button, 8:1 or better */
+  --blue-tint: rgba(245, 197, 66, 0.12);
   --orange: #fc734d;      /* coral */
   --magenta: #d83995;     /* for marks and gradients, not small text */
   --pink: #f06bb3;        /* lighter magenta, readable as text */
   --green: #22c55e;       /* emerald, done and good */
-  --glow-blue: rgba(255, 178, 36, 0.35);
+  --glow-blue: rgba(245, 197, 66, 0.35);
 
   /* Spacing */
   --s-1: 4px;
@@ -115,9 +116,9 @@
 html, body { height: 100%; }
 body {
   margin: 0;
-  /* One faint amber light from the top over the canvas. */
+  /* One faint gold light from the top over the canvas. */
   background:
-    radial-gradient(1100px 520px at 62% -240px, rgba(255, 178, 36, 0.07), transparent 70%),
+    radial-gradient(1100px 520px at 62% -240px, rgba(245, 197, 66, 0.07), transparent 70%),
     var(--bg);
   background-attachment: fixed;
   color: var(--text);
@@ -225,10 +226,10 @@ button { font: inherit; color: inherit; }
 .status-gm.is-on .dot { background: var(--green); }
 .statusbar .dot { width: 6px; height: 6px; }
 .statusbar-end { margin-left: auto; }
-/* "Preview with sample data": a small amber tag in the status bar. */
+/* "Preview with sample data": a small gold tag in the status bar. */
 .status-preview {
   padding: 1px var(--s-3); border-radius: 999px;
-  color: #ffe2a8; background: rgba(255, 178, 36, 0.1); border: 1px solid rgba(255, 178, 36, 0.3);
+  color: #ffe7a3; background: rgba(245, 197, 66, 0.1); border: 1px solid rgba(245, 197, 66, 0.3);
 }
 
 .main { overflow-y: auto; outline: none; min-height: 0; }
@@ -270,16 +271,16 @@ h1 {
 .btn:hover { background: var(--surface-hover); border-color: rgba(255, 255, 255, 0.2); }
 .btn:active { transform: scale(0.98); background: var(--surface-press); }
 .btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-/* Primary: a clean amber gradient with dark bold text. */
+/* Primary: a clean gold gradient with dark bold text. */
 .btn-primary {
-  background: linear-gradient(180deg, #ffb224 0%, #f59e0b 100%);
+  background: linear-gradient(180deg, #f5c542 0%, #e6b02e 100%);
   border-color: rgba(125, 211, 252, 0.55);
   color: var(--blue-ink); font-weight: 700;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
-.btn-primary:hover { background: linear-gradient(180deg, #ffc95c 0%, #ffb224 100%); border-color: rgba(255, 226, 168, 0.7); }
-.btn-primary:active { background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%); }
-.btn-primary:focus-visible { outline: 2px solid #fff3dc; outline-offset: 2px; box-shadow: 0 0 0 4px rgba(255, 178, 36, 0.35); }
+.btn-primary:hover { background: linear-gradient(180deg, #ffd76a 0%, #f5c542 100%); border-color: rgba(255, 231, 163, 0.7); }
+.btn-primary:active { background: linear-gradient(180deg, #e6b02e 0%, #c9951c 100%); }
+.btn-primary:focus-visible { outline: 2px solid #fff6d8; outline-offset: 2px; box-shadow: 0 0 0 4px rgba(245, 197, 66, 0.35); }
 .btn-small { height: 30px; padding: 0 var(--s-3); font-size: var(--t-sm); }
 .btn-large { height: 44px; padding: 0 var(--s-6); font-size: var(--t-md); }
 .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; transform: none; }
@@ -290,13 +291,13 @@ h1 {
 /* ---------- Score: the hawk's eye ---------- */
 
 /* The arc is a gradient (see scoreRing.ts): coral to magenta while there's
-   work to do, amber to emerald once the PC is set up well. The arc's stroke
+   work to do, gold to emerald once the PC is set up well. The arc's stroke
    is set on the element itself (each eye has its own gradient id), so it
    isn't set here. */
 .score-ring { position: relative; flex: none; --ring-a: #fc734d; --ring-b: #d83995;
   --iris-1: #ffd98a; --iris-2: #ffb224; --iris-3: #e8622c; --iris-4: #7a2a0c;
-  --eye-socket: #120c08; --eye-pupil: #0a0604; --eye-lines: rgba(122, 42, 12, 0.4); --eye-lid: #2a1b10; }
-.score-ring.tone-blue { --ring-a: #ffb224; --ring-b: #22c55e; }
+  --eye-socket: #0a0f1e; --eye-pupil: #0a0604; --eye-lines: rgba(122, 42, 12, 0.4); --eye-lid: #1a2443; }
+.score-ring.tone-blue { --ring-a: #f5c542; --ring-b: #22c55e; }
 .score-ring svg { display: block; overflow: visible; }
 .ring-stop-a { stop-color: var(--ring-a); }
 .ring-stop-b { stop-color: var(--ring-b); }
@@ -341,7 +342,7 @@ h1 {
 }
 
 .progress { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin: var(--s-4) 0 var(--s-3); }
-.progress span { display: block; height: 100%; background: linear-gradient(90deg, #f59e0b, #ffb224); border-radius: 3px; transition: width 0.25s var(--ease); }
+.progress span { display: block; height: 100%; background: linear-gradient(90deg, #e6b02e, #f5c542); border-radius: 3px; transition: width 0.25s var(--ease); }
 /* No percent to show (the real check can't count its steps): a bar slides back and forth. */
 .progress-busy span { width: 35%; animation: busy 1.4s var(--ease) infinite alternate; }
 @keyframes busy { from { transform: translateX(-10%); } to { transform: translateX(200%); } }
@@ -410,8 +411,8 @@ h1 {
 .how-check > .row-note {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 6;
   width: max-content; max-width: min(340px, 70vw); margin: 0; padding: var(--s-2) var(--s-3);
-  border-radius: var(--radius-small); background: #2a2019; border: 1px solid var(--line-strong);
-  color: #e6dacd; box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55); overflow-wrap: anywhere;
+  border-radius: var(--radius-small); background: #1a2443; border: 1px solid var(--line-strong);
+  color: #d7deec; box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55); overflow-wrap: anywhere;
 }
 
 /* Loading placeholder rows while a check runs */
@@ -450,7 +451,7 @@ h1 {
   border-radius: 12px; border: 0; background: var(--track); cursor: pointer;
   transition: background 0.2s var(--ease), box-shadow 0.2s var(--ease);
 }
-.switch:hover { background: #3d3027; }
+.switch:hover { background: #2a3660; }
 .switch:focus-visible { border-radius: 12px; }
 .switch-thumb {
   position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%;
@@ -458,7 +459,7 @@ h1 {
   transition: transform 0.2s var(--ease), width 0.1s var(--ease);
 }
 .switch:active .switch-thumb { width: 22px; }
-.switch[aria-checked="true"] { background: linear-gradient(180deg, #ffb224, #f59e0b); }
+.switch[aria-checked="true"] { background: linear-gradient(180deg, #f5c542, #e6b02e); }
 .switch[aria-checked="true"]:hover { background: var(--blue-hover); }
 .switch[aria-checked="true"] .switch-thumb { transform: translateX(16px); }
 .switch[aria-checked="true"]:active .switch-thumb { transform: translateX(12px); }
@@ -492,7 +493,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .meter-value { grid-area: value; color: var(--text); font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .meter-unit { color: var(--text-2); font-weight: 500; font-size: var(--t-xs); }
 .meter-bar { grid-area: bar; width: 76px; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
-.meter-fill { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #f59e0b, #ffb224); transition: width 0.4s var(--ease); }
+.meter-fill { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #e6b02e, #f5c542); transition: width 0.4s var(--ease); }
 .meter-fill.tone-orange { background: linear-gradient(90deg, #fc734d, #d83995); }
 
 /* Shared by Results */
@@ -568,7 +569,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .preset:hover { background: var(--glass-hover) padding-box, var(--rim-hover) border-box; }
 .preset:focus-visible { border-radius: var(--radius); }
 .preset.is-open {
-  background: linear-gradient(180deg, rgba(255, 178, 36, 0.16), rgba(255, 178, 36, 0.04)) padding-box, var(--rim-blue) border-box;
+  background: linear-gradient(180deg, rgba(245, 197, 66, 0.16), rgba(245, 197, 66, 0.04)) padding-box, var(--rim-blue) border-box;
   box-shadow: var(--inner-light);
 }
 .preset-top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
@@ -578,7 +579,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
   flex: none; padding: 1px var(--s-2); border-radius: 10px;
   font-size: var(--t-xs); font-weight: 600; white-space: nowrap;
 }
-.tag-pick { color: var(--blue); background: rgba(255, 178, 36, 0.12); }
+.tag-pick { color: var(--blue); background: rgba(245, 197, 66, 0.12); }
 .tag-on { color: var(--green); background: rgba(34, 197, 94, 0.12); }
 .plan-value { max-width: 40%; text-align: right; font-size: var(--t-sm); font-weight: 600; }
 /* Driver panel: one row per NVIDIA or AMD setting, choices as pills. */
@@ -610,7 +611,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .preview-new { color: var(--blue); font-weight: 600; }
 .tag-restart { color: var(--orange); background: rgba(252, 115, 77, 0.12); }
 /* The size on a Clean up row. */
-.tag-size { color: var(--blue); background: rgba(255, 178, 36, 0.12); margin-left: 6px; vertical-align: middle; }
+.tag-size { color: var(--blue); background: rgba(245, 197, 66, 0.12); margin-left: 6px; vertical-align: middle; }
 .btn .icon { width: 16px; height: 16px; }
 
 /* ---------- Notice (result of Apply, Undo, Game mode) ---------- */
@@ -653,7 +654,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .port-best .port-badge { color: var(--green); background: rgba(34, 197, 94, 0.1); border-color: rgba(34, 197, 94, 0.25); }
 .port-best .port-badge .dot { background: var(--green); }
 .port-best .port-icon { color: var(--green); border-color: rgba(34, 197, 94, 0.3); }
-.port-good .port-badge { color: var(--blue); background: rgba(255, 178, 36, 0.1); border-color: rgba(255, 178, 36, 0.25); }
+.port-good .port-badge { color: var(--blue); background: rgba(245, 197, 66, 0.1); border-color: rgba(245, 197, 66, 0.25); }
 .port-good .port-badge .dot { background: var(--blue); }
 .port-good .port-icon { color: var(--blue); }
 .port-move .port-badge { color: var(--orange); background: rgba(252, 115, 77, 0.1); border-color: rgba(252, 115, 77, 0.28); }
@@ -681,7 +682,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .pill:focus-visible { border-radius: 16px; }
 .pill.is-active {
   color: var(--text); font-weight: 600; border-color: transparent;
-  background: linear-gradient(180deg, rgba(255, 178, 36, 0.32), rgba(255, 178, 36, 0.12)) padding-box, var(--rim-blue) border-box;
+  background: linear-gradient(180deg, rgba(245, 197, 66, 0.32), rgba(245, 197, 66, 0.12)) padding-box, var(--rim-blue) border-box;
 }
 
 .compare-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-4); }
@@ -729,7 +730,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
   text-align: left; cursor: pointer; transition: background 0.15s var(--ease), color 0.15s var(--ease);
 }
 .subnav-item:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
-.subnav-item.is-active { background: linear-gradient(90deg, rgba(255, 178, 36, 0.16), rgba(255, 255, 255, 0.03)); color: var(--text); font-weight: 600; }
+.subnav-item.is-active { background: linear-gradient(90deg, rgba(245, 197, 66, 0.16), rgba(255, 255, 255, 0.03)); color: var(--text); font-weight: 600; }
 .subnav-item.is-active::before {
   content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--blue);
  
@@ -773,7 +774,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .confirm-box-title { display: block; color: var(--text); font-size: var(--t-sm); font-weight: 600; }
 .confirm-box-sub { display: block; color: var(--text-2); font-size: var(--t-sm); margin: 0; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--s-2); margin-top: var(--s-2); }
-.btn-glow { box-shadow: 0 0 0 1px rgba(255, 178, 36, 0.5), 0 0 18px -2px var(--glow-blue); }
+.btn-glow { box-shadow: 0 0 0 1px rgba(245, 197, 66, 0.5), 0 0 18px -2px var(--glow-blue); }
 .reduce-motion .apply-confirm, .reduce-motion .confirm-card { animation: none; }
 
 /* How to use TweakHawk: the confirm dialog's glass, one step at a time. */
@@ -810,7 +811,7 @@ h1 .tag-safety { font-family: var(--font); font-size: var(--t-xs); letter-spacin
 .apply-banner {
   display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center;
   margin-bottom: var(--s-4); padding: var(--s-3) var(--s-4); border-radius: var(--radius);
-  background: linear-gradient(90deg, rgba(255, 178, 36, 0.12), rgba(216, 57, 149, 0.06) 60%, rgba(255, 255, 255, 0.02));
+  background: linear-gradient(90deg, rgba(245, 197, 66, 0.12), rgba(216, 57, 149, 0.06) 60%, rgba(255, 255, 255, 0.02));
   border: 1px solid var(--line); border-left: 3px solid var(--blue);
 }
 .apply-banner-icon { color: var(--blue); }
@@ -1025,7 +1026,7 @@ select.field option { background: var(--surface); color: var(--text); }
   align-items: center; gap: var(--s-6);
   padding: 22px var(--s-6); border-radius: 16px;
   background:
-    radial-gradient(420px 220px at 0% 0%, rgba(255, 178, 36, 0.05), transparent 70%),
+    radial-gradient(420px 220px at 0% 0%, rgba(245, 197, 66, 0.05), transparent 70%),
     var(--card);
   border: 1px solid var(--line);
   box-shadow: var(--inner-light), var(--lift);
@@ -1044,7 +1045,7 @@ select.field option { background: var(--surface); color: var(--text); }
 }
 
 /* Check, Fix, Test a game: one slim bar of three arrow-shaped steps.
-   Emerald when done, amber for the next one, taupe for the rest. */
+   Emerald when done, gold for the next one, gray for the rest. */
 .home-steps {
   list-style: none; margin: 0; padding: 3px; display: flex;
   border-radius: var(--radius); background: var(--sidebar); border: 1px solid var(--line);
@@ -1055,7 +1056,7 @@ select.field option { background: var(--surface); color: var(--text); }
   display: flex; align-items: center; gap: 10px;
   padding: var(--s-2) calc(var(--notch) + 10px) var(--s-2) calc(var(--notch) + 14px);
   margin-left: calc(var(--notch) * -1 + 3px);
-  background: #1f1812; color: var(--text-2);
+  background: #111a33; color: var(--text-2);
   clip-path: polygon(0 0, calc(100% - var(--notch)) 0, 100% 50%, calc(100% - var(--notch)) 100%, 0 100%, var(--notch) 50%);
   transition: background 0.2s var(--ease);
 }
@@ -1066,11 +1067,11 @@ select.field option { background: var(--surface); color: var(--text); }
 .step-sub { color: var(--text-2); font-size: var(--t-xs); margin-top: 1px; overflow-wrap: anywhere; }
 .step-n {
   flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
-  font-size: var(--t-xs); font-weight: 700; color: var(--text-2); box-shadow: inset 0 0 0 1.5px #6b5a4b;
+  font-size: var(--t-xs); font-weight: 700; color: var(--text-2); box-shadow: inset 0 0 0 1.5px #55627f;
 }
 .step.is-done { background: rgba(34, 197, 94, 0.14); }
 .step.is-done .step-n { background: var(--green); color: #03160a; box-shadow: none; }
-.step.is-next { background: rgba(255, 178, 36, 0.16); }
+.step.is-next { background: rgba(245, 197, 66, 0.16); }
 .step.is-next .step-n { background: var(--blue); color: var(--blue-ink); box-shadow: none; }
 .step .btn { margin-left: auto; flex: none; }
 
@@ -1093,7 +1094,7 @@ select.field option { background: var(--surface); color: var(--text); }
 .issue-list > li:hover { border-color: var(--line-hover); }
 .issue-list > li::before {
   content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: 3px; border-radius: 10px 0 0 10px;
-  background: #6b5a4b;
+  background: #55627f;
 }
 .issue-list > li:has(.impact-big)::before { background: var(--orange); }
 .issue-list > li:has(.impact-some)::before { background: var(--magenta); }
@@ -1104,7 +1105,7 @@ select.field option { background: var(--surface); color: var(--text); }
 .impact { white-space: nowrap; padding: 2px 10px; }
 .impact-big { color: #ffb39e; background: rgba(252, 115, 77, 0.16); box-shadow: inset 0 0 0 1px rgba(252, 115, 77, 0.45); }
 .impact-some { color: #f9a8d4; background: rgba(216, 57, 149, 0.16); box-shadow: inset 0 0 0 1px rgba(216, 57, 149, 0.5); }
-.impact-small { color: #ffe2a8; background: rgba(255, 178, 36, 0.12); box-shadow: inset 0 0 0 1px rgba(255, 178, 36, 0.35); }
+.impact-small { color: #ffe7a3; background: rgba(245, 197, 66, 0.12); box-shadow: inset 0 0 0 1px rgba(245, 197, 66, 0.35); }
 
 /* Background noise on the right: the top programs with a memory bar each. */
 .side-panel { gap: var(--s-2); }
@@ -1113,10 +1114,10 @@ select.field option { background: var(--surface); color: var(--text); }
 .app-name { font-weight: 600; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
 .app-value { font-size: var(--t-xs); color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .app-track { grid-column: 1 / -1; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
-.app-fill { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #f59e0b, #ffb224); transition: width 0.4s var(--ease); }
+.app-fill { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #e6b02e, #f5c542); transition: width 0.4s var(--ease); }
 .noise-more { justify-self: start; margin-top: var(--s-2); }
 
-/* Before & After FPS: big numbers, a tinted badge and an amber-to-magenta line. */
+/* Before & After FPS: big numbers, a tinted badge and a gold-to-magenta line. */
 .fps-value { font-size: 32px; line-height: 1.15; gap: 0 var(--s-3); }
 .fps-before { color: var(--text-2); }
 .fps-after { color: var(--text); }
@@ -1156,7 +1157,7 @@ select.field option { background: var(--surface); color: var(--text); }
   background: var(--card-solid); border: 1px solid var(--line-strong);
   box-shadow: var(--inner-light), 0 24px 60px rgba(0, 0, 0, 0.6);
 }
-.btn-glow { box-shadow: 0 0 0 2px rgba(255, 178, 36, 0.35); }
+.btn-glow { box-shadow: 0 0 0 2px rgba(245, 197, 66, 0.35); }
 .welcome-points .icon, .confirm-icon { color: var(--blue); }
 
 /* Text boxes and the Fixes search bar. */
@@ -1165,11 +1166,11 @@ select.field option { background: var(--surface); color: var(--text); }
 .field:focus-visible { border-color: var(--blue); }
 .report-box textarea, .share-box textarea { background: var(--inset); }
 .segmented { background: var(--sidebar); box-shadow: none; }
-.seg.is-active { background: var(--blue-tint); box-shadow: inset 0 0 0 1px rgba(255, 178, 36, 0.35); color: #fff; }
+.seg.is-active { background: var(--blue-tint); box-shadow: inset 0 0 0 1px rgba(245, 197, 66, 0.35); color: #fff; }
 .pill { border-color: var(--line-strong); background: var(--inset); }
 .pill:hover { background: var(--surface-hover); }
-.pill.is-active { background: var(--blue-tint); border-color: rgba(255, 178, 36, 0.55); color: #fff; }
-.preset.is-open { background: linear-gradient(180deg, rgba(255, 178, 36, 0.12), rgba(255, 178, 36, 0.04)), var(--card); border-color: rgba(255, 178, 36, 0.55); }
+.pill.is-active { background: var(--blue-tint); border-color: rgba(245, 197, 66, 0.55); color: #fff; }
+.preset.is-open { background: linear-gradient(180deg, rgba(245, 197, 66, 0.12), rgba(245, 197, 66, 0.04)), var(--card); border-color: rgba(245, 197, 66, 0.55); }
 .preset:hover { border-color: rgba(255, 255, 255, 0.14); }
 .subnav-item.is-active { background: var(--blue-tint); }
 .tag { padding: 2px var(--s-2); }
@@ -1189,7 +1190,7 @@ select.field option { background: var(--surface); color: var(--text); }
 /* ---------- Tiers on Fixes: Safe, Optional, Advanced ---------- */
 .tag-tier { margin-left: 6px; vertical-align: middle; }
 .tag-tier-safe { color: var(--green); background: rgba(34, 197, 94, 0.12); }
-.tag-tier-optional { color: var(--blue); background: rgba(255, 178, 36, 0.12); }
+.tag-tier-optional { color: var(--blue); background: rgba(245, 197, 66, 0.12); }
 .tag-tier-advanced { color: var(--orange); background: rgba(252, 115, 77, 0.12); }
 .adv-warn {
   margin: var(--s-2) 0; padding: var(--s-3) var(--s-4); border-radius: var(--radius);
@@ -1208,7 +1209,7 @@ select.field option { background: var(--surface); color: var(--text); }
 .change-after { color: var(--blue); font-weight: 600; }
 
 /* Updates and what's new (Settings > Updates, and the Home banners). */
-.callout-blue { border-left-color: var(--blue); background: linear-gradient(90deg, rgba(255, 178, 36, 0.12), rgba(255, 255, 255, 0.02) 40%); }
+.callout-blue { border-left-color: var(--blue); background: linear-gradient(90deg, rgba(245, 197, 66, 0.12), rgba(255, 255, 255, 0.02) 40%); }
 .callout-blue .icon { color: var(--blue); }
 .update-offer { border-left: 3px solid var(--blue); }
 .update-progress { display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-2); }
