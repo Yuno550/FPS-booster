@@ -1292,6 +1292,12 @@ pub fn build_report(r: &Readings) -> ScanReport {
     if !clash.is_empty() {
         checks.push(Check::new("FACEIT and PawnIO", Status::Info, format!("FACEIT with {}", clash.join(", ")), 0, crate::anticheat::TIP));
     }
+    // Is the PC ready for the anti-cheats installed? Read only, never changed.
+    checks.extend(crate::anticheat::ready_rows(
+        r.installed_apps.as_deref().unwrap_or_default(),
+        &crate::anticheat::Security::read(r),
+        r.windows_build,
+    ));
     checks.push(overlays_row);
     if let Some(c) = rgb_row {
         checks.push(c);
@@ -1920,6 +1926,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         gpu: if gpu_name.is_empty() { "Unknown".into() } else { gpu_name },
         ram: ram_text,
         storage,
+        windows: crate::winver::version_text(r.windows_build, r.windows_ubr),
     };
 
     ScanReport {
@@ -2914,6 +2921,36 @@ mod tests {
         assert_eq!(c.source.as_deref(), Some("Read from your installed apps and the apps running now"));
         assert_eq!(rep.score, before.score, "costs no points");
         assert_eq!(rep.fixes.len(), before.fixes.len(), "no fix: TweakHawk never changes them");
+    }
+
+    #[test]
+    fn the_report_names_the_windows_build() {
+        let mut r = gaming_pc();
+        r.windows_build = 26100;
+        r.windows_ubr = Some(7623);
+        assert_eq!(build_report(&r).pc.windows.as_deref(), Some("26100.7623"));
+        r.windows_build = 0;
+        assert_eq!(build_report(&r).pc.windows, None);
+    }
+
+    #[test]
+    fn anti_cheat_rows_only_read_and_cost_nothing() {
+        let mut r = gaming_pc();
+        let before = build_report(&r);
+        assert!(before.checks.iter().all(|c| !c.area.starts_with("Anti-cheat:")), "no anti-cheat, no row");
+        r.installed_apps = Some(vec!["VALORANT".into(), "Battlefield\u{2122} 6".into(), "Steam".into()]);
+        r.secure_boot = Some(0);
+        r.uefi = Some(true);
+        let rep = build_report(&r);
+        let riot = check(&rep, "Anti-cheat: Riot Vanguard");
+        let bf = check(&rep, "Anti-cheat: Battlefield 6");
+        assert_eq!(bf.status, Status::Warn);
+        assert!(bf.detail.starts_with("Not ready: Secure Boot (off)."), "{}", bf.detail);
+        assert!(bf.detail.contains("Couldn't verify: TPM 2.0."), "{}", bf.detail);
+        assert_eq!(riot.penalty + bf.penalty, 0);
+        assert_eq!(rep.score, before.score, "costs no points");
+        assert_eq!(rep.fixes.len(), before.fixes.len(), "no fix: TweakHawk never changes them");
+        assert!(rep.fixes.iter().all(|f| !f.id.contains("secure") && !f.id.contains("vbs") && !f.id.contains("tpm")));
     }
 
     #[test]
@@ -4049,11 +4086,11 @@ mod tests {
         assert_eq!(check(&rep, "Memory Integrity").detail, "Off");
 
         // Win32_DeviceGuard wins over the registry switch.
-        r.device_guard = Some(DeviceGuardReading { vbs_running: true, hvci_running: false });
+        r.device_guard = Some(DeviceGuardReading { vbs_running: true, hvci_running: false, dma_protection: None });
         r.memory_integrity = Some(1);
         let rep = build_report(&r);
         assert_eq!(check(&rep, "Memory Integrity").detail, "Off, Virtualization-based security is on");
-        r.device_guard = Some(DeviceGuardReading { vbs_running: true, hvci_running: true });
+        r.device_guard = Some(DeviceGuardReading { vbs_running: true, hvci_running: true, dma_protection: None });
         assert_eq!(check(&build_report(&r), "Memory Integrity").detail, "On");
         r.device_guard = None;
         r.memory_integrity = None;

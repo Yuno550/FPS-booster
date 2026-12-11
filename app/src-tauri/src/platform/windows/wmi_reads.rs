@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use frameforge_core::model::{DeviceGuardReading, DiskReading, GpuReading, MediaType, NetworkKind, ProcessSample, RamReading, RamStick};
+use frameforge_core::model::{DeviceGuardReading, DiskReading, GpuReading, MediaType, NetworkKind, ProcessSample, RamReading, RamStick, TpmReading};
 use frameforge_core::link::EthernetReading;
 use frameforge_core::parse;
 use serde::de::{self, Deserializer, Visitor};
@@ -212,6 +212,29 @@ struct DeviceGuard {
     /// 2 = Memory Integrity (HVCI) is running.
     #[serde(default)]
     security_services_running: Option<Vec<u32>>,
+    /// 3 = DMA protection (IOMMU) is available.
+    #[serde(default)]
+    available_security_properties: Option<Vec<u32>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct QuickFix {
+    #[serde(default, rename = "HotFixID", deserialize_with = "flex_text")]
+    hot_fix_id: Option<String>,
+    #[serde(default, deserialize_with = "flex_text")]
+    installed_on: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Tpm {
+    /// Like "2.0, 0, 1.59".
+    #[serde(default, rename = "SpecVersion", deserialize_with = "flex_text")]
+    spec_version: Option<String>,
+    #[serde(default, rename = "IsEnabled_InitialValue")]
+    enabled: Option<bool>,
+    #[serde(default, rename = "IsActivated_InitialValue")]
+    activated: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -469,12 +492,42 @@ pub fn network() -> (NetworkKind, Option<EthernetReading>) {
 pub fn device_guard() -> Option<DeviceGuardReading> {
     let conn = connect(Some("ROOT\\Microsoft\\Windows\\DeviceGuard")).ok()?;
     let rows: Vec<DeviceGuard> =
-        query(&conn, "SELECT VirtualizationBasedSecurityStatus, SecurityServicesRunning FROM Win32_DeviceGuard").ok()?;
+        query(&conn, "SELECT VirtualizationBasedSecurityStatus, SecurityServicesRunning, AvailableSecurityProperties FROM Win32_DeviceGuard").ok()?;
     let row = rows.into_iter().next()?;
     Some(DeviceGuardReading {
         vbs_running: row.virtualization_based_security_status == Some(2),
         hvci_running: row.security_services_running.unwrap_or_default().contains(&2),
+        // An empty list says nothing either way.
+        dma_protection: row.available_security_properties.filter(|v| !v.is_empty()).map(|v| v.contains(&3)),
     })
+}
+
+/// Windows' installed updates list (what Get-HotFix shows). Read only.
+/// Errors give an empty list: the update id is only a bonus on a test.
+pub fn hotfixes() -> Vec<frameforge_core::winver::HotFix> {
+    let Ok(conn) = connect(None) else { return Vec::new() };
+    let rows: Vec<QuickFix> = query(&conn, "SELECT HotFixID, InstalledOn FROM Win32_QuickFixEngineering").unwrap_or_default();
+    rows.into_iter()
+        .filter_map(|r| Some(frameforge_core::winver::HotFix { id: r.hot_fix_id?, installed_on: r.installed_on }))
+        .collect()
+}
+
+/// The TPM, as Windows Security reports it. Read only. Windows lets only
+/// admins read Win32_Tpm, so without admin (or on any WMI trouble) this is
+/// None, shown as "Couldn't verify". An empty list means no TPM only when
+/// read as admin.
+pub fn tpm(admin: bool) -> Option<TpmReading> {
+    let conn = connect(Some("ROOT\\CIMV2\\Security\\MicrosoftTpm")).ok()?;
+    let rows: Vec<Tpm> = query(&conn, "SELECT SpecVersion, IsEnabled_InitialValue, IsActivated_InitialValue FROM Win32_Tpm").ok()?;
+    match rows.into_iter().next() {
+        None => admin.then_some(TpmReading::default()),
+        Some(t) => Some(TpmReading {
+            present: true,
+            major: t.spec_version.as_deref().and_then(frameforge_core::anticheat::tpm_major),
+            enabled: t.enabled,
+            activated: t.activated,
+        }),
+    }
 }
 
 /// Recall's optional Windows feature, InstallState: 1 = enabled, 2 =

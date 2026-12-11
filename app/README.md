@@ -125,6 +125,8 @@ TweakHawk only reads what those apps already share. It doesn't start, install or
 
 **FACEIT players:** LibreHardwareMonitor and FanControl now read sensors through the PawnIO driver, and FACEIT's anti-cheat has blocked PawnIO. With either app on your PC, FACEIT may not start. Check FACEIT's list of blocked drivers before you install a monitor app. When the scan finds FACEIT and one of those apps, it shows a "FACEIT and PawnIO" row that only says so. TweakHawk never changes or removes any of them, and still installs no drivers. Windows' own thermal zone reading (MSAcpi_ThermalZoneTemperature) isn't used: it is usually a motherboard sensor, often missing or stuck at one value. Graphics card heat needs none of this: it shows when the card's driver reports it to Windows, the same as Task Manager.
 
+**Anti-cheat ready check:** when FACEIT, Riot Vanguard (VALORANT, League of Legends), Battlefield 6 or Call of Duty is installed, the scan shows one "Anti-cheat: <name>" row each. Each line says Ready, Not ready or Couldn't verify for what that anti-cheat asks for: TPM 2.0 (Win32_Tpm, which Windows lets only admins read), Secure Boot, VBS and Memory Integrity (Win32_DeviceGuard), and IOMMU (DMA protection in Win32_DeviceGuard's AvailableSecurityProperties). Riot asks for TPM 2.0 and Secure Boot only on Windows 11. The rows cost no points and have no fix: TweakHawk only reads these, gives the steps to turn each one back on, and never tells anyone to turn them off. The makers' lists were checked in Dec 2026 and change often, so each tip says who says so. The PowerShell script doesn't have these rows.
+
 ### USB ports
 
 The USB ports screen lists each mouse, keyboard and wireless receiver and says whether it's in a good port. It only reads, the same way Device Manager's "Devices by connection" view does, and asks each USB hub what speed its devices run at and how often they ask to be read.
@@ -178,6 +180,12 @@ On the Graphics mode screen, add a game's program name (like `cs2.exe`) and pick
 ### Real fps test
 
 TweakHawk doesn't download anything, so the test uses [Intel PresentMon](https://github.com/GameTechDev/PresentMon/releases) (MIT license) that you put in the tools folder yourself (`%LOCALAPPDATA%\FpsBooster\tools`, Results has a button that opens it). It records the game for 30, 60 or 120 seconds and shows the average fps and the worst 1%. PresentMon needs TweakHawk to run as administrator, or your account in the Performance Log Users group.
+
+**Straight to the screen:** each test counts the frames whose PresentMode was a hardware flip (straight to the screen) against those Windows' compositor passed on, which adds lag (`fps.rs` `fast_path`). Compare shows the change in points, under 5 points is too close to call.
+
+**Windows update tracker:** each test saves the Windows build (`CurrentBuildNumber.UBR`) and, read on its own thread before recording, the newest update Win32_QuickFixEngineering lists (`winver.rs`). That can be a .NET update, so it's only named; Compare goes by the build. When the build changed between two tests of a game with the same preset, fixes and driver, and the newer one was slower, Compare says Windows changed and points to a newer driver and Microsoft's release health page. A short list of updates players reported trouble with ships in `src/winUpdates.ts`, each with who said so. Keep or Revert is unfair across a Windows change, on both sides (`runs::proof` and `compare.ts proofFor`). Nothing here pauses, removes or installs updates.
+
+**Cool and quiet:** `src/coolCap.ts` takes the most recently tested game with something to say, finds its capped tests (the cap or vsync diagnosis, or very even frames while the card had room) and holds each against its newest uncapped test of the same game, driver and frame generation. A cap is smooth when its 1% low is within 3% and input lag isn't clearly worse. It shows the lowest smooth cap with the graphics card's peak temperature and use, or a cap to try 10% above the 1% low. With frame generation on, it suggests no cap that would take the fps the game makes itself under 60. TweakHawk sets no cap itself.
 
 ## How the code is laid out
 

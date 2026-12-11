@@ -156,6 +156,10 @@ const KINDS = ['gpu', 'cpu', 'vsync', 'cap', 'mixed', 'unknown'] as const;
 /** The frame generation names the Windows side can send (core/src/fps.rs FRAME_GEN_NAMES). */
 const FRAME_GEN_NAMES = ['AMD AFMF', 'Intel XeFG', 'NVIDIA DLSS Frame Generation'] as const;
 const FINDINGS = ['heat', 'power', 'vramFull', 'vramJump', 'cpu', 'disk', 'gpu', 'started', 'cpuLimit'] as const;
+/** "26100.7623" or "19045": the only Windows versions a saved test keeps. */
+const WINDOWS_VERSION = /^\d{5}(\.\d{1,6})?$/;
+/** "KB5074109": the only update ids a saved test keeps. */
+const KB_ID = /^KB\d{6,8}$/i;
 const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const str = (s: unknown): s is string => typeof s === 'string';
 
@@ -234,6 +238,8 @@ function cleanRun(raw: unknown, index: number): FpsRun | null {
       driver: str(g.driver) ? g.driver : null,
       fixes: Array.isArray(g.fixes) ? g.fixes.filter(str) : [],
     };
+    if (str(g.windows) && WINDOWS_VERSION.test(g.windows)) run.tags.windows = g.windows;
+    if (str(g.windowsKb) && KB_ID.test(g.windowsKb)) run.tags.windowsKb = g.windowsKb.toUpperCase();
   }
   return run;
 }

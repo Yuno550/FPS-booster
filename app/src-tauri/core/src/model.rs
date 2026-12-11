@@ -262,6 +262,10 @@ pub struct PcInfo {
     pub gpu: String,
     pub ram: String,
     pub storage: String,
+    /// Windows' build and update number, like "26100.7623", so Results can
+    /// say Windows changed since the last fps test. None when unread.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub windows: Option<String>,
 }
 
 /// Everything one scan gives the UI.
@@ -528,6 +532,21 @@ pub struct DeviceGuardReading {
     pub vbs_running: bool,
     /// Memory Integrity (HVCI) is running.
     pub hvci_running: bool,
+    /// DMA protection (IOMMU) is available, from AvailableSecurityProperties
+    /// (3). None when Windows listed nothing.
+    pub dma_protection: Option<bool>,
+}
+
+/// The PC's TPM, from Win32_Tpm. Read only. Windows lets only admins read
+/// it, so the reading is None when it couldn't be read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TpmReading {
+    /// Windows lists a TPM at all.
+    pub present: bool,
+    /// 2 for TPM 2.0, 1 for TPM 1.2, from SpecVersion.
+    pub major: Option<u32>,
+    pub enabled: Option<bool>,
+    pub activated: Option<bool>,
 }
 
 /// How the PC reaches the internet.
@@ -696,6 +715,8 @@ pub struct Readings {
     pub memory_integrity: Option<u32>,
     /// What Windows says is running, from Win32_DeviceGuard.
     pub device_guard: Option<DeviceGuardReading>,
+    /// The TPM, read only. None when it couldn't be read (needs admin).
+    pub tpm: Option<TpmReading>,
     /// The main graphics card's PCIe link and memory window.
     pub gpu_bus: Option<crate::hw::GpuBusReading>,
     /// The Xbox Game Bar app is installed for this user. None when Windows'
@@ -818,6 +839,7 @@ impl Readings {
             displays: Err("not read".into()),
             memory_integrity: None,
             device_guard: None,
+            tpm: None,
             gpu_bus: None,
             game_bar_app: None,
             x3d_driver: None,

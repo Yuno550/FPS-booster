@@ -266,6 +266,13 @@ pub struct RunTags {
     pub driver: Option<String>,
     /// The fixes TweakHawk has applied and not undone, by id.
     pub fixes: Vec<String>,
+    /// Windows' build and update number, like "26100.7623" (see winver.rs).
+    /// Older tests have none.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub windows: Option<String>,
+    /// The newest update Windows lists, like "KB5074109". Best effort.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub windows_kb: Option<String>,
 }
 
 /// One saved test: the numbers plus what they mean.
@@ -380,6 +387,9 @@ pub struct ProofInput {
     pub shown_low1_fps: Option<f64>,
     #[cfg_attr(feature = "serde", serde(default))]
     pub input_lag_ms: Option<f64>,
+    /// The test's Windows build ("26100.7623"). Older tests have none.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub windows: Option<String>,
 }
 
 /// Input lag this much worse (percent, and at least `LAG_WORSE_MS`) counts
@@ -396,7 +406,8 @@ pub const PROOF_MIN_FRAMES: usize = 2000;
 /// "keep": B beat A by `PROOF_GAIN_PCT` or more on the average or the 1%
 /// lows, and neither got that much worse. "revert": it didn't. "unfair":
 /// the two tests can't be compared (another game or driver, too few frames,
-/// or frame generation seen in only one of them).
+/// frame generation seen in only one of them, or a Windows update between
+/// them when both tests know their build).
 ///
 /// With frame generation seen in both, the game's own (rendered) fps and the
 /// on-screen 1% low stand in for the average and the 1% low when both tests
@@ -405,6 +416,11 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
     let seen = |p: &ProofInput| p.frame_gen.as_deref() == Some("seen");
     if seen(a) != seen(b) {
         return "unfair";
+    }
+    if let (Some(x), Some(y)) = (&a.windows, &b.windows) {
+        if x != y {
+            return "unfair";
+        }
     }
     if seen(a) {
         let both = |x: Option<f64>, y: Option<f64>, fx: f64, fy: f64| match (x, y) {
@@ -720,7 +736,7 @@ mod tests {
         });
         assert_eq!(applied_fixes(&b), ["gamemode", "hags", "windowed", "power", "usb-suspend", "wifi-power"]);
         // Tags never hold the PC's name.
-        let tags = RunTags { preset: Some("maxfps".into()), driver: Some("32.0.15.6094".into()), fixes: applied_fixes(&b) };
+        let tags = RunTags { preset: Some("maxfps".into()), driver: Some("32.0.15.6094".into()), fixes: applied_fixes(&b), ..Default::default() };
         assert!(!format!("{tags:?}").contains("PC\""));
     }
 
@@ -769,7 +785,7 @@ mod tests {
     }
 
     fn proof_in(avg: f64, low: f64) -> ProofInput {
-        ProofInput { game: "cs2.exe".into(), frames: 5000, avg_fps: avg, low1_fps: low, driver: Some("1".into()), frame_gen: None, rendered_fps: None, shown_low1_fps: None, input_lag_ms: None }
+        ProofInput { game: "cs2.exe".into(), frames: 5000, avg_fps: avg, low1_fps: low, driver: Some("1".into()), frame_gen: None, rendered_fps: None, shown_low1_fps: None, input_lag_ms: None, windows: None }
     }
 
     fn fg(avg: f64, rendered: f64, low: f64, lag: Option<f64>) -> ProofInput {
@@ -791,6 +807,19 @@ mod tests {
         // "likely" is only a guess: the usual rule.
         let likely = |avg, low| ProofInput { frame_gen: Some("likely".into()), ..proof_in(avg, low) };
         assert_eq!(proof(&proof_in(100.0, 60.0), &likely(104.0, 60.0)), "keep");
+    }
+
+    #[test]
+    fn a_windows_update_between_tests_is_unfair() {
+        let on = |avg, low, w: Option<&str>| ProofInput { windows: w.map(String::from), ..proof_in(avg, low) };
+        assert_eq!(proof(&on(100.0, 60.0, Some("26100.7623")), &on(110.0, 66.0, Some("26100.7840"))), "unfair");
+        assert_eq!(proof(&on(100.0, 60.0, Some("26100.7623")), &on(110.0, 66.0, Some("26100.7623"))), "keep");
+        // An older test without the build: judged as before.
+        assert_eq!(proof(&on(100.0, 60.0, None), &on(110.0, 66.0, Some("26100.7840"))), "keep");
+        assert_eq!(proof(&fg(118.0, 59.0, 80.0, None), &ProofInput { windows: Some("1".into()), ..fg(124.0, 62.0, 80.0, None) }), "keep");
+        let mut a = fg(118.0, 59.0, 80.0, None);
+        a.windows = Some("2".into());
+        assert_eq!(proof(&a, &ProofInput { windows: Some("1".into()), ..fg(124.0, 62.0, 80.0, None) }), "unfair");
     }
 
     #[test]

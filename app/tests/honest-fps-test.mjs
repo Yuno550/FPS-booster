@@ -151,7 +151,7 @@ const fg = (over = {}) => run({ frameGen: 'seen', renderedFps: 59, shownFps: 118
   const c = compareRuns(s1, s2);
   assert.equal(c.summary, 'After Most fps averaged 6% more fps than Baseline, and its 1% low was 10% higher.');
   const labels = c.lines.map((l) => l.label);
-  assert.deepEqual(labels, ['Average fps', '1% low fps', 'Worst stutters (0.1% low fps)', 'Stutter spikes per minute', 'Fps on screen', 'Input lag']);
+  assert.deepEqual(labels, ['Average fps', '1% low fps', 'Worst stutters (0.1% low fps)', 'Stutter spikes per minute', 'Fps on screen', 'Input lag', 'Straight to the screen']);
   assert.ok(!labels.includes('1% low on screen'), 'the on-screen low only matters with frame generation');
   assert.equal(proofFor(s1, s2).verdict, 'keep');
   // Older tests: exactly the four lines they always had.

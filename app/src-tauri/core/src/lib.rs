@@ -85,6 +85,7 @@ pub mod tasks;
 pub mod temp;
 pub mod update;
 pub mod usb;
+pub mod winver;
 
 pub use model::*;
 pub use rules::build_report;

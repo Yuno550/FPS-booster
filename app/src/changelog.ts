@@ -138,6 +138,16 @@ export const changelog: ChangelogVersion[] = [
                   "text": " says whether your Windows version can have Xbox mode, the full screen view for playing with a controller, and where to find it. TweakHawk never turns hidden Windows features on or off.",
                   "bold": false
                 }
+              ],
+              [
+                {
+                  "text": "Anti-cheat ready check:",
+                  "bold": true
+                },
+                {
+                  "text": " for FACEIT, Riot Vanguard, Battlefield 6 and Call of Duty, a read-only row says whether TPM 2.0, Secure Boot, VBS, Memory Integrity and IOMMU are ready, with where to turn on anything that's off. It costs no points and never tells you to turn a protection off.",
+                  "bold": false
+                }
               ]
             ]
           },
@@ -431,6 +441,36 @@ export const changelog: ChangelogVersion[] = [
                 },
                 {
                   "text": ".",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Straight to the screen:",
+                  "bold": true
+                },
+                {
+                  "text": " each fps test says what share of frames went straight to the screen and not through Windows' compositor, which adds lag, and Compare shows the change between two tests in points.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Did a Windows update slow my game?",
+                  "bold": true
+                },
+                {
+                  "text": " Each fps test saves the Windows build and the newest update Windows lists. When Windows changed between two tests of a game and nothing TweakHawk sets did, Compare says so, names updates players reported slowdowns with, and points to a newer graphics driver and Microsoft's release health page. TweakHawk never pauses or removes updates.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Cool and quiet:",
+                  "bold": true
+                },
+                {
+                  "text": " from your own tests, finds the lowest fps cap that kept a game as smooth as uncapped, and how much cooler and less busy the graphics card ran, or suggests a cap to try. You set the cap in the game or the graphics app. TweakHawk sets none.",
                   "bold": false
                 }
               ]
@@ -1140,6 +1180,32 @@ export const changelog: ChangelogVersion[] = [
               [
                 {
                   "text": "Some frame generation, like NVIDIA Smooth Motion, may not show in PresentMon at all, so the fps test can't split it out. \"Likely on\" is a guess from the frame pattern.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Windows lets only admins read the TPM, so without admin the anti-cheat row says ",
+                  "bold": false
+                },
+                {
+                  "text": "Couldn't verify",
+                  "bold": true
+                },
+                {
+                  "text": " for TPM 2.0.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The update named on an fps test is the newest one Windows lists, which can be a .NET update and not the one that changed Windows. The Windows build is what Compare goes by.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Keep or Revert won't judge two tests from different Windows builds, since the update may explain the change.",
                   "bold": false
                 }
               ]

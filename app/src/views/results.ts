@@ -9,8 +9,11 @@ import { isBusy } from '../busy.js';
 import { frameTimeChart, trendChart } from '../components/charts.js';
 import { dateTime, percentChange, shortDate } from '../format.js';
 import { frameTimes } from '../mock.js';
-import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, frameGenMismatch, newDriverSince, pickedPair, presetName, proofFor } from '../compare.js';
+import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, frameGenMismatch, MOSTLY_COMPOSED, newDriverSince, pickedPair, presetName, proofFor, windowsDiffers } from '../compare.js';
 import type { Verdict } from '../compare.js';
+import { coolCapFor, smoothLow } from '../coolCap.js';
+import { isWindowsVersion, windowsChangedSinceLastTest, windowsChangeSince, windowsChangeText } from '../winUpdates.js';
+import type { WindowsChange } from '../winUpdates.js';
 import type { TextKey } from '../i18n/en.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, FpsRun } from '../types.js';
@@ -101,7 +104,11 @@ function proofBlock(s: AppState, a: FpsRun, b: FpsRun): SafeHtml {
   const latest = s.fpsRuns[s.fpsRuns.length - 1]?.id === b.id;
   const backTo = p.presetBackTo ? html`<p class="row-sub">${t('proof.presetBack', { name: presetName(p.presetBackTo) })}</p>` : '';
   if (p.verdict === 'unfair') {
-    const why = frameGenMismatch(a, b) ? t('proof.frameGenBody') : t('proof.unfairBody', { n: FEW_FRAMES.toLocaleString(LOCALE) });
+    const why = frameGenMismatch(a, b)
+      ? t('proof.frameGenBody')
+      : windowsDiffers(a, b) && a.game.toLowerCase() === b.game.toLowerCase()
+      ? t('proof.windowsBody', { a: a.tags!.windows!, b: b.tags!.windows! })
+      : t('proof.unfairBody', { n: FEW_FRAMES.toLocaleString(LOCALE) });
     return html`<div class="proof proof-unfair" role="note"><p><strong>${t('proof.unfairTitle')}</strong> ${why}</p></div>`;
   }
   if (p.verdict === 'keep') {
@@ -208,28 +215,44 @@ function honestBlock(r: FpsRun): SafeHtml {
       ? t('results.fg.screenOne', { low: Math.round(r.shownLow1Fps) })
       : t('results.fg.screen', { low: Math.round(r.shownLow1Fps), spikes: r.shownSpikes })
     : '';
-  if (bits.length === 0 && !fg) return html``;
+  const fast = fastPathText(r.fastPathShare);
+  if (bits.length === 0 && !fg && !fast) return html``;
   return html`
     <div class="run-honest">
       ${bits.length ? html`<p class="row-sub"><span class="run-honest-label">${t('results.honest.label')}:</span> ${bits.join(' · ')}</p>` : ''}
       ${fg ? html`<p class="row-sub run-fg run-fg-${r.frameGen ?? ''}">${fg}${screen ? ` ${screen}` : ''}</p>` : ''}
+      ${fast ? html`<p class="row-sub run-fast run-fast-${fast.level}">${fast.text}</p>` : ''}
     </div>`;
 }
 
+/** Did the frames go straight to the screen, or through Windows' compositor
+ *  (which adds lag)? From PresentMon's PresentMode on each frame. */
+export function fastPathText(share: number | undefined): { text: string; level: 'good' | 'some' | 'bad' } | null {
+  if (share === undefined || !Number.isFinite(share)) return null;
+  if (share >= 0.995) return { text: t('results.fast.all'), level: 'good' };
+  if (share < 0.005) return { text: t('results.fast.none'), level: 'bad' };
+  // Never round a partial share up to 100% or down to 0%.
+  const pct = Math.min(99, Math.max(1, Math.round(share * 100)));
+  if (share < MOSTLY_COMPOSED) return { text: t('results.fast.few', { pct }), level: 'bad' };
+  return { text: t('results.fast.most', { pct }), level: 'some' };
+}
+
 /** What a test found: the likely limit, heat and power notes, and its settings. */
-function runDetails(r: FpsRun, newDriver: boolean): SafeHtml {
+function runDetails(r: FpsRun, newDriver: boolean, newWindows: WindowsChange | null = null): SafeHtml {
   const bits: string[] = [];
   if (r.tags) {
     bits.push(t('results.tag.preset', { name: r.tags.preset ? presetName(r.tags.preset) : t('results.tag.noPreset') }));
     bits.push(r.tags.fixes.length === 1 ? t('results.tag.oneFix') : t('results.tag.manyFixes', { n: r.tags.fixes.length }));
     if (r.tags.driver) bits.push(t('results.tag.driver', { version: r.tags.driver }));
+    if (isWindowsVersion(r.tags.windows)) bits.push(t('results.tag.windows', { version: r.tags.windows }));
   }
   const honest = honestBlock(r);
-  if (!r.diagnosis && !r.throttleNotes?.length && !r.advice?.length && !r.autopsy && bits.length === 0 && !newDriver && !honest.toString()) return html``;
+  if (!r.diagnosis && !r.throttleNotes?.length && !r.advice?.length && !r.autopsy && bits.length === 0 && !newDriver && !newWindows && !honest.toString()) return html``;
   return html`
     <div class="run-details">
       ${honest}
       ${newDriver ? html`<p class="row-sub run-new-driver">${t('results.newDriver')}</p>` : ''}
+      ${newWindows ? html`<p class="row-sub run-new-windows">${windowsChangeText(newWindows)}</p>` : ''}
       ${r.diagnosis ? html`<p class="run-diag run-${r.diagnosis.kind}"><strong>${r.diagnosis.title}${r.diagnosis.rough ? t('results.rough') : ''}.</strong> ${r.diagnosis.detail}</p>` : ''}
       ${r.throttleNotes?.length ? html`<ul class="run-notes">${r.throttleNotes.map((n) => html`<li class="run-note-${n.level}">${n.level === 'bad' ? html`<span class="sr-only">${t('results.warning')}</span>` : ''}${n.text}</li>`)}</ul>` : ''}
       ${r.advice?.length ? html`<p class="run-sub-title">${t('results.tryNext')}</p><ul class="run-notes">${r.advice.map((a) => html`<li>${a}</li>`)}</ul>` : ''}
@@ -238,20 +261,58 @@ function runDetails(r: FpsRun, newDriver: boolean): SafeHtml {
     </div>`;
 }
 
+/** "Cool and quiet": the lowest cap that kept the newest game smooth, from
+ *  the person's own tests, or a cap to try. TweakHawk sets no cap here. */
+export function coolCapPanel(runs: FpsRun[]): SafeHtml {
+  const c = coolCapFor(runs);
+  if (!c) return html``;
+  const lines: string[] = [];
+  if (c.kind === 'try') {
+    lines.push(t('cool.try', { game: c.game, suggest: c.suggest, low: Math.round(smoothLow(c.base)) }));
+    lines.push(t('cool.vrr'));
+  } else {
+    const k = c.check;
+    const low = Math.round(smoothLow(k.capped));
+    const baseLow = Math.round(smoothLow(k.base));
+    if (c.kind === 'best') {
+      lines.push(t('cool.best', { game: c.game, fps: k.fps, low, baseLow }));
+      const cooler = k.temp && k.temp[0] - k.temp[1] >= 2;
+      const calmer = k.use && k.use[0] - k.use[1] >= 5;
+      if (cooler) lines.push(t('cool.temp', { a: k.temp![0], b: k.temp![1] }));
+      if (calmer) lines.push(t('cool.use', { a: k.use![0], b: k.use![1] }));
+      if (k.lag) lines.push(t('cool.lag', { a: k.lag[0], b: k.lag[1] }));
+      lines.push(cooler || calmer ? t('cool.quieter') : t('cool.noSaving'));
+    } else {
+      lines.push(t('cool.tooLow', { game: c.game, fps: k.fps, low, baseLow }));
+      lines.push(c.next !== null ? t('cool.tryHigher', { suggest: c.next }) : t('cool.noCap', { game: c.game }));
+    }
+  }
+  return html`
+    <section class="group" aria-labelledby="cool-title">
+      <h2 class="group-title" id="cool-title">${t('cool.title')}</h2>
+      <div class="panel cool-cap cool-${c.kind}">
+        ${lines.map((l) => html`<p class="row-sub">${l}</p>`)}
+      </div>
+    </section>`;
+}
+
 function fpsRuns(s: AppState): SafeHtml {
   const runs = s.fpsRuns;
   if (runs.length === 0) return html``;
+  const changed = windowsChangedSinceLastTest(runs, s.pc.windows);
   return html`
     ${comparePanel(s)}
+    ${coolCapPanel(runs)}
     <section class="group" aria-labelledby="fps-runs-title">
       <h2 class="group-title" id="fps-runs-title">${t('results.yourTests')}</h2>
+      ${changed ? html`<p class="row-sub run-windows-now">${t('winup.testAgain', { game: changed.game, from: changed.from, to: changed.to })}</p>` : ''}
       <ul class="list">
         ${[...runs].reverse().map((r) => html`
           <li class="row run-row">
             <div class="row-text">
               <p class="row-title">${r.name} <span class="muted">· ${r.game}</span></p>
               <p class="row-sub">${dateTime(r.date)} · ${t('results.run.seconds', { n: Math.round(r.seconds) })} · ${t('results.run.low1', { n: Math.round(r.low1Fps) })} · ${t('results.run.low01', { n: Math.round(r.low01Fps) })}${r.stutterSpikes !== undefined ? ` · ${r.stutterSpikes === 1 ? t('results.run.oneSpike') : t('results.run.spikes', { n: r.stutterSpikes })}` : ''}</p>
-              ${runDetails(r, newDriverSince(runs, r))}
+              ${runDetails(r, newDriverSince(runs, r), windowsChangeSince(runs, r))}
             </div>
             <p class="row-value">${t('results.run.fps', { n: Math.round(r.avgFps) })}</p>
             <button class="btn btn-small" data-action="deleteFpsRun" data-arg="${r.id}" data-key="del-${r.id}" aria-label="${t('results.run.removeLabel', { name: r.name, game: r.game })}">${t('results.run.remove')}</button>
