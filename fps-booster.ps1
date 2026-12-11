@@ -629,7 +629,15 @@ $script:OverlayMaxAccounts = 32
 # rule as the app's gpu.rs intel_arc_card.
 function Test-DedicatedGpuName([string]$Name) {
     if (-not $Name) { return $false }
-    if ($Name -match '(?i)NVIDIA|Radeon RX|Radeon Pro') { return $true }
+    if ($Name -match '(?i)NVIDIA|GeForce') { return $true }
+    if ($Name -match '(?i)AMD|Radeon') {
+        # Same as the app's gpu.rs: "Vega 8" is inside a Ryzen chip, "RX 6600",
+        # "RX Vega 56", "Radeon Pro" and older "R9 390" or "HD 7970" are cards.
+        $u = $Name.ToUpperInvariant()
+        if ($u -match 'VEGA\s*(\d+)' -and [int]$Matches[1] -lt 20) { return $false }
+        if ($u -match 'RX\s*\d' -or $u.Contains('RX VEGA') -or $u.Contains('PRO')) { return $true }
+        return (($u -match ' (R9|R7|R5|HD) ') -and -not $u.Contains('GRAPHICS'))
+    }
     return ($Name -match '(?i)\bArc(\(TM\))?\s*(Pro|A\d|B[5-9])')
 }
 
@@ -1232,7 +1240,9 @@ function Get-StorePlan($Mode, $Deny, $Installed) {
     if ($add.Count -eq 0) { return [pscustomobject]@{ Write = $null; Error = $null } }
     $merged = @($Deny.Value) + @($add | ForEach-Object { $_.Family })
     $kind = if ($Deny.Kind) { $Deny.Kind } else { 'MultiString' }
-    $value = if ($kind -eq 'MultiString') { [string[]]$merged } else { $merged -join ';' }
+    # The comma keeps a string[] whole: without it PowerShell unrolls the
+    # array and SetValue refuses it as a MultiString.
+    $value = if ($kind -eq 'MultiString') { , ([string[]]$merged) } else { $merged -join ';' }
     return [pscustomobject]@{ Write = [pscustomobject]@{ Value = $value; Kind = $kind }; SetMode = ($null -eq $m); Labels = @($add | ForEach-Object { $_.Label }); Error = $null }
 }
 
@@ -1349,6 +1359,7 @@ function Initialize-NativePower {
     $sig = @'
 [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
 [DllImport("powrprof.dll")] public static extern byte GetPwrCapabilities([Out] byte[] caps);
+[DllImport("kernel32.dll")] public static extern bool GetFirmwareType(out uint firmwareType);
 '@
     Add-Type -Namespace TweakHawk -Name NativePower -MemberDefinition $sig -ErrorAction Stop
 }
@@ -2281,7 +2292,7 @@ function Test-TaskIdOk([string]$Path, [string]$Name) {
 function Test-WindowsProgram([string]$Exe) {
     $lower = $Exe.Trim().ToLower().Replace('/', '\')
     if (-not $lower.Contains('\')) { return $true }
-    if ($lower.StartsWith('%windir%\') -or $lower.StartsWith('%systemroot%\')) { return $true }
+    if ($lower.StartsWith('%windir%\') -or $lower.StartsWith('%systemroot%\') -or $lower.StartsWith('%systemdrive%\windows\')) { return $true }
     return ($lower -match '^.:\\windows\\')
 }
 
@@ -3092,6 +3103,8 @@ function Invoke-Scan {
             $totalGB = [math]::Round((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory / 1GB)
         }
         $scan.RamGB = $totalGB
+        # How many sticks Windows really listed, before any stand-in below.
+        $stickCount = $sticks.Count
         if ($sticks.Count -eq 0) { $sticks = @([pscustomobject]@{ Speed = $null; ConfiguredClockSpeed = $null; SMBIOSMemoryType = 0 }) }
         $rated = ($sticks | Measure-Object -Property Speed -Maximum).Maximum
         $withConf = @($sticks | Where-Object { $_.ConfiguredClockSpeed })
@@ -3104,7 +3117,11 @@ function Invoke-Scan {
         else { $checks.Add((New-Check 'RAM size' 'Good' "$totalGB GB installed" 0 '')) | Out-Null }
 
         $xmpTip = 'Turn on XMP (Intel) or EXPO (AMD) in your BIOS yourself. This script never touches the BIOS.'
-        if ($actual -and $rated -and $actual -lt ($rated * 0.9)) {
+        if ($actual -and $rated -and $actual -lt ($rated * 0.9) -and $scan.IsLaptop) {
+            # Same as the app: a laptop sets its own RAM speed, so no BIOS steps and no points off.
+            $checks.Add((New-Check 'RAM speed' 'Info' "$typeName at $actual MT/s, rated $rated MT/s (laptops usually can't change this)" 0 '')) | Out-Null
+        }
+        elseif ($actual -and $rated -and $actual -lt ($rated * 0.9)) {
             $checks.Add((New-Check 'RAM speed' 'Bad' "$typeName running at $actual MT/s, rated $rated MT/s" 10 $xmpTip)) | Out-Null
         }
         elseif ($actual -and (($type -eq 26 -and $actual -le 2400) -or ($type -eq 34 -and $actual -le 4800))) {
@@ -3123,7 +3140,7 @@ function Invoke-Scan {
             $checks.Add((New-Check 'RAM speed' 'Good' "$typeName at $actual MT/s" 0 '')) | Out-Null
         }
 
-        if ($sticks.Count -eq 1 -and -not $scan.IsLaptop) {
+        if ($stickCount -eq 1 -and -not $scan.IsLaptop) {
             $checks.Add((New-Check 'RAM channels' 'Warn' 'One stick = single channel' 5 'Two matching sticks (dual channel) can add a lot of fps in CPU-heavy games.')) | Out-Null
         }
 
@@ -3200,7 +3217,15 @@ function Invoke-Scan {
     }
 
     # Secure Boot, with the firmware type Windows started in.
-    $uefi = switch ([string]$env:firmware_type) { 'UEFI' { $true } 'Legacy' { $false } default { $null } }
+    # %firmware_type% only exists in cmd.exe, so ask Windows (GetFirmwareType,
+    # like the app): 1 = legacy BIOS, 2 = UEFI. Read only.
+    $uefi = $null
+    try {
+        Initialize-NativePower
+        $fw = [uint32]0
+        if ([TweakHawk.NativePower]::GetFirmwareType([ref]$fw)) { $uefi = switch ($fw) { 2 { $true } 1 { $false } default { $null } } }
+    }
+    catch { }
     $secureBoot = $null
     try { $secureBoot = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -Name UEFISecureBootEnabled -ErrorAction Stop).UEFISecureBootEnabled } catch { }
     $sbOff = "Some games' anti-cheat needs Secure Boot (Battlefield 6 does). It's turned on in your PC's UEFI settings, so this script doesn't change it. If a game asks for it, follow your PC or motherboard maker's guide."
@@ -3225,7 +3250,8 @@ function Invoke-Scan {
         $scan.StartupOffer = @($enabled | Where-Object { -not $_.Protected })
         $n = $scan.StartupOffer.Count
         $names = ($scan.StartupOffer | Select-Object -First 6 | ForEach-Object { $_.Name }) -join ', '
-        if ($n -gt 8) { $checks.Add((New-Check 'Startup apps' 'Bad' "$n apps start with Windows: $names..." 8 'Disable the ones you can open yourself (fix available)')) | Out-Null }
+        if ($n -gt 6) { $names += '...' }
+        if ($n -gt 8) { $checks.Add((New-Check 'Startup apps' 'Bad' "$n apps start with Windows: $names" 8 'Disable the ones you can open yourself (fix available)')) | Out-Null }
         elseif ($n -ge 4) { $checks.Add((New-Check 'Startup apps' 'Warn' "$n apps start with Windows: $names" 4 'Disable the ones you can open yourself (fix available)')) | Out-Null }
         else { $checks.Add((New-Check 'Startup apps' 'Good' "$n non-essential apps start with Windows" 0 '')) | Out-Null }
     }
@@ -3372,13 +3398,13 @@ function Invoke-Scan {
     if ($scan.IsWin11) {
         $w = & $calmRead @(@{ Path = $script:ExplorerAdvancedKey; Name = 'TaskbarDa' }, @{ Path = $script:SearchKey; Name = 'BingSearchEnabled' })
         $scan.WidgetsOn = $w.On
-        if ($w.On) { $checks.Add((New-Check 'Widgets' 'Warn' 'Widgets or web results in Start search are on' 2 'Turn off (fix available)')) | Out-Null }
+        if ($w.On) { $checks.Add((New-Check 'Widgets' 'Warn' 'Widgets and web results in Start search are on' 2 'Turn off (fix available)')) | Out-Null }
         elseif ($w.Error) { $checks.Add((New-UnknownCheck 'Widgets' (Get-BlockedState $w.Error))) | Out-Null }
         else { $checks.Add((New-Check 'Widgets' 'Good' 'Off' 0 '')) | Out-Null }
     }
     $tips = & $calmRead $script:TipsValues
     $scan.TipsOn = $tips.On
-    if ($tips.On) { $checks.Add((New-Check 'Tips and ads' 'Warn' 'Windows tips, suggestions or the advertising ID are on' 1 'Turn off (fix available)')) | Out-Null }
+    if ($tips.On) { $checks.Add((New-Check 'Tips and ads' 'Warn' 'Windows tips, suggested apps or the advertising ID are on' 1 'Turn off (fix available)')) | Out-Null }
     elseif ($tips.Error) { $checks.Add((New-UnknownCheck 'Tips and ads' (Get-BlockedState $tips.Error))) | Out-Null }
     else { $checks.Add((New-Check 'Tips and ads' 'Good' 'Off' 0 '')) | Out-Null }
     try {
@@ -3896,9 +3922,10 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             if (-not (Read-YesNo ("    Delete {0} in {1} item(s) in the Recycle Bin for good?" -f (Format-Size $before.Bytes), $before.Items))) {
                 Write-Host '    Left as it is.' -ForegroundColor DarkGray; $script:FixNoChange = $true; return
             }
-            # Something put in it while you answered wasn't part of your yes.
+            # Something put in it while you answered wasn't part of your yes,
+            # and a smaller bin can still hold a new file if another was restored.
             $now = Get-RecycleBin
-            if (-not $now -or $now.Bytes -gt $before.Bytes) { throw 'the Recycle Bin holds more now than when you said yes, so it was left as it is' }
+            if (-not $now -or $now.Bytes -ne $before.Bytes -or $now.Items -ne $before.Items) { throw 'the Recycle Bin changed since you said yes, so it was left as it is' }
             Clear-RecycleBin -Force -ErrorAction Stop
             $after = Get-RecycleBin
             $left = if ($after) { $after.Bytes } else { 0 }

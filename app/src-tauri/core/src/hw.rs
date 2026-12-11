@@ -120,6 +120,19 @@ pub fn rebar_card(name: &str) -> RebarCard {
     if n.contains("INTEL") && crate::gpu::intel_arc_card(&n) {
         return RebarCard::Arc;
     }
+    // Workstation cards. "Quadro RTX 4000" is a 2018 card (Turing), so the
+    // number rule below would get it wrong. "RTX A4000", "RTX 2000 Ada" and
+    // "RTX PRO 6000 Blackwell" are newer and have ReBAR.
+    if n.contains("QUADRO") {
+        return RebarCard::Older;
+    }
+    if n.contains("RTX PRO")
+        || n.contains(" ADA")
+        || n.contains("BLACKWELL")
+        || n.find("RTX A").is_some_and(|i| n[i + 5..].starts_with(|c: char| c.is_ascii_digit()))
+    {
+        return RebarCard::Supported;
+    }
     // "RTX 3060", "RTX 4090 Laptop GPU", "RTX 5070 Ti".
     if let Some(i) = n.find("RTX ") {
         let digits: String = n[i + 4..].chars().take_while(|c| c.is_ascii_digit()).collect();
@@ -213,6 +226,10 @@ mod tests {
         assert_eq!(rebar_card("AMD Radeon RX 580 Series"), RebarCard::Older);
         assert_eq!(rebar_card("AMD Radeon RX 5700 XT"), RebarCard::Older);
         assert_eq!(rebar_card("Intel(R) UHD Graphics 770"), RebarCard::Older);
+        assert_eq!(rebar_card("NVIDIA Quadro RTX 4000"), RebarCard::Older);
+        assert_eq!(rebar_card("NVIDIA RTX A4000"), RebarCard::Supported);
+        assert_eq!(rebar_card("NVIDIA RTX 2000 Ada Generation"), RebarCard::Supported);
+        assert_eq!(rebar_card("NVIDIA RTX PRO 6000 Blackwell Workstation Edition"), RebarCard::Supported);
     }
 
     #[test]

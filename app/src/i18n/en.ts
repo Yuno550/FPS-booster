@@ -1031,7 +1031,7 @@ export const en = {
   'guide.extras.how': 'Open Graphics mode and pick a mode. It saves its own backup first, and Undo graphics mode puts it back. USB ports has its own tab in the sidebar.',
   'guide.undo.title': 'If something feels off',
   'guide.undo.what': 'You can always go back to how your PC was before TweakHawk.',
-  'guide.undo.how': 'Press Undo everything at the top, or Settings > Safety > Undo all. If Windows itself acts up, use your restore point: open Start, type Create a restore point, and press System Restore.',
+  'guide.undo.how': 'Press Undo everything at the bottom of the sidebar, or Settings > Safety > Undo all. If Windows itself acts up, use your restore point: open Start, type Create a restore point, and press System Restore.',
   'notice.undoAllAsk': 'Put back every change TweakHawk made?',
   'notice.undoAllAskLine': 'Fixes, the graphics mode and Game mode all go back to how they were, from the backup saved first.',
   'notice.undoAllGo': 'Undo everything',

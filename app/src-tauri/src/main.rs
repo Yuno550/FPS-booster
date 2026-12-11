@@ -140,7 +140,7 @@ async fn apply_preset(id: String) -> Result<ApplyReport, String> {
 /// changed between two fps tests. Only fix ids TweakHawk knows are taken.
 #[tauri::command]
 async fn revert_changes(fixes: Vec<String>, preset: bool) -> Result<UndoReport, String> {
-    let fixes: Vec<String> = fixes.into_iter().filter(|f| frameforge_core::runs::REVERTABLE_FIXES.contains(&f.as_str())).take(20).collect();
+    let fixes: Vec<String> = fixes.into_iter().filter(|f| frameforge_core::runs::REVERTABLE_FIXES.contains(&f.as_str())).take(frameforge_core::runs::REVERTABLE_FIXES.len()).collect();
     let _changing = CHANGING.enter();
     in_background(move || platform::revert_changes(&fixes, preset)).await
 }

@@ -134,7 +134,7 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
   assert.ok(ps.includes("$Sub -notmatch '^[A-Za-z]+$'"), 'only a plain folder name');
   const bin = ps.slice(ps.indexOf("        'recycle-bin' {"), ps.indexOf("        'temp' {"));
   assert.ok(bin.indexOf('Read-YesNo') < bin.indexOf('Clear-RecycleBin'), 'asks with the size first');
-  assert.ok(bin.includes('$now.Bytes -gt $before.Bytes'), 'left alone if it grew');
+  assert.ok(bin.includes('$now.Bytes -ne $before.Bytes -or $now.Items -ne $before.Items'), 'left alone if it changed at all');
   assert.ok(ps.split('Clear-RecycleBin').length === 2, 'one place empties it');
   assert.ok(ps.includes("Id = 'crash-dumps'") && ps.includes("Id = 'recycle-bin'"));
   assert.ok(ps.includes("$Scan.CrashBytes -gt 32MB") && cleanupRs.includes('CRASH_DUMPS_MIN: u64 = 32 * 1_048_576'));

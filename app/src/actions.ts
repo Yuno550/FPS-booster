@@ -190,7 +190,12 @@ export const actions: Record<string, (arg: string) => void> = {
   go(arg) {
     // Only accept routes we know, so a bad value can't break the page.
     if (!routes.includes(arg as Route)) return;
-    update((s) => { s.route = arg as Route; });
+    update((s) => {
+      s.route = arg as Route;
+      // History and This PC have their own sidebar tabs. Pressing Settings
+      // after one of them should open Settings itself, not stay on that tab.
+      if (arg === 'settings' && (s.settingsArea === 'history' || s.settingsArea === 'pc')) s.settingsArea = 'general';
+    });
     // The USB screen looks the first time it opens. Looking only reads.
     if (arg === 'ports' && getState().usb.phase === 'idle') actions.checkPorts('');
     // So does the driver panel on the Presets screen. Also only reads.

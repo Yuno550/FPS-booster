@@ -17,7 +17,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Hardware checks: whether your screen is plugged into the graphics card, the card's PCIe lanes, Resizable BAR, RAM left at its default speed, your screen's top refresh rate and variable refresh, and Memory Integrity (shown, never changed).
 - Knows whether it's on a desktop, a laptop or a gaming laptop, and whether there's a graphics card, and gives advice that fits.
 - A background noise list shows what's running besides Windows and what can wake up while you play.
-- **USB hub power saving:** **Settings > USB ports** shows whether Windows may turn off each USB hub your mouse, keyboard or receiver is on. On a desktop, an optional fix (needs admin) unticks Device Manager's power box on just those hubs, named first, and Undo ticks it again. Laptops only see it, so sleep and battery stay as they are.
+- **USB hub power saving:** the **USB ports** tab shows whether Windows may turn off each USB hub your mouse, keyboard or receiver is on. On a desktop, an optional fix (needs admin) unticks Device Manager's power box on just those hubs, named first, and Undo ticks it again. Laptops only see it, so sleep and battery stay as they are.
 - Where it finds OneDrive, a tip says how to unlink and uninstall it yourself in Windows Settings if you don't use it. An **Open Installed Apps** button opens that Settings page, and only that page. TweakHawk never uninstalls it or touches your files.
 - **Preinstalled apps:** the background noise list names preinstalled Store apps many people never open, like Phone Link, Clipchamp and Microsoft News, says what each one does and shows the RAM it uses right now. Remove one yourself with **Open Installed Apps**: TweakHawk never removes apps, and Windows Security, the Store, Gaming Services, the Xbox app and graphics driver panels are never listed.
 - **Xbox mode:** says whether your Windows version can have Xbox mode, the full screen view for playing with a controller, and where to find it. TweakHawk never turns hidden Windows features on or off.
@@ -73,10 +73,17 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Where TweakHawk names OneDrive, it says how to unlink and uninstall it yourself, with a button that opens **Settings > Apps > Installed apps**.
 - **Reduce motion** in Settings (or Windows' own animation setting) stops the moving lights.
 - After an update, Home offers **See what's new** once.
-- **Guide:** a short, step-by-step guide to using TweakHawk, from the welcome screen, the **Guide** button in the top bar, or **Settings > General**. Its second step sets up a **safety point** (a Windows restore point and the recovery kit) before you change anything.
+- **Guide:** a short, step-by-step guide to using TweakHawk, from the welcome screen, the **Guide** button in the sidebar, or **Settings > General**. Its second step sets up a **safety point** (a Windows restore point and the recovery kit) before you change anything.
 
 ### Bug fixes
 
+- **Settings tab:** pressing **Settings** after the **History** or **This PC** tab now opens Settings, instead of staying on that tab. Each of those tabs also starts at the top and has its own window title.
+- **Undo** on the banner after Apply (and **Revert** after an fps test) now puts back every changed fix, not just the first 20.
+- **Settings > History** says "Partly applied, use Undo" when a fix stopped partway, instead of "nothing changed".
+- **Recycle Bin:** emptying it now also stops if the bin got smaller since you said yes, since a restored file and a new one could swap places.
+- **AMD frame cap:** an older cap left in place no longer counts as your new cap taking effect.
+- **USB hub power saving:** if Windows hangs while changing the hubs, TweakHawk stops waiting after a minute instead of staying busy until restart.
+- **Script:** the Store background apps fix works again, laptops below their rated RAM speed get a note instead of BIOS steps, PCs that don't list RAM sticks no longer get a single channel warning, and legacy BIOS mode is detected for the Secure Boot row.
 - **Recovery Kit:** after **Undo all**, an older kit copy is used up. Its Undo-TweakHawk.cmd now says so and changes nothing, instead of putting old values over settings you changed since.
 - **Old FrameForge copy:** opening TweakHawk while an older FrameForge copy is still running now says so and doesn't start a second copy, so the two never change the same settings at once.
 - **Backups:** a setting Windows wouldn't let TweakHawk or the script read first is now left alone, instead of being saved as "wasn't there" (which Undo would have deleted). The script also backs up Delivery Optimization's setting correctly now.

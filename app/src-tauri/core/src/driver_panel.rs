@@ -444,7 +444,7 @@ pub fn now(setting: &Setting, reading: Reading) -> (Option<&'static str>, String
             let found = setting.choices.iter().find(|c| match c.value {
                 Value::Amd { on: con, value: cv } => match s {
                     AmdSetting::VSync => cv == value,
-                    AmdSetting::FrameCap => con == on && (!on || cv == value),
+                    AmdSetting::FrameCap => con == on && (!on || cap_close(cv, value)),
                     _ => con == on,
                 },
                 Value::Nvidia(_) => false,
@@ -499,8 +499,21 @@ pub fn took(setting: &Setting, choice: &Choice, reading: Reading) -> bool {
         (Value::Nvidia(v), Reading::Nvidia { existed, value, .. }) => existed && value == v,
         (Value::Amd { on, value }, Reading::Amd(Some((now_on, now_value)))) => match setting.target {
             Target::Amd(AmdSetting::VSync) => now_value == value,
+            // The cap itself has to match too (allowing for rounding), or a
+            // write that didn't land over an older cap would count as done.
+            Target::Amd(AmdSetting::FrameCap) => now_on == on && (!on || cap_close(value, now_value)),
             _ => now_on == on,
         },
+        _ => false,
+    }
+}
+
+/// Two AMD frame caps count as the same when they are within 2 fps, since
+/// the driver may round a cap to what the card allows.
+fn cap_close(a: Option<i32>, b: Option<i32>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => (a - b).abs() <= 2,
+        (None, None) => true,
         _ => false,
     }
 }
@@ -762,6 +775,10 @@ mod tests {
         let pick = cap.choice("cap").unwrap();
         // AMD rounding the cap still counts.
         assert!(took(cap, pick, Reading::Amd(Some((true, Some(140))))));
+        // An older cap still in place means the new one didn't land.
+        assert!(!took(cap, pick, Reading::Amd(Some((true, Some(60))))));
+        // A rounded cap still shows as the choice that was picked.
+        assert_eq!(now(cap, Reading::Amd(Some((true, Some(140))))).0, Some(pick.id));
         assert!(!took(cap, pick, Reading::Amd(None)));
     }
 }

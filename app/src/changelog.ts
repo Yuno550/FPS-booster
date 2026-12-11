@@ -85,15 +85,15 @@ export const changelog: ChangelogVersion[] = [
                   "bold": true
                 },
                 {
-                  "text": " ",
+                  "text": " the ",
                   "bold": false
                 },
                 {
-                  "text": "Settings > USB ports",
+                  "text": "USB ports",
                   "bold": true
                 },
                 {
-                  "text": " shows whether Windows may turn off each USB hub your mouse, keyboard or receiver is on. On a desktop, an optional fix (needs admin) unticks Device Manager's power box on just those hubs, named first, and Undo ticks it again. Laptops only see it, so sleep and battery stay as they are.",
+                  "text": " tab shows whether Windows may turn off each USB hub your mouse, keyboard or receiver is on. On a desktop, an optional fix (needs admin) unticks Device Manager's power box on just those hubs, named first, and Undo ticks it again. Laptops only see it, so sleep and battery stay as they are.",
                   "bold": false
                 }
               ],
@@ -539,7 +539,7 @@ export const changelog: ChangelogVersion[] = [
                   "bold": true
                 },
                 {
-                  "text": " button in the top bar, or ",
+                  "text": " button in the sidebar, or ",
                   "bold": false
                 },
                 {
@@ -569,6 +569,108 @@ export const changelog: ChangelogVersion[] = [
           {
             "title": "",
             "items": [
+              [
+                {
+                  "text": "Settings tab:",
+                  "bold": true
+                },
+                {
+                  "text": " pressing ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings",
+                  "bold": true
+                },
+                {
+                  "text": " after the ",
+                  "bold": false
+                },
+                {
+                  "text": "History",
+                  "bold": true
+                },
+                {
+                  "text": " or ",
+                  "bold": false
+                },
+                {
+                  "text": "This PC",
+                  "bold": true
+                },
+                {
+                  "text": " tab now opens Settings, instead of staying on that tab. Each of those tabs also starts at the top and has its own window title.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Undo",
+                  "bold": true
+                },
+                {
+                  "text": " on the banner after Apply (and ",
+                  "bold": false
+                },
+                {
+                  "text": "Revert",
+                  "bold": true
+                },
+                {
+                  "text": " after an fps test) now puts back every changed fix, not just the first 20.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Settings > History",
+                  "bold": true
+                },
+                {
+                  "text": " says \"Partly applied, use Undo\" when a fix stopped partway, instead of \"nothing changed\".",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Recycle Bin:",
+                  "bold": true
+                },
+                {
+                  "text": " emptying it now also stops if the bin got smaller since you said yes, since a restored file and a new one could swap places.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "AMD frame cap:",
+                  "bold": true
+                },
+                {
+                  "text": " an older cap left in place no longer counts as your new cap taking effect.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "USB hub power saving:",
+                  "bold": true
+                },
+                {
+                  "text": " if Windows hangs while changing the hubs, TweakHawk stops waiting after a minute instead of staying busy until restart.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Script:",
+                  "bold": true
+                },
+                {
+                  "text": " the Store background apps fix works again, laptops below their rated RAM speed get a note instead of BIOS steps, PCs that don't list RAM sticks no longer get a single channel warning, and legacy BIOS mode is detected for the Secure Boot row.",
+                  "bold": false
+                }
+              ],
               [
                 {
                   "text": "Recovery Kit:",

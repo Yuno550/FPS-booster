@@ -200,6 +200,7 @@ fn runs_a_windows_program(exe: &str) -> bool {
     let windows_dir = lower
         .strip_prefix("%windir%\\")
         .or_else(|| lower.strip_prefix("%systemroot%\\"))
+        .or_else(|| lower.strip_prefix("%systemdrive%\\windows\\"))
         .is_some()
         || lower.get(1..).is_some_and(|rest| rest.starts_with(":\\windows\\"));
     windows_dir
@@ -285,6 +286,14 @@ mod tests {
 \\Microsoft\\Windows\\Defrag\\\tScheduledDefrag\tReady\tC:\\Windows\\system32\\defrag.exe\tWeekly\n\
 \\\tupdater\tReady\tC:\\Tools\\updater.exe\tDaily\n\
 \\\tbroken line\n";
+
+    #[test]
+    fn windows_own_programs_by_any_spelling() {
+        assert!(runs_a_windows_program(r"%SystemDrive%\Windows\System32\rundll32.exe"));
+        assert!(runs_a_windows_program(r"%windir%\system32\cmd.exe"));
+        assert!(runs_a_windows_program(r"C:\Windows\System32\cmd.exe"));
+        assert!(!runs_a_windows_program(r"%SystemDrive%\Tools\updater.exe"));
+    }
 
     #[test]
     fn reads_the_list() {

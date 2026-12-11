@@ -363,6 +363,9 @@ const FOCUS_AFTER: Record<string, string> = {
 let shownNotice: AppState['notice'] = null;
 
 let lastRoute: Route | null = null;
+/** The route plus the Settings part, so the History and This PC tabs (which
+ *  share the Settings route) each start at the top and get their own title. */
+let lastView: string | null = null;
 let lastPhase = '';
 let lastWelcome = true;
 let lastGuide = false;
@@ -384,11 +387,13 @@ function render(): void {
   // Redrawing replaces the scroll area too, so remember how far down you were.
   const scrollTop = app.querySelector<HTMLElement>('.main')?.scrollTop ?? 0;
   app.innerHTML = frame(s).value;
-  if (lastRoute === s.route) app.querySelector<HTMLElement>('.main')?.scrollTo(0, scrollTop);
+  const view = s.route === 'settings' ? `settings:${s.settingsArea}` : s.route;
+  if (lastView === view) app.querySelector<HTMLElement>('.main')?.scrollTo(0, scrollTop);
   applyWidths(app);
   document.documentElement.classList.toggle('reduce-motion', s.settings.reduceMotion);
   setQuietClass();
-  document.title = `${t(screens[s.route].label)} · ${APP_NAME}`;
+  const sideArea = s.route === 'settings' ? SIDE_AREAS.find((a) => a.area === s.settingsArea) : undefined;
+  document.title = `${t(sideArea ? sideArea.label : screens[s.route].label)} · ${APP_NAME}`;
   const scanFinished = lastPhase === 'running' && s.scan.phase === 'done';
   announce(s, scanFinished);
 
@@ -420,6 +425,9 @@ function render(): void {
     // New screen: scroll to top and move focus to the content for screen readers.
     app.querySelector<HTMLElement>('.main')?.scrollTo(0, 0);
     if (!focusedKey?.startsWith('nav-')) app.querySelector<HTMLElement>('#content')?.focus();
+  } else if (lastView !== null && lastView !== view) {
+    // Another part of Settings (or the History or This PC tab): start at the top.
+    app.querySelector<HTMLElement>('.main')?.scrollTo(0, 0);
   }
   // Fade the page in only when the screen changes, not on every redraw.
   if (newScreen && !reducedMotion()) app.querySelector('.page')?.classList.add('enter');
@@ -444,6 +452,7 @@ function render(): void {
   // Count the score up when Home appears, the welcome closes, or a check finishes.
   if (s.route === 'home' && !s.welcome && s.scan.phase !== 'running' && (newScreen || scanFinished || lastWelcome)) animateScore(app);
   lastRoute = s.route;
+  lastView = view;
   lastPhase = s.scan.phase;
   lastWelcome = s.welcome;
 }

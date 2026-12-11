@@ -100,6 +100,8 @@ fn open_gpu_query() -> Option<GpuQuery> {
     let path = wide(r"\GPU Engine(*)\Utilization Percentage");
     // Safety: a valid query and a null-ended path that outlives the call.
     if unsafe { PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) } != 0 {
+        // No GPU Engine counter on this PC: close the query, or each retry leaks one.
+        unsafe { PdhCloseQuery(query) };
         return None;
     }
     // The first sample: a rate needs two.

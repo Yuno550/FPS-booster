@@ -77,7 +77,12 @@ pub fn after_fixes(before: &Backup, report: &mut ApplyReport) {
         entries.push(entry(Kind::Fix, id, &name, &b, &a, Status::Applied));
     }
     for id in &report.failed_ids {
-        entries.push(entry(Kind::Fix, id, &fix_name(id), "As it was", "Didn't work, nothing changed", Status::Failed));
+        // A fix that writes several values can stop partway. The backup then
+        // holds what did change, so say so instead of "nothing changed".
+        let one = std::slice::from_ref(id);
+        let partly = runs::entries_to_revert(&after, one).len() > runs::entries_to_revert(before, one).len();
+        let after_text = if partly { "Partly applied, use Undo" } else { "Didn't work, nothing changed" };
+        entries.push(entry(Kind::Fix, id, &fix_name(id), "As it was", after_text, Status::Failed));
     }
     note(report, files::append_history(entries));
 }

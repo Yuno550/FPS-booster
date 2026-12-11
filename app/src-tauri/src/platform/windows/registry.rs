@@ -121,7 +121,11 @@ pub fn read_bytes(path: &str, name: &str) -> Option<Vec<u8>> {
 /// (We never recreate an existing key, because that could wipe it.)
 fn write(path: &str, name: &str, data: &RegData) -> Result<(), String> {
     let (hive, sub) = split_reg_path(path).ok_or("unknown registry path")?;
-    let (key, _) = hive_key(hive).create_subkey(sub).map_err(|e| friendly(path, e))?;
+    // Ask only for what the write needs. Plain create_subkey asks for full
+    // access, which a policy key can refuse even when setting a value is allowed.
+    let (key, _) = hive_key(hive)
+        .create_subkey_with_flags(sub, winreg::enums::KEY_QUERY_VALUE | winreg::enums::KEY_SET_VALUE)
+        .map_err(|e| friendly(path, e))?;
     let (code, bytes) = data.to_raw();
     key.set_raw_value(
         name,

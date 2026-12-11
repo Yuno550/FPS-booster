@@ -647,13 +647,15 @@ pub fn build_report(r: &Readings) -> ScanReport {
             let offer = startup_offer(items);
             let n = offer.len();
             let names: Vec<&str> = offer.iter().take(6).map(|i| i.name.as_str()).collect();
-            let names = names.join(", ");
+            // "..." says the list goes on, whenever more than six start.
+            let more = if n > 6 { "..." } else { "" };
+            let names = format!("{}{more}", names.join(", "));
             let tip = "Disable the ones you can open yourself (fix available)";
             if n > 8 {
                 checks.push(Check::new(
                     "Startup apps",
                     Status::Bad,
-                    format!("{n} apps start with Windows: {names}..."),
+                    format!("{n} apps start with Windows: {names}"),
                     8,
                     tip,
                 ));
