@@ -40,7 +40,7 @@ pub const KNOWN: &[Known] = &[
 /// `name` is `start`, maybe with a version or "(x64)" after it: "Hone" and
 /// "Process Lasso 15.0" match, "Honeywell Home" and "CCleaner Browser" (a
 /// web browser) don't.
-fn starts_as_words(name: &str, start: &str) -> bool {
+pub(crate) fn starts_as_words(name: &str, start: &str) -> bool {
     let n = name.trim().to_lowercase();
     let Some(rest) = n.strip_prefix(start) else { return false };
     let rest = rest.trim_start();
@@ -48,7 +48,7 @@ fn starts_as_words(name: &str, start: &str) -> bool {
 }
 
 /// "RazerCortex.exe" and "razercortex" are the same program.
-fn same_program(running: &str, known: &str) -> bool {
+pub(crate) fn same_program(running: &str, known: &str) -> bool {
     let plain = |x: &str| {
         let x = x.trim().to_lowercase();
         x.strip_suffix(".exe").map(str::to_string).unwrap_or(x)

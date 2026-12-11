@@ -57,7 +57,7 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
 
 // --- 2. Clean up card: the new rows, their sizes and the totals -------------
 {
-  assert.deepEqual(CLEANUP_FIXES, ['temp', 'windows-temp', 'shader-cache', 'launcher-cache', 'crash-dumps', 'recycle-bin']);
+  assert.deepEqual(CLEANUP_FIXES, ['temp', 'windows-temp', 'launcher-cache', 'crash-dumps', 'recycle-bin']);
   for (const id of ['windows-temp', 'launcher-cache']) {
     const f = sampleFixes.find((x) => x.id === id);
     assert.ok(f && f.bytes > 0, `${id} has a size`);

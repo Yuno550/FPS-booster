@@ -82,7 +82,7 @@ function sidebar(s: AppState): SafeHtml {
   // The same count as the plan card on Fixes: a Startup apps or Scheduled
   // tasks row with nothing ticked, or the Recycle Bin without its size box,
   // does nothing, so it isn't counted.
-  const picked = fixesThatDoSomething(shownFixes(s), s.recycleOk).filter((f) => f.selected).length;
+  const picked = fixesThatDoSomething(shownFixes(s), s.recycleOk, s.shaderOk).filter((f) => f.selected).length;
   const checking = isBusy(s);
   // History and This PC are parts of Settings with their own tab, so when
   // one is open its tab is lit, not Settings.

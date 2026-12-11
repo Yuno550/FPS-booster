@@ -73,7 +73,9 @@ const ps = read('fps-booster.ps1');
 // --- 4. The script names the same tools, the same way ---------------------
 {
   const rsNames = [...optimizers.matchAll(/Known \{ name: "([^"]+)", installed: &\[([^\]]*)\], exes: &\[([^\]]*)\] \}/g)];
-  const psNames = [...ps.matchAll(/@\{ Name = '([^']+)'; Installed = @\(([^)]*)\); Exes = @\(([^)]*)\) \}/g)];
+  // Only the optimizer list: the FACEIT row's PawnIO apps use the same shape.
+  const psList = ps.slice(ps.indexOf('$script:OtherOptimizers = @('), ps.indexOf('$script:OtherOptimizersTip'));
+  const psNames = [...psList.matchAll(/@\{ Name = '([^']+)'; Installed = @\(([^)]*)\); Exes = @\(([^)]*)\) \}/g)];
   assert.equal(rsNames.length, 16);
   assert.equal(psNames.length, rsNames.length, 'same list length');
   const words = (x) => [...x.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);

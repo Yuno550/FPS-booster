@@ -52,7 +52,7 @@ fn now_text(step: &UndoStep) -> String {
 
 /// The words for a fix that saved nothing new or isn't a registry change.
 fn plain_texts(id: &str) -> (&'static str, &'static str) {
-    if cleanup::CLEANUP_FIXES.contains(&id) {
+    if cleanup::deletes_files(id) {
         ("Files were there", "Deleted (can't be undone)")
     } else {
         match id {

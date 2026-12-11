@@ -9,7 +9,7 @@ import { isBusy } from '../busy.js';
 import { frameTimeChart, trendChart } from '../components/charts.js';
 import { dateTime, percentChange, shortDate } from '../format.js';
 import { frameTimes } from '../mock.js';
-import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, pickedPair, presetName, proofFor } from '../compare.js';
+import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, newDriverSince, pickedPair, presetName, proofFor } from '../compare.js';
 import type { Verdict } from '../compare.js';
 import type { TextKey } from '../i18n/en.js';
 import { html, SafeHtml } from '../ui.js';
@@ -159,7 +159,7 @@ function comparePanel(s: AppState): SafeHtml {
 }
 
 /** Stutter Autopsy: what lined up with the hitches. It never says what caused one. */
-function autopsyBlock(r: FpsRun): SafeHtml {
+function autopsyBlock(r: FpsRun, newDriver: boolean): SafeHtml {
   const a = r.autopsy;
   if (!a) return html``;
   const head = a.hitches === 0
@@ -167,30 +167,35 @@ function autopsyBlock(r: FpsRun): SafeHtml {
     : a.findings.length === 0
       ? (a.hitches === 1 ? t('autopsy.nothingOne') : t('autopsy.nothingMany', { n: a.hitches }))
       : t('autopsy.linedUp', { n: a.linedUp, total: a.hitches });
+  // Hitches that nothing else lined up with, on this game's first test since
+  // the driver changed: most likely the game rebuilding its shaders.
+  const shader = newDriver && a.hitches > 0 && a.findings.length === 0;
   return html`
     <div class="autopsy">
       <p class="run-sub-title">${t('autopsy.title')}</p>
       <p class="row-sub">${head}</p>
       ${a.findings.length ? html`<ul class="run-notes">${a.findings.map((f) => html`<li class="autopsy-${f.kind}"><strong>${f.title}.</strong> ${f.detail}</li>`)}</ul>` : ''}
+      ${shader ? html`<ul class="run-notes"><li class="autopsy-shader"><strong>${t('autopsy.shaderTitle')}.</strong> ${t('autopsy.shaderDetail')}</li></ul>` : ''}
       ${a.findings.length ? html`<p class="group-note">${t('autopsy.note')}</p>` : ''}
     </div>`;
 }
 
 /** What a test found: the likely limit, heat and power notes, and its settings. */
-function runDetails(r: FpsRun): SafeHtml {
+function runDetails(r: FpsRun, newDriver: boolean): SafeHtml {
   const bits: string[] = [];
   if (r.tags) {
     bits.push(t('results.tag.preset', { name: r.tags.preset ? presetName(r.tags.preset) : t('results.tag.noPreset') }));
     bits.push(r.tags.fixes.length === 1 ? t('results.tag.oneFix') : t('results.tag.manyFixes', { n: r.tags.fixes.length }));
     if (r.tags.driver) bits.push(t('results.tag.driver', { version: r.tags.driver }));
   }
-  if (!r.diagnosis && !r.throttleNotes?.length && !r.advice?.length && !r.autopsy && bits.length === 0) return html``;
+  if (!r.diagnosis && !r.throttleNotes?.length && !r.advice?.length && !r.autopsy && bits.length === 0 && !newDriver) return html``;
   return html`
     <div class="run-details">
+      ${newDriver ? html`<p class="row-sub run-new-driver">${t('results.newDriver')}</p>` : ''}
       ${r.diagnosis ? html`<p class="run-diag run-${r.diagnosis.kind}"><strong>${r.diagnosis.title}${r.diagnosis.rough ? t('results.rough') : ''}.</strong> ${r.diagnosis.detail}</p>` : ''}
       ${r.throttleNotes?.length ? html`<ul class="run-notes">${r.throttleNotes.map((n) => html`<li class="run-note-${n.level}">${n.level === 'bad' ? html`<span class="sr-only">${t('results.warning')}</span>` : ''}${n.text}</li>`)}</ul>` : ''}
       ${r.advice?.length ? html`<p class="run-sub-title">${t('results.tryNext')}</p><ul class="run-notes">${r.advice.map((a) => html`<li>${a}</li>`)}</ul>` : ''}
-      ${autopsyBlock(r)}
+      ${autopsyBlock(r, newDriver)}
       ${bits.length ? html`<p class="row-sub">${bits.join(' · ')}</p>` : ''}
     </div>`;
 }
@@ -208,7 +213,7 @@ function fpsRuns(s: AppState): SafeHtml {
             <div class="row-text">
               <p class="row-title">${r.name} <span class="muted">· ${r.game}</span></p>
               <p class="row-sub">${dateTime(r.date)} · ${t('results.run.seconds', { n: Math.round(r.seconds) })} · ${t('results.run.low1', { n: Math.round(r.low1Fps) })} · ${t('results.run.low01', { n: Math.round(r.low01Fps) })}${r.stutterSpikes !== undefined ? ` · ${r.stutterSpikes === 1 ? t('results.run.oneSpike') : t('results.run.spikes', { n: r.stutterSpikes })}` : ''}</p>
-              ${runDetails(r)}
+              ${runDetails(r, newDriverSince(runs, r))}
             </div>
             <p class="row-value">${t('results.run.fps', { n: Math.round(r.avgFps) })}</p>
             <button class="btn btn-small" data-action="deleteFpsRun" data-arg="${r.id}" data-key="del-${r.id}" aria-label="${t('results.run.removeLabel', { name: r.name, game: r.game })}">${t('results.run.remove')}</button>

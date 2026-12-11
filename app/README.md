@@ -112,6 +112,7 @@ Same safety rules as the script:
 - Driver updates and XMP are explained only. The app never applies them.
 - Never touches BIOS, Windows Defender or services, never turns off Windows Update, and downloads nothing. Its one Windows Update setting, stop sharing updates with other PCs, is optional and has Undo.
 - Temp cleanup only deletes files older than a day, only inside your own temp folder, and never follows links out of it.
+- GPU shader caches aren't cleanup: games need them to run without stutter. Resetting them is an Advanced fix that waits for a second box, for a cache that went bad.
 
 ### CPU heat
 
@@ -120,7 +121,9 @@ Windows has no safe way to read CPU heat by itself. The apps that show it load a
 - **HWiNFO**, with Shared Memory Support on in its settings.
 - **LibreHardwareMonitor** or **Open Hardware Monitor**, which list their sensors in WMI.
 
-TweakHawk only reads what those apps already share. It doesn't start, install or change them, and the CPU heat box goes away when they close. Windows' own thermal zone reading (MSAcpi_ThermalZoneTemperature) isn't used: it is usually a motherboard sensor, often missing or stuck at one value. Graphics card heat needs none of this: it shows when the card's driver reports it to Windows, the same as Task Manager.
+TweakHawk only reads what those apps already share. It doesn't start, install or change them, and the CPU heat box goes away when they close.
+
+**FACEIT players:** LibreHardwareMonitor and FanControl now read sensors through the PawnIO driver, and FACEIT's anti-cheat has blocked PawnIO. With either app on your PC, FACEIT may not start. Check FACEIT's list of blocked drivers before you install a monitor app. When the scan finds FACEIT and one of those apps, it shows a "FACEIT and PawnIO" row that only says so. TweakHawk never changes or removes any of them, and still installs no drivers. Windows' own thermal zone reading (MSAcpi_ThermalZoneTemperature) isn't used: it is usually a motherboard sensor, often missing or stuck at one value. Graphics card heat needs none of this: it shows when the card's driver reports it to Windows, the same as Task Manager.
 
 ### USB ports
 

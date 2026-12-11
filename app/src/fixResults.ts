@@ -11,6 +11,17 @@ import { t } from './i18n/index.js';
 import { FIX_AREAS, shortDate } from './format.js';
 import type { AppState, Check, Fix, FixFilter, FixResult, Tier } from './types.js';
 
+/** The fixes on the Clean up card, in the order the Rust side lists them
+ *  (cleanup::CLEANUP_FIXES). */
+export const CLEANUP_FIXES = ['temp', 'windows-temp', 'launcher-cache', 'crash-dumps', 'recycle-bin'];
+
+/** The Advanced fix that deletes the GPU shader caches (cleanup::SHADER_RESET).
+ *  Not a cleanup: it waits for a second box, like the Recycle Bin. */
+export const SHADER_RESET = 'shader-cache';
+
+/** Fixes that delete files and can't be undone (cleanup::deletes_files). */
+export const deletesFiles = (id: string): boolean => CLEANUP_FIXES.includes(id) || id === SHADER_RESET;
+
 /** Fixes whose change a new check sees at once, so a check that still offers
  *  one means it was changed back. Apply's "still needed" line uses the same
  *  list. GPU scheduling needs a restart first, and the Clean up fixes come
