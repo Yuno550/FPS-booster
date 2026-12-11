@@ -218,6 +218,15 @@ struct DeviceGuard {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct QuickFix {
+    #[serde(default, rename = "HotFixID", deserialize_with = "flex_text")]
+    hot_fix_id: Option<String>,
+    #[serde(default, deserialize_with = "flex_text")]
+    installed_on: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct Tpm {
     /// Like "2.0, 0, 1.59".
     #[serde(default, rename = "SpecVersion", deserialize_with = "flex_text")]
@@ -491,6 +500,16 @@ pub fn device_guard() -> Option<DeviceGuardReading> {
         // An empty list says nothing either way.
         dma_protection: row.available_security_properties.filter(|v| !v.is_empty()).map(|v| v.contains(&3)),
     })
+}
+
+/// Windows' installed updates list (what Get-HotFix shows). Read only.
+/// Errors give an empty list: the update id is only a bonus on a test.
+pub fn hotfixes() -> Vec<frameforge_core::winver::HotFix> {
+    let Ok(conn) = connect(None) else { return Vec::new() };
+    let rows: Vec<QuickFix> = query(&conn, "SELECT HotFixID, InstalledOn FROM Win32_QuickFixEngineering").unwrap_or_default();
+    rows.into_iter()
+        .filter_map(|r| Some(frameforge_core::winver::HotFix { id: r.hot_fix_id?, installed_on: r.installed_on }))
+        .collect()
 }
 
 /// The TPM, as Windows Security reports it. Read only. Windows lets only

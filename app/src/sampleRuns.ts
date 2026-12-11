@@ -30,7 +30,7 @@ export function sampleFpsRuns(): FpsRun[] {
       medianMs: 6.9, stutterSpikes: 38, spread: 0.31, gpuBusyShare: 0.66, vsyncShare: 0,
       shownFps: 141, inputLagMs: 21, fastPathShare: 1,
       diagnosis: cpuLimit(66), throttle: { ...cool }, throttleNotes: quiet,
-      tags: { preset: null, driver: '32.0.15.6094', fixes: [] },
+      tags: { preset: null, driver: '32.0.15.6094', windows: '26100.7462', fixes: [] },
       advice: cpuAdvice,
       autopsy: {
         hitches: 38, linedUp: 21, samples: 60,
@@ -48,7 +48,7 @@ export function sampleFpsRuns(): FpsRun[] {
       medianMs: 6.5, stutterSpikes: 21, spread: 0.27, gpuBusyShare: 0.69, vsyncShare: 0,
       shownFps: 150, inputLagMs: 19, fastPathShare: 1,
       diagnosis: cpuLimit(69), throttle: { ...cool }, throttleNotes: quiet,
-      tags: { preset: 'maxfps', driver: '32.0.15.6094', fixes: ['gamemode', 'dvr', 'power'] },
+      tags: { preset: 'maxfps', driver: '32.0.15.6094', windows: '26100.7462', fixes: ['gamemode', 'dvr', 'power'] },
       advice: cpuAdvice,
       autopsy: { hitches: 21, linedUp: 0, samples: 60, findings: [] },
     },
@@ -65,7 +65,7 @@ export function sampleFpsRuns(): FpsRun[] {
         { level: 'note', text: "The card was at its power limit for 52 of 60 seconds. That's normal at full load: it caps the boost clock, it isn't a fault." },
         { level: 'note', text: "Windows didn't hold the CPU below full speed during the test." },
       ],
-      tags: { preset: 'maxfps', driver: '32.0.15.6094', fixes: ['gamemode', 'dvr', 'power'] },
+      tags: { preset: 'maxfps', driver: '32.0.15.6094', windows: '26100.7462', fixes: ['gamemode', 'dvr', 'power'] },
       advice: ['Lower the resolution or graphics settings, or turn on DLSS, FSR or XeSS in the game.'],
       autopsy: {
         hitches: 4, linedUp: 3, samples: 60,
@@ -89,7 +89,7 @@ export function sampleFpsRuns(): FpsRun[] {
         { level: 'note', text: "The card was at its power limit for 55 of 60 seconds. That's normal at full load: it caps the boost clock, it isn't a fault." },
         { level: 'note', text: "Windows didn't hold the CPU below full speed during the test." },
       ],
-      tags: { preset: 'quality', driver: '32.0.15.6094', fixes: ['gamemode', 'dvr', 'power'] },
+      tags: { preset: 'quality', driver: '32.0.15.6094', windows: '26100.7462', fixes: ['gamemode', 'dvr', 'power'] },
       advice: [
         'Lower the resolution or graphics settings, or turn on DLSS, FSR or XeSS in the game.',
         'Frame generation was on, but the game made only 52 fps itself. It works best from about 60 real fps; below that it adds input lag you can feel. Lower settings until the game makes 60 or more, or turn frame generation off.',

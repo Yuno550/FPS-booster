@@ -374,7 +374,11 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     let dll_path = format!("{};{}", super::sys::system32().display(), super::sys::windows_folder().display());
     // What the PC is set to, read before recording, so the saved test shows
     // the settings it was recorded with.
-    let tags = tags();
+    let mut tags = tags();
+    // The installed updates list, read before recording starts so the query
+    // can't cost the game frames. A slow list is picked up after the test.
+    let update = newest_update();
+    let early = update.recv_timeout(Duration::from_secs(3)).ok();
     let job = Recording { exe: &copy, csv: &csv, folder: &run_dir.0, game: &game, seconds, dll_path: &dll_path };
     // First with the honest-fps options. A PresentMon too old to know them
     // stops at once, so the test runs again without them.
@@ -401,6 +405,7 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
         .and_then(|d| d.into_iter().find(|s| s.primary))
         .map(|s| s.current_hz as f64)
         .filter(|hz| *hz > 0.0);
+    tags.windows_kb = early.or_else(|| update.recv_timeout(Duration::from_secs(5)).ok()).flatten();
     let diagnosis = runs::diagnose(&result, &throttle, refresh);
     let advice = runs::advice(&diagnosis, &result, &advice_inputs());
     Ok(TestRun {
@@ -573,5 +578,20 @@ fn tags() -> RunTags {
         .and_then(|g| frameforge_core::rules::main_gpu(&g).map(|m| m.driver_version.clone()))
         .filter(|d| !d.trim().is_empty());
     let fixes = super::files::load_backup().map(|b| runs::applied_fixes(&b)).unwrap_or_default();
-    RunTags { preset, driver, fixes }
+    let windows = frameforge_core::winver::version_text(
+        super::scan::windows_build(),
+        super::registry::read_u32(frameforge_core::paths::WINDOWS_VERSION, "UBR"),
+    );
+    RunTags { preset, driver, fixes, windows, windows_kb: None }
+}
+
+/// The newest update Windows lists, read on its own thread (the list can
+/// take a few seconds). The test waits up to 3 seconds before it records,
+/// and up to 5 more after, then goes without it.
+fn newest_update() -> std::sync::mpsc::Receiver<Option<String>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(frameforge_core::winver::newest_kb(&super::wmi_reads::hotfixes()));
+    });
+    rx
 }

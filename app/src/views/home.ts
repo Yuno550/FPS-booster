@@ -15,7 +15,8 @@ import { oneDriveTip } from '../components/oneDriveTip.js';
 import { overlayList } from '../components/overlayList.js';
 import { bloatRadar } from '../components/bloatRadar.js';
 import { html, SafeHtml } from '../ui.js';
-import { CLOSE_PCT, presetName } from '../compare.js';
+import { CLOSE_PCT, presetName, windowsDiffers } from '../compare.js';
+import { windowsChangedSinceLastTest } from '../winUpdates.js';
 import { smoothLine } from '../components/charts.js';
 import type { TextKey } from '../i18n/en.js';
 import type { AppState, BackgroundNoise, Check, FpsRun, NoiseSource, NoiseSourceId } from '../types.js';
@@ -314,6 +315,8 @@ function resultsCard(s: AppState): SafeHtml {
   }
   const first = runs[0];
   const latest = runs[runs.length - 1];
+  // Windows updated since the newest test: a quiet line, never a test by itself.
+  const changed = windowsChangedSinceLastTest(s.fpsRuns, s.pc.windows);
   // Frame generation in only one of the two: its made-up frames aren't a gain.
   const unfair = runs.length > 1 && (first.frameGen === 'seen') !== (latest.frameGen === 'seen');
   // On in both: the fps the game made itself, as Compare judges it.
@@ -343,6 +346,8 @@ function resultsCard(s: AppState): SafeHtml {
         ? html`<span class="fps-before">${before}</span> <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> <span class="fps-after">${after}</span> <span class="card-unit">${t('unit.fps')}</span>`
         : html`<span class="fps-after">${after}</span> <span class="card-unit">${t('unit.fps')}</span>`}</p>
       <p class="card-sub">${caption}</p>
+      ${compare && windowsDiffers(first, latest) ? html`<p class="card-sub fps-windows-between">${t('home.results.windows', { a: first.tags!.windows!, b: latest.tags!.windows! })}</p>` : ''}
+      ${changed ? html`<p class="card-sub fps-windows">${t('winup.testAgain', { game: changed.game, from: changed.from, to: changed.to })}</p>` : ''}
       ${compare ? html`<div class="fps-line">${smoothLine(linePoints(runs), 'fps-line')}</div>` : ''}
       <div class="card-actions">${see}</div>
     </article>`;

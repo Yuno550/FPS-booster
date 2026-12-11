@@ -262,6 +262,10 @@ pub struct PcInfo {
     pub gpu: String,
     pub ram: String,
     pub storage: String,
+    /// Windows' build and update number, like "26100.7623", so Results can
+    /// say Windows changed since the last fps test. None when unread.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub windows: Option<String>,
 }
 
 /// Everything one scan gives the UI.

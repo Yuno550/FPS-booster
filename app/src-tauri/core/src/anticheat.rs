@@ -261,11 +261,11 @@ pub fn installed(apps: &[String]) -> Vec<&'static AntiCheat> {
 /// How to turn one feature back on. None of these are changed by TweakHawk.
 fn how_to(f: Feature, legacy_bios: bool) -> &'static str {
     match f {
-        Feature::Tpm2 => "TPM 2.0 is turned on in your PC's UEFI settings, often called fTPM, PTT or Security Device. Follow your PC or motherboard maker's guide.",
+        Feature::Tpm2 => "TPM 2.0 is a setting in your PC's UEFI (BIOS), often called fTPM, PTT or Security Device. Your PC or motherboard maker's guide shows how to turn it on.",
         Feature::SecureBoot if legacy_bios => "Secure Boot needs UEFI mode, and moving a PC from legacy mode to UEFI can stop Windows starting unless its disk is converted first. Only do it with your PC or motherboard maker's guide.",
-        Feature::SecureBoot => "Secure Boot is turned on in your PC's UEFI settings. Follow your PC or motherboard maker's guide.",
+        Feature::SecureBoot => "Secure Boot is a setting in your PC's UEFI (BIOS). Your PC or motherboard maker's guide shows how to turn it on.",
         Feature::Vbs | Feature::MemoryIntegrity => "Turn Memory Integrity back on in Windows Security > Device security > Core isolation, then restart. That also starts VBS. Another tool or guide may have turned it off for fps.",
-        Feature::Iommu => "IOMMU (VT-d on Intel, AMD-Vi on AMD) is turned on in your PC's UEFI settings. Follow your PC or motherboard maker's guide. Windows calls it Kernel DMA Protection in System Information.",
+        Feature::Iommu => "IOMMU (VT-d on Intel, AMD-Vi on AMD) is a setting in your PC's UEFI (BIOS). Your PC or motherboard maker's guide shows how to turn it on. Windows calls it Kernel DMA Protection in System Information.",
     }
 }
 
@@ -411,7 +411,7 @@ mod tests {
         assert!(r.detail.contains("It may also ask for Memory Integrity (off)."), "{}", r.detail);
         assert!(tip_of(r).contains("Core isolation"));
         assert_eq!(tip_of(r).matches("Turn Memory Integrity back on").count(), 1, "one step for VBS and Memory Integrity");
-        assert!(tip_of(r).contains("UEFI settings"));
+        assert!(tip_of(r).contains("UEFI (BIOS)"));
         for bad in ["turn off", "disable", "bcdedit"] {
             let without_never = tip_of(r).replace(NEVER, "");
             assert!(!without_never.to_lowercase().contains(bad), "never suggests {bad}");

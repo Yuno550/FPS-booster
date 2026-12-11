@@ -117,6 +117,8 @@ export interface PcInfo {
   gpu: string;
   ram: string;
   storage: string;
+  /** Windows' build and update number now, like "26100.7623". */
+  windows?: string;
 }
 
 export interface LiveStats {
@@ -216,6 +218,10 @@ export interface RunTags {
   driver: string | null;
   /** Ids of the fixes that were on, like "gamemode". */
   fixes: string[];
+  /** Windows' build and update number, like "26100.7623". Older tests have none. */
+  windows?: string;
+  /** The newest update Windows listed, like "KB5074109". Best effort. */
+  windowsKb?: string;
 }
 
 /** One thing that lined up with hitches in a test (see core/src/autopsy.rs). */

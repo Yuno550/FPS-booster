@@ -7,6 +7,7 @@
 import { LOCALE, t } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
 import type { FpsRun, FpsTestResult } from './types.js';
+import { isWindowsVersion, knownUpdate } from './winUpdates.js';
 
 // The preset and fix names are in en.ts, so a new language changes them too.
 const PRESET_KEYS: Record<string, TextKey> = { maxfps: 'name.preset.maxfps', balanced: 'name.preset.balanced', quality: 'name.preset.quality' };
@@ -180,7 +181,24 @@ function settingsDiff(a: FpsRun, b: FpsRun): string[] {
   if (added.length) out.push(t('compare.onlyB', { list: added.map(fixName).join(', ') }));
   if (removed.length) out.push(t('compare.onlyA', { list: removed.map(fixName).join(', ') }));
   if (out.length === 0) out.push(t('compare.sameSettings'));
+  if (windowsDiffers(a, b)) out.push(t('compare.windowsSetting', { a: a.tags.windows!, b: b.tags.windows! }));
   return out;
+}
+
+/** Both tests know their Windows build, and it changed between them. */
+export function windowsDiffers(a: FpsRun, b: FpsRun): boolean {
+  const wa = a.tags?.windows;
+  const wb = b.tags?.windows;
+  return isWindowsVersion(wa) && isWindowsVersion(wb) && wa !== wb;
+}
+
+/** Same GPU preset, fixes and graphics driver in both tests: only Windows
+ *  (or the game) can explain a change. */
+function sameTweaks(a: FpsRun, b: FpsRun): boolean {
+  if (!a.tags || !b.tags) return false;
+  const fa = [...a.tags.fixes].sort().join(',');
+  const fb = [...b.tags.fixes].sort().join(',');
+  return (a.tags.preset ?? null) === (b.tags.preset ?? null) && fa === fb && !!a.tags.driver && a.tags.driver === b.tags.driver;
 }
 
 function warningsFor(a: FpsRun, b: FpsRun): string[] {
@@ -204,6 +222,7 @@ function warningsFor(a: FpsRun, b: FpsRun): string[] {
   } else if (a.frameGen === 'likely' || b.frameGen === 'likely') {
     out.push(t('compare.frameGenLikely'));
   }
+  if (windowsDiffers(a, b)) out.push(t('compare.windowsWarn', { a: a.tags!.windows!, b: b.tags!.windows! }));
   const fa = a.fastPathShare;
   const fb = b.fastPathShare;
   if (fa !== undefined && fb !== undefined) {
@@ -258,12 +277,23 @@ export function compareRuns(a: FpsRun, b: FpsRun): Comparison {
   if (frameGenMismatch(a, b)) lines = lines.map((l) => ({ ...l, change: '', verdict: 'unfair' as const }));
   const rendered = honest.find((l) => l.label === t('compare.rendered'));
   const both = frameGenSeen(a) && frameGenSeen(b) && rendered;
-  return {
-    summary: both ? summaryFor(a, b, rendered, low1, true) : summaryFor(a, b, avg, low1),
-    lines,
-    settings: settingsDiff(a, b),
-    warnings: warningsFor(a, b),
-  };
+  const main = both ? rendered : avg;
+  let summary = both ? summaryFor(a, b, rendered, low1, true) : summaryFor(a, b, avg, low1);
+  const warnings = warningsFor(a, b);
+  // Windows changed and nothing TweakHawk sets did: say so plainly, with the
+  // safe next steps. Never "remove the update".
+  if (windowsDiffers(a, b) && sameTweaks(a, b) && !frameGenMismatch(a, b) && a.game.toLowerCase() === b.game.toLowerCase()) {
+    const slower = main.verdict === 'worse' || low1.verdict === 'worse';
+    if (main.verdict === 'worse') {
+      summary = t('compare.windowsSlower', { game: b.game, pct: main.change.replace(/^[+-]/, ''), a: a.tags!.windows!, b: b.tags!.windows! });
+    }
+    if (slower) {
+      warnings.push(t('compare.windowsNext'));
+      const known = knownUpdate(b.tags!.windowsKb);
+      if (known && known.kind === 'slow' && b.tags!.windowsKb !== a.tags!.windowsKb) warnings.push(`${b.tags!.windowsKb}: ${t(known.text)}`);
+    }
+  }
+  return { summary, lines, settings: settingsDiff(a, b), warnings };
 }
 
 /** The pair to show when none is picked: the first and latest test of the
@@ -319,7 +349,8 @@ export function newRunId(runs: FpsRun[], date: string): string {
  *  core/src/runs.rs (keep both in step): a gain of CLOSE_PCT or more on the
  *  average or the 1% lows, with neither that much worse, on the same game
  *  and driver and with FEW_FRAMES or more frames each. Frame generation seen
- *  in only one test is unfair. Seen in both, the game's own fps and the
+ *  in only one test, or a Windows update between two tests that both know
+ *  their build, is unfair. Seen in both, the game's own fps and the
  *  on-screen 1% low decide when both tests have them, and input lag clearly
  *  worse (LAG_CLOSE_PCT and LAG_CLOSE_MS) counts against it. */
 export interface Proof {
@@ -347,7 +378,7 @@ export function proofFor(a: FpsRun, b: FpsRun): Proof | null {
   const [aAvg, bAvg] = pick(a.renderedFps, b.renderedFps, a.avgFps, b.avgFps);
   const [aLow, bLow] = pick(a.shownLow1Fps, b.shownLow1Fps, a.low1Fps, b.low1Fps);
   const fair = a.game.toLowerCase() === b.game.toLowerCase() && sameDriver && Math.min(a.frames, b.frames) >= FEW_FRAMES &&
-    !frameGenMismatch(a, b) && [aAvg, aLow, bAvg, bLow].every((n) => n > 0);
+    !frameGenMismatch(a, b) && !windowsDiffers(a, b) && [aAvg, aLow, bAvg, bLow].every((n) => n > 0);
   if (!fair) return { verdict: 'unfair', ...base };
   const avg = pct(aAvg, bAvg);
   const low = pct(aLow, bLow);
