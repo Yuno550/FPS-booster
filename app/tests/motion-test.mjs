@@ -21,9 +21,11 @@ const { renderHome, tickHome } = await import(`${dist}/js/views/home.js`);
 const { renderFixes } = await import(`${dist}/js/views/fixes.js`);
 const { scaleOf } = await import(`${dist}/js/motion.js`);
 
-const css = readFileSync(resolve('public/styles.css'), 'utf8');
-const main = readFileSync(resolve('src/main.ts'), 'utf8');
-const motion = readFileSync(resolve('src/motion.ts'), 'utf8');
+// Line endings as \n, so the checks read the same on a Windows checkout (CRLF).
+const read = (f) => readFileSync(resolve(f), 'utf8').replace(/\r\n/g, '\n');
+const css = read('public/styles.css');
+const main = read('src/main.ts');
+const motion = read('src/motion.ts');
 
 // ---------- 1. Tokens, defined once ----------
 const root = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
