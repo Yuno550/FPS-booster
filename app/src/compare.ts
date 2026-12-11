@@ -126,8 +126,33 @@ function honestLines(a: FpsRun, b: FpsRun): CompareLine[] {
   }
   if (a.inputLagMs !== undefined && b.inputLagMs !== undefined) out.push(lagLine(t('compare.inputLag'), a.inputLagMs, b.inputLagMs));
   if (a.pcLatencyMs !== undefined && b.pcLatencyMs !== undefined) out.push(lagLine(t('compare.pcLatency'), a.pcLatencyMs, b.pcLatencyMs));
+  if (a.fastPathShare !== undefined && b.fastPathShare !== undefined) out.push(fastPathLine(a.fastPathShare, b.fastPathShare));
   return out;
 }
+
+/** Fewer points apart than this (of 100) is too close to call. */
+export const FAST_PATH_CLOSE = 5;
+
+/** The share of frames that went straight to the screen: higher is better.
+ *  The change is in points, since both sides are already percents. */
+function fastPathLine(a: number, b: number): CompareLine {
+  const pa = Math.round(a * 100);
+  const pb = Math.round(b * 100);
+  const diff = pb - pa;
+  const verdict: Verdict = Math.abs(diff) < FAST_PATH_CLOSE ? 'close' : diff > 0 ? 'better' : 'worse';
+  return {
+    label: t('compare.fastPath'),
+    a: t('compare.pct', { n: pa }),
+    b: t('compare.pct', { n: pb }),
+    change: t('compare.points', { n: `${diff >= 0 ? '+' : ''}${diff}` }),
+    verdict,
+  };
+}
+
+/** Under this share, most frames went through Windows' compositor. */
+export const MOSTLY_COMPOSED = 0.5;
+/** At or over this share, nearly all frames went straight to the screen. */
+export const MOSTLY_FAST = 0.9;
 
 /** The stutter line: fewer spikes is better. Under one spike a minute apart is noise. */
 function spikeLine(a: FpsRun, b: FpsRun): CompareLine {
@@ -178,6 +203,12 @@ function warningsFor(a: FpsRun, b: FpsRun): string[] {
     out.push(t('compare.frameGenOne', { name: frameGenSeen(a) ? a.name : b.name }));
   } else if (a.frameGen === 'likely' || b.frameGen === 'likely') {
     out.push(t('compare.frameGenLikely'));
+  }
+  const fa = a.fastPathShare;
+  const fb = b.fastPathShare;
+  if (fa !== undefined && fb !== undefined) {
+    if (fa < MOSTLY_COMPOSED && fb >= MOSTLY_FAST) out.push(t('compare.fastPathChanged', { name: a.name }));
+    else if (fb < MOSTLY_COMPOSED && fa >= MOSTLY_FAST) out.push(t('compare.fastPathChanged', { name: b.name }));
   }
   return out;
 }

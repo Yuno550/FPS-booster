@@ -9,7 +9,7 @@ import { isBusy } from '../busy.js';
 import { frameTimeChart, trendChart } from '../components/charts.js';
 import { dateTime, percentChange, shortDate } from '../format.js';
 import { frameTimes } from '../mock.js';
-import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, frameGenMismatch, newDriverSince, pickedPair, presetName, proofFor } from '../compare.js';
+import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, frameGenMismatch, MOSTLY_COMPOSED, newDriverSince, pickedPair, presetName, proofFor } from '../compare.js';
 import type { Verdict } from '../compare.js';
 import type { TextKey } from '../i18n/en.js';
 import { html, SafeHtml } from '../ui.js';
@@ -208,12 +208,26 @@ function honestBlock(r: FpsRun): SafeHtml {
       ? t('results.fg.screenOne', { low: Math.round(r.shownLow1Fps) })
       : t('results.fg.screen', { low: Math.round(r.shownLow1Fps), spikes: r.shownSpikes })
     : '';
-  if (bits.length === 0 && !fg) return html``;
+  const fast = fastPathText(r.fastPathShare);
+  if (bits.length === 0 && !fg && !fast) return html``;
   return html`
     <div class="run-honest">
       ${bits.length ? html`<p class="row-sub"><span class="run-honest-label">${t('results.honest.label')}:</span> ${bits.join(' · ')}</p>` : ''}
       ${fg ? html`<p class="row-sub run-fg run-fg-${r.frameGen ?? ''}">${fg}${screen ? ` ${screen}` : ''}</p>` : ''}
+      ${fast ? html`<p class="row-sub run-fast run-fast-${fast.level}">${fast.text}</p>` : ''}
     </div>`;
+}
+
+/** Did the frames go straight to the screen, or through Windows' compositor
+ *  (which adds lag)? From PresentMon's PresentMode on each frame. */
+export function fastPathText(share: number | undefined): { text: string; level: 'good' | 'some' | 'bad' } | null {
+  if (share === undefined || !Number.isFinite(share)) return null;
+  if (share >= 0.995) return { text: t('results.fast.all'), level: 'good' };
+  if (share < 0.005) return { text: t('results.fast.none'), level: 'bad' };
+  // Never round a partial share up to 100% or down to 0%.
+  const pct = Math.min(99, Math.max(1, Math.round(share * 100)));
+  if (share < MOSTLY_COMPOSED) return { text: t('results.fast.few', { pct }), level: 'bad' };
+  return { text: t('results.fast.most', { pct }), level: 'some' };
 }
 
 /** What a test found: the likely limit, heat and power notes, and its settings. */

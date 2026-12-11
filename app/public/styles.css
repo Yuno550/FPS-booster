@@ -919,6 +919,9 @@ select.field option { background: var(--surface); color: var(--text); }
 .run-honest-label { color: var(--blue); font-weight: 600; }
 .run-fg { border-left: 2px solid var(--blue); padding-left: var(--s-2); color: var(--text-2); }
 .run-fg-likely { border-left-color: var(--orange); }
+.run-fast { border-left: 2px solid var(--blue); padding-left: var(--s-2); color: var(--text-2); }
+.run-fast-good { border-left-color: var(--green); }
+.run-fast-bad { border-left-color: var(--orange); }
 .run-notes { margin: 0; padding-left: var(--s-5); font-size: var(--t-sm); color: var(--text-2); }
 .run-sub-title { margin: var(--s-2) 0 0; font-size: var(--t-sm); font-weight: 600; color: var(--text); }
 .run-notes strong { color: var(--text); font-weight: 600; }
