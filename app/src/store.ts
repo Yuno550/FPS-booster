@@ -153,6 +153,8 @@ export function loadFpsRuns(): FpsRun[] {
 }
 
 const KINDS = ['gpu', 'cpu', 'vsync', 'cap', 'mixed', 'unknown'] as const;
+/** The frame generation names the Windows side can send (core/src/fps.rs FRAME_GEN_NAMES). */
+const FRAME_GEN_NAMES = ['AMD AFMF', 'Intel XeFG', 'NVIDIA DLSS Frame Generation'] as const;
 const FINDINGS = ['heat', 'power', 'vramFull', 'vramJump', 'cpu', 'disk', 'gpu', 'started', 'cpuLimit'] as const;
 const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const str = (s: unknown): s is string => typeof s === 'string';
@@ -178,6 +180,18 @@ function cleanRun(raw: unknown, index: number): FpsRun | null {
   for (const k of ['medianMs', 'stutterSpikes', 'spread', 'gpuBusyShare', 'vsyncShare'] as const) {
     if (num(r[k])) run[k] = r[k] as number;
   }
+  // Honest fps: only sensible numbers. A share must be 0 to 1, the rest above 0.
+  for (const k of ['renderedFps', 'shownFps', 'shownLow1Fps', 'inputLagMs', 'pcLatencyMs'] as const) {
+    const v = r[k];
+    if (num(v) && v > 0) run[k] = v;
+  }
+  for (const k of ['generatedShare', 'fastPathShare'] as const) {
+    const v = r[k];
+    if (num(v) && v >= 0 && v <= 1) run[k] = v;
+  }
+  if (num(r.shownSpikes) && r.shownSpikes >= 0) run.shownSpikes = Math.round(r.shownSpikes);
+  if (r.frameGen === 'seen' || r.frameGen === 'likely') run.frameGen = r.frameGen;
+  if (str(r.frameGenType) && (FRAME_GEN_NAMES as readonly string[]).includes(r.frameGenType)) run.frameGenType = r.frameGenType;
   const d = r.diagnosis as Record<string, unknown> | undefined;
   if (d && str(d.kind) && str(d.title) && str(d.detail)) {
     const kind = (KINDS as readonly string[]).includes(d.kind) ? (d.kind as Diagnosis['kind']) : 'unknown';

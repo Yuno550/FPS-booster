@@ -28,6 +28,7 @@ export function sampleFpsRuns(): FpsRun[] {
       id: 'sample-1', name: 'Baseline', date: '2026-11-20T19:02:00Z', game: 'cs2.exe',
       frames: 8520, seconds: 60, avgFps: 142, low1Fps: 88, low01Fps: 61,
       medianMs: 6.9, stutterSpikes: 38, spread: 0.31, gpuBusyShare: 0.66, vsyncShare: 0,
+      shownFps: 141, inputLagMs: 21, fastPathShare: 1,
       diagnosis: cpuLimit(66), throttle: { ...cool }, throttleNotes: quiet,
       tags: { preset: null, driver: '32.0.15.6094', fixes: [] },
       advice: cpuAdvice,
@@ -45,6 +46,7 @@ export function sampleFpsRuns(): FpsRun[] {
       id: 'sample-2', name: 'After Most fps', date: '2026-11-20T19:20:00Z', game: 'cs2.exe',
       frames: 9060, seconds: 60, avgFps: 151, low1Fps: 97, low01Fps: 64,
       medianMs: 6.5, stutterSpikes: 21, spread: 0.27, gpuBusyShare: 0.69, vsyncShare: 0,
+      shownFps: 150, inputLagMs: 19, fastPathShare: 1,
       diagnosis: cpuLimit(69), throttle: { ...cool }, throttleNotes: quiet,
       tags: { preset: 'maxfps', driver: '32.0.15.6094', fixes: ['gamemode', 'dvr', 'power'] },
       advice: cpuAdvice,
@@ -71,6 +73,28 @@ export function sampleFpsRuns(): FpsRun[] {
           { kind: 'vramJump', title: 'Video memory use jumped', detail: 'It rose by up to 900 MB in a second near 3 of 4 hitches, which usually means the game was loading new textures or a new area.', hitches: 3 },
         ],
       },
+    },
+    {
+      id: 'sample-4', name: 'Frame gen on', date: '2026-11-22T21:10:00Z', game: 'cyberpunk2077.exe',
+      frames: 6240, seconds: 60, avgFps: 104, low1Fps: 41, low01Fps: 33,
+      medianMs: 9.4, stutterSpikes: 6, spread: 0.92, gpuBusyShare: 0.98, vsyncShare: 0,
+      renderedFps: 52, shownFps: 104, frameGen: 'seen', generatedShare: 0.5, shownLow1Fps: 77, shownSpikes: 3,
+      inputLagMs: 58, fastPathShare: 1,
+      diagnosis: {
+        kind: 'gpu', title: 'The graphics card is likely the limit',
+        detail: 'It was busy 98% of each frame. Lower graphics settings or resolution to get more fps.', rough: false,
+      },
+      throttle: { ...cool, nvPowerCap: 55, gpuTempMax: 76, gpuUseAvg: 99 },
+      throttleNotes: [
+        { level: 'note', text: "The card was at its power limit for 55 of 60 seconds. That's normal at full load: it caps the boost clock, it isn't a fault." },
+        { level: 'note', text: "Windows didn't hold the CPU below full speed during the test." },
+      ],
+      tags: { preset: 'quality', driver: '32.0.15.6094', fixes: ['gamemode', 'dvr', 'power'] },
+      advice: [
+        'Lower the resolution or graphics settings, or turn on DLSS, FSR or XeSS in the game.',
+        'Frame generation was on, but the game made only 52 fps itself. It works best from about 60 real fps; below that it adds input lag you can feel. Lower settings until the game makes 60 or more, or turn frame generation off.',
+      ],
+      autopsy: { hitches: 6, linedUp: 0, samples: 60, findings: [] },
     },
   ];
 }

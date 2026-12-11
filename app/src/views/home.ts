@@ -316,12 +316,16 @@ function resultsCard(s: AppState): SafeHtml {
   const latest = runs[runs.length - 1];
   const before = Math.round(first.avgFps);
   const after = Math.round(latest.avgFps);
-  const compare = runs.length > 1 && first.avgFps > 0;
+  // Frame generation in only one of the two: its made-up frames aren't a gain.
+  const unfair = runs.length > 1 && (first.frameGen === 'seen') !== (latest.frameGen === 'seen');
+  const compare = runs.length > 1 && first.avgFps > 0 && !unfair;
   // From the measured numbers, as the Results screen does; rounded only to show.
   const pct = compare ? ((latest.avgFps - first.avgFps) / first.avgFps) * 100 : 0;
   const tone = Math.abs(pct) < CLOSE_PCT ? 'same' : pct > 0 ? 'up' : 'down';
   const toneText = tone === 'up' ? t('home.results.up') : tone === 'down' ? t('home.results.down') : t('home.results.same');
-  const caption = !compare
+  const caption = unfair
+    ? t('home.results.frameGen', { game: latest.game })
+    : !compare
     ? t('home.results.latest', { game: latest.game })
     : s.real ? t('home.results.compare', { game: latest.game }) : t('home.results.sample', { game: latest.game });
   return html`

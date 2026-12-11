@@ -264,6 +264,90 @@ fn make_admins_only_folder(path: &Path) -> Result<(), String> {
     }
 }
 
+/// PresentMon's beta options for honest fps: which frames frame generation
+/// made (FrameType), and the PC latency games with Reflex report. Input lag
+/// is recorded by default; --no_track_input is never passed.
+const BETA_ARGS: [&str; 2] = ["--track_frame_type", "--track_pc_latency"];
+
+/// A PresentMon that stops this soon, without a CSV, didn't take an option.
+const EARLY_EXIT: Duration = Duration::from_secs(5);
+
+/// One PresentMon recording, with the graphics card watched alongside.
+struct Recording<'a> {
+    exe: &'a Path,
+    csv: &'a Path,
+    folder: &'a Path,
+    game: &'a str,
+    seconds: u32,
+    dll_path: &'a str,
+}
+
+enum Recorded {
+    Done(std::process::ExitStatus, Throttle, Vec<Snapshot>),
+    /// PresentMon stopped at once with the beta options: try without them.
+    Rejected,
+}
+
+impl Recording<'_> {
+    fn run(&self, beta: bool) -> Result<Recorded, String> {
+        let secs = self.seconds.to_string();
+        // Watch the graphics card while PresentMon records. Only reads.
+        let stop = Arc::new(AtomicBool::new(false));
+        let sampler = {
+            let stop = stop.clone();
+            let game = self.game.to_string();
+            std::thread::spawn(move || sample(&stop, &game))
+        };
+        let stop_sampler = || {
+            stop.store(true, Ordering::Relaxed);
+            sampler.join().unwrap_or_default()
+        };
+        let extra: &[&str] = if beta { &BETA_ARGS } else { &[] };
+        let started = Instant::now();
+        let child = Command::new(self.exe)
+            .args(["--process_name", self.game, "--output_file"])
+            .arg(self.csv)
+            .args([
+                "--timed", &secs,
+                "--terminate_after_timed",
+                "--stop_existing_session",
+                "--session_name", "TweakHawk",
+                "--no_console_stats",
+            ])
+            .args(extra)
+            .current_dir(self.folder)
+            .env("PATH", self.dll_path)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => {
+                stop_sampler();
+                return Err(format!("PresentMon didn't start: {e}"));
+            }
+        };
+        // PresentMon stops itself after `seconds`; give it extra time to start and write.
+        let deadline = Instant::now() + Duration::from_secs(self.seconds as u64 + 30);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    stop_sampler();
+                    return Err("PresentMon didn't finish in time, so the test was stopped.".into());
+                }
+            }
+        };
+        let (throttle, snapshots) = stop_sampler();
+        if beta && !status.success() && started.elapsed() < EARLY_EXIT && !self.csv.exists() {
+            return Ok(Recorded::Rejected);
+        }
+        Ok(Recorded::Done(status, throttle, snapshots))
+    }
+}
+
 pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     let game = normalize_exe(game).ok_or("Type the game's program name, like cs2.exe.")?;
     let seconds = seconds.clamp(10, 300);
@@ -284,7 +368,6 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     std::fs::write(&copy, bytes).map_err(|e| format!("Couldn't copy PresentMon to run it: {e}"))?;
     check_signed(&copy)?;
     let csv = run_dir.0.join("frames.csv");
-    let secs = seconds.to_string();
     // Only Windows' own folders on the DLL path, so a DLL left in a folder
     // on your PATH can't be picked up. Started inside the run folder, so
     // TweakHawk's own current folder isn't searched either.
@@ -292,56 +375,17 @@ pub fn run(game: &str, seconds: u32) -> Result<TestRun, String> {
     // What the PC is set to, read before recording, so the saved test shows
     // the settings it was recorded with.
     let tags = tags();
-    // Watch the graphics card while PresentMon records. Only reads.
-    let stop = Arc::new(AtomicBool::new(false));
-    let sampler = {
-        let stop = stop.clone();
-        let game = game.clone();
-        std::thread::spawn(move || sample(&stop, &game))
+    let job = Recording { exe: &copy, csv: &csv, folder: &run_dir.0, game: &game, seconds, dll_path: &dll_path };
+    // First with the honest-fps options. A PresentMon too old to know them
+    // stops at once, so the test runs again without them.
+    let (status, throttle, snapshots) = match job.run(true)? {
+        Recorded::Done(status, throttle, snapshots) => (status, throttle, snapshots),
+        Recorded::Rejected => match job.run(false)? {
+            Recorded::Done(status, throttle, snapshots) => (status, throttle, snapshots),
+            // Only a run with the beta options can be turned down.
+            Recorded::Rejected => return Err("PresentMon stopped as soon as it started.".into()),
+        },
     };
-    let stop_sampler = || {
-        stop.store(true, Ordering::Relaxed);
-        sampler.join().unwrap_or_default()
-    };
-    let child = Command::new(&copy)
-        .args([
-            "--process_name", &game,
-            "--output_file",
-        ])
-        .arg(&csv)
-        .args([
-            "--timed", &secs,
-            "--terminate_after_timed",
-            "--stop_existing_session",
-            "--session_name", "TweakHawk",
-            "--no_console_stats",
-        ])
-        .current_dir(&run_dir.0)
-        .env("PATH", &dll_path)
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn();
-    let mut child = match child {
-        Ok(c) => c,
-        Err(e) => {
-            stop_sampler();
-            return Err(format!("PresentMon didn't start: {e}"));
-        }
-    };
-    // PresentMon stops itself after `seconds`; give it extra time to start and write.
-    let deadline = Instant::now() + Duration::from_secs(seconds as u64 + 30);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                stop_sampler();
-                return Err("PresentMon didn't finish in time, so the test was stopped.".into());
-            }
-        }
-    };
-    let (throttle, snapshots) = stop_sampler();
     let text = std::fs::File::open(&csv).map_err(|e| e.to_string()).and_then(|f| fps::read_capped(f, fps::MAX_CSV_BYTES)).map(|b| fps::csv_text(&b)).map_err(|_| {
         if status.success() {
             "PresentMon didn't save any frames. Keep the game in front while the test runs.".to_string()

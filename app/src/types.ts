@@ -265,6 +265,28 @@ export interface FpsRun {
   autopsy?: Autopsy;
   /** What to try next for this PC and this limit. */
   advice?: string[];
+  // Honest fps (see core/src/fps.rs). Missing means PresentMon didn't record
+  // it, or the test is older: "couldn't tell", never zero.
+  /** Frames the game made itself per second. Only when frame generation was seen. */
+  renderedFps?: number;
+  /** Frames that reached the screen per second. */
+  shownFps?: number;
+  /** "seen": PresentMon marked made-up frames. "likely": the pattern looks like it. */
+  frameGen?: 'seen' | 'likely';
+  /** Which frame generation PresentMon named, like "AMD AFMF". */
+  frameGenType?: string;
+  /** Share of frames made by frame generation, 0 to 1. */
+  generatedShare?: number;
+  /** 1% low of what reached the screen. */
+  shownLow1Fps?: number;
+  /** Hitches that reached the screen. */
+  shownSpikes?: number;
+  /** Middle time from mouse or keyboard to the screen, in ms. */
+  inputLagMs?: number;
+  /** Middle PC latency the game reported (Reflex), in ms. */
+  pcLatencyMs?: number;
+  /** Share of frames on Windows' fast path, 0 to 1. */
+  fastPathShare?: number;
 }
 
 /** What the Windows side sends back after a test. */

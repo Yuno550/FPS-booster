@@ -199,8 +199,10 @@ pub fn diagnose(r: &FpsResult, t: &Throttle, refresh_hz: Option<f64>) -> Diagnos
     let pct = |x: f64| format!("{:.0}%", x * 100.0);
     let near = |a: f64, b: f64| b > 0.0 && (a - b).abs() / b <= 0.03;
     // Vsync on for most frames, and the fps sits at the refresh rate.
+    // What reached the screen is what vsync holds to the refresh rate.
+    let screen_fps = r.shown_fps.unwrap_or(r.avg_fps);
     if let (Some(v), Some(hz)) = (r.vsync_share, refresh_hz) {
-        if v >= 0.5 && near(r.avg_fps, hz) {
+        if v >= 0.5 && near(screen_fps, hz) {
             return diag(
                 "vsync",
                 "Vsync is the limit",
@@ -330,10 +332,34 @@ pub fn advice(d: &Diagnosis, r: &FpsResult, pc: &AdviceInputs) -> Vec<String> {
         "cap" => out.push("Raise or remove the fps cap in the game or the driver, then test again.".into()),
         _ => {}
     }
+    if let (Some("seen"), Some(rendered)) = (r.frame_gen.as_deref(), r.rendered_fps) {
+        let floor = frame_gen_floor(r.frame_gen_type.as_deref());
+        if rendered < floor {
+            out.push(format!(
+                "Frame generation was on, but the game made only {rendered:.0} fps itself. It works best from about {floor:.0} real fps; below that it adds input lag you can feel. Lower settings until the game makes {floor:.0} or more, or turn frame generation off."
+            ));
+        }
+    }
+    if r.frame_gen.as_deref() == Some("likely") {
+        out.push("This test looks like frame generation was on, so its fps may count frames the game didn't make. Test once with it off to see the game's own fps.".into());
+    }
+    if r.fast_path_share.is_some_and(|s| s < 0.5) {
+        out.push("Windows passed most frames through its slower composed path, which adds delay. Try the game's exclusive fullscreen, close overlays drawn on top of it, or turn on Windowed game optimizations, then test again.".into());
+    }
     if pc.usb_suspend_on && r.stutter_spikes > 0 {
         out.push("If your mouse, keyboard or headset cuts out during games, the USB power saving fix can help.".into());
     }
     out
+}
+
+/// The real fps frame generation needs to feel right. AMD and NVIDIA say
+/// about 60; Intel says XeFG works from about 40.
+pub fn frame_gen_floor(kind: Option<&str>) -> f64 {
+    if kind == Some("Intel XeFG") {
+        40.0
+    } else {
+        60.0
+    }
 }
 
 /// Keep or Revert: two tests of the same game, before and after a change.
@@ -345,7 +371,21 @@ pub struct ProofInput {
     pub avg_fps: f64,
     pub low1_fps: f64,
     pub driver: Option<String>,
+    /// From the test's FpsResult; see there. Older tests have none.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub frame_gen: Option<String>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub rendered_fps: Option<f64>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub shown_low1_fps: Option<f64>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub input_lag_ms: Option<f64>,
 }
+
+/// Input lag this much worse (percent, and at least `LAG_WORSE_MS`) counts
+/// against a frame generation change. Input lag varies more run to run than fps.
+pub const LAG_WORSE_PCT: f64 = 10.0;
+pub const LAG_WORSE_MS: f64 = 2.0;
 
 /// The gain, in percent, that counts as real (two runs of the same game on
 /// the same settings differ by about this much anyway).
@@ -355,8 +395,35 @@ pub const PROOF_MIN_FRAMES: usize = 2000;
 
 /// "keep": B beat A by `PROOF_GAIN_PCT` or more on the average or the 1%
 /// lows, and neither got that much worse. "revert": it didn't. "unfair":
-/// the two tests can't be compared (another game or driver, or too few frames).
+/// the two tests can't be compared (another game or driver, too few frames,
+/// or frame generation seen in only one of them).
+///
+/// With frame generation seen in both, the game's own (rendered) fps and the
+/// on-screen 1% low stand in for the average and the 1% low when both tests
+/// have them, and input lag that got clearly worse counts as worse.
 pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
+    let seen = |p: &ProofInput| p.frame_gen.as_deref() == Some("seen");
+    if seen(a) != seen(b) {
+        return "unfair";
+    }
+    if seen(a) {
+        let both = |x: Option<f64>, y: Option<f64>, fx: f64, fy: f64| match (x, y) {
+            (Some(x), Some(y)) => (x, y),
+            _ => (fx, fy),
+        };
+        let (aa, ba) = both(a.rendered_fps, b.rendered_fps, a.avg_fps, b.avg_fps);
+        let (al, bl) = both(a.shown_low1_fps, b.shown_low1_fps, a.low1_fps, b.low1_fps);
+        let lag_worse = match (a.input_lag_ms, b.input_lag_ms) {
+            (Some(x), Some(y)) if x > 0.0 => y - x >= LAG_WORSE_MS && (y - x) / x * 100.0 >= LAG_WORSE_PCT,
+            _ => false,
+        };
+        let mut a2 = a.clone();
+        let mut b2 = b.clone();
+        (a2.avg_fps, b2.avg_fps, a2.low1_fps, b2.low1_fps) = (aa, ba, al, bl);
+        (a2.frame_gen, b2.frame_gen) = (None, None);
+        let v = proof(&a2, &b2);
+        return if v == "keep" && lag_worse { "revert" } else { v };
+    }
     let same_driver = match (&a.driver, &b.driver) {
         (Some(x), Some(y)) => x == y,
         _ => false,
@@ -702,7 +769,64 @@ mod tests {
     }
 
     fn proof_in(avg: f64, low: f64) -> ProofInput {
-        ProofInput { game: "cs2.exe".into(), frames: 5000, avg_fps: avg, low1_fps: low, driver: Some("1".into()) }
+        ProofInput { game: "cs2.exe".into(), frames: 5000, avg_fps: avg, low1_fps: low, driver: Some("1".into()), frame_gen: None, rendered_fps: None, shown_low1_fps: None, input_lag_ms: None }
+    }
+
+    fn fg(avg: f64, rendered: f64, low: f64, lag: Option<f64>) -> ProofInput {
+        ProofInput { frame_gen: Some("seen".into()), rendered_fps: Some(rendered), shown_low1_fps: Some(low), input_lag_ms: lag, ..proof_in(avg, low) }
+    }
+
+    #[test]
+    fn keep_or_revert_with_frame_gen() {
+        // Frame generation in only one test: not a fair match, however big the jump.
+        assert_eq!(proof(&proof_in(60.0, 40.0), &fg(118.0, 59.0, 80.0, None)), "unfair");
+        assert_eq!(proof(&fg(118.0, 59.0, 80.0, None), &proof_in(60.0, 40.0)), "unfair");
+        // Both with it: the game's own fps decides, not the made-up frames.
+        assert_eq!(proof(&fg(118.0, 59.0, 80.0, None), &fg(130.0, 59.5, 80.0, None)), "revert", "only made-up frames went up");
+        assert_eq!(proof(&fg(118.0, 59.0, 80.0, None), &fg(124.0, 62.0, 80.0, None)), "keep");
+        // A real gain, but input lag clearly worse.
+        assert_eq!(proof(&fg(118.0, 59.0, 80.0, Some(40.0)), &fg(124.0, 62.0, 80.0, Some(46.0))), "revert");
+        // A small lag change is noise.
+        assert_eq!(proof(&fg(118.0, 59.0, 80.0, Some(40.0)), &fg(124.0, 62.0, 80.0, Some(41.5))), "keep");
+        // "likely" is only a guess: the usual rule.
+        let likely = |avg, low| ProofInput { frame_gen: Some("likely".into()), ..proof_in(avg, low) };
+        assert_eq!(proof(&proof_in(100.0, 60.0), &likely(104.0, 60.0)), "keep");
+    }
+
+    #[test]
+    fn honest_fps_advice() {
+        let none = AdviceInputs::default();
+        let d = diag_of("unknown");
+        let mut r = summarize(&[10.0; 300], "g.exe").unwrap();
+        assert!(advice(&d, &r, &none).is_empty());
+        r.frame_gen = Some("seen".into());
+        r.rendered_fps = Some(45.0);
+        let a = advice(&d, &r, &none);
+        assert!(a[0].contains("only 45 fps") && a[0].contains("about 60"), "{a:?}");
+        r.frame_gen_type = Some("Intel XeFG".into());
+        assert!(advice(&d, &r, &none).is_empty(), "Intel says XeFG works from about 40");
+        r.rendered_fps = Some(35.0);
+        assert!(advice(&d, &r, &none)[0].contains("about 40"));
+        r.rendered_fps = Some(75.0);
+        r.frame_gen_type = None;
+        assert!(advice(&d, &r, &none).is_empty());
+        r.frame_gen = Some("likely".into());
+        assert!(advice(&d, &r, &none)[0].contains("looks like frame generation"));
+        r.frame_gen = None;
+        r.fast_path_share = Some(0.2);
+        assert!(advice(&d, &r, &none)[0].contains("composed path"));
+        r.fast_path_share = Some(0.9);
+        assert!(advice(&d, &r, &none).is_empty());
+    }
+
+    #[test]
+    fn vsync_judged_on_what_reached_the_screen() {
+        let t = Throttle::default();
+        // 120 handed over (half made up), 60 shown with vsync on a 60 Hz screen.
+        let mut r = result(Some(0.4), Some(0.9), &vec![1000.0 / 120.0; 600]);
+        assert_ne!(diagnose(&r, &t, Some(60.0)).kind, "vsync");
+        r.shown_fps = Some(60.0);
+        assert_eq!(diagnose(&r, &t, Some(60.0)).kind, "vsync");
     }
 
     #[test]

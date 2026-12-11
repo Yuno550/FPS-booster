@@ -9,7 +9,7 @@ import { isBusy } from '../busy.js';
 import { frameTimeChart, trendChart } from '../components/charts.js';
 import { dateTime, percentChange, shortDate } from '../format.js';
 import { frameTimes } from '../mock.js';
-import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, newDriverSince, pickedPair, presetName, proofFor } from '../compare.js';
+import { CLOSE_PCT, compareRuns, FEW_FRAMES, fixName, frameGenMismatch, newDriverSince, pickedPair, presetName, proofFor } from '../compare.js';
 import type { Verdict } from '../compare.js';
 import type { TextKey } from '../i18n/en.js';
 import { html, SafeHtml } from '../ui.js';
@@ -85,6 +85,7 @@ const VERDICT_KEYS: Record<Verdict, TextKey> = {
   worse: 'results.verdict.worse',
   close: 'results.verdict.close',
   none: 'results.verdict.none',
+  unfair: 'results.verdict.unfair',
 };
 
 function runOption(r: FpsRun, picked: FpsRun): SafeHtml {
@@ -100,7 +101,8 @@ function proofBlock(s: AppState, a: FpsRun, b: FpsRun): SafeHtml {
   const latest = s.fpsRuns[s.fpsRuns.length - 1]?.id === b.id;
   const backTo = p.presetBackTo ? html`<p class="row-sub">${t('proof.presetBack', { name: presetName(p.presetBackTo) })}</p>` : '';
   if (p.verdict === 'unfair') {
-    return html`<div class="proof proof-unfair" role="note"><p><strong>${t('proof.unfairTitle')}</strong> ${t('proof.unfairBody', { n: FEW_FRAMES.toLocaleString(LOCALE) })}</p></div>`;
+    const why = frameGenMismatch(a, b) ? t('proof.frameGenBody') : t('proof.unfairBody', { n: FEW_FRAMES.toLocaleString(LOCALE) });
+    return html`<div class="proof proof-unfair" role="note"><p><strong>${t('proof.unfairTitle')}</strong> ${why}</p></div>`;
   }
   if (p.verdict === 'keep') {
     return html`<div class="proof proof-keep" role="note"><p><strong>${t('proof.keepTitle')}</strong> ${t('proof.keepBody', { pct: CLOSE_PCT })}</p></div>`;
@@ -177,6 +179,38 @@ function autopsyBlock(r: FpsRun, newDriver: boolean): SafeHtml {
       ${a.findings.length ? html`<ul class="run-notes">${a.findings.map((f) => html`<li class="autopsy-${f.kind}"><strong>${f.title}.</strong> ${f.detail}</li>`)}</ul>` : ''}
       ${shader ? html`<ul class="run-notes"><li class="autopsy-shader"><strong>${t('autopsy.shaderTitle')}.</strong> ${t('autopsy.shaderDetail')}</li></ul>` : ''}
       ${a.findings.length ? html`<p class="group-note">${t('autopsy.note')}</p>` : ''}
+      ${r.frameGen && a.hitches > 0 ? html`<p class="group-note">${t('autopsy.frameGen')}</p>` : ''}
+    </div>`;
+}
+
+/** Honest fps: what the game made, what reached the screen, and input lag.
+ *  Only numbers PresentMon recorded; nothing shows for older tests. */
+function honestBlock(r: FpsRun): SafeHtml {
+  const bits: string[] = [];
+  if (r.frameGen === 'seen' && r.renderedFps !== undefined) bits.push(t('results.honest.rendered', { n: Math.round(r.renderedFps) }));
+  if (r.shownFps !== undefined) bits.push(t('results.honest.shown', { n: Math.round(r.shownFps) }));
+  if (r.inputLagMs !== undefined) bits.push(t('results.honest.lag', { n: Math.round(r.inputLagMs) }));
+  // A new test that saw the screen but no input: say so, never "0 ms".
+  else if (r.shownFps !== undefined) bits.push(t('results.honest.noLag'));
+  if (r.pcLatencyMs !== undefined) bits.push(t('results.honest.pcLatency', { n: Math.round(r.pcLatencyMs) }));
+  let fg = '';
+  if (r.frameGen === 'seen' && r.renderedFps !== undefined) {
+    const pctMade = Math.round((r.generatedShare ?? 0) * 100);
+    const n = Math.round(r.renderedFps);
+    fg = r.frameGenType ? t('results.fg.seenNamed', { kind: r.frameGenType, pct: pctMade, n }) : t('results.fg.seen', { pct: pctMade, n });
+  } else if (r.frameGen === 'likely') {
+    fg = t('results.fg.likely');
+  }
+  const screen = r.frameGen && r.shownLow1Fps !== undefined && r.shownSpikes !== undefined
+    ? r.shownSpikes === 1
+      ? t('results.fg.screenOne', { low: Math.round(r.shownLow1Fps) })
+      : t('results.fg.screen', { low: Math.round(r.shownLow1Fps), spikes: r.shownSpikes })
+    : '';
+  if (bits.length === 0 && !fg) return html``;
+  return html`
+    <div class="run-honest">
+      ${bits.length ? html`<p class="row-sub"><span class="run-honest-label">${t('results.honest.label')}:</span> ${bits.join(' · ')}</p>` : ''}
+      ${fg ? html`<p class="row-sub run-fg run-fg-${r.frameGen ?? ''}">${fg}${screen ? ` ${screen}` : ''}</p>` : ''}
     </div>`;
 }
 
@@ -188,9 +222,11 @@ function runDetails(r: FpsRun, newDriver: boolean): SafeHtml {
     bits.push(r.tags.fixes.length === 1 ? t('results.tag.oneFix') : t('results.tag.manyFixes', { n: r.tags.fixes.length }));
     if (r.tags.driver) bits.push(t('results.tag.driver', { version: r.tags.driver }));
   }
-  if (!r.diagnosis && !r.throttleNotes?.length && !r.advice?.length && !r.autopsy && bits.length === 0 && !newDriver) return html``;
+  const honest = honestBlock(r);
+  if (!r.diagnosis && !r.throttleNotes?.length && !r.advice?.length && !r.autopsy && bits.length === 0 && !newDriver && !honest.toString()) return html``;
   return html`
     <div class="run-details">
+      ${honest}
       ${newDriver ? html`<p class="row-sub run-new-driver">${t('results.newDriver')}</p>` : ''}
       ${r.diagnosis ? html`<p class="run-diag run-${r.diagnosis.kind}"><strong>${r.diagnosis.title}${r.diagnosis.rough ? t('results.rough') : ''}.</strong> ${r.diagnosis.detail}</p>` : ''}
       ${r.throttleNotes?.length ? html`<ul class="run-notes">${r.throttleNotes.map((n) => html`<li class="run-note-${n.level}">${n.level === 'bad' ? html`<span class="sr-only">${t('results.warning')}</span>` : ''}${n.text}</li>`)}</ul>` : ''}

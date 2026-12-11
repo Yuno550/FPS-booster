@@ -906,12 +906,19 @@ select.field option { background: var(--surface); color: var(--text); }
 .ab-better { color: var(--green); }
 .ab-worse { color: var(--pink); }
 .ab-close, .ab-none { color: var(--text-3); font-weight: 400; }
+.ab-unfair { color: var(--orange); font-weight: 400; }
 .ab-notes { margin: var(--s-3) 0 0; padding-left: var(--s-5); color: var(--text-2); display: grid; gap: var(--s-1); }
 .ab-warn { color: var(--orange); }
 .run-row { align-items: flex-start; }
 .run-details { margin-top: var(--s-2); display: grid; gap: var(--s-1); }
 .run-diag { margin: 0; color: var(--text-2); font-size: var(--t-sm); }
 .run-diag strong { color: var(--text); font-weight: 600; }
+/* Honest fps: the game's own fps, what reached the screen, input lag. */
+.run-honest { display: grid; gap: var(--s-1); }
+.run-honest .row-sub { margin: 0; }
+.run-honest-label { color: var(--blue); font-weight: 600; }
+.run-fg { border-left: 2px solid var(--blue); padding-left: var(--s-2); color: var(--text-2); }
+.run-fg-likely { border-left-color: var(--orange); }
 .run-notes { margin: 0; padding-left: var(--s-5); font-size: var(--t-sm); color: var(--text-2); }
 .run-sub-title { margin: var(--s-2) 0 0; font-size: var(--t-sm); font-weight: 600; color: var(--text); }
 .run-notes strong { color: var(--text); font-weight: 600; }
