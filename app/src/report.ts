@@ -3,6 +3,7 @@
 // every check) and leaves out the PC's name.
 import { APP_VERSION } from './version.js';
 import { shownScore } from './format.js';
+import { isWindowsVersion } from './winUpdates.js';
 import type { AppState, Check } from './types.js';
 
 const statusWord = { good: 'OK', warn: 'Could be better', bad: 'Problem', info: 'Info', unknown: "Couldn't verify" } as const;
@@ -23,7 +24,7 @@ export function buildReport(s: AppState): string {
   const lines = [
     `TweakHawk ${APP_VERSION}${s.real ? '' : ' (preview, sample data)'}`,
     `PC type: ${s.pc.kind}`,
-    `Windows: ${hide(s.pc.os)}`,
+    `Windows: ${hide(s.pc.os)}${isWindowsVersion(s.pc.windows) ? ` (build ${s.pc.windows})` : ''}`,
     `CPU: ${hide(s.pc.cpu)}`,
     `GPU: ${hide(s.pc.gpu)}`,
     `RAM: ${hide(s.pc.ram)}`,

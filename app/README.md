@@ -181,6 +181,12 @@ On the Graphics mode screen, add a game's program name (like `cs2.exe`) and pick
 
 TweakHawk doesn't download anything, so the test uses [Intel PresentMon](https://github.com/GameTechDev/PresentMon/releases) (MIT license) that you put in the tools folder yourself (`%LOCALAPPDATA%\FpsBooster\tools`, Results has a button that opens it). It records the game for 30, 60 or 120 seconds and shows the average fps and the worst 1%. PresentMon needs TweakHawk to run as administrator, or your account in the Performance Log Users group.
 
+**Straight to the screen:** each test counts the frames whose PresentMode was a hardware flip (straight to the screen) against those Windows' compositor passed on, which adds lag (`fps.rs` `fast_path`). Compare shows the change in points, under 5 points is too close to call.
+
+**Windows update tracker:** each test saves the Windows build (`CurrentBuildNumber.UBR`) and, read on its own thread before recording, the newest update Win32_QuickFixEngineering lists (`winver.rs`). That can be a .NET update, so it's only named; Compare goes by the build. When the build changed between two tests of a game with the same preset, fixes and driver, and the newer one was slower, Compare says Windows changed and points to a newer driver and Microsoft's release health page. A short list of updates players reported trouble with ships in `src/winUpdates.ts`, each with who said so. Keep or Revert is unfair across a Windows change, on both sides (`runs::proof` and `compare.ts proofFor`). Nothing here pauses, removes or installs updates.
+
+**Cool and quiet:** `src/coolCap.ts` takes the most recently tested game with something to say, finds its capped tests (the cap or vsync diagnosis, or very even frames while the card had room) and holds each against its newest uncapped test of the same game, driver and frame generation. A cap is smooth when its 1% low is within 3% and input lag isn't clearly worse. It shows the lowest smooth cap with the graphics card's peak temperature and use, or a cap to try 10% above the 1% low. With frame generation on, it suggests no cap that would take the fps the game makes itself under 60. TweakHawk sets no cap itself.
+
 ## How the code is laid out
 
 ```

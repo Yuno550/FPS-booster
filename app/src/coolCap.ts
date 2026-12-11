@@ -12,6 +12,10 @@ import type { FpsRun } from './types.js';
  *  runs::STEADY in core/src/runs.rs. */
 export const STEADY = 0.1;
 
+/** The fps a game should make itself under frame generation: the line the
+ *  fps test's frame generation tip draws for DLSS and AFMF (runs.rs). */
+export const FG_REAL_MIN = 60;
+
 /** A test that ran held at an fps limit: the cap diagnosis, vsync at the
  *  refresh rate, or very even frames while the graphics card had room. */
 export function isCapped(r: FpsRun): boolean {
@@ -93,12 +97,23 @@ export function suggestedCap(base: FpsRun): number {
   return tenPctUp(smoothLow(base));
 }
 
-/** The newest tested game's cool-and-quiet line, or null when there's
- *  nothing to say (no uncapped test, or a cap would save next to nothing). */
+/** The cool-and-quiet line for the most recently tested game that has
+ *  something to say, or null when none has (no uncapped test, or a cap
+ *  would save next to nothing). */
 export function coolCapFor(runs: FpsRun[]): CoolCap | null {
-  if (runs.length === 0) return null;
-  const game = runs[runs.length - 1].game;
-  const ofGame = runs.filter((r) => r.game.toLowerCase() === game.toLowerCase());
+  const seen = new Set<string>();
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const game = runs[i].game.toLowerCase();
+    if (seen.has(game)) continue;
+    seen.add(game);
+    const found = coolCapForGame(runs, game);
+    if (found) return found;
+  }
+  return null;
+}
+
+function coolCapForGame(runs: FpsRun[], game: string): CoolCap | null {
+  const ofGame = runs.filter((r) => r.game.toLowerCase() === game);
   const uncapped = ofGame.filter((r) => !isCapped(r) && r.avgFps > 0 && smoothLow(r) > 0);
   const base = uncapped[uncapped.length - 1];
   if (!base) return null;
@@ -115,5 +130,12 @@ export function coolCapFor(runs: FpsRun[]): CoolCap | null {
   const suggest = suggestedCap(base);
   // A cap within 10% of what it already makes saves next to nothing.
   if (suggest >= capFps(base) * 0.9) return null;
+  // With frame generation, a cap on screen also lowers the fps the game
+  // makes itself. Under FG_REAL_MIN real fps it adds input lag you can feel,
+  // so no cap is suggested that would take it there.
+  if (frameGenSeen(base)) {
+    const real = base.renderedFps;
+    if (real === undefined || (real * suggest) / capFps(base) < FG_REAL_MIN) return null;
+  }
   return { kind: 'try', game: base.game, base, suggest };
 }

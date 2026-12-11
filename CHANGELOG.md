@@ -21,6 +21,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Where it finds OneDrive, a tip says how to unlink and uninstall it yourself in Windows Settings if you don't use it. An **Open Installed Apps** button opens that Settings page, and only that page. TweakHawk never uninstalls it or touches your files.
 - **Preinstalled apps:** the background noise list names preinstalled Store apps many people never open, like Phone Link, Clipchamp and Microsoft News, says what each one does and shows the RAM it uses right now. Remove one yourself with **Open Installed Apps**: TweakHawk never removes apps, and Windows Security, the Store, Gaming Services, the Xbox app and graphics driver panels are never listed.
 - **Xbox mode:** says whether your Windows version can have Xbox mode, the full screen view for playing with a controller, and where to find it. TweakHawk never turns hidden Windows features on or off.
+- **Anti-cheat ready check:** for FACEIT, Riot Vanguard, Battlefield 6 and Call of Duty, a read-only row says whether TPM 2.0, Secure Boot, VBS, Memory Integrity and IOMMU are ready, with where to turn on anything that's off. It costs no points and never tells you to turn a protection off.
 
 #### Fix it, only with your OK
 
@@ -52,6 +53,9 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - **Frame generation tip:** below about 60 real fps (40 for XeFG), the test says frame generation adds input lag you can feel.
 - **Input lag and the screen:** the fps test shows the input lag PresentMon measured from your mouse and keys to the screen, NVIDIA Reflex PC latency where the game reports it, and the fps and 1% low that reached the screen. When Windows passed most frames through its slower composed path, it says how to get the faster one.
 - **Fair comparisons:** Compare and **Keep** or **Revert** won't score a test with frame generation against one without it, since the made-up frames would look like a gain. With it on in both, they judge the fps the game made itself, and a gain that comes with clearly worse input lag gets **Revert**.
+- **Straight to the screen:** each fps test says what share of frames went straight to the screen and not through Windows' compositor, which adds lag, and Compare shows the change between two tests in points.
+- **Did a Windows update slow my game?** Each fps test saves the Windows build and the newest update Windows lists. When Windows changed between two tests of a game and nothing TweakHawk sets did, Compare says so, names updates players reported slowdowns with, and points to a newer graphics driver and Microsoft's release health page. TweakHawk never pauses or removes updates.
+- **Cool and quiet:** from your own tests, finds the lowest fps cap that kept a game as smooth as uncapped, and how much cooler and less busy the graphics card ran, or suggests a cap to try. You set the cap in the game or the graphics app. TweakHawk sets none.
 
 #### While you play
 
@@ -126,3 +130,6 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Auto-update needs a published GitHub release that the app can reach. Until the first one, **Check now** says no update was found.
 - Only English for now.
 - Some frame generation, like NVIDIA Smooth Motion, may not show in PresentMon at all, so the fps test can't split it out. "Likely on" is a guess from the frame pattern.
+- Windows lets only admins read the TPM, so without admin the anti-cheat row says **Couldn't verify** for TPM 2.0.
+- The update named on an fps test is the newest one Windows lists, which can be a .NET update and not the one that changed Windows. The Windows build is what Compare goes by.
+- Keep or Revert won't judge two tests from different Windows builds, since the update may explain the change.

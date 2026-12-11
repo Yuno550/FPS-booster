@@ -918,7 +918,7 @@ export const en = {
   'winup.known.KB5127648': 'Microsoft says this update (Oct 2026) fixed a bug that could make mouse input stutter in some games.',
   'results.tag.windows': 'Windows {version}',
   'cool.title': 'Cool and quiet',
-  'cool.try': "Want {game} to run cooler and quieter? Try a {suggest} fps cap, a little above its 1% low of {low} fps. Set it in the game's settings, or as Max Frame Rate in the NVIDIA app or AMD Software, then run the fps test again. TweakHawk will check it stayed as smooth.",
+  'cool.try': "Want {game} to run cooler and quieter? Try capping it at {suggest} fps, a little above its 1% low of {low} fps. Set it in the game's settings, or as Max Frame Rate in the NVIDIA app or AMD Software, then run the fps test again. TweakHawk will check it stayed as smooth.",
   'cool.vrr': "With G-SYNC or FreeSync, keep any cap at least 3 fps under your screen's refresh rate.",
   'cool.best': 'A {fps} fps cap kept {game} as smooth as uncapped: 1% low {low} fps, against {baseLow} uncapped.',
   'cool.temp': 'The graphics card peaked at {b} °C, down from {a} °C.',

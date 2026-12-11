@@ -152,6 +152,11 @@ const capped = (fps, low, over = {}) => base({
   const code = [src('src', 'winUpdates.ts'), core('winver.rs'), en.slice(en.indexOf("'winup.changed'"), en.indexOf("'cool.title'"))].join('\n');
   assert.ok(!/uninstall|pause updates|wusa|remove (the|this) update/i.test(code.replace(/never pauses, blocks, removes or installs/g, '').replace(/never pauses or removes/g, '')), 'never offers to remove an update');
   assert.ok(en.includes('TweakHawk never pauses or removes updates.'));
+  const { buildReport } = await import(`${dist}/js/report.js`);
+  const rs = initialState();
+  assert.ok(buildReport(rs).includes('Windows: Windows 11 Home 24H2 (build 26100.7623)'), 'Copy my report has the build');
+  rs.pc.windows = 'not a build';
+  assert.ok(buildReport(rs).includes('Windows: Windows 11 Home 24H2\n'));
 
   // Saved tests keep a good build and update name, and drop broken ones.
   const raw = structuredClone(b);
@@ -218,18 +223,26 @@ const capped = (fps, low, over = {}) => base({
 
   // A "cap" at the game's own fps isn't a cap; other games and drivers don't count.
   assert.equal(cap.coolCapFor([b0, capped(158, 99)]).kind, 'try');
-  assert.equal(cap.coolCapFor([b0, capped(110, 98, { game: 'witcher3.exe' })]), null, 'the newest game decides');
+  c = cap.coolCapFor([b0, capped(110, 98, { game: 'witcher3.exe' })]);
+  assert.deepEqual([c.kind, c.game], ['try', 'cs2.exe'], 'a game with only capped tests is skipped for one with something to say');
+  c = cap.coolCapFor([b0, base({ game: 'witcher3.exe', avgFps: 200, low1Fps: 100 })]);
+  assert.equal(c.game, 'witcher3.exe', 'the most recently tested game comes first');
   assert.equal(cap.coolCapFor([b0, capped(110, 98, { tags: { ...base().tags, driver: '2' } })]).kind, 'try');
   assert.equal(cap.coolCapFor([b0, capped(110, 98, { frameGen: 'seen', shownFps: 110, shownLow1Fps: 98 })]).kind, 'try', 'frame generation in only one');
   // Frame generation in both: what reached the screen counts.
-  const fg = base({ avgFps: 160, low1Fps: 60, frameGen: 'seen', renderedFps: 80, shownFps: 160, shownLow1Fps: 100 });
+  const fg = base({ avgFps: 200, low1Fps: 60, frameGen: 'seen', renderedFps: 100, shownFps: 200, shownLow1Fps: 120 });
   c = cap.coolCapFor([fg]);
-  assert.deepEqual([c.kind, c.suggest], ['try', 110]);
+  assert.deepEqual([c.kind, c.suggest], ['try', 135]);
+  // A cap that would take the game's own fps under 60: no suggestion.
+  assert.equal(cap.coolCapFor([{ ...fg, renderedFps: 80, shownFps: 160, avgFps: 160, shownLow1Fps: 100 }]), null);
+  assert.equal(cap.coolCapFor([{ ...fg, renderedFps: undefined }]), null, 'frame generation without the real fps: no guess');
 
   // The sample preview shows a cap to try for its newest game.
   const s = initialState();
   out = renderResults(s).value;
-  assert.ok(out.includes('Cool and quiet') && out.includes('cool-try'));
+  // The newest sample game makes only 52 fps itself, so no cap for it: the
+  // cs2 tests get the line.
+  assert.ok(out.includes('Cool and quiet') && out.includes('cool-try') && out.includes('Want cs2.exe to run cooler') && out.includes('Try capping it at 110 fps'));
   assert.ok(out.includes('keep any cap at least 3 fps under your screen'));
   assert.ok(CLOSE_PCT > 0);
 }

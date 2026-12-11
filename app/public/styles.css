@@ -922,6 +922,15 @@ select.field option { background: var(--surface); color: var(--text); }
 .run-fast { border-left: 2px solid var(--blue); padding-left: var(--s-2); color: var(--text-2); }
 .run-fast-good { border-left-color: var(--green); }
 .run-fast-bad { border-left-color: var(--orange); }
+/* Windows changed between tests: a quiet note, never an alarm. */
+.run-new-windows, .run-windows-now { border-left: 2px solid var(--blue); padding-left: var(--s-2); color: var(--text-2); margin: 0; }
+.fps-windows, .fps-windows-between { color: var(--text-2); }
+/* Cool and quiet: the lowest smooth cap, or one to try. */
+.cool-cap { display: grid; gap: var(--s-1); border-left: 3px solid var(--blue); }
+.cool-cap .row-sub { margin: 0; }
+.cool-cap .row-sub:first-child { color: var(--text); font-weight: 600; }
+.cool-best { border-left-color: var(--green); }
+.cool-tooLow { border-left-color: var(--orange); }
 .run-notes { margin: 0; padding-left: var(--s-5); font-size: var(--t-sm); color: var(--text-2); }
 .run-sub-title { margin: var(--s-2) 0 0; font-size: var(--t-sm); font-weight: 600; color: var(--text); }
 .run-notes strong { color: var(--text); font-weight: 600; }
