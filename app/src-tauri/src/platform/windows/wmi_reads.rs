@@ -7,7 +7,7 @@
 
 use std::fmt;
 
-use frameforge_core::model::{DeviceGuardReading, DiskReading, GpuReading, MediaType, NetworkKind, ProcessSample, RamReading, RamStick};
+use frameforge_core::model::{DeviceGuardReading, DiskReading, GpuReading, MediaType, NetworkKind, ProcessSample, RamReading, RamStick, TpmReading};
 use frameforge_core::link::EthernetReading;
 use frameforge_core::parse;
 use serde::de::{self, Deserializer, Visitor};
@@ -212,6 +212,20 @@ struct DeviceGuard {
     /// 2 = Memory Integrity (HVCI) is running.
     #[serde(default)]
     security_services_running: Option<Vec<u32>>,
+    /// 3 = DMA protection (IOMMU) is available.
+    #[serde(default)]
+    available_security_properties: Option<Vec<u32>>,
+}
+
+#[derive(Deserialize)]
+struct Tpm {
+    /// Like "2.0, 0, 1.59".
+    #[serde(default, rename = "SpecVersion", deserialize_with = "flex_text")]
+    spec_version: Option<String>,
+    #[serde(default, rename = "IsEnabled_InitialValue")]
+    enabled: Option<bool>,
+    #[serde(default, rename = "IsActivated_InitialValue")]
+    activated: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -469,12 +483,32 @@ pub fn network() -> (NetworkKind, Option<EthernetReading>) {
 pub fn device_guard() -> Option<DeviceGuardReading> {
     let conn = connect(Some("ROOT\\Microsoft\\Windows\\DeviceGuard")).ok()?;
     let rows: Vec<DeviceGuard> =
-        query(&conn, "SELECT VirtualizationBasedSecurityStatus, SecurityServicesRunning FROM Win32_DeviceGuard").ok()?;
+        query(&conn, "SELECT VirtualizationBasedSecurityStatus, SecurityServicesRunning, AvailableSecurityProperties FROM Win32_DeviceGuard").ok()?;
     let row = rows.into_iter().next()?;
     Some(DeviceGuardReading {
         vbs_running: row.virtualization_based_security_status == Some(2),
         hvci_running: row.security_services_running.unwrap_or_default().contains(&2),
+        // An empty list says nothing either way.
+        dma_protection: row.available_security_properties.filter(|v| !v.is_empty()).map(|v| v.contains(&3)),
     })
+}
+
+/// The TPM, as Windows Security reports it. Read only. Windows lets only
+/// admins read Win32_Tpm, so without admin (or on any WMI trouble) this is
+/// None, shown as "Couldn't verify". An empty list means no TPM only when
+/// read as admin.
+pub fn tpm(admin: bool) -> Option<TpmReading> {
+    let conn = connect(Some("ROOT\\CIMV2\\Security\\MicrosoftTpm")).ok()?;
+    let rows: Vec<Tpm> = query(&conn, "SELECT SpecVersion, IsEnabled_InitialValue, IsActivated_InitialValue FROM Win32_Tpm").ok()?;
+    match rows.into_iter().next() {
+        None => admin.then_some(TpmReading::default()),
+        Some(t) => Some(TpmReading {
+            present: true,
+            major: t.spec_version.as_deref().and_then(frameforge_core::anticheat::tpm_major),
+            enabled: t.enabled,
+            activated: t.activated,
+        }),
+    }
 }
 
 /// Recall's optional Windows feature, InstallState: 1 = enabled, 2 =

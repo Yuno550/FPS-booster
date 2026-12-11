@@ -1027,6 +1027,7 @@ fn live_hardware_reads_only() {
         assert!(d.current_hz > 0, "a screen in use has a refresh rate");
     }
     println!("Device Guard: {:?}", super::wmi_reads::device_guard());
+    println!("TPM: {:?}", super::wmi_reads::tpm(super::scan::is_admin()));
     println!("CPU: {} (two-part X3D: {})", cpu_name_quick(), is_x3d());
     println!("Xbox Game Bar app installed: {:?}", super::scan::game_bar_installed());
     let gpus = super::wmi_reads::connect(None).and_then(|c| super::wmi_reads::gpus(&c)).unwrap_or_default();

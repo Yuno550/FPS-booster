@@ -556,6 +556,7 @@ pub fn source_for(area: &str) -> Option<&'static str> {
         "Scheduled updaters" => "Read from Task Scheduler",
         "Other optimizers" => "Read from your installed apps and the apps running now",
         "FACEIT and PawnIO" => "Read from your installed apps and the apps running now",
+        a if a.starts_with("Anti-cheat: ") => crate::anticheat::READY_SOURCE,
         "Page file" => "Read from Windows' memory settings",
         "Graphics driver resets" | "Hardware errors" => "Read from Windows' event log",
         "Secure Boot" => "Read from Windows' boot settings",

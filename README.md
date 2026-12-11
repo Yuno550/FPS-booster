@@ -48,7 +48,7 @@ Some fixes, the restore point and the fps test need administrator. Right-click T
 ## What it never touches
 
 - BIOS, overclocking, XMP or EXPO, Resizable BAR (explained only)
-- Windows Defender, Memory Integrity or any other security feature (explained only)
+- Windows Defender, Memory Integrity or any other security feature (explained only). TweakHawk will never tell you to turn off Memory Integrity, VBS or Secure Boot. When FACEIT, Riot Vanguard, Battlefield 6 or Call of Duty is installed, the scan checks whether the PC has what its anti-cheat asks for and says how to turn each one back on.
 - Windows services, and nothing that turns off Windows Update. Its one Windows Update setting is optional and undoable: stop sharing updates with other PCs.
 - "Debloat" registry packs, RAM cleaners on a timer, or closing your apps
 - The internet, except the update check above

@@ -640,6 +640,7 @@ pub fn read_all() -> Readings {
         displays: display::read(),
         memory_integrity: reg::read_u32(MEMORY_INTEGRITY, "Enabled"),
         device_guard: wmi_reads::device_guard(),
+        tpm: wmi_reads::tpm(admin),
         gpu_bus,
         game_bar_app: x3d.then(game_bar_installed).flatten(),
         // Every service key has a Type. Only asked on the chips that need it.
