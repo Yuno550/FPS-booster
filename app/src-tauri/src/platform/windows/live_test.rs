@@ -145,9 +145,16 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     let report = super::apply(&ids, &[frameforge_core::rules::startup_id(APPROVED_RUN, TEST_APP)], &[], None, None).expect("apply runs");
     println!("applied: {:?}\nproblems: {:?}\nnotes: {:?}", report.applied, report.problems, report.notes);
 
-    for want in ["Power plan", "Game Mode", "Game Bar capture", "Visual effects", "Transparency", "Background apps", "Startup apps", "Temp files"] {
+    for want in ["Power plan", "Game Mode", "Game Bar capture", "Visual effects", "Transparency", "Background apps", "Startup apps"] {
         assert!(report.applied.iter().any(|a| a == want), "{want} should be applied");
     }
+    // A runner's temp folder may hold no file older than a day: then nothing
+    // is deleted and it says so, instead of "Deleted 0".
+    assert!(
+        report.applied.iter().chain(&report.unchanged).any(|a| a == "Temp files"),
+        "Temp files should be applied or have had nothing to delete"
+    );
+    assert!(!report.notes.iter().any(|n| n.starts_with("Deleted 0 ")), "a clean-up that deleted nothing isn't reported as a delete");
     if has_windowed {
         assert!(report.applied.iter().any(|a| a == "Windowed games"), "Windowed games should be applied");
         assert_eq!(
@@ -373,7 +380,8 @@ fn live_phase_two_fixes_apply_then_undo() {
     if shader_cache_roots().is_empty() {
         assert!(report.problems.iter().any(|p| p.starts_with("Shader caches:")));
     } else {
-        assert!(report.applied.iter().any(|a| a == "Shader caches"));
+        assert!(report.applied.iter().chain(&report.unchanged).any(|a| a == "Shader caches"));
+        assert!(!report.notes.iter().any(|n| n.starts_with("Deleted 0 ")), "a clean-up that deleted nothing isn't reported as a delete");
     }
 
     let undo = super::undo().expect("undo runs");
@@ -1505,6 +1513,11 @@ fn live_new_fixes_since_nov26_apply_then_undo() {
     }
     if applied("Hibernation") && hibernation_now() != Some(false) {
         findings.push("Hibernation says applied but Windows still shows it on".into());
+    }
+
+    // A clean-up that deleted nothing says so, and isn't counted as applied.
+    for n in report.notes.iter().filter(|n| n.starts_with("Deleted 0 ")) {
+        findings.push(format!("a clean-up deleted nothing but was reported as a delete: {n}"));
     }
 
     // The scan sees each applied fix.

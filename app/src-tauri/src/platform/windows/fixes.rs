@@ -1025,6 +1025,22 @@ fn fix_startup(backup: &mut Backup, ids: &[String], admin: bool, report: &mut Ap
     )))
 }
 
+/// What a clean-up says when it deleted nothing, so it isn't counted as
+/// applied or logged as "Deleted" in History. `None` when files went.
+/// `why` says what usually keeps files in use there.
+fn nothing_deleted(count: u64, left: usize, nothing_old: &str, why: &str) -> Option<FixResult> {
+    use frameforge_core::cleanup::{clean_outcome, CleanOutcome};
+    match clean_outcome(count, left) {
+        CleanOutcome::Deleted => None,
+        CleanOutcome::NothingOld => Some(unchanged(nothing_old)),
+        CleanOutcome::NoneDeleted => Some(Err(format!(
+            "{} old {} couldn't be deleted ({why}), so nothing was freed",
+            parse::thousands(left as u64),
+            if left == 1 { "file" } else { "files" }
+        ))),
+    }
+}
+
 /// Deleting can't be undone, so the folder is checked again right before.
 fn fix_temp() -> FixResult {
     let root = safe_temp_root().ok_or("the temp folder didn't pass the safety check, so nothing was deleted")?;
@@ -1034,6 +1050,14 @@ fn fix_temp() -> FixResult {
     // Count again: files that couldn't be deleted should be said, not
     // hidden. We can't tell why each one stayed, so don't claim a reason.
     let left = temp::old_files(&root, temp::default_cutoff()).len();
+    if let Some(r) = nothing_deleted(
+        count,
+        left,
+        "No temp files were older than a day, so there was nothing to delete.",
+        "often because an open app is using them",
+    ) {
+        return r;
+    }
     let mut note = format!(
         "Deleted {} old temp files and freed {} MB.",
         parse::thousands(count),
@@ -1063,6 +1087,14 @@ fn fix_windows_temp(admin: bool) -> FixResult {
     let cutoff = temp::cutoff_days(frameforge_core::cleanup::WINDOWS_TEMP_DAYS);
     let (count, bytes) = temp_clean::clean(&root, cutoff);
     let left = temp::old_files(&root, cutoff).len();
+    if let Some(r) = nothing_deleted(
+        count,
+        left,
+        "No files in Windows' Temp folder were older than a week, so there was nothing to delete.",
+        "often because Windows or an installer is using them",
+    ) {
+        return r;
+    }
     let mut note = format!(
         "Deleted {} old Windows temp files and freed {}.",
         parse::thousands(count),
@@ -1111,6 +1143,14 @@ fn fix_launcher_cache() -> FixResult {
         } else {
             format!("{} is open, so its cache was left alone. Close it and try again", skipped.join(" and "))
         });
+    }
+    if let Some(r) = nothing_deleted(
+        count,
+        left,
+        "No launcher cache files were older than a day, so there was nothing to delete.",
+        "often because a launcher is using them",
+    ) {
+        return r;
     }
     let mut note = format!(
         "Deleted {} old launcher cache files and freed {}.",
@@ -1162,6 +1202,14 @@ fn fix_shader_cache(confirmed: Option<u64>) -> FixResult {
         bytes += b;
         left += temp::old_files(root, cutoff).len();
     }
+    if let Some(r) = nothing_deleted(
+        count,
+        left,
+        "No shader cache files were older than a day, so there was nothing to delete.",
+        "often because a game or launcher is open",
+    ) {
+        return r;
+    }
     let mut note = format!(
         "Deleted {} old shader cache files and freed {} MB. The first minutes of each game may stutter while it rebuilds them.",
         parse::thousands(count),
@@ -1186,6 +1234,14 @@ fn fix_crash_dumps() -> FixResult {
     let cutoff = temp::default_cutoff();
     let (count, bytes) = temp_clean::clean(&root, cutoff);
     let left = temp::old_files(&root, cutoff).len();
+    if let Some(r) = nothing_deleted(
+        count,
+        left,
+        "No crash dumps were older than a day, so there was nothing to delete.",
+        "often because an app is still writing them",
+    ) {
+        return r;
+    }
     let mut note = format!(
         "Deleted {} old crash {} and freed {}.",
         parse::thousands(count),
