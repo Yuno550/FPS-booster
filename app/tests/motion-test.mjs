@@ -58,7 +58,10 @@ for (const p of props) assert.ok(['opacity', 'transform', 'background-position']
 
 // ---------- 3. Stagger: 28ms apart, capped at the first 8 ----------
 for (let i = 1; i <= 7; i++) assert.ok(css.includes(`.stagger-in .stagger > li:nth-child(${i}) { animation-delay: ${(i - 1) * 28}ms; }`), `row ${i} waits ${(i - 1) * 28}ms`);
-assert.ok(css.includes('.stagger-in .stagger > li { animation: rise 180ms var(--ease-out) both; animation-delay: 196ms; }'), 'row 8 and later come in at 196ms');
+assert.ok(css.includes('.stagger-in .stagger > li { animation: rise 180ms var(--ease-out) backwards; animation-delay: 196ms; }'), 'row 8 and later come in at 196ms');
+// Rows keep nothing from the animation once it ends (backwards, not both),
+// so a row never keeps a layer that could cover the next row's How we checked note.
+assert.ok(!/\.stagger > li[^}]*animation:[^;}]*\bboth\b/.test(css), 'stagger rows hold nothing after they land');
 assert.ok(/@keyframes rise \{ from \{ opacity: 0; transform: translateY\(8px\); \}/.test(css), 'rows rise 8px');
 // Only a new screen or a finished check adds it, never a live tick.
 assert.ok(main.includes('const entrance = newScreen || scanFinished;') && main.includes("if (entrance) once(page, 'stagger-in');"), 'stagger only on a new screen or a finished check');
@@ -105,6 +108,11 @@ assert.ok(css.includes('.how-check[open] > .row-note { animation: scale-in 160ms
 assert.ok(/@keyframes scale-in \{ from \{ opacity: 0; transform: scale\(0\.96\); \}/.test(css), 'scale in starts at 0.96');
 assert.ok(css.includes('.switch.pop[aria-checked="true"] .switch-thumb { animation: thumb-on var(--dur-med) var(--ease-spring); }'), 'switches spring');
 assert.ok(css.includes('input[type="checkbox"].pop, .step-n.pop, .nav-count.pop { animation: pop var(--dur-med) var(--ease-spring); }'), 'checkboxes, steps and the Fixes count spring');
+// The lift is for a mouse only, and a strip under a lifted button keeps the
+// pointer on it, so it doesn't bob when the pointer is near its bottom edge.
+assert.ok(css.includes('@media (hover: hover) and (pointer: fine) {'), 'hover lift only with a mouse');
+assert.ok(/\.btn:not\(\[aria-disabled="true"\]\):not\(:disabled\):hover::after \{\s*content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 3px;/.test(css), 'a lifted button keeps the pointer');
+assert.ok(css.includes('.btn, .preset { position: relative; }'), 'the strip sits under the button');
 assert.ok(css.includes('.preset:hover { transform: translateY(-2px);') && css.includes('.btn:not([aria-disabled="true"]):not(:disabled):hover { transform: translateY(-2px); }'), 'cards and buttons lift');
 assert.ok(css.includes('.btn:not([aria-disabled="true"]):not(:disabled):active { transform: translateY(0) scale(0.98); }'), 'a press shrinks a touch');
 assert.ok(css.includes('.page.enter { animation: page-in 150ms var(--ease-out); }') && /@keyframes page-in \{\s*from \{ opacity: 0; transform: translateY\(6px\); \}/.test(css), 'screens cross-fade in 150ms with a 6px settle');

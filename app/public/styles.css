@@ -1281,7 +1281,7 @@ select.field option { background: var(--surface); color: var(--text); }
 
 /* Rows come in one after another, 28ms apart. Only the first 8 wait their
    turn; the rest come in with the 8th, so a long list never drags. */
-.stagger-in .stagger > li { animation: rise 180ms var(--ease-out) both; animation-delay: 196ms; }
+.stagger-in .stagger > li { animation: rise 180ms var(--ease-out) backwards; animation-delay: 196ms; }
 .stagger-in .stagger > li:nth-child(1) { animation-delay: 0ms; }
 .stagger-in .stagger > li:nth-child(2) { animation-delay: 28ms; }
 .stagger-in .stagger > li:nth-child(3) { animation-delay: 56ms; }
@@ -1308,12 +1308,20 @@ select.field option { background: var(--surface); color: var(--text); }
 input[type="checkbox"].pop, .step-n.pop, .nav-count.pop { animation: pop var(--dur-med) var(--ease-spring); }
 
 /* Hover lift on things you click: Graphics mode cards and buttons. A press
-   comes back down and shrinks a touch. */
-.preset { transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
-.preset:hover { transform: translateY(-2px); border-color: var(--line-hover); }
+   comes back down and shrinks a touch. Only with a mouse: on a touch screen
+   a tap would leave the card lifted. While lifted, a thin strip under it
+   keeps the pointer "on" it, so a pointer near the bottom edge doesn't make
+   it bob up and down. */
+.btn, .preset { position: relative; }
+.preset { transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow 0.2s var(--ease), transform var(--dur-fast) var(--ease-out); }
+@media (hover: hover) and (pointer: fine) {
+  .preset:hover { transform: translateY(-2px); border-color: var(--line-hover); }
+  .btn:not([aria-disabled="true"]):not(:disabled):hover { transform: translateY(-2px); }
+  .btn-primary:not([aria-disabled="true"]):not(:disabled):hover { border-color: rgba(255, 231, 163, 0.85); }
+  .preset:hover::after, .btn:not([aria-disabled="true"]):not(:disabled):hover::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 3px; }
+}
 .preset:active { transform: translateY(0) scale(0.98); }
-.btn:not([aria-disabled="true"]):not(:disabled):hover { transform: translateY(-2px); }
-.btn-primary:not([aria-disabled="true"]):not(:disabled):hover { border-color: rgba(255, 231, 163, 0.85); }
 .btn:not([aria-disabled="true"]):not(:disabled):active { transform: translateY(0) scale(0.98); }
 /* With motion off, a hover doesn't jump either. */
 @media (prefers-reduced-motion: reduce) { .btn:hover, .preset:hover { transform: none !important; } }

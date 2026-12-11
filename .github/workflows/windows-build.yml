@@ -105,6 +105,22 @@ jobs:
           path: app/screenshots/*.png
           if-no-files-found: warn
 
+      # A play test: clicks through the preview build in Edge the way a person
+      # would and checks the motion, focus, dialogs and Reduce motion (see
+      # scripts/playtest.mjs). Its results are notes on this run. A failure
+      # fails the build in the last step, so the tests below still run.
+      - name: Play test (preview build, in Edge)
+        id: playtest
+        continue-on-error: true
+        run: node scripts/playtest.mjs playtest
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5 (v5.0.0), checked Nov 26, 2026
+        if: always()
+        with:
+          name: playtest
+          path: app/playtest/*
+          if-no-files-found: warn
+
       # Only when a commit message says [shots]: some pictures again, as
       # notes on this run, for when the download above can't be reached.
       - name: Picture wide-ports as notes
@@ -219,3 +235,9 @@ jobs:
           name: live-test-results
           path: ${{ runner.temp }}/live-results
           if-no-files-found: warn
+
+      - name: Play test result
+        if: always() && steps.playtest.outcome == 'failure'
+        run: |
+          echo "The play test found a problem. Its notes on this run say which."
+          exit 1
