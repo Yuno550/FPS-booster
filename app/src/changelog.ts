@@ -613,6 +613,32 @@ export const changelog: ChangelogVersion[] = [
             "items": [
               [
                 {
+                  "text": "A new look, red-tail:",
+                  "bold": true
+                },
+                {
+                  "text": " TweakHawk now wears the colors of a red-tailed hawk, a warm brown-black with amber, in place of black and cyan. The PC score on ",
+                  "bold": false
+                },
+                {
+                  "text": "Home",
+                  "bold": true
+                },
+                {
+                  "text": " is drawn as the hawk's eye, and its pupil narrows and opens while a check runs (it holds still with ",
+                  "bold": false
+                },
+                {
+                  "text": "Reduce motion",
+                  "bold": true
+                },
+                {
+                  "text": " on or a game running). Windows High Contrast shows a plain ring. The logo's bolt is amber too.",
+                  "bold": false
+                }
+              ],
+              [
+                {
                   "text": "Home",
                   "bold": true
                 },

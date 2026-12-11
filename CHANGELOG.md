@@ -80,6 +80,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 
 ### Quality of life
 
+- **A new look, red-tail:** TweakHawk now wears the colors of a red-tailed hawk, a warm brown-black with amber, in place of black and cyan. The PC score on **Home** is drawn as the hawk's eye, and its pupil narrows and opens while a check runs (it holds still with **Reduce motion** on or a game running). Windows High Contrast shows a plain ring. The logo's bolt is amber too.
 - **Home** shows the five biggest problems first and folds the rest behind **Show more**, so it stays short.
 - **Fixes** has a search box and filters. A picked fix hidden by the search still runs, and Fixes says so.
 - Where TweakHawk names OneDrive, it says how to unlink and uninstall it yourself, with a button that opens **Settings > Apps > Installed apps**.
