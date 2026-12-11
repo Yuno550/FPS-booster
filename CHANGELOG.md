@@ -90,6 +90,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - **Restore point, powercfg and other Windows tools:** TweakHawk stops waiting if one hangs, instead of staying busy.
 - **USB ports** tab refreshes after a fix changes hub power. **Restore setup** shows result chips and the Keep or Undo banner like Apply. Results history counts only fixes, not graphics settings, and its score matches the Home ring.
 - The guide window scrolls on short screens, and **Undo** on the banner keeps its notice when something couldn't be put back.
+- **Clean up:** temp files, Windows' Temp folder, launcher caches, shader caches and crash dumps no longer say "Deleted 0 files" or show up in History as deleted when nothing was old enough. They now say there was nothing to delete, and if old files were there but all were in use, it's listed as a problem instead of a success.
 - **Script:** on PowerShell 7 it now says to use Windows PowerShell instead of a false "app is busy", **-Undo -ScanOnly** is refused instead of running Undo, and Turkish Windows' own scheduled tasks are recognised.
 - **Settings tab:** pressing **Settings** after the **History** or **This PC** tab now opens Settings, instead of staying on that tab. Each of those tabs also starts at the top and has its own window title.
 - **Undo** on the banner after Apply (and **Revert** after an fps test) now puts back every changed fix, not just the first 20.

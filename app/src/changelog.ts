@@ -729,6 +729,16 @@ export const changelog: ChangelogVersion[] = [
               ],
               [
                 {
+                  "text": "Clean up:",
+                  "bold": true
+                },
+                {
+                  "text": " temp files, Windows' Temp folder, launcher caches, shader caches and crash dumps no longer say \"Deleted 0 files\" or show up in History as deleted when nothing was old enough. They now say there was nothing to delete, and if old files were there but all were in use, it's listed as a problem instead of a success.",
+                  "bold": false
+                }
+              ],
+              [
+                {
                   "text": "Script:",
                   "bold": true
                 },

@@ -163,6 +163,30 @@ pub fn recycle_bin_ok(confirmed: Option<u64>, now: u64) -> Result<(), String> {
     }
 }
 
+/// What one clean-up run did, from how many old files it deleted and how
+/// many old files are still there after it. A run that deleted nothing must
+/// not be logged as "Deleted" or counted as applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CleanOutcome {
+    /// At least one old file was deleted.
+    Deleted,
+    /// No file was old enough, so there was nothing to do.
+    NothingOld,
+    /// Old files were there, but none of them could be deleted.
+    NoneDeleted,
+}
+
+/// See [`CleanOutcome`].
+pub fn clean_outcome(deleted: u64, left: usize) -> CleanOutcome {
+    if deleted > 0 {
+        CleanOutcome::Deleted
+    } else if left > 0 {
+        CleanOutcome::NoneDeleted
+    } else {
+        CleanOutcome::NothingOld
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,6 +211,14 @@ mod tests {
         assert!(grew.contains("holds more now"), "{grew}");
         assert!(recycle_bin_ok(Some(gb), 0).is_err(), "nothing to empty");
     }
+    #[test]
+    fn a_clean_up_that_deleted_nothing_is_not_a_delete() {
+        assert_eq!(clean_outcome(3, 0), CleanOutcome::Deleted);
+        assert_eq!(clean_outcome(3, 2), CleanOutcome::Deleted, "some went, some stayed");
+        assert_eq!(clean_outcome(0, 0), CleanOutcome::NothingOld);
+        assert_eq!(clean_outcome(0, 5), CleanOutcome::NoneDeleted);
+    }
+
     #[test]
     fn epic_cache_names_are_exact() {
         for ok in ["webcache", "webcache_4147", "WebCache_4430"] {
