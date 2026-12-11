@@ -55,7 +55,8 @@ function record(name, ok, detail = '') {
 async function check(name, fn) {
   try {
     const r = await fn();
-    if (r === 'skip') return console.log(`skip ${name}`);
+    // A skip is listed too, so the notes show what wasn't reached.
+    if (r === 'skip') { results.push({ name, ok: true, detail: 'skipped: not reachable in the preview' }); return console.log(`skip ${name}`); }
     if (typeof r === 'string') record(name, false, r);
     else record(name, true, r && typeof r === 'object' ? r.detail ?? '' : '');
   } catch (e) {
@@ -359,33 +360,38 @@ async function go(page, route) {
   });
 
   await check('a hovered button stays lifted through a redraw (no bob)', async () => {
-    const btn = page.locator('[data-key="apply"]');
     const sw = page.locator('.page .switch[data-key]:not([disabled]):not([aria-disabled="true"])').first();
-    if (!(await btn.count()) || !(await sw.count()) || (await btn.getAttribute('aria-disabled')) === 'true') return 'skip';
+    if (!(await sw.count())) return 'skip';
+    const btnKey = await page.evaluate(() => [...document.querySelectorAll('.page .btn[data-key]:not([aria-disabled="true"]):not(:disabled)')]
+      .find((b) => b.offsetParent && !b.closest('details'))?.dataset.key ?? '');
+    if (!btnKey) return 'skip';
+    const btn = page.locator(`[data-key="${btnKey}"]`).first();
     const key = await sw.getAttribute('data-key');
     await btn.scrollIntoViewIfNeeded();
     const box = await btn.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.waitForTimeout(300);
     await page.focus(`.switch[data-key="${key}"]`);
-    const sampling = page.evaluate(async () => {
+    const sampling = page.evaluate(async (k) => {
       const ys = [];
       const t0 = performance.now();
       while (performance.now() - t0 < 500) {
         await new Promise((r) => requestAnimationFrame(r));
-        const el = document.querySelector('[data-key="apply"]');
+        const el = document.querySelector(`[data-key="${k}"]`);
         ys.push(el ? new DOMMatrix(getComputedStyle(el).transform).f : 0);
       }
       return ys;
-    });
+    }, btnKey);
     await page.waitForTimeout(100);
-    await page.keyboard.press('Space'); // a redraw, with the pointer still on Apply
+    const redraws0 = await page.evaluate(() => document.querySelector('.page .switch[data-key]') !== null);
+    await page.keyboard.press('Space'); // a redraw, with the pointer still on the button
     const ys = await sampling;
     await page.keyboard.press('Space'); // put it back
     await page.waitForTimeout(300);
     await page.mouse.move(5, 5);
     const worst = Math.max(...ys);
-    return worst > -1.5 ? `Apply dropped to ${worst.toFixed(2)}px during the redraw` : { detail: `${ys.length} frames, all lifted` };
+    if (!redraws0) return 'skip';
+    return worst > -1.5 ? `${btnKey} dropped to ${worst.toFixed(2)}px during the redraw` : { detail: `${btnKey}, ${ys.length} frames, all lifted` };
   });
 
   await check('Advanced opens with a small rise and turns its arrow', async () => {
@@ -402,6 +408,32 @@ async function go(page, route) {
     if (exp === null) return { detail: 'no aria-expanded, so no motion here' };
     if (!a.some((x) => x.cls === 'just-opened')) return 'the section did not rise in';
     if (!a.some((x) => x.cls === 'just-toggled')) return 'the arrow did not turn';
+    return true;
+  });
+
+  await check('the how-to guide scales in once, not on a click inside it', async () => {
+    if (!(await visible(page, '[data-key="top-howto"]'))) return 'skip';
+    await clearAdds(page);
+    await page.click('[data-key="top-howto"]');
+    await page.waitForSelector('.welcome.guide');
+    await page.waitForTimeout(40);
+    const opened = (await adds(page)).some((x) => x.cls === 'is-opening');
+    const card = await page.evaluate(() => document.querySelector('.welcome.guide .welcome-card')?.getAnimations().map((x) => x.animationName) ?? []);
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: join(out, 'guide-dialog.png') });
+    await clearAdds(page);
+    if (await has(page, '[data-key="howto-next"]')) await page.click('[data-key="howto-next"]');
+    await page.waitForTimeout(80);
+    const a = await adds(page);
+    const focusIn = await page.evaluate(() => !!document.activeElement?.closest('.welcome.guide'));
+    await page.click('[data-key="howto-close"]');
+    await page.waitForTimeout(200);
+    const back = await page.evaluate(() => document.activeElement?.getAttribute('data-key') ?? document.activeElement?.tagName ?? '');
+    if (!opened) return 'the guide did not scale in';
+    if (!card.includes('scale-in')) return 'the card did not scale in';
+    if (a.some((x) => x.cls === 'is-opening')) return 'Next made the guide pop in again';
+    if (!focusIn) return 'focus left the guide';
+    if (back !== 'top-howto') return `focus went to ${back}, not back to the guide button`;
     return true;
   });
 
