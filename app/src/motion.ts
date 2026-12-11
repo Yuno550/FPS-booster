@@ -34,6 +34,8 @@ export interface Before {
   banner: boolean;
   /** The score in the hawk's eye on Home, or null when it wasn't there. */
   score: number | null;
+  /** The lifted button or Graphics mode card under the pointer, by data-key, or ''. */
+  hovered: string;
 }
 
 /** A bar's scale from its data-x (a percent), kept between 0 and 1. */
@@ -61,6 +63,7 @@ export function readBefore(root: ParentNode): Before {
     tab: tabEl ? tabEl.getBoundingClientRect() : null,
     banner: !!root.querySelector('.apply-banner'),
     score: root.querySelector('.hero-ring') && Number.isFinite(num) ? num : null,
+    hovered: root.querySelector<HTMLElement>('.btn[data-key]:hover, .preset[data-key]:hover')?.dataset.key ?? '',
   };
 }
 
@@ -159,4 +162,18 @@ export function popSteps(root: ParentNode, animate: boolean): void {
     now.forEach((done, i) => { if (done && !doneSteps![i]) once(steps[i].querySelector('.step-n'), 'pop'); });
   }
   doneSteps = now;
+}
+
+/**
+ * A redraw puts a new button in place of the one under the pointer. The new
+ * one would start flat and lift again, so a button you're pointing at would
+ * bob on every redraw (during a check, every few moments). This keeps the
+ * new one lifted from the start: its lift doesn't ease for a moment.
+ */
+export function holdLift(root: ParentNode, before: Before): void {
+  if (!before.hovered) return;
+  const el = root.querySelector<HTMLElement>(`.btn[data-key="${CSS.escape(before.hovered)}"], .preset[data-key="${CSS.escape(before.hovered)}"]`);
+  if (!el) return;
+  el.classList.add('lift-held');
+  window.setTimeout(() => el.classList.remove('lift-held'), 300);
 }

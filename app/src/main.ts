@@ -13,7 +13,7 @@ import { applyBanner, applyConfirm } from './components/applySafety.js';
 import { guide } from './components/guide.js';
 import { gameModeNews, shownFixes, shownScore } from './format.js';
 import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
-import { applyScales, once, popSteps, popToggles, readBefore, revealOpened, slideTab } from './motion.js';
+import { applyScales, holdLift, once, popSteps, popToggles, readBefore, revealOpened, slideTab } from './motion.js';
 import { SHARE_MAX_CHARS } from './share.js';
 import { getState, loadFixResults, loadFpsRuns, loadHistory, saveSettings, subscribe, update } from './store.js';
 import { AUTO_CHECK_DELAY_MS, dueForCheck, readProgress, updatedSince } from './updates.js';
@@ -443,11 +443,14 @@ function render(): void {
   // just below) is never held up by them. Each entrance is a one-time class for this redraw only (see motion.ts):
   // the next redraw, or a live tick, never plays it again.
   const page = app.querySelector('.page');
-  const entrance = newScreen || scanFinished;
-  applyScales(app, newScreen ? null : before, moving, entrance);
+  // A new view is a new screen or another tab inside Settings (History, This
+  // PC and the parts of Settings), since each has its own tab.
+  const newView = lastView !== view;
+  const entrance = newView || scanFinished;
+  applyScales(app, newView ? null : before, moving, entrance);
   if (moving) {
-    // A new screen fades in; its rows, and a finished check's rows, come in one after another.
-    if (newScreen) once(page, 'enter');
+    // A new view fades in; its rows, and a finished check's rows, come in one after another.
+    if (newView) once(page, 'enter');
     if (entrance) once(page, 'stagger-in');
     // Dialogs and the Keep or Undo banner scale in when they open, not on
     // every click inside them.
@@ -458,7 +461,8 @@ function render(): void {
     const badge = app.querySelector('.nav-count');
     if (badge && badge.firstChild?.textContent !== before.badge) once(badge, 'pop');
     slideTab(app, before);
-    if (!newScreen) {
+    holdLift(app, before);
+    if (!newView) {
       popToggles(app, before);
       revealOpened(app, before);
     }

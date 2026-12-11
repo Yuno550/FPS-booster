@@ -66,7 +66,7 @@ assert.ok(css.includes('.stagger-in .stagger > li { animation: rise 180ms var(--
 assert.ok(!/\.stagger > li[^}]*animation:[^;}]*\bboth\b/.test(css), 'stagger rows hold nothing after they land');
 assert.ok(/@keyframes rise \{ from \{ opacity: 0; transform: translateY\(8px\); \}/.test(css), 'rows rise 8px');
 // Only a new screen or a finished check adds it, never a live tick.
-assert.ok(main.includes('const entrance = newScreen || scanFinished;') && main.includes("if (entrance) once(page, 'stagger-in');"), 'stagger only on a new screen or a finished check');
+assert.ok(main.includes('const newView = lastView !== view;') && main.includes('const entrance = newView || scanFinished;') && main.includes("if (entrance) once(page, 'stagger-in');"), 'stagger only on a new screen or a finished check');
 const tick = main.slice(main.indexOf('window.setInterval(() => {\n  if (document.hidden || liveInFlight)'));
 assert.ok(!/stagger|once\(|is-opening|\.enter/.test(tick), 'the live tick adds no entrance');
 
@@ -133,7 +133,7 @@ const node = (attrs = {}, cls = []) => {
   const classes = new Set(cls);
   return {
     attrs, dataset: { ...(attrs.dataset ?? {}) }, style: { setProperty(k, v) { this[k] = v; } }, checked: !!attrs.checked,
-    classList: { add: (c) => classes.add(c), contains: (c) => classes.has(c) }, has: (c) => classes.has(c),
+    classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) }, has: (c) => classes.has(c),
     getAttribute: (k) => (k in attrs ? attrs[k] : null), querySelector: () => null, firstChild: null,
   };
 };
@@ -143,7 +143,7 @@ const page = (lists) => ({
 });
 globalThis.document = { body: { offsetWidth: 0 } };
 globalThis.CSS = { escape: (x) => x };
-const { applyScales, popToggles, revealOpened, popSteps, readBefore } = await import(`${dist}/js/motion.js`);
+const { applyScales, popToggles, revealOpened, popSteps, readBefore, holdLift } = await import(`${dist}/js/motion.js`);
 
 // A switch that flipped pops; one that didn't, doesn't.
 const sw = (key, on) => node({ 'aria-checked': String(on), dataset: { key } });
@@ -180,5 +180,19 @@ assert.ok(!again[0].n.has('pop') && again[1].n.has('pop') && !again[2].n.has('po
 const same = [step(true), step(true), step(false)];
 popSteps(page({ '.home-steps .step': same }), true);
 assert.ok(!same[1].n.has('pop'), 'a redraw with nothing new pops nothing');
+
+// A button redrawn under the pointer stays lifted (no bob), for a moment only.
+const timers = [];
+globalThis.window.setTimeout = (fn) => { timers.push(fn); return 1; };
+const lifted = node({ dataset: { key: 'apply' } });
+const hoverWas = readBefore({ querySelectorAll: () => [], querySelector: (sel) => (sel.includes(':hover') ? lifted : null) });
+assert.equal(hoverWas.hovered, 'apply', 'the hovered button is remembered');
+const redrawn = node({ dataset: { key: 'apply' } });
+holdLift({ querySelector: (sel) => (sel.includes('"apply"') ? redrawn : null) }, hoverWas);
+assert.ok(redrawn.has('lift-held'), 'the new button starts lifted');
+timers.forEach((fn) => fn());
+assert.ok(!redrawn.has('lift-held'), 'and eases normally again after a moment');
+holdLift({ querySelector: () => { throw new Error('nothing to look up'); } }, { ...hoverWas, hovered: '' });
+assert.ok(css.includes('.btn.lift-held, .preset.lift-held { transition-property: background, border-color, box-shadow; }'), 'a held lift skips the transform ease');
 
 console.log('motion pass: all passed');

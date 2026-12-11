@@ -77,7 +77,7 @@ const watcher = (watch) => {
   }).observe(document, { attributes: true, attributeFilter: ['class'], attributeOldValue: true, subtree: true });
 };
 
-const ALLOWED_PROPS = new Set(['opacity', 'transform', 'translate', 'scale', 'rotate', 'strokeDashoffset', 'backgroundPosition', 'offset', 'easing', 'composite', 'computedOffset']);
+const ALLOWED_PROPS = new Set(['opacity', 'transform', 'translate', 'scale', 'rotate', 'strokeDashoffset', 'backgroundPosition', 'backgroundPositionX', 'backgroundPositionY', 'offset', 'easing', 'composite', 'computedOffset']);
 const LOOPS = new Set(['busy', 'eye-blink', 'pupil-scan', 'shimmer']);
 
 /** Every running animation on the page: its name, what it moves, how long. */
@@ -123,6 +123,16 @@ async function openApp(opts = {}) {
   return { context, page, problems };
 }
 const adds = (page) => page.evaluate(() => window.__adds.slice());
+/** Waits until fn (run in the page) is true. page.waitForFunction can't be
+ *  used: the app's CSP blocks the eval it needs, which is as it should be. */
+async function waitUntil(page, fn, arg, timeout) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    if (await page.evaluate(fn, arg)) return;
+    await page.waitForTimeout(25);
+  }
+  throw new Error(`waited ${timeout / 1000} s`);
+}
 const clearAdds = (page) => page.evaluate(() => { window.__adds.length = 0; });
 const has = async (page, sel) => (await page.locator(sel).count()) > 0;
 const visible = async (page, sel) => (await page.locator(sel).count()) > 0 && page.locator(sel).first().isVisible();
@@ -154,7 +164,7 @@ async function go(page, route) {
   await page.click(`[data-key="${scanKey}"]`);
   let scanned = false;
   await check('a check finishes and its rows come in one after another', async () => {
-    await page.waitForFunction(() => window.__adds.some((x) => x.cls === 'stagger-in'), null, { timeout: 90_000 });
+    await waitUntil(page, () => window.__adds.some((x) => x.cls === 'stagger-in'), null, 90_000);
     scanned = true;
     await page.waitForTimeout(30);
     await page.screenshot({ path: join(out, 'scan-finished-30ms.png') });
@@ -271,12 +281,13 @@ async function go(page, route) {
     const box = await el.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height - 1);
     const samples = await page.evaluate(async (s) => {
-      const node = document.querySelector(s);
       const out = [];
       const t0 = performance.now();
       while (performance.now() - t0 < 700) {
         await new Promise((r) => requestAnimationFrame(r));
-        out.push({ h: node.matches(':hover'), y: new DOMMatrix(getComputedStyle(node).transform).f });
+        // Looked up each frame: a redraw puts a new element in its place.
+        const node = document.querySelector(s);
+        out.push({ h: !!node?.matches(':hover'), y: node ? new DOMMatrix(getComputedStyle(node).transform).f : 0 });
       }
       return out;
     }, sel);
@@ -345,6 +356,36 @@ async function go(page, route) {
     if (badge0 !== badge1 && !a.some((x) => x.cls === 'pop' && x.c.includes('nav-count'))) return 'the count changed without its spring';
     if (a.some((x) => ['enter', 'stagger-in'].includes(x.cls))) return 'a flip replayed the rows';
     return { detail: badge0 !== badge1 ? `count ${badge0 || 0} to ${badge1 || 0}` : 'count unchanged' };
+  });
+
+  await check('a hovered button stays lifted through a redraw (no bob)', async () => {
+    const btn = page.locator('[data-key="apply"]');
+    const sw = page.locator('.page .switch[data-key]:not([disabled]):not([aria-disabled="true"])').first();
+    if (!(await btn.count()) || !(await sw.count()) || (await btn.getAttribute('aria-disabled')) === 'true') return 'skip';
+    const key = await sw.getAttribute('data-key');
+    await btn.scrollIntoViewIfNeeded();
+    const box = await btn.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(300);
+    await page.focus(`.switch[data-key="${key}"]`);
+    const sampling = page.evaluate(async () => {
+      const ys = [];
+      const t0 = performance.now();
+      while (performance.now() - t0 < 500) {
+        await new Promise((r) => requestAnimationFrame(r));
+        const el = document.querySelector('[data-key="apply"]');
+        ys.push(el ? new DOMMatrix(getComputedStyle(el).transform).f : 0);
+      }
+      return ys;
+    });
+    await page.waitForTimeout(100);
+    await page.keyboard.press('Space'); // a redraw, with the pointer still on Apply
+    const ys = await sampling;
+    await page.keyboard.press('Space'); // put it back
+    await page.waitForTimeout(300);
+    await page.mouse.move(5, 5);
+    const worst = Math.max(...ys);
+    return worst > -1.5 ? `Apply dropped to ${worst.toFixed(2)}px during the redraw` : { detail: `${ys.length} frames, all lifted` };
   });
 
   await check('Advanced opens with a small rise and turns its arrow', async () => {

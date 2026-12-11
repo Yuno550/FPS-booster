@@ -1321,6 +1321,8 @@ input[type="checkbox"].pop, .step-n.pop, .nav-count.pop { animation: pop var(--d
   .preset:hover::after, .btn:not([aria-disabled="true"]):not(:disabled):hover::after {
     content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 3px; }
 }
+/* Redrawn under the pointer: already lifted, so it doesn't bob (see holdLift in motion.ts). */
+.btn.lift-held, .preset.lift-held { transition-property: background, border-color, box-shadow; }
 .preset:active { transform: translateY(0) scale(0.98); }
 .btn:not([aria-disabled="true"]):not(:disabled):active { transform: translateY(0) scale(0.98); }
 /* With motion off, a hover doesn't jump either. */
