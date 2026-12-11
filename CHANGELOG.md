@@ -80,6 +80,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 
 ### Quality of life
 
+- **A new look, midnight and gold:** TweakHawk now wears a deep midnight navy with gold buttons, in place of black and cyan. The PC score on **Home** is drawn as the hawk's amber eye. It blinks every few seconds, and its pupil narrows and opens while a check runs (both hold still with **Reduce motion** on or a game running). Windows High Contrast shows a plain ring. The logo's bolt is gold too.
 - **Home** shows the five biggest problems first and folds the rest behind **Show more**, so it stays short.
 - **Fixes** has a search box and filters. A picked fix hidden by the search still runs, and Fixes says so.
 - Where TweakHawk names OneDrive, it says how to unlink and uninstall it yourself, with a button that opens **Settings > Apps > Installed apps**.

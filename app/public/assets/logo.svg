@@ -6,13 +6,13 @@
       <stop offset="1" stop-color="#7C8696"/>
     </linearGradient>
     <linearGradient id="th-bolt" x1="0.35" y1="0" x2="0.65" y2="1">
-      <stop offset="0" stop-color="#8BE4FF"/>
-      <stop offset="0.45" stop-color="#3CB4F2"/>
-      <stop offset="1" stop-color="#2563EB"/>
+      <stop offset="0" stop-color="#FFE7A3"/>
+      <stop offset="0.45" stop-color="#F5C542"/>
+      <stop offset="1" stop-color="#C9951C"/>
     </linearGradient>
   </defs>
   <path fill="url(#th-head)" d="M112 203 L136 186 C190 160 270 135 330 124 L410 108 L300 268 L372 300 L318 485 C292 425 250 365 196 342 C160 330 124 333 102 347 C93 354 85 365 79 380 C62 352 55 318 62 287 C72 250 92 222 112 203 Z"/>
-  <path fill="#0B1118" d="M147 252 L215 212 L202 249 Z"/>
-  <path data-closed="1" fill="none" stroke="#0B1118" stroke-width="22" stroke-linejoin="miter" d="M507 40 L262 300 L368 314 L305 524 L557 244 L446 259 Z"/>
+  <path fill="#0C1326" d="M147 252 L215 212 L202 249 Z"/>
+  <path data-closed="1" fill="none" stroke="#0C1326" stroke-width="22" stroke-linejoin="miter" d="M507 40 L262 300 L368 314 L305 524 L557 244 L446 259 Z"/>
   <path fill="url(#th-bolt)" d="M507 40 L262 300 L368 314 L305 524 L557 244 L446 259 Z"/>
 </svg>

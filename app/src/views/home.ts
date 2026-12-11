@@ -144,7 +144,8 @@ function safeFixes(s: AppState) {
 function hero(s: AppState): SafeHtml {
   const { phase, found } = s.scan;
   const score = phase === 'idle' ? null : shownScore(s);
-  const ring = html`<div class="hero-ring ${phase === 'running' ? 'is-dim' : ''}">${scoreRing(score, 112)}</div>`;
+  // The score is drawn as the hawk's eye, big enough for the eye to read.
+  const ring = html`<div class="hero-ring ${phase === 'running' ? 'is-dim' : ''}">${scoreRing(score, 152, phase === 'running')}</div>`;
 
   if (phase === 'idle') {
     return html`

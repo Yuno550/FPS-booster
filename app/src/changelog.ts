@@ -613,6 +613,32 @@ export const changelog: ChangelogVersion[] = [
             "items": [
               [
                 {
+                  "text": "A new look, midnight and gold:",
+                  "bold": true
+                },
+                {
+                  "text": " TweakHawk now wears a deep midnight navy with gold buttons, in place of black and cyan. The PC score on ",
+                  "bold": false
+                },
+                {
+                  "text": "Home",
+                  "bold": true
+                },
+                {
+                  "text": " is drawn as the hawk's amber eye. It blinks every few seconds, and its pupil narrows and opens while a check runs (both hold still with ",
+                  "bold": false
+                },
+                {
+                  "text": "Reduce motion",
+                  "bold": true
+                },
+                {
+                  "text": " on or a game running). Windows High Contrast shows a plain ring. The logo's bolt is gold too.",
+                  "bold": false
+                }
+              ],
+              [
+                {
                   "text": "Home",
                   "bold": true
                 },
