@@ -742,6 +742,13 @@ fn live_fps_test() {
             assert!(r.frames >= 30 && r.avg_fps > 1.0, "real frames counted: {r:?}");
             assert!(r.low1_fps <= r.avg_fps, "1% low isn't above the average");
             assert!(r.median_ms > 0.0 && r.stutter_spikes <= r.frames);
+            // Honest fps: Edge has no frame generation, so none can be seen.
+            println!(
+                "honest fps: shown {:?}, frame gen {:?}, rendered {:?}, input lag {:?}, pc latency {:?}, fast path {:?}",
+                r.shown_fps, r.frame_gen, r.rendered_fps, r.input_lag_ms, r.pc_latency_ms, r.fast_path_share
+            );
+            assert_ne!(r.frame_gen.as_deref(), Some("seen"));
+            assert!(r.shown_fps.is_none_or(|f| f > 0.0 && f <= r.avg_fps * 1.5));
             println!("diagnosis: {:?}\nthrottle: {:?}\nnotes: {:?}\ntags: {:?}", run.diagnosis, run.throttle, run.throttle_notes, run.tags);
             assert!(!run.diagnosis.title.is_empty());
             // The runner has no NVIDIA card, so no NVIDIA slowdown can be claimed.

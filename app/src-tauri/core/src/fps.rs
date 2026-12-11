@@ -374,7 +374,9 @@ fn honest(frames: &[Frame], r: &mut FpsResult) {
     let typed = game_made + generated.len();
     if !generated.is_empty() && typed * 2 >= frames.len() {
         r.frame_gen = Some("seen".into());
-        r.rendered_fps = Some(game_made as f64 / r.seconds);
+        // Frames PresentMon didn't type are split the same way as the
+        // typed ones, so a few untyped rows don't pull the game's fps down.
+        r.rendered_fps = Some(frames.len() as f64 * (game_made as f64 / typed as f64) / r.seconds);
         r.generated_share = Some(generated.len() as f64 / typed as f64);
         // The name PresentMon gave most often.
         let mut counts = [0usize; FRAME_GEN_NAMES.len()];
@@ -385,10 +387,12 @@ fn honest(frames: &[Frame], r: &mut FpsResult) {
         if best != FRAME_GEN_NAMES.len() - 1 {
             r.frame_gen_type = Some(FRAME_GEN_NAMES[best].into());
         }
-    } else if typed == 0 {
-        // No FrameType to go by. Frame generation hands over frames in a
-        // short-long pattern that the screen then shows evenly; a game
-        // without it doesn't do both. Only a "likely", never a number.
+    } else if generated.is_empty() {
+        // No generated frames marked. PresentMon doesn't mark every kind
+        // (NVIDIA's frames come back as the game's own), so go by the
+        // pattern: frame generation hands over frames short-long, and the
+        // screen then shows them evenly; a game without it doesn't do both.
+        // Only a "likely", never a number.
         let times: Vec<f64> = frames.iter().map(|f| f.ms).collect();
         if let (Some(sw), Some(shown_spread)) = (swing(&times), shown_spread) {
             if sw <= LIKELY_SWING && r.spread > 0.0 && shown_spread <= r.spread * LIKELY_EVEN_RATIO {
@@ -772,6 +776,12 @@ mod tests {
         assert!((r.generated_share.unwrap() - 0.5).abs() < 1e-9);
         assert_eq!(r.fast_path_share, Some(1.0));
         assert_eq!(r.input_lag_ms, None, "no input during the test: couldn't tell, not zero");
+        // A few rows PresentMon left untyped don't drag the game's own fps down.
+        let rows: Vec<_> = (0..1200)
+            .map(|i| (1000.0 / 120.0, "8.333", if i < 200 { "NotSet" } else if i % 2 == 0 { "Application" } else { "AMD_AFMF" }, "NA", "NA", "NA"))
+            .collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert!((r.rendered_fps.unwrap() - 60.0).abs() < 0.1, "{:?}", r.rendered_fps);
     }
 
     #[test]
@@ -823,6 +833,10 @@ mod tests {
         // Steady frames: nothing to go on.
         let rows: Vec<_> = (0..1000).map(|_| (8.0, "8", "NA", "NA", "NA", "NA")).collect();
         assert_eq!(parse_presentmon(&honest_csv(&rows), "game.exe").unwrap().frame_gen, None);
+        // NVIDIA's made-up frames come back typed as the game's own: the pattern still counts.
+        let rows: Vec<_> = (0..1000).map(|i| (if i % 2 == 0 { 3.0 } else { 13.0 }, "8", "Application", "NA", "NA", "NA")).collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert_eq!((r.frame_gen.as_deref(), r.rendered_fps), (Some("likely"), None));
     }
 
     /// Smoothness on screen: hitches that reached the screen.

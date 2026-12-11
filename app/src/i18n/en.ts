@@ -333,6 +333,7 @@ export const en = {
   'home.results.see': 'See results',
   'home.results.sample': '{game}, first test and latest (sample numbers)',
   'home.results.frameGen': '{game}: frame generation was on in only one of these tests, so the change isn\'t a fair match',
+  'home.results.rendered': '{game}: fps the game made itself, with frame generation on in both tests',
   'home.results.empty': 'No tests yet',
   'home.results.emptySub': 'Test a game before and after a change, and your real fps shows up here.',
   'home.results.test': 'Test a game',

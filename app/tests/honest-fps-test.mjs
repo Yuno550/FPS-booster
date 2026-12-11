@@ -16,6 +16,31 @@ globalThis.localStorage = {
   removeItem: (k) => kept.delete(k),
 };
 globalThis.window = { setInterval() { return 1; }, clearInterval() {} };
+// What the Windows side sends back after a test with frame generation on
+// (core/src/runs.rs TestRun, camelCase as serde writes it).
+const fgResult = {
+  game: 'cyberpunk2077.exe', frames: 7080, seconds: 60, avgFps: 118, low1Fps: 70, low01Fps: 50,
+  medianMs: 8.4, stutterSpikes: 4, spread: 0.9,
+  renderedFps: 59, shownFps: 118, frameGen: 'seen', frameGenType: 'NVIDIA DLSS Frame Generation', generatedShare: 0.5,
+  shownLow1Fps: 81, shownSpikes: 2, inputLagMs: 52.4, pcLatencyMs: 38.2, fastPathShare: 1,
+  diagnosis: { kind: 'gpu', title: 'The graphics card is likely the limit', detail: 'Busy nearly all of each frame.', rough: false },
+  throttle: { nvSamples: 0, nvThermal: 0, nvPowerCap: 0, nvBattery: 0, nvPowerCable: 0, amdHotspotMax: null, gpuTempMax: null },
+  throttleNotes: [],
+  tags: { preset: null, driver: '1', fixes: [] },
+  advice: ['Frame generation was on, but the game made only 59 fps itself.'],
+};
+const win = { calls: [] };
+globalThis.__TAURI__ = {
+  core: {
+    invoke: async (cmd, args = {}) => {
+      if (cmd === 'app_mode') return 'windows';
+      win.calls.push(cmd === 'fps_test' ? `fps ${args.game}` : cmd);
+      await new Promise((r) => setTimeout(r, 2));
+      if (cmd === 'fps_test') return structuredClone(fgResult);
+      throw `unexpected ${cmd}`;
+    },
+  },
+};
 
 const dist = process.argv[2];
 const { initialState } = await import(`${dist}/js/mock.js`);
@@ -23,7 +48,10 @@ const { renderResults } = await import(`${dist}/js/views/results.js`);
 const { renderHome } = await import(`${dist}/js/views/home.js`);
 const { compareRuns, proofFor, frameGenMismatch, LAG_CLOSE_PCT, LAG_CLOSE_MS, CLOSE_PCT } = await import(`${dist}/js/compare.js`);
 const { sampleFpsRuns } = await import(`${dist}/js/sampleRuns.js`);
-const { loadFpsRuns } = await import(`${dist}/js/store.js`);
+const { loadFpsRuns, getState, update } = await import(`${dist}/js/store.js`);
+const { actions } = await import(`${dist}/js/actions.js`);
+const { connect } = await import(`${dist}/js/backend.js`);
+const settle = () => new Promise((r) => setTimeout(r, 30));
 
 const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8').replace(/\r\n/g, '\n');
 const fpsRs = core('fps.rs');
@@ -146,6 +174,9 @@ const fg = (over = {}) => run({ frameGen: 'seen', renderedFps: 59, shownFps: 118
   out = renderResults(s).value;
   assert.ok(out.includes('Frame generation (AMD AFMF) was on: 50% of the frames were made up by it, so the game itself made 59 fps. On screen: 1% low 80 fps, 1 hitch you could see.'));
   assert.ok(out.includes('input lag not measured (no mouse or key input seen)'), 'never "0 ms"');
+  // A saved test without the share: worked out from the two fps.
+  s.fpsRuns = [fg({ id: 'g', generatedShare: undefined })];
+  assert.ok(renderResults(s).value.includes('50% of the frames were made up by it'));
   // Likely only.
   s.fpsRuns = [run({ id: 'l', frameGen: 'likely', shownFps: 120 })];
   out = renderResults(s).value;
@@ -173,9 +204,42 @@ const fg = (over = {}) => run({ frameGen: 'seen', renderedFps: 59, shownFps: 118
   let out = renderHome(s).value;
   assert.ok(out.includes('cs2.exe: frame generation was on in only one of these tests'), 'no +97% for made-up frames');
   assert.ok(!out.includes('fps-badge'));
+  // On in both: the game's own fps, not the made-up frames.
+  s.fpsRuns = [fg({ id: 'a', avgFps: 118, renderedFps: 59 }), fg({ id: 'b', avgFps: 140, renderedFps: 62 })];
+  out = renderHome(s).value;
+  assert.ok(out.includes('fps the game made itself, with frame generation on in both tests'));
+  assert.ok(out.includes('<span class="fps-before">59</span>') && out.includes('<span class="fps-after">62</span>'), 'not 118 to 140');
+  assert.ok(out.includes('+5%'));
   s.fpsRuns = [run({ id: 'a', avgFps: 60 }), run({ id: 'b', avgFps: 66 })];
   out = renderHome(s).value;
   assert.ok(out.includes('fps-badge') && !out.includes('frame generation was on'));
+}
+
+// --- 8. A real test, against a pretend Windows side -------------------------
+{
+  assert.equal(await connect(), true);
+  kept.delete('frameforge.fpsRuns');
+  update((st) => {
+    st.real = true;
+    st.presentMon = { found: 'PresentMon-2.4.1-x64.exe', folder: 'C:\\x' };
+    st.fpsRuns = [];
+    st.drafts.fpsGame = 'Cyberpunk2077.exe';
+    st.drafts.fpsName = '';
+  });
+  actions.runFpsTest('');
+  await settle();
+  assert.deepEqual(win.calls.splice(0), ['fps cyberpunk2077.exe']);
+  const s = getState();
+  assert.ok(s.notice.title.endsWith('cyberpunk2077.exe: 118 fps average'), s.notice.title);
+  assert.ok(s.notice.lines.includes('Frame generation was on: the game made 59 fps itself.'), JSON.stringify(s.notice.lines));
+  // Saved and loaded back with every honest number.
+  const back = loadFpsRuns()[0];
+  for (const k of ['renderedFps', 'shownFps', 'frameGen', 'frameGenType', 'generatedShare', 'shownLow1Fps', 'shownSpikes', 'inputLagMs', 'pcLatencyMs', 'fastPathShare']) {
+    assert.deepEqual(back[k], fgResult[k], k);
+  }
+  const out = renderResults(s).value;
+  assert.ok(out.includes('game made 59 fps · 118 fps on screen · input lag 52 ms · PC latency 38 ms'), 'the screen rounds');
+  assert.ok(out.includes('Frame generation (NVIDIA DLSS Frame Generation) was on'));
 }
 
 console.log('honest-fps-test: all passed');

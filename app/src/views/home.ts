@@ -314,25 +314,30 @@ function resultsCard(s: AppState): SafeHtml {
   }
   const first = runs[0];
   const latest = runs[runs.length - 1];
-  const before = Math.round(first.avgFps);
-  const after = Math.round(latest.avgFps);
   // Frame generation in only one of the two: its made-up frames aren't a gain.
   const unfair = runs.length > 1 && (first.frameGen === 'seen') !== (latest.frameGen === 'seen');
-  const compare = runs.length > 1 && first.avgFps > 0 && !unfair;
+  // On in both: the fps the game made itself, as Compare judges it.
+  const rendered = runs.length > 1 && first.frameGen === 'seen' && latest.frameGen === 'seen' &&
+    first.renderedFps !== undefined && latest.renderedFps !== undefined;
+  const fpsOf = (r: FpsRun) => (rendered ? r.renderedFps ?? r.avgFps : r.avgFps);
+  const before = Math.round(fpsOf(first));
+  const after = Math.round(fpsOf(latest));
+  const compare = runs.length > 1 && fpsOf(first) > 0 && !unfair;
   // From the measured numbers, as the Results screen does; rounded only to show.
-  const pct = compare ? ((latest.avgFps - first.avgFps) / first.avgFps) * 100 : 0;
+  const pct = compare ? ((fpsOf(latest) - fpsOf(first)) / fpsOf(first)) * 100 : 0;
   const tone = Math.abs(pct) < CLOSE_PCT ? 'same' : pct > 0 ? 'up' : 'down';
   const toneText = tone === 'up' ? t('home.results.up') : tone === 'down' ? t('home.results.down') : t('home.results.same');
   const caption = unfair
     ? t('home.results.frameGen', { game: latest.game })
     : !compare
     ? t('home.results.latest', { game: latest.game })
+    : rendered ? t('home.results.rendered', { game: latest.game })
     : s.real ? t('home.results.compare', { game: latest.game }) : t('home.results.sample', { game: latest.game });
   return html`
     <article class="card card-fps">
       <div class="card-top">
         <p class="card-title">${t('home.results.title')}</p>
-        ${compare ? html`<span class="fps-badge fps-${tone}"><span class="sr-only">${toneText}: </span>${percentChange(first.avgFps, latest.avgFps)}</span>` : ''}
+        ${compare ? html`<span class="fps-badge fps-${tone}"><span class="sr-only">${toneText}: </span>${percentChange(fpsOf(first), fpsOf(latest))}</span>` : ''}
       </div>
       <p class="card-value fps-value">${compare
         ? html`<span class="fps-before">${before}</span> <span class="card-arrow" aria-hidden="true">→</span><span class="sr-only">${t('home.results.to')}</span> <span class="fps-after">${after}</span> <span class="card-unit">${t('unit.fps')}</span>`

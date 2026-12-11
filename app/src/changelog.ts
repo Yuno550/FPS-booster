@@ -369,6 +369,70 @@ export const changelog: ChangelogVersion[] = [
                   "text": " says whether the graphics card or the CPU was the likely limit.",
                   "bold": false
                 }
+              ],
+              [
+                {
+                  "text": "Honest fps:",
+                  "bold": true
+                },
+                {
+                  "text": " with frame generation on (DLSS Frame Generation, AMD AFMF or Intel XeFG), much of the fps count is frames the game never made. Where PresentMon marks them, the fps test shows the fps the game made itself next to the fps on screen. Otherwise, frames that alternate the way frame generation does get a \"likely on\" note.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Frame generation tip:",
+                  "bold": true
+                },
+                {
+                  "text": " below about 60 real fps (40 for XeFG), the test says frame generation adds input lag you can feel.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Input lag and the screen:",
+                  "bold": true
+                },
+                {
+                  "text": " the fps test shows the input lag PresentMon measured from your mouse and keys to the screen, NVIDIA Reflex PC latency where the game reports it, and the fps and 1% low that reached the screen. When Windows passed most frames through its slower composed path, it says how to get the faster one.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Fair comparisons:",
+                  "bold": true
+                },
+                {
+                  "text": " Compare and ",
+                  "bold": false
+                },
+                {
+                  "text": "Keep",
+                  "bold": true
+                },
+                {
+                  "text": " or ",
+                  "bold": false
+                },
+                {
+                  "text": "Revert",
+                  "bold": true
+                },
+                {
+                  "text": " won't score a test with frame generation against one without it, since the made-up frames would look like a gain. With it on in both, they judge the fps the game made itself, and a gain that comes with clearly worse input lag gets ",
+                  "bold": false
+                },
+                {
+                  "text": "Revert",
+                  "bold": true
+                },
+                {
+                  "text": ".",
+                  "bold": false
+                }
               ]
             ]
           },
@@ -1070,6 +1134,12 @@ export const changelog: ChangelogVersion[] = [
               [
                 {
                   "text": "Only English for now.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Some frame generation, like NVIDIA Smooth Motion, may not show in PresentMon at all, so the fps test can't split it out. \"Likely on\" is a guess from the frame pattern.",
                   "bold": false
                 }
               ]

@@ -195,7 +195,9 @@ function honestBlock(r: FpsRun): SafeHtml {
   if (r.pcLatencyMs !== undefined) bits.push(t('results.honest.pcLatency', { n: Math.round(r.pcLatencyMs) }));
   let fg = '';
   if (r.frameGen === 'seen' && r.renderedFps !== undefined) {
-    const pctMade = Math.round((r.generatedShare ?? 0) * 100);
+    // An older saved test may lack the share: work it out from the two fps.
+    const share = r.generatedShare ?? (r.avgFps > 0 ? Math.max(0, 1 - r.renderedFps / r.avgFps) : 0);
+    const pctMade = Math.round(share * 100);
     const n = Math.round(r.renderedFps);
     fg = r.frameGenType ? t('results.fg.seenNamed', { kind: r.frameGenType, pct: pctMade, n }) : t('results.fg.seen', { pct: pctMade, n });
   } else if (r.frameGen === 'likely') {
