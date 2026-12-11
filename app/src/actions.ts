@@ -526,6 +526,8 @@ export const actions: Record<string, (arg: string) => void> = {
           // Show the new test next to the game's first one.
           s.compare = { a: '', b: '' };
           const lines = [t('notice.fpsWorst', { fps: Math.round(r.low1Fps), frames: r.frames })];
+          if (r.frameGen === 'seen' && r.renderedFps !== undefined) lines.push(t('notice.fpsRendered', { fps: Math.round(r.renderedFps) }));
+          else if (r.frameGen === 'likely') lines.push(t('notice.fpsLikely'));
           if (r.diagnosis) lines.push(r.diagnosis.title + '.');
           s.notice = { tone: 'good', title: t('notice.fpsResult', { name: run.name, game: r.game, fps: Math.round(r.avgFps) }), lines };
         });

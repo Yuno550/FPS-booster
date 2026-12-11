@@ -46,7 +46,20 @@ export const CLOSE_PCT = 3;
 /** Fewer frames than this leaves the 0.1% low resting on one or two frames. */
 export const FEW_FRAMES = 2000;
 
-export type Verdict = 'better' | 'worse' | 'close' | 'none';
+/** 'unfair': frame generation was on in only one test, so no line is judged. */
+export type Verdict = 'better' | 'worse' | 'close' | 'none' | 'unfair';
+
+/** Input lag this much worse (percent, and at least LAG_CLOSE_MS) counts as
+ *  worse. Input lag varies more run to run than fps. Same as runs::LAG_WORSE_PCT. */
+export const LAG_CLOSE_PCT = 10;
+export const LAG_CLOSE_MS = 2;
+
+/** True when PresentMon marked frames as made by frame generation. */
+export const frameGenSeen = (r: FpsRun) => r.frameGen === 'seen';
+
+/** Frame generation seen in one test and not the other: the fps can't be
+ *  compared fairly, since made-up frames count in one and not the other. */
+export const frameGenMismatch = (a: FpsRun, b: FpsRun) => frameGenSeen(a) !== frameGenSeen(b);
 
 export interface CompareLine {
   label: string;
@@ -90,6 +103,30 @@ function fpsLine(label: string, a: number, b: number): CompareLine {
   const p = pct(a, b);
   const verdict: Verdict = Math.abs(p) < CLOSE_PCT ? 'close' : p > 0 ? 'better' : 'worse';
   return { label, a: `${Math.round(a)}`, b: `${Math.round(b)}`, change: signed(p), verdict };
+}
+
+/** A line where a lower number is better (input lag, in ms). Within
+ *  LAG_CLOSE_MS or LAG_CLOSE_PCT is too close to call. */
+function lagLine(label: string, a: number, b: number): CompareLine {
+  const ms = (n: number) => t('compare.ms', { n: Math.round(n) });
+  if (!(a > 0) || !(b > 0)) return { label, a: ms(a), b: ms(b), change: '', verdict: 'none' };
+  const p = pct(a, b);
+  const close = Math.abs(b - a) < LAG_CLOSE_MS || Math.abs(p) < LAG_CLOSE_PCT;
+  const verdict: Verdict = close ? 'close' : p < 0 ? 'better' : 'worse';
+  return { label, a: ms(a), b: ms(b), change: signed(p), verdict };
+}
+
+/** Honest fps lines, when both tests have the number. */
+function honestLines(a: FpsRun, b: FpsRun): CompareLine[] {
+  const out: CompareLine[] = [];
+  if (a.renderedFps !== undefined && b.renderedFps !== undefined) out.push(fpsLine(t('compare.rendered'), a.renderedFps, b.renderedFps));
+  if (a.shownFps !== undefined && b.shownFps !== undefined) out.push(fpsLine(t('compare.shown'), a.shownFps, b.shownFps));
+  if (a.shownLow1Fps !== undefined && b.shownLow1Fps !== undefined && (frameGenSeen(a) || frameGenSeen(b))) {
+    out.push(fpsLine(t('compare.shownLow1'), a.shownLow1Fps, b.shownLow1Fps));
+  }
+  if (a.inputLagMs !== undefined && b.inputLagMs !== undefined) out.push(lagLine(t('compare.inputLag'), a.inputLagMs, b.inputLagMs));
+  if (a.pcLatencyMs !== undefined && b.pcLatencyMs !== undefined) out.push(lagLine(t('compare.pcLatency'), a.pcLatencyMs, b.pcLatencyMs));
+  return out;
 }
 
 /** The stutter line: fewer spikes is better. Under one spike a minute apart is noise. */
@@ -137,11 +174,22 @@ function warningsFor(a: FpsRun, b: FpsRun): string[] {
   if (!a.tags || !b.tags || a.stutterSpikes === undefined || b.stutterSpikes === undefined) {
     out.push(t('compare.olderTest'));
   }
+  if (frameGenMismatch(a, b)) {
+    out.push(t('compare.frameGenOne', { name: frameGenSeen(a) ? a.name : b.name }));
+  } else if (a.frameGen === 'likely' || b.frameGen === 'likely') {
+    out.push(t('compare.frameGenLikely'));
+  }
   return out;
 }
 
-function summaryFor(a: FpsRun, b: FpsRun, avg: CompareLine, low1: CompareLine): string {
+function summaryFor(a: FpsRun, b: FpsRun, avg: CompareLine, low1: CompareLine, rendered = false): string {
+  if (frameGenMismatch(a, b)) return t('compare.frameGenUnfair');
   if (avg.verdict === 'none') return t('compare.noFps');
+  // Both with frame generation: the game's own fps tells what changed.
+  if (rendered) {
+    if (avg.verdict === 'close') return t('compare.renderedSame', { a: a.name, b: b.name, pct: CLOSE_PCT });
+    return t(avg.verdict === 'better' ? 'compare.renderedMore' : 'compare.renderedLess', { a: a.name, b: b.name, pct: avg.change.replace(/^[+-]/, '') });
+  }
   if (avg.verdict === 'close' && low1.verdict === 'close') {
     return t('compare.tooClose', { a: a.name, b: b.name, pct: CLOSE_PCT });
   }
@@ -173,9 +221,15 @@ export function compareRuns(a: FpsRun, b: FpsRun): Comparison {
   if (a.id === b.id) return { summary: t('compare.pickTwo'), lines: [], settings: [], warnings: [] };
   const avg = fpsLine(t('compare.avg'), a.avgFps, b.avgFps);
   const low1 = fpsLine(t('compare.low1'), a.low1Fps, b.low1Fps);
+  const honest = honestLines(a, b);
+  let lines = [avg, low1, fpsLine(t('compare.low01'), a.low01Fps, b.low01Fps), spikeLine(a, b), ...honest];
+  // Made-up frames count in one test and not the other: no line is judged.
+  if (frameGenMismatch(a, b)) lines = lines.map((l) => ({ ...l, change: '', verdict: 'unfair' as const }));
+  const rendered = honest.find((l) => l.label === t('compare.rendered'));
+  const both = frameGenSeen(a) && frameGenSeen(b) && rendered;
   return {
-    summary: summaryFor(a, b, avg, low1),
-    lines: [avg, low1, fpsLine(t('compare.low01'), a.low01Fps, b.low01Fps), spikeLine(a, b)],
+    summary: both ? summaryFor(a, b, rendered, low1, true) : summaryFor(a, b, avg, low1),
+    lines,
     settings: settingsDiff(a, b),
     warnings: warningsFor(a, b),
   };
@@ -233,7 +287,10 @@ export function newRunId(runs: FpsRun[], date: string): string {
 /** Keep or Revert after a change. The same rule as runs::proof in
  *  core/src/runs.rs (keep both in step): a gain of CLOSE_PCT or more on the
  *  average or the 1% lows, with neither that much worse, on the same game
- *  and driver and with FEW_FRAMES or more frames each. */
+ *  and driver and with FEW_FRAMES or more frames each. Frame generation seen
+ *  in only one test is unfair. Seen in both, the game's own fps and the
+ *  on-screen 1% low decide when both tests have them, and input lag clearly
+ *  worse (LAG_CLOSE_PCT and LAG_CLOSE_MS) counts against it. */
 export interface Proof {
   verdict: 'keep' | 'revert' | 'unfair';
   /** Fixes on in B and not in A: what Revert puts back. */
@@ -253,12 +310,19 @@ export function proofFor(a: FpsRun, b: FpsRun): Proof | null {
   const presetBackTo = pa !== null && pa !== pb ? pa : null;
   const base = { fixes, preset, presetBackTo };
   const sameDriver = !!a.tags.driver && a.tags.driver === b.tags.driver;
+  const fg = frameGenSeen(a) && frameGenSeen(b);
+  const pick = (x: number | undefined, y: number | undefined, fx: number, fy: number): [number, number] =>
+    fg && x !== undefined && y !== undefined ? [x, y] : [fx, fy];
+  const [aAvg, bAvg] = pick(a.renderedFps, b.renderedFps, a.avgFps, b.avgFps);
+  const [aLow, bLow] = pick(a.shownLow1Fps, b.shownLow1Fps, a.low1Fps, b.low1Fps);
   const fair = a.game.toLowerCase() === b.game.toLowerCase() && sameDriver && Math.min(a.frames, b.frames) >= FEW_FRAMES &&
-    [a.avgFps, a.low1Fps, b.avgFps, b.low1Fps].every((n) => n > 0);
+    !frameGenMismatch(a, b) && [aAvg, aLow, bAvg, bLow].every((n) => n > 0);
   if (!fair) return { verdict: 'unfair', ...base };
-  const avg = pct(a.avgFps, b.avgFps);
-  const low = pct(a.low1Fps, b.low1Fps);
+  const avg = pct(aAvg, bAvg);
+  const low = pct(aLow, bLow);
   const gained = avg >= CLOSE_PCT || low >= CLOSE_PCT;
-  const lost = avg <= -CLOSE_PCT || low <= -CLOSE_PCT;
+  const lagWorse = fg && a.inputLagMs !== undefined && b.inputLagMs !== undefined && a.inputLagMs > 0 &&
+    b.inputLagMs - a.inputLagMs >= LAG_CLOSE_MS && pct(a.inputLagMs, b.inputLagMs) >= LAG_CLOSE_PCT;
+  const lost = avg <= -CLOSE_PCT || low <= -CLOSE_PCT || lagWorse;
   return { verdict: gained && !lost ? 'keep' : 'revert', ...base };
 }

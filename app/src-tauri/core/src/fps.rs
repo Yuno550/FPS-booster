@@ -3,7 +3,7 @@
 //! the average fps and the "1% low" (how bad the worst stutters are).
 
 /// One test's result, for the Results screen.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(rename_all = "camelCase"))]
 pub struct FpsResult {
     pub game: String,
@@ -31,7 +31,59 @@ pub struct FpsResult {
     /// Share of frames shown with vsync on (SyncInterval 1 or more), 0 to 1.
     #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
     pub vsync_share: Option<f64>,
+    // Honest fps. Every one is None when PresentMon didn't record what it
+    // needs, and on tests saved before it existed. None means "couldn't
+    // tell", never zero.
+    /// Frames the game itself made per second, from PresentMon's FrameType.
+    /// Only when frame generation was seen, since without it the average is
+    /// already the rendered fps.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub rendered_fps: Option<f64>,
+    /// Frames that reached the screen per second, from the display columns.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub shown_fps: Option<f64>,
+    /// "seen": PresentMon marked frames as made by frame generation.
+    /// "likely": the frame pattern looks like frame generation, unconfirmed.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub frame_gen: Option<String>,
+    /// Which frame generation PresentMon named, like "AMD AFMF", when it named one.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub frame_gen_type: Option<String>,
+    /// Share of the frames that were made by frame generation, 0 to 1.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub generated_share: Option<f64>,
+    /// The 1% low of what reached the screen, from display times.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub shown_low1_fps: Option<f64>,
+    /// Hitches on screen: display times over twice their median.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub shown_spikes: Option<usize>,
+    /// The middle time from your mouse or keyboard to the screen, in ms.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub input_lag_ms: Option<f64>,
+    /// The middle PC latency the game reported (NVIDIA Reflex or the like), in ms.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub pc_latency_ms: Option<f64>,
+    /// Share of frames on Windows' fast path (the graphics card flips the
+    /// frame straight to the screen) rather than the slower composed path.
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub fast_path_share: Option<f64>,
 }
+
+/// What made a frame, from PresentMon's FrameType column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Made {
+    /// No FrameType, or PresentMon couldn't tell.
+    #[default]
+    Unknown,
+    /// The game made it.
+    Game,
+    /// Frame generation made it (the index into `FRAME_GEN_NAMES`).
+    Generated(usize),
+}
+
+/// The frame generation names TweakHawk shows, by what FrameType says.
+pub const FRAME_GEN_NAMES: [&str; 4] = ["AMD AFMF", "Intel XeFG", "NVIDIA DLSS Frame Generation", "frame generation"];
 
 /// One frame from PresentMon's file.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -42,6 +94,17 @@ pub struct Frame {
     pub gpu_busy_ms: Option<f64>,
     /// 0 = vsync off for this frame, 1 or more = on.
     pub sync_interval: Option<u32>,
+    /// Time since the frame before it reached the screen, in milliseconds.
+    /// None when this frame never reached the screen.
+    pub display_ms: Option<f64>,
+    pub made: Made,
+    /// Time from mouse or keyboard input to the screen, in milliseconds.
+    /// Only on frames that had input.
+    pub input_lag_ms: Option<f64>,
+    /// The game's own PC latency (Reflex), in milliseconds.
+    pub pc_latency_ms: Option<f64>,
+    /// Some(true): Windows' fast path (Hardware: ...). Some(false): composed.
+    pub fast_path: Option<bool>,
 }
 
 /// Columns that hold the time between frames, in milliseconds. PresentMon 2
@@ -53,6 +116,56 @@ const FRAME_TIME_COLUMNS: [&str; 3] = ["MsBetweenPresents", "FrameTime", "MsBetw
 /// builds wrote MsGPUBusy, and the older metrics with --track_gpu write
 /// MsGPUActive.
 const GPU_BUSY_COLUMNS: [&str; 3] = ["GPUBusy", "MsGPUBusy", "MsGPUActive"];
+
+/// Time between frames reaching the screen. PresentMon writes NA for a frame
+/// that never got there. DisplayedTime (how long a frame stayed up) is the
+/// fallback some builds write instead.
+const DISPLAY_COLUMNS: [&str; 4] = ["MsBetweenDisplayChange", "BetweenDisplayChange", "DisplayedTime", "MsDisplayedTime"];
+
+/// Input to screen, in milliseconds. All input (mouse moves too) gives far
+/// more samples than clicks alone, so it comes first.
+const INPUT_LAG_COLUMNS: [&str; 4] = ["MsAllInputToPhotonLatency", "AllInputToPhotonLatency", "MsClickToPhotonLatency", "ClickToPhotonLatency"];
+
+/// PC latency reported by the game (needs --track_pc_latency and a game with Reflex or similar).
+const PC_LATENCY_COLUMNS: [&str; 2] = ["MsPCLatency", "PCLatency"];
+
+/// Fewer input samples than this and the middle input lag means little.
+pub const MIN_INPUT_SAMPLES: usize = 10;
+
+/// Finds the first of `names` in the header, ignoring case.
+fn column(cols: &[String], names: &[&str]) -> Option<usize> {
+    names.iter().find_map(|name| cols.iter().position(|c| c.eq_ignore_ascii_case(name)))
+}
+
+/// A positive, sensible number of milliseconds, or None ("NA", 0, blank).
+fn ms_cell(row: &[String], col: Option<usize>) -> Option<f64> {
+    col.and_then(|i| row.get(i)).and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0 && *v < 10_000.0)
+}
+
+/// What FrameType says made the frame. "Repeated" (a frame shown again)
+/// and PresentMon's own "not set" values count as unknown.
+pub fn made_by(cell: &str) -> Made {
+    let c: String = cell.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_lowercase();
+    match c.as_str() {
+        "application" | "app" | "game" => Made::Game,
+        "" | "na" | "notset" | "unspecified" | "unknown" | "repeated" => Made::Unknown,
+        _ if c.contains("afmf") => Made::Generated(0),
+        _ if c.contains("xefg") => Made::Generated(1),
+        _ if c.contains("dlss") || c.contains("nvidia") => Made::Generated(2),
+        _ => Made::Generated(3),
+    }
+}
+
+/// Windows' fast path from PresentMon's PresentMode: "Hardware: Independent
+/// Flip" and the like are fast, "Composed: Flip" and copies are not.
+pub fn fast_path(mode: &str) -> Option<bool> {
+    let m = mode.trim().to_lowercase();
+    if m.is_empty() || m == "na" || m.starts_with("unknown") {
+        None
+    } else {
+        Some(m.starts_with("hardware"))
+    }
+}
 
 /// One CSV line's cells. A cell in quotes may hold commas, and "" inside
 /// quotes is one quote mark, so an app name with a comma in it doesn't move
@@ -119,16 +232,16 @@ pub fn parse_presentmon_frames(csv: &str, game: &str) -> Result<Vec<Frame>, Stri
     let mut lines = csv.lines().filter(|l| !l.trim().is_empty());
     let header = lines.next().ok_or("PresentMon wrote an empty file. Was the game open and showing frames?")?;
     let cols = split_row(header.trim_start_matches('\u{feff}'));
-    let time_col = FRAME_TIME_COLUMNS
-        .iter()
-        .find_map(|name| cols.iter().position(|c| c.eq_ignore_ascii_case(name)))
-        .ok_or("PresentMon's file has no frame time column. TweakHawk needs PresentMon 2.")?;
-    let app_col = cols.iter().position(|c| c.eq_ignore_ascii_case("Application"));
-    let chain_col = cols.iter().position(|c| c.eq_ignore_ascii_case("SwapChainAddress"));
-    let busy_col = GPU_BUSY_COLUMNS
-        .iter()
-        .find_map(|name| cols.iter().position(|c| c.eq_ignore_ascii_case(name)));
-    let sync_col = cols.iter().position(|c| c.eq_ignore_ascii_case("SyncInterval"));
+    let time_col = column(&cols, &FRAME_TIME_COLUMNS).ok_or("PresentMon's file has no frame time column. TweakHawk needs PresentMon 2.")?;
+    let app_col = column(&cols, &["Application"]);
+    let chain_col = column(&cols, &["SwapChainAddress"]);
+    let busy_col = column(&cols, &GPU_BUSY_COLUMNS);
+    let sync_col = column(&cols, &["SyncInterval"]);
+    let display_col = column(&cols, &DISPLAY_COLUMNS);
+    let type_col = column(&cols, &["FrameType"]);
+    let input_col = column(&cols, &INPUT_LAG_COLUMNS);
+    let pc_lat_col = column(&cols, &PC_LATENCY_COLUMNS);
+    let mode_col = column(&cols, &["PresentMode"]);
     let game = game.to_lowercase();
 
     let mut chains: Vec<(String, Vec<Frame>)> = Vec::new();
@@ -149,6 +262,11 @@ pub fn parse_presentmon_frames(csv: &str, game: &str) -> Result<Vec<Frame>, Stri
                         .and_then(|v| v.parse::<f64>().ok())
                         .filter(|b| b.is_finite() && *b >= 0.0),
                     sync_interval: sync_col.and_then(|i| row.get(i)).and_then(|v| v.parse::<u32>().ok()),
+                    display_ms: ms_cell(&row, display_col),
+                    made: type_col.and_then(|i| row.get(i)).map_or(Made::Unknown, |v| made_by(v)),
+                    input_lag_ms: ms_cell(&row, input_col),
+                    pc_latency_ms: ms_cell(&row, pc_lat_col),
+                    fast_path: mode_col.and_then(|i| row.get(i)).and_then(|v| fast_path(v)),
                 };
                 let chain = chain_col.and_then(|i| row.get(i)).cloned().unwrap_or_default();
                 match chains.iter_mut().find(|(c, _)| *c == chain) {
@@ -189,7 +307,111 @@ pub fn summarize_frames(frames: &[Frame], game: &str) -> Result<FpsResult, Strin
     if synced.len() * 2 >= frames.len() {
         r.vsync_share = Some(synced.iter().filter(|&&s| s >= 1).count() as f64 / synced.len() as f64);
     }
+    honest(frames, &mut r);
     Ok(r)
+}
+
+/// Frames that reach the screen less evenly than this, next to how evenly
+/// they were handed over, don't look like frame generation's pacing.
+const LIKELY_EVEN_RATIO: f64 = 0.5;
+/// How strongly each frame time swings the other way from the one before
+/// (lag-1 correlation) for the short-long-short-long pattern frame
+/// generation leaves in the handed-over frames.
+const LIKELY_SWING: f64 = -0.4;
+
+fn sorted(mut v: Vec<f64>) -> Vec<f64> {
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    v
+}
+
+/// Lag-1 correlation of a list: near -1 when each value swings the other
+/// way from the one before. None when the values don't vary.
+fn swing(v: &[f64]) -> Option<f64> {
+    if v.len() < 3 {
+        return None;
+    }
+    let mean = v.iter().sum::<f64>() / v.len() as f64;
+    let var: f64 = v.iter().map(|x| (x - mean).powi(2)).sum();
+    if var <= 1e-9 {
+        return None;
+    }
+    let cov: f64 = v.windows(2).map(|w| (w[0] - mean) * (w[1] - mean)).sum();
+    Some(cov / var)
+}
+
+/// How spread out a sorted list is: (90th - 10th percentile) / median.
+fn spread_of(sorted: &[f64]) -> f64 {
+    let median = percentile(sorted, 0.5);
+    if median > 0.0 {
+        (percentile(sorted, 0.9) - percentile(sorted, 0.1)) / median
+    } else {
+        0.0
+    }
+}
+
+/// Honest fps: what reached the screen, what the game made itself, and
+/// input lag. Only what PresentMon recorded; anything it didn't stays None.
+fn honest(frames: &[Frame], r: &mut FpsResult) {
+    if r.seconds <= 0.0 {
+        return;
+    }
+    // What reached the screen. Enough displayed frames to mean something.
+    let shown: Vec<f64> = frames.iter().filter_map(|f| f.display_ms).collect();
+    let mut shown_spread = None;
+    if shown.len() >= 30 {
+        r.shown_fps = Some(shown.len() as f64 / r.seconds);
+        let mut slow = sorted(shown.clone());
+        let median = percentile(&slow, 0.5);
+        shown_spread = Some(spread_of(&slow));
+        r.shown_spikes = Some(stutter_spikes(&shown, median));
+        slow.reverse();
+        let n = ((shown.len() as f64 * 0.01).ceil() as usize).max(1);
+        r.shown_low1_fps = Some(1000.0 / (slow[..n].iter().sum::<f64>() / n as f64));
+    }
+    // Frame generation PresentMon saw: rendered fps counts the game's own frames.
+    let game_made = frames.iter().filter(|f| f.made == Made::Game).count();
+    let generated: Vec<usize> = frames.iter().filter_map(|f| if let Made::Generated(k) = f.made { Some(k) } else { None }).collect();
+    let typed = game_made + generated.len();
+    if !generated.is_empty() && typed * 2 >= frames.len() {
+        r.frame_gen = Some("seen".into());
+        // Frames PresentMon didn't type are split the same way as the
+        // typed ones, so a few untyped rows don't pull the game's fps down.
+        r.rendered_fps = Some(frames.len() as f64 * (game_made as f64 / typed as f64) / r.seconds);
+        r.generated_share = Some(generated.len() as f64 / typed as f64);
+        // The name PresentMon gave most often.
+        let mut counts = [0usize; FRAME_GEN_NAMES.len()];
+        for k in &generated {
+            counts[*k] += 1;
+        }
+        let best = (0..counts.len()).max_by_key(|&k| counts[k]).unwrap_or(FRAME_GEN_NAMES.len() - 1);
+        if best != FRAME_GEN_NAMES.len() - 1 {
+            r.frame_gen_type = Some(FRAME_GEN_NAMES[best].into());
+        }
+    } else if generated.is_empty() {
+        // No generated frames marked. PresentMon doesn't mark every kind
+        // (NVIDIA's frames come back as the game's own), so go by the
+        // pattern: frame generation hands over frames short-long, and the
+        // screen then shows them evenly; a game without it doesn't do both.
+        // Only a "likely", never a number.
+        let times: Vec<f64> = frames.iter().map(|f| f.ms).collect();
+        if let (Some(sw), Some(shown_spread)) = (swing(&times), shown_spread) {
+            if sw <= LIKELY_SWING && r.spread > 0.0 && shown_spread <= r.spread * LIKELY_EVEN_RATIO {
+                r.frame_gen = Some("likely".into());
+            }
+        }
+    }
+    let lags = sorted(frames.iter().filter_map(|f| f.input_lag_ms).collect());
+    if lags.len() >= MIN_INPUT_SAMPLES {
+        r.input_lag_ms = Some(percentile(&lags, 0.5));
+    }
+    let pc = sorted(frames.iter().filter_map(|f| f.pc_latency_ms).collect());
+    if pc.len() >= 30 && pc.len() * 2 >= frames.len() {
+        r.pc_latency_ms = Some(percentile(&pc, 0.5));
+    }
+    let modes: Vec<bool> = frames.iter().filter_map(|f| f.fast_path).collect();
+    if !modes.is_empty() && modes.len() * 2 >= frames.len() {
+        r.fast_path_share = Some(modes.iter().filter(|&&m| m).count() as f64 / modes.len() as f64);
+    }
 }
 
 /// Average fps and the lows from a list of frame times in milliseconds.
@@ -218,8 +440,7 @@ pub fn summarize(times: &[f64], game: &str) -> Result<FpsResult, String> {
         median_ms: median,
         stutter_spikes: stutter_spikes(times, median),
         spread: if median > 0.0 { (percentile(&sorted, 0.9) - percentile(&sorted, 0.1)) / median } else { 0.0 },
-        gpu_busy_share: None,
-        vsync_share: None,
+        ..FpsResult::default()
     })
 }
 
@@ -508,6 +729,164 @@ mod tests {
         let r = parse_presentmon(&s, "game, the.exe").unwrap();
         assert_eq!(r.frames, 40);
         assert!((r.avg_fps - 100.0).abs() < 0.01);
+    }
+
+    /// A PresentMon 2 file with the honest-fps columns. Each row: frame time,
+    /// display time ("NA" when not shown), FrameType, all-input lag, PC
+    /// latency and PresentMode.
+    fn honest_csv(rows: &[(f64, &str, &str, &str, &str, &str)]) -> String {
+        let mut s = String::from("Application,SwapChainAddress,PresentMode,FrameType,MsBetweenPresents,MsBetweenDisplayChange,MsAllInputToPhotonLatency,MsPCLatency\n");
+        for (ms, shown, kind, lag, pc, mode) in rows {
+            s.push_str(&format!("game.exe,0x1,{mode},{kind},{ms},{shown},{lag},{pc}\n"));
+        }
+        s
+    }
+
+    /// Old files and files without the new columns give exactly the old
+    /// numbers, and every honest-fps value stays None ("couldn't tell").
+    #[test]
+    fn no_new_columns_changes_nothing() {
+        let mut s = String::from("Application,SwapChainAddress,MsBetweenPresents\n");
+        for i in 0..300 {
+            s.push_str(&format!("game.exe,0x1,{}\n", 8 + i % 5));
+        }
+        let r = parse_presentmon(&s, "game.exe").unwrap();
+        assert_eq!(r.frames, 300);
+        assert_eq!(
+            (r.shown_fps, r.rendered_fps, r.frame_gen.clone(), r.input_lag_ms, r.pc_latency_ms, r.fast_path_share, r.shown_low1_fps, r.shown_spikes),
+            (None, None, None, None, None, None, None, None)
+        );
+        let plain = summarize(&s.lines().skip(1).map(|l| l.rsplit(',').next().unwrap().parse().unwrap()).collect::<Vec<f64>>(), "game.exe").unwrap();
+        assert_eq!((r.avg_fps, r.low1_fps, r.low01_fps, r.stutter_spikes), (plain.avg_fps, plain.low1_fps, plain.low01_fps, plain.stutter_spikes));
+    }
+
+    /// AMD AFMF marked by FrameType: every other frame is made up. The game
+    /// made 60, 120 reached the screen.
+    #[test]
+    fn frame_gen_seen_splits_rendered_and_shown() {
+        let rows: Vec<_> = (0..1200)
+            .map(|i| (1000.0 / 120.0, "8.333", if i % 2 == 0 { "Application" } else { "AMD_AFMF" }, "NA", "NA", "Hardware: Independent Flip"))
+            .collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert_eq!(r.frame_gen.as_deref(), Some("seen"));
+        assert_eq!(r.frame_gen_type.as_deref(), Some("AMD AFMF"));
+        assert!((r.avg_fps - 120.0).abs() < 0.1, "PresentMon's own count includes made-up frames: {}", r.avg_fps);
+        assert!((r.rendered_fps.unwrap() - 60.0).abs() < 0.1, "{:?}", r.rendered_fps);
+        assert!((r.shown_fps.unwrap() - 120.0).abs() < 0.1);
+        assert!((r.generated_share.unwrap() - 0.5).abs() < 1e-9);
+        assert_eq!(r.fast_path_share, Some(1.0));
+        assert_eq!(r.input_lag_ms, None, "no input during the test: couldn't tell, not zero");
+        // A few rows PresentMon left untyped don't drag the game's own fps down.
+        let rows: Vec<_> = (0..1200)
+            .map(|i| (1000.0 / 120.0, "8.333", if i < 200 { "NotSet" } else if i % 2 == 0 { "Application" } else { "AMD_AFMF" }, "NA", "NA", "NA"))
+            .collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert!((r.rendered_fps.unwrap() - 60.0).abs() < 0.1, "{:?}", r.rendered_fps);
+    }
+
+    #[test]
+    fn frame_type_names() {
+        assert_eq!(made_by("Application"), Made::Game);
+        assert_eq!(made_by("NotSet"), Made::Unknown);
+        assert_eq!(made_by("Repeated"), Made::Unknown);
+        assert_eq!(made_by("NA"), Made::Unknown);
+        assert_eq!(made_by("AMD AFMF"), Made::Generated(0));
+        assert_eq!(made_by("Intel_XEFG"), Made::Generated(1));
+        assert_eq!(made_by("NVIDIA DLSS-G"), Made::Generated(2));
+        assert_eq!(made_by("SomethingNew"), Made::Generated(3));
+        // An unknown kind is counted but not named.
+        let rows: Vec<_> = (0..200).map(|i| (10.0, "10", if i % 2 == 0 { "Application" } else { "Futuregen" }, "NA", "NA", "NA")).collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert_eq!((r.frame_gen.as_deref(), r.frame_gen_type.as_deref()), (Some("seen"), None));
+    }
+
+    /// FrameType all "Application": no frame generation, and no rendered
+    /// fps either (the average already is the game's own fps).
+    #[test]
+    fn frame_type_with_no_generated_frames() {
+        let rows: Vec<_> = (0..300).map(|_| (10.0, "10", "Application", "NA", "NA", "NA")).collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert_eq!((r.frame_gen, r.rendered_fps, r.generated_share), (None, None, None));
+        assert!((r.shown_fps.unwrap() - 100.0).abs() < 0.01);
+    }
+
+    /// No FrameType, but the short-long handover with an even screen that
+    /// frame generation leaves: "likely", with no made-up numbers.
+    #[test]
+    fn frame_gen_likely_from_the_pattern() {
+        let rows: Vec<_> = (0..1000).map(|i| (if i % 2 == 0 { 3.0 } else { 13.0 }, "8", "NA", "NA", "NA", "NA")).collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert_eq!(r.frame_gen.as_deref(), Some("likely"));
+        assert_eq!((r.rendered_fps, r.generated_share), (None, None), "never a guessed number");
+        // The same short-long pattern also on screen isn't frame generation's pacing.
+        let rows: Vec<_> = (0..1000).map(|i| (if i % 2 == 0 { 3.0 } else { 13.0 }, if i % 2 == 0 { "3" } else { "13" }, "NA", "NA", "NA", "NA")).collect();
+        assert_eq!(parse_presentmon(&honest_csv(&rows), "game.exe").unwrap().frame_gen, None);
+        // An ordinary uneven game (random frame times, some slow stretches): no swing, no guess.
+        let mut seed: u64 = 7;
+        let rows: Vec<_> = (0..1000)
+            .map(|i| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                (6.0 + (seed >> 59) as f64 + if (i / 100) % 2 == 0 { 0.0 } else { 4.0 }, "8", "NA", "NA", "NA", "NA")
+            })
+            .collect();
+        assert_eq!(parse_presentmon(&honest_csv(&rows), "game.exe").unwrap().frame_gen, None);
+        // Steady frames: nothing to go on.
+        let rows: Vec<_> = (0..1000).map(|_| (8.0, "8", "NA", "NA", "NA", "NA")).collect();
+        assert_eq!(parse_presentmon(&honest_csv(&rows), "game.exe").unwrap().frame_gen, None);
+        // NVIDIA's made-up frames come back typed as the game's own: the pattern still counts.
+        let rows: Vec<_> = (0..1000).map(|i| (if i % 2 == 0 { 3.0 } else { 13.0 }, "8", "Application", "NA", "NA", "NA")).collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert_eq!((r.frame_gen.as_deref(), r.rendered_fps), (Some("likely"), None));
+    }
+
+    /// Smoothness on screen: hitches that reached the screen.
+    #[test]
+    fn shown_lows_and_spikes() {
+        let rows: Vec<_> = (0..1000).map(|i| (10.0, if i % 100 == 0 { "40" } else { "10" }, "NA", "NA", "NA", "NA")).collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert_eq!(r.shown_spikes, Some(10));
+        assert!((r.shown_low1_fps.unwrap() - 25.0).abs() < 0.01, "{:?}", r.shown_low1_fps);
+        // Frames that never reached the screen (NA) aren't shown fps.
+        let rows: Vec<_> = (0..1000).map(|i| (5.0, if i % 2 == 0 { "10" } else { "NA" }, "NA", "NA", "NA", "NA")).collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert!((r.avg_fps - 200.0).abs() < 0.01);
+        assert!((r.shown_fps.unwrap() - 100.0).abs() < 0.01);
+        // Too few frames shown to judge: none.
+        let rows: Vec<_> = (0..300).map(|i| (5.0, if i < 20 { "10" } else { "NA" }, "NA", "NA", "NA", "NA")).collect();
+        assert_eq!(parse_presentmon(&honest_csv(&rows), "game.exe").unwrap().shown_fps, None);
+    }
+
+    #[test]
+    fn input_lag_and_pc_latency() {
+        // Input on a few frames only: the middle of those.
+        let rows: Vec<_> = (0..300)
+            .map(|i| (10.0, "10", "NA", if i % 20 == 0 { if i % 40 == 0 { "30" } else { "50" } } else { "NA" }, "22.5", "NA"))
+            .collect();
+        let r = parse_presentmon(&honest_csv(&rows), "game.exe").unwrap();
+        assert!(r.input_lag_ms.unwrap() == 30.0 || r.input_lag_ms.unwrap() == 50.0);
+        assert_eq!(r.pc_latency_ms, Some(22.5));
+        // Under 10 input samples: couldn't tell.
+        let rows: Vec<_> = (0..300).map(|i| (10.0, "10", "NA", if i < 9 { "30" } else { "NA" }, "NA", "NA")).collect();
+        assert_eq!(parse_presentmon(&honest_csv(&rows), "game.exe").unwrap().input_lag_ms, None);
+        // Click-to-photon alone (older PresentMon) still counts.
+        let mut s = String::from("Application,MsBetweenPresents,MsClickToPhotonLatency\n");
+        for _ in 0..100 {
+            s.push_str("game.exe,10,42\n");
+        }
+        assert_eq!(parse_presentmon(&s, "game.exe").unwrap().input_lag_ms, Some(42.0));
+    }
+
+    #[test]
+    fn fast_path_from_present_mode() {
+        assert_eq!(fast_path("Hardware: Independent Flip"), Some(true));
+        assert_eq!(fast_path("Hardware Composed: Independent Flip"), Some(true));
+        assert_eq!(fast_path("Hardware: Legacy Flip"), Some(true));
+        assert_eq!(fast_path("Composed: Flip"), Some(false));
+        assert_eq!(fast_path("Composed: Copy with GPU GDI"), Some(false));
+        assert_eq!(fast_path("Unknown"), None);
+        assert_eq!(fast_path("NA"), None);
+        let rows: Vec<_> = (0..100).map(|i| (10.0, "10", "NA", "NA", "NA", if i < 75 { "Composed: Flip" } else { "Hardware: Independent Flip" })).collect();
+        assert_eq!(parse_presentmon(&honest_csv(&rows), "game.exe").unwrap().fast_path_share, Some(0.25));
     }
 
     #[test]

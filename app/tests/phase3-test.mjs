@@ -145,11 +145,11 @@ const run = (over) => ({
 {
   // Browser preview: sample tests, so the compare panel shows.
   const s = initialState();
-  assert.equal(s.fpsRuns.length, 3);
+  assert.equal(s.fpsRuns.length, 4);
   for (const r of sampleFpsRuns()) assert.ok(r.id && r.name && r.tags && r.diagnosis, `${r.id} is a full sample`);
   let out = renderResults(s).value;
   assert.ok(out.includes('Compare two tests') && out.includes('Sample tests, to show how they look.'));
-  // Default pair: the latest game (witcher3.exe) has one test, so the newest
+  // Default pair: the latest game (cyberpunk2077.exe) has one test, so the newest
   // game tested twice (cs2.exe), the same pair as Home's Before & After card.
   assert.ok(out.includes('<option value="sample-1" selected>') && out.includes('<option value="sample-2" selected>'));
   assert.ok(!out.includes('different games (cs2.exe and witcher3.exe)'));
@@ -182,7 +182,7 @@ const run = (over) => ({
   actions.pickRunB('nope');
   assert.deepEqual(getState().compare, { a: 'sample-3', b: '' }, 'an unknown test is ignored');
   actions.deleteFpsRun('sample-3');
-  assert.deepEqual(getState().fpsRuns.map((r) => r.id), ['sample-1', 'sample-2']);
+  assert.deepEqual(getState().fpsRuns.map((r) => r.id), ['sample-1', 'sample-2', 'sample-4']);
   assert.equal(getState().compare.a, '', 'the pick goes with the test');
   assert.equal(getState().notice.title, 'Removed Baseline (witcher3.exe)');
   assert.equal(kept.has('frameforge.fpsRuns') && JSON.parse(kept.get('frameforge.fpsRuns')).some((r) => r.id === 'sample-1'), false, 'the preview saves nothing');
