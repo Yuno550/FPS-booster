@@ -65,8 +65,9 @@ const ORDER: &[&str] = &[
 /// of the startup apps the person switched on under "Choose startup apps to
 /// disable", and `task_ids` the full names of the scheduled tasks they
 /// switched on under "Choose scheduled tasks to turn off". `recycle_ok` is
-/// the Recycle Bin size the person ticked a box to say yes to, if they did.
-pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycle_ok: Option<u64>) -> Result<ApplyReport, String> {
+/// the Recycle Bin size the person ticked a box to say yes to, if they did,
+/// and `shader_ok` the same for the old shader cache files.
+pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycle_ok: Option<u64>, shader_ok: Option<u64>) -> Result<ApplyReport, String> {
     // Held until every fix has saved, so an Undo can't run in between.
     let _lock = files::lock_backup()?;
     // A damaged backup file stops everything, like the script.
@@ -115,7 +116,7 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
             "startup" => fix_startup(&mut backup, startup_ids, admin, &mut report),
             "temp" => fix_temp(),
             "windows-temp" => fix_windows_temp(admin),
-            "shader-cache" => fix_shader_cache(),
+            "shader-cache" => fix_shader_cache(shader_ok),
             "launcher-cache" => fix_launcher_cache(),
             "crash-dumps" => fix_crash_dumps(),
             "recycle-bin" => super::recycle::empty(recycle_ok).map(Some),
@@ -199,16 +200,34 @@ pub(super) fn unchanged(note: impl Into<String>) -> FixResult {
 /// What Game mode and the power fix say on Ryzen X3D chips, where they keep the plan.
 const X3D_KEPT: &str = "Kept your power plan: Ryzen X3D chips need Balanced to put games on the cache cores.";
 
+/// A laptop or a PC with a battery, read the way the scan reads it (the case
+/// type from WMI, then whether Windows lists a battery), so the fix picks
+/// the same plan the scan showed. Ultimate is never picked there. If WMI
+/// can't be reached, Windows' own power status stands in for the battery.
+fn is_portable_now() -> bool {
+    let wmi = super::wmi_reads::connect(None).ok();
+    let reading = frameforge_core::device::DeviceReading {
+        chassis_types: wmi.as_ref().map(super::wmi_reads::chassis_types).unwrap_or_default(),
+        has_battery: match wmi.as_ref() {
+            Some(conn) => super::wmi_reads::has_battery(conn),
+            None => power_source().is_some(),
+        },
+        power: None,
+    };
+    frameforge_core::device::is_portable(&reading) || reading.has_battery
+}
+
 fn fix_power(backup: &mut Backup) -> FixResult {
     if is_x3d() {
         return unchanged(X3D_KEPT);
     }
     let now = power::read()?;
+    let portable = is_portable_now();
     // While Game mode is on, the plan it goes back to is the one to fix, or
     // turning Game mode off would undo this fix.
     if let Some(saved) = files::read_game_mode_plan()? {
         let after = PowerReading { plans: now.plans.clone(), active_guid: saved.guid.clone() };
-        let Some(target) = rules::power_target(&after) else {
+        let Some(target) = rules::power_target_for(&after, portable) else {
             return unchanged("Power plan was already set for speed.");
         };
         if backup.record_power(&saved.guid, &saved.name) {
@@ -217,12 +236,12 @@ fn fix_power(backup: &mut Backup) -> FixResult {
         files::replace_game_mode_plan(&target)?;
         // Undo during Game mode puts your old plan back as the active one, so
         // switch now too when the plan running isn't already set for speed.
-        if rules::power_target(&now).is_some() {
+        if rules::power_target_for(&now, portable).is_some() {
             power::set_active(&target)?;
         }
         return Ok(Some(format!("Game mode is on, so {} stays on after you turn Game mode off.", target.name)));
     }
-    let Some(target) = rules::power_target(&now) else {
+    let Some(target) = rules::power_target_for(&now, portable) else {
         return unchanged("Power plan was already set for speed.");
     };
     let active = rules::active_plan(&now);
@@ -1115,12 +1134,27 @@ fn fix_launcher_cache() -> FixResult {
 /// GPU shader caches, files older than a day. Like temp files: each folder
 /// is checked again right before, and each file is deleted through an open
 /// file after checking where it really is. Games rebuild these.
-fn fix_shader_cache() -> FixResult {
+/// `confirmed` is the size the person ticked a second box to say yes to:
+/// without it, or when the old files add up to more now, nothing is deleted.
+fn fix_shader_cache(confirmed: Option<u64>) -> FixResult {
     let roots = shader_cache_roots();
     if roots.is_empty() {
         return Err("no shader cache folder passed the safety check, so nothing was deleted".into());
     }
     let cutoff = temp::default_cutoff();
+    // Measured again with the same rule the delete uses (old files only).
+    let now: u64 = roots.iter().flat_map(|r| temp::old_files(r, cutoff)).map(|(_, size)| size).sum();
+    match confirmed {
+        None => return Err("deleting the shader caches needs your OK on their size, so nothing was deleted".into()),
+        Some(c) if now > c => {
+            return Err(format!(
+                "the old shader cache files add up to more now ({}) than when you said yes ({}), so nothing was deleted. Scan again to see the new size",
+                frameforge_core::cleanup::size_words(now),
+                frameforge_core::cleanup::size_words(c)
+            ))
+        }
+        Some(_) => {}
+    }
     let (mut count, mut bytes, mut left) = (0u64, 0u64, 0usize);
     for root in &roots {
         let (c, b) = temp_clean::clean(root, cutoff);
@@ -1784,7 +1818,7 @@ fn plan_on() -> Result<String, String> {
     if is_x3d() {
         return Ok(X3D_KEPT.into());
     }
-    let Some(target) = rules::power_target(&now) else {
+    let Some(target) = rules::power_target_for(&now, is_portable_now()) else {
         return Ok("Your power plan is already set for speed.".into());
     };
     if let Err(e) = power::set_active(&target) {

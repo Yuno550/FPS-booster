@@ -154,6 +154,25 @@ const PROTECTED_TASK: &[&str] = &[
     // Microsoft Edge Update also patches WebView2, which draws TweakHawk's
     // own window and many other apps, so it keeps getting security fixes.
     "EdgeUpdate",
+    // Security suites, anywhere (like AutoUpdateMalwarebytes). ESET and AVG are
+    // too short for that, so they stay word-start only in PROTECTED_STARTUP.
+    "TrendMicro",
+    "Trend Micro",
+    "F-Secure",
+    "WithSecure",
+    "GDATA",
+    "G DATA",
+    "Emsisoft",
+    "Comodo",
+    "Xcitium",
+    "ZoneAlarm",
+    "CrowdStrike",
+    "SentinelOne",
+    "Sophos",
+    "Malwarebytes",
+    "Webroot",
+    "Avast",
+    "Avira",
 ];
 
 /// Short ones, matched only at the start of a word so "EAC" doesn't hit
@@ -293,6 +312,26 @@ mod tests {
         assert!(runs_a_windows_program(r"%windir%\system32\cmd.exe"));
         assert!(runs_a_windows_program(r"C:\Windows\System32\cmd.exe"));
         assert!(!runs_a_windows_program(r"%SystemDrive%\Tools\updater.exe"));
+    }
+
+    #[test]
+    fn security_suite_tasks_are_never_offered() {
+        let task = |name: &str, exe: &str| ScheduledTask {
+            path: "\\".into(),
+            name: name.into(),
+            state: "Ready".into(),
+            exe: exe.into(),
+            triggers: vec!["Daily".into()],
+        };
+        for (name, exe) in [
+            ("AutoUpdateMalwarebytes", r"C:\Tools\mbupdate.exe"),
+            ("Trend Micro Updater", r"C:\Tools\tmupdate.exe"),
+            ("WithSecure Check", r"C:\Tools\ws.exe"),
+            ("Daily", r"C:\Program Files\SentinelOne\Sentinel Agent\update.exe"),
+        ] {
+            assert!(is_protected_task(&task(name, exe)), "{name}");
+        }
+        assert!(!is_protected_task(&task("GoogleUpdateTaskMachineUA", r"C:\Program Files (x86)\Google\Update\GoogleUpdate.exe")));
     }
 
     #[test]

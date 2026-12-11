@@ -99,7 +99,7 @@ function changeRow(s: AppState, c: ChangeRow): SafeHtml {
       <div class="row-text">
         <p class="change-when">${dateTime(c.at)}${c.source === 'script' ? html` · ${t('settings.history.byScript')}` : ''}</p>
         <p class="row-title">${c.name} <span class="tag tag-result tag-${STATUS_TONE[c.status]}">${t(STATUS_KEYS[c.status])}</span></p>
-        <p class="change-values"><span>${c.before}</span><span class="change-arrow" aria-label="${t('settings.history.to')}">→</span><span class="change-after">${c.after}</span></p>
+        <p class="change-values"><span>${c.before}</span><span class="change-arrow" aria-hidden="true">→</span><span class="sr-only"> ${t('settings.history.to')} </span><span class="change-after">${c.after}</span></p>
       </div>
       ${c.canPutBack
         ? html`<button class="btn btn-small" data-action="putBackChange" data-arg="${id}" data-key="putback-${id}"

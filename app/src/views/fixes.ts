@@ -19,7 +19,7 @@ import { isOneDrive, shownFixes, shownScore, sizeWords } from '../format.js';
 import { toggle } from '../components/controls.js';
 import { oneDriveTip } from '../components/oneDriveTip.js';
 import { previewButton, previewList } from '../components/preview.js';
-import { CLEANUP_FIXES, FIX_FILTERS, fixShows, kindText, notOffered, notOfferedShows, resultChip, SHADER_RESET, subMatches, chipDate, tierOf } from '../fixResults.js';
+import { CLEANUP_FIXES, deletesFiles, FIX_FILTERS, fixShows, kindText, notOffered, notOfferedShows, resultChip, SHADER_RESET, subMatches, chipDate, tierOf } from '../fixResults.js';
 import type { NotOffered } from '../fixResults.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Fix, FixFilter, Tier } from '../types.js';
@@ -66,7 +66,7 @@ function appList(s: AppState, f: Fix): SafeHtml {
               <p class="row-title">${a.name}</p>
               <p class="row-sub">${note}${a.noisy ? html` · <span class="tag tag-restart">${t('fixes.apps.noisy')}</span>` : ''}</p>
               ${a.command ? html`<p class="row-meta mono">${a.command}</p>` : ''}
-              ${isOneDrive(a.name) ? oneDriveTip('fixes') : ''}
+              ${isOneDrive(a.name) ? oneDriveTip(`fixes-${a.id}`) : ''}
             </div>
             ${toggle({ on: a.selected && !locked, label: t(a.needsAdmin ? 'fixes.apps.toggleAll' : 'fixes.apps.toggle', { name: a.name }), action: 'toggleStartupApp', arg: a.id, key: `app-${a.id}`, disabled: locked })}
           </li>`;
@@ -146,7 +146,8 @@ export function tierTag(f: Fix): SafeHtml {
 /** The chip from a fix's last Apply, after its title. */
 function chip(s: AppState, f: Fix): SafeHtml {
   const checked = Date.parse(s.lastScan.date);
-  const c = resultChip(f, s.fixResults[f.id], isCleanup(f), s.scan.phase === 'done' && Number.isFinite(checked) ? checked : 0);
+  // The shader reset deletes files too, so it gets the cleanup words.
+  const c = resultChip(f, s.fixResults[f.id], deletesFiles(f.id), s.scan.phase === 'done' && Number.isFinite(checked) ? checked : 0);
   return c ? html` <span class="tag tag-result tag-${c.tone}">${c.text}</span>` : html``;
 }
 
@@ -204,7 +205,8 @@ function advancedGroup(s: AppState, all: Fix[]): SafeHtml {
   if (fixes.length === 0) return html``;
   const narrowed = s.fixQuery.trim() !== '' || s.fixFilter !== 'all';
   const open = s.advancedOpen || narrowed;
-  const picked = fixes.filter((f) => f.selected).length;
+  // Same rule as the plan card: a shader reset without its second box does nothing.
+  const picked = fixesThatDoSomething(fixes, s.recycleOk, s.shaderOk).filter((f) => f.selected).length;
   return html`
     <section class="group group-advanced" aria-labelledby="g-try">
       <h2 class="group-title" id="g-try">${t('fixes.group.adv')}</h2>

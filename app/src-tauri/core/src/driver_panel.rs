@@ -512,7 +512,8 @@ pub fn took(setting: &Setting, choice: &Choice, reading: Reading) -> bool {
 /// the driver may round a cap to what the card allows.
 fn cap_close(a: Option<i32>, b: Option<i32>) -> bool {
     match (a, b) {
-        (Some(a), Some(b)) => (a - b).abs() <= 2,
+        // abs_diff: odd driver values can't overflow.
+        (Some(a), Some(b)) => a.abs_diff(b) <= 2,
         (None, None) => true,
         _ => false,
     }
@@ -525,6 +526,27 @@ pub fn find<'a>(settings: &'a [Setting], key: &str) -> Option<&'a Setting> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn amd_vsync_words_match_the_presets() {
+        let gpu = detect("AMD Radeon RX 7800 XT");
+        let rows = settings(&gpu, pc(144));
+        let row = find(&rows, "amd-vsync").unwrap();
+        for (preset, id) in [(crate::gpu::Preset::Balanced, "offapp"), (crate::gpu::Preset::Quality, "onapp")] {
+            let plan = crate::gpu::plan(preset, &gpu, None);
+            let shown = plan.auto.iter().find(|i| i.label == crate::gpu::AmdSetting::VSync.name()).unwrap();
+            assert_eq!(shown.value, row.choice(id).unwrap().label, "{id}");
+        }
+    }
+
+    #[test]
+    fn frame_caps_compare_without_overflow() {
+        assert!(cap_close(Some(144), Some(142)));
+        assert!(!cap_close(Some(144), Some(141)));
+        assert!(!cap_close(Some(i32::MIN), Some(i32::MAX)));
+        assert!(!cap_close(Some(i32::MAX), Some(i32::MIN)));
+        assert!(cap_close(None, None) && !cap_close(Some(1), None));
+    }
 
     #[test]
     fn preset_preview_keys_match_panel_rows() {

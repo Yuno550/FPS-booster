@@ -151,6 +151,19 @@ if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProces
     Write-Host 'Open the normal Windows PowerShell (in the Start menu, "Windows PowerShell", not the one marked x86) and run it again.' -ForegroundColor Red
     return
 }
+# -ScanOnly promises no changes, and -Undo is nothing but changes.
+if ($Undo -and $ScanOnly) {
+    Write-Host '-Undo and -ScanOnly can''t be used together: -ScanOnly changes nothing, and -Undo puts settings back.' -ForegroundColor Red
+    Write-Host 'Run .\fps-booster.ps1 -Undo to put settings back, or -ScanOnly to only look.' -ForegroundColor Red
+    return
+}
+# PowerShell 7 can't take the lock the app and this script share (it needs
+# Windows PowerShell's .NET), so only a scan runs there.
+if ($PSVersionTable.PSEdition -eq 'Core' -and -not $ScanOnly) {
+    Write-Host 'This is PowerShell 7 (pwsh). To change settings or Undo, this script needs Windows PowerShell.' -ForegroundColor Red
+    Write-Host 'Open "Windows PowerShell" from the Start menu (powershell.exe) and run it again. -ScanOnly works in either.' -ForegroundColor Red
+    return
+}
 # Your app data folder, asked of Windows itself like the app does, not read
 # from the LOCALAPPDATA setting, which any program you run can change.
 $script:LocalAppData = [Environment]::GetFolderPath('LocalApplicationData')
@@ -310,8 +323,11 @@ function Write-FileSafely([string]$Path, [string]$Text) {
 # other's originals.
 
 $script:FilesLock = $null
+# Set when the lock couldn't be opened or made at all (not the app holding it).
+$script:FilesLockOpenFailed = $false
 
 function Enter-FilesLock {
+    $script:FilesLockOpenFailed = $false
     $name = 'Local\FrameForgeBackup'
     # Only enough to wait for it and let it go, the same as the app.
     $rights = [System.Security.AccessControl.MutexRights]'Synchronize, Modify'
@@ -336,7 +352,7 @@ function Enter-FilesLock {
         }
     }
     catch { $mutex = $null }
-    if ($null -eq $mutex) { return $false }
+    if ($null -eq $mutex) { $script:FilesLockOpenFailed = $true; return $false }
     $got = $false
     try { $got = $mutex.WaitOne(15000) }
     catch {
@@ -362,6 +378,11 @@ function Exit-FilesLock {
 }
 
 function Write-LockBusy {
+    if ($script:FilesLockOpenFailed) {
+        Write-Host '  Windows wouldn''t open the lock this script shares with the TweakHawk app, so this script stopped before changing anything.' -ForegroundColor Yellow
+        Write-Host '  Run it again in Windows PowerShell (powershell.exe). If this keeps happening, restart the PC and try again.' -ForegroundColor Yellow
+        return
+    }
     Write-Host '  The TweakHawk app is changing settings right now, so this script stopped before changing anything.' -ForegroundColor Yellow
     Write-Host '  Let it finish (or close it), then run this again.' -ForegroundColor Yellow
 }
@@ -2167,9 +2188,16 @@ function Invoke-Undo {
     if ($notRestored.Count -eq 0) {
         # Keep the old file with a timestamp instead of deleting it.
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-        Assert-NoLink (Split-Path -Parent $BackupPath)
-        Assert-NoLink $BackupPath
-        Move-Item -LiteralPath $BackupPath -Destination "$BackupPath.restored-$stamp" -Force
+        # Everything is already back, so a backup file that can't be renamed
+        # (open in another program, say) doesn't stop the note and History.
+        try {
+            Assert-NoLink (Split-Path -Parent $BackupPath)
+            Assert-NoLink $BackupPath
+            Move-Item -LiteralPath $BackupPath -Destination "$BackupPath.restored-$stamp" -Force
+        }
+        catch {
+            Write-Host "  [NOTE] Everything was put back, but the backup file couldn't be renamed, so it stays at ${BackupPath}: $($_.Exception.Message)" -ForegroundColor Yellow
+        }
         Save-UndoneNote
         Add-HistoryEntry 'all' 'Undo all' "$total setting(s) changed by TweakHawk" 'Everything TweakHawk changed is back to how it was' 'put-back'
         Save-History
@@ -2197,13 +2225,18 @@ function Invoke-Undo {
 # Things we never offer to disable: security, audio, graphics and touchpad drivers.
 $ProtectedStartup = '\b(SecurityHealth|Defender|MsMpEng|Realtek|RtkAud|RTHDVCPL|Nahimic|Waves|MaxxAudio|' +
                     'igfx|Intel|NVIDIA|NvBackend|AMD|Radeon|Synaptics|SynTP|ETD|Elan|ctfmon|' +
-                    'Avast|AVG|Norton|McAfee|Bitdefender|Kaspersky|ESET|Malwarebytes|Sophos|Webroot|Avira)'
+                    'Avast|AVG|Norton|McAfee|Bitdefender|Kaspersky|ESET|Malwarebytes|Sophos|Webroot|Avira|' +
+                    'Trend Micro|TrendMicro|F-Secure|FSecure|WithSecure|G DATA|GDATA|Emsisoft|Comodo|Xcitium|ZoneAlarm|CrowdStrike|CSFalcon|SentinelOne|SentinelAgent)'
 
 # Apps that are usually fine to start yourself when you need them.
-# Matched at the start of a word, so "Patriot" isn't Riot and "Ledger" isn't Edge.
+# Matched as a whole word, so "Patriot" isn't Riot, "Ledger" isn't Edge,
+# "ZoomIt" isn't Zoom and "Teamspeak" isn't Teams.
 $UsuallySafeStartup = '\b(Discord|Steam|Epic|Spotify|OneDrive|Teams|Skype|Adobe|CCleaner|EADesktop|Origin|' +
-                      'Battle\.net|Ubisoft|Opera|Chrome|Edge|Zoom|Slack|Dropbox|iCloud|GoogleDrive|Riot|' +
-                      'Overwolf|Wallpaper|uTorrent|qBittorrent|Cortana|Medal|Outplayed)'
+                      'Battle\.net|Ubisoft|Opera|Chrome|Edge|Zoom|Slack|Dropbox|iCloud|iCloudServices|iCloudDrive|GoogleDrive|GoogleDriveFS|Riot|' +
+                      'Overwolf|Wallpaper|uTorrent|qBittorrent|Cortana|Medal|Outplayed)\b'
+# Look like the usually-safe names but may need to keep running: Steam Deck
+# Tools drives the Deck's controls and fan. At the start of a word.
+$NotUsuallySafeStartup = '\b(Steam Deck Tools|SteamDeckTools)'
 
 # Startup apps that keep running in the background (sync, launchers, chat,
 # RGB). Only a tag in the prompt: it never picks an app for you. Same list
@@ -2259,7 +2292,7 @@ function Get-StartupItems {
         # TweakHawk's own "Start with Windows" line is switched in the app, never offered here.
         $isTweakHawk = ($item.Scope -eq 'User') -and ($item.Name -eq 'FrameForge') -and ($item.Command -match '(?i)\\(tweakhawk|frameforge)\.exe"?(\s|$)')
         $item | Add-Member -NotePropertyName Protected   -NotePropertyValue (($text -match $ProtectedStartup) -or $isTweakHawk)
-        $item | Add-Member -NotePropertyName UsuallySafe -NotePropertyValue ($text -match $UsuallySafeStartup)
+        $item | Add-Member -NotePropertyName UsuallySafe -NotePropertyValue (($text -match $UsuallySafeStartup) -and -not ($text -match $NotUsuallySafeStartup))
     }
     return , $items.ToArray()
 }
@@ -2279,7 +2312,9 @@ function Disable-StartupItem($Item) {
 
 # Never offered, on top of $ProtectedStartup: anywhere in the task's folder,
 # name or program, or (the short ones) at the start of a word.
-$script:ProtectedTask = '(Antivirus|Security|Firewall|Backup|Driver|Firmware|Recovery|Restore|BitLocker|AntiCheat|BattlEye|BEService|Vanguard|FACEIT|PunkBuster|EdgeUpdate)'
+# Security suites too, anywhere ("AutoUpdateMalwarebytes"); ESET and AVG are
+# too short for that, so they stay word-start only in $ProtectedStartup.
+$script:ProtectedTask = '(Antivirus|Security|Firewall|Backup|Driver|Firmware|Recovery|Restore|BitLocker|AntiCheat|BattlEye|BEService|Vanguard|FACEIT|PunkBuster|EdgeUpdate|TrendMicro|Trend Micro|F-Secure|WithSecure|GDATA|G DATA|Emsisoft|Comodo|Xcitium|ZoneAlarm|CrowdStrike|SentinelOne|Sophos|Malwarebytes|Webroot|Avast|Avira)'
 $script:ProtectedTaskWord = '\b(BIOS|TPM|VPN|EAC|vgc|AV)'
 $script:MaxTaskOffer = 40
 # Characters a task's folder or name may not have: control characters,
@@ -2294,24 +2329,28 @@ function Test-TaskIdOk([string]$Path, [string]$Name) {
     if (-not $Path.StartsWith('\') -or -not $Path.EndsWith('\') -or $Path.Contains('\\')) { return $false }
     if ($Path -match $script:BadTaskChar -or $Name -match $script:BadTaskChar) { return $false }
     if ([string]::IsNullOrWhiteSpace($Name) -or $Name -ne $Name.Trim() -or $Name.Contains('\')) { return $false }
-    if ($Path -like '\Microsoft\*') { return $false }
+    if ($Path.StartsWith('\Microsoft\', [StringComparison]::OrdinalIgnoreCase)) { return $false }
     return $true
 }
 
 # One of Windows' own programs (cmd, rundll32, PowerShell...), or one with
 # no folder, so the script can't tell what the task does.
 function Test-WindowsProgram([string]$Exe) {
-    $lower = $Exe.Trim().ToLower().Replace('/', '\')
+    # Invariant and ordinal, so a Turkish Windows (where I lowers to a dotless
+    # i) still sees C:\WINDOWS as Windows' folder.
+    $lower = $Exe.Trim().ToLowerInvariant().Replace('/', '\')
     if (-not $lower.Contains('\')) { return $true }
-    if ($lower.StartsWith('%windir%\') -or $lower.StartsWith('%systemroot%\') -or $lower.StartsWith('%systemdrive%\windows\')) { return $true }
-    return ($lower -match '^.:\\windows\\')
+    foreach ($start in @('%windir%\', '%systemroot%\', '%systemdrive%\windows\')) {
+        if ($lower.StartsWith($start, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return ($lower.Length -ge 11 -and $lower[1] -eq ':' -and $lower.Substring(2, 9).Equals('\windows\', [StringComparison]::OrdinalIgnoreCase))
 }
 
 # The tasks the fix offers: on now, not Windows' own, not protected, running
 # a program outside Windows' folder. At most $script:MaxTaskOffer.
 function Get-TaskOffer {
     $offer = New-Object System.Collections.ArrayList
-    foreach ($t in @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskPath -notlike '\Microsoft\*' })) {
+    foreach ($t in @(Get-ScheduledTask -ErrorAction Stop | Where-Object { -not ([string]$_.TaskPath).StartsWith('\Microsoft\', [StringComparison]::OrdinalIgnoreCase) })) {
         if ($offer.Count -ge $script:MaxTaskOffer) { break }
         $state = [string]$t.State
         if ($state -ne 'Ready' -and $state -ne 'Running') { continue }
@@ -2704,7 +2743,9 @@ function Invoke-Scan {
         # Ultimate Performance copies get a new GUID, so we also match by name.
         $ultimate = $plans | Where-Object { $_.Guid -eq $ultimateGuid -or $_.Name -match 'Ultimate' } | Select-Object -First 1
         $highPerf = $plans | Where-Object { $_.Guid -eq $highPerfGuid -or $_.Name -match '^High performance$' } | Select-Object -First 1
-        if ($ultimate) { $scan.PowerTarget = $ultimate } elseif ($highPerf) { $scan.PowerTarget = $highPerf }
+        # Same as the app: on a laptop or a PC with a battery, High performance
+        # only, never Ultimate (it keeps everything awake).
+        if ($ultimate -and -not $scan.IsLaptop) { $scan.PowerTarget = $ultimate } elseif ($highPerf) { $scan.PowerTarget = $highPerf }
 
         $balancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
         if ($scan.DualX3D) {
@@ -2718,8 +2759,12 @@ function Invoke-Scan {
             }
         }
         else {
-            $isFast = ($activeGuid -eq $highPerfGuid) -or ($activeGuid -eq $ultimateGuid) -or ($scan.ActivePowerName -match 'High performance|Ultimate')
-            if ($isFast) {
+            # Only Balanced and Power saver (by id, so any language) count as
+            # slow. Any other plan (High performance, Ultimate, a PC maker's or
+            # a custom one) is left as it is, with no fix offered.
+            $saverGuid = 'a1841308-3bcb-4da5-9e48-79c6bbc64b3c'
+            $isSlow = ($activeGuid -eq $balancedGuid) -or ($activeGuid -eq $saverGuid)
+            if (-not $isSlow) {
                 $checks.Add((New-Check 'Power plan' 'Good' "$($scan.ActivePowerName) is active" 0 '')) | Out-Null
                 $scan.PowerTarget = $null
             }
@@ -3141,7 +3186,9 @@ function Invoke-Scan {
                 $checks.Add((New-Check 'RAM speed' 'Info' "$typeName at $actual MT/s (laptops usually can't change this)" 0 '')) | Out-Null
             }
             else {
-                $checks.Add((New-Check 'RAM speed' 'Warn' "$typeName at $actual MT/s, the default speed, so XMP or EXPO is likely off" 6 "If your RAM box says a higher speed: $xmpTip")) | Out-Null
+                # Same as the app: nothing says the sticks are rated faster (many
+                # 2133, 2400 and 4800 kits have no XMP), so a note with no points off.
+                $checks.Add((New-Check 'RAM speed' 'Info' "$typeName at $actual MT/s, the default speed, so XMP or EXPO may be off" 0 "If your RAM box says a higher speed: $xmpTip")) | Out-Null
             }
         }
         elseif ($actual -and $type -eq 26 -and $actual -le 2666 -and -not $scan.IsLaptop) {
@@ -3301,7 +3348,7 @@ function Invoke-Scan {
         # Only ever suggest closing an app. Windows' own parts (Defender, the
         # update installer, svchost...) and TweakHawk are never named to close.
         # Same list as noise.rs WINDOWS_OWN.
-        $windowsOwn = @('idle', 'system', 'system idle process', 'registry', 'memory compression', 'secure system', 'smss', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'lsaiso', 'svchost', 'fontdrvhost', 'dwm', 'explorer', 'sihost', 'taskhostw', 'ctfmon', 'runtimebroker', 'searchhost', 'searchindexer', 'searchapp', 'searchprotocolhost', 'searchfilterhost', 'startmenuexperiencehost', 'shellexperiencehost', 'shellhost', 'textinputhost', 'lockapp', 'applicationframehost', 'systemsettings', 'systemsettingsbroker', 'useroobebroker', 'dllhost', 'conhost', 'spoolsv', 'wudfhost', 'audiodg', 'wmiprvse', 'dashost', 'sgrmbroker', 'smartscreen', 'msmpeng', 'nissrv', 'mpdefendercoreservice', 'securityhealthservice', 'securityhealthsystray', 'wlanext', 'unsecapp', 'backgroundtaskhost', 'crossdeviceresume', 'dataexchangehost', 'compattelrunner', 'musnotification', 'trustedinstaller', 'tiworker', 'tweakhawk', 'frameforge')
+        $windowsOwn = @('idle', 'system', 'system idle process', 'registry', 'memory compression', 'secure system', 'smss', 'csrss', 'wininit', 'winlogon', 'services', 'lsass', 'lsaiso', 'svchost', 'fontdrvhost', 'dwm', 'explorer', 'sihost', 'taskhostw', 'ctfmon', 'runtimebroker', 'searchhost', 'searchindexer', 'searchapp', 'searchprotocolhost', 'searchfilterhost', 'startmenuexperiencehost', 'shellexperiencehost', 'shellhost', 'textinputhost', 'lockapp', 'applicationframehost', 'systemsettings', 'systemsettingsbroker', 'useroobebroker', 'dllhost', 'conhost', 'spoolsv', 'wudfhost', 'audiodg', 'wmiprvse', 'dashost', 'sgrmbroker', 'smartscreen', 'msmpeng', 'nissrv', 'mpdefendercoreservice', 'securityhealthservice', 'securityhealthsystray', 'wlanext', 'unsecapp', 'backgroundtaskhost', 'crossdeviceresume', 'dataexchangehost', 'compattelrunner', 'musnotification', 'trustedinstaller', 'tiworker', 'mousocoreworker', 'usoclient', 'wuauclt', 'waasmedicagent', 'sihclient', 'mpcmdrun', 'mssense', 'msiexec', 'dismhost', 'tweakhawk', 'frameforge')
         $busyApp = @($grouped | Where-Object { $_.Cpu -ge 15 -and $windowsOwn -notcontains ([string]$_.Name).ToLowerInvariant() } | Sort-Object Cpu -Descending | Select-Object -First 1)
         if ($busyApp.Count -gt 0) {
             $checks.Add((New-Check 'Background CPU' 'Warn' $cpuText 5 "Close $($busyApp[0].Name) before gaming if you don't need it")) | Out-Null
@@ -3933,7 +3980,9 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
             $root = Get-SafeLocalRoot 'CrashDumps'   # checked again right before deleting
             if (-not $root) { throw 'the crash dumps folder did not pass the safety check, so nothing was deleted' }
             $r = Remove-OldFilesUnder $root
-            Write-Host ("    Deleted {0} crash dump(s), freed {1}." -f $r[0], (Format-Size $r[1])) -ForegroundColor Green
+            # Nothing deleted means nothing changed: no "Deleted" in History.
+            if ($r[0] -eq 0) { Write-Host '    No crash dumps were deleted.' -ForegroundColor DarkGray; $script:FixNoChange = $true }
+            else { Write-Host ("    Deleted {0} crash dump(s), freed {1}." -f $r[0], (Format-Size $r[1])) -ForegroundColor Green }
             if ($r[2] -gt 0) { Write-Host ("    {0} file(s) couldn't be deleted, so they stayed." -f $r[2]) -ForegroundColor DarkGray }
         }
         'recycle-bin' {
@@ -3966,7 +4015,9 @@ function Invoke-Fix($Fix, $Scan, [bool]$IsAdmin) {
                 if ($gone) { $deleted++; $freed += $f.Length }
                 else { $left++ }   # in use, locked, or no longer safe: leave it alone
             }
-            Write-Host ("    Deleted {0} files, freed {1} MB." -f $deleted, [math]::Round($freed / 1MB)) -ForegroundColor Green
+            # Nothing deleted means nothing changed: no "Deleted" in History.
+            if ($deleted -eq 0) { Write-Host '    No temp files were deleted.' -ForegroundColor DarkGray; $script:FixNoChange = $true }
+            else { Write-Host ("    Deleted {0} files, freed {1} MB." -f $deleted, [math]::Round($freed / 1MB)) -ForegroundColor Green }
             if ($left -gt 0) {
                 Write-Host ("    {0} file(s) couldn't be deleted (often because an open app is using them), so they stayed." -f $left) -ForegroundColor DarkGray
             }

@@ -17,13 +17,22 @@ use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBG
 use crate::backup::RegData;
 use crate::preview;
 use crate::state;
-use crate::parse::{self, gb, mb, thousands, BALANCED_GUID, HIGH_PERF_GUID, ULTIMATE_GUID};
+use crate::parse::{self, gb, mb, thousands, BALANCED_GUID, HIGH_PERF_GUID, POWER_SAVER_GUID, ULTIMATE_GUID};
 
 /// The fastest plan this PC has that isn't active yet: Ultimate Performance
-/// first, then High performance. None if a fast plan is already on, or if
-/// there's none (many laptops only have Balanced).
+/// first, then High performance. None unless Windows' own Balanced or Power
+/// saver plan is on (any other plan, a translated or OEM one too, is left
+/// alone), or if there's none (many laptops only have Balanced). Same as
+/// `power_target_for(power, false)`: use that one when the PC is a laptop or
+/// has a battery, where Ultimate is never picked.
 pub fn power_target(power: &PowerReading) -> Option<PowerPlan> {
-    if is_fast_plan(power) {
+    power_target_for(power, false)
+}
+
+/// `portable`: a laptop or a PC with a battery. Ultimate keeps everything
+/// awake, so there it picks High performance only.
+pub fn power_target_for(power: &PowerReading, portable: bool) -> Option<PowerPlan> {
+    if !is_slow_plan(power) {
         return None;
     }
     let lower = |p: &PowerPlan| p.name.to_lowercase();
@@ -31,11 +40,11 @@ pub fn power_target(power: &PowerReading) -> Option<PowerPlan> {
     let ultimate = power
         .plans
         .iter()
-        .find(|p| p.guid == ULTIMATE_GUID || lower(p).contains("ultimate"));
+        .find(|p| !portable && (p.guid.eq_ignore_ascii_case(ULTIMATE_GUID) || lower(p).contains("ultimate")));
     let high = power
         .plans
         .iter()
-        .find(|p| p.guid == HIGH_PERF_GUID || lower(p) == "high performance");
+        .find(|p| p.guid.eq_ignore_ascii_case(HIGH_PERF_GUID) || lower(p) == "high performance");
     ultimate.or(high).cloned()
 }
 
@@ -61,12 +70,21 @@ pub fn active_plan(power: &PowerReading) -> PowerPlan {
         })
 }
 
+/// High performance or Ultimate (or an English-named copy of either).
 fn is_fast_plan(power: &PowerReading) -> bool {
     let name = active_plan(power).name.to_lowercase();
-    power.active_guid == HIGH_PERF_GUID
-        || power.active_guid == ULTIMATE_GUID
+    power.active_guid.eq_ignore_ascii_case(HIGH_PERF_GUID)
+        || power.active_guid.eq_ignore_ascii_case(ULTIMATE_GUID)
         || name.contains("high performance")
         || name.contains("ultimate")
+}
+
+/// Windows' own Balanced or Power saver plan, by GUID: the only plans judged
+/// slow. Any other plan (a translated Ultimate copy, Bitsum Highest
+/// Performance, an OEM plan) can't be judged from its name, so it's left as
+/// it is, with no points off.
+fn is_slow_plan(power: &PowerReading) -> bool {
+    power.active_guid.eq_ignore_ascii_case(BALANCED_GUID) || power.active_guid.eq_ignore_ascii_case(POWER_SAVER_GUID)
 }
 
 /// Startup apps that are on and not protected (security, audio, drivers).
@@ -300,9 +318,17 @@ pub fn build_report(r: &Readings) -> ScanReport {
         }
         Ok(power) => {
             let active = active_plan(power);
-            target = power_target(power);
+            target = power_target_for(power, is_laptop || r.device.has_battery);
             if is_fast_plan(power) {
                 checks.push(Check::new("Power plan", Status::Good, format!("{} is active", active.name), 0, ""));
+            } else if !is_slow_plan(power) {
+                checks.push(Check::new(
+                    "Power plan",
+                    Status::Info,
+                    format!("{} is active", active.name),
+                    0,
+                    "Not one of Windows' standard plans, so TweakHawk leaves it as it is",
+                ));
             } else if let Some(t) = &target {
                 checks.push(Check::new(
                     "Power plan",
@@ -315,10 +341,11 @@ pub fn build_report(r: &Readings) -> ScanReport {
                 // Many laptops only have Balanced, and speed comes from the
                 // Power mode slider, which this check doesn't read. So no
                 // points off for something it can't see or fix.
+                let only = if power.plans.len() <= 1 { ", the only plan here" } else { "" };
                 checks.push(Check::new(
                     "Power plan",
                     Status::Info,
-                    format!("{} is active, the only plan here", active.name),
+                    format!("{} is active{only}", active.name),
                     0,
                     "No High Performance plan here. Use Settings > System > Power > Power mode > Best performance.",
                 ));
@@ -569,14 +596,16 @@ pub fn build_report(r: &Readings) -> ScanReport {
                         "",
                     ));
                 } else if default_speed {
+                    // Nothing says the sticks are rated faster (many genuine
+                    // 2133, 2400 and 4800 kits have no XMP), so it's a note:
+                    // no points off and no BIOS fix for what we can't see.
                     checks.push(Check::new(
                         "RAM speed",
-                        Status::Warn,
-                        format!("{type_name} at {actual} MT/s, the default speed, so XMP or EXPO is likely off"),
-                        6,
+                        Status::Info,
+                        format!("{type_name} at {actual} MT/s, the default speed, so XMP or EXPO may be off"),
+                        0,
                         format!("If your RAM box says a higher speed: {xmp}"),
                     ));
-                    ram_slow = true;
                 } else if maybe_default && !is_laptop {
                     checks.push(Check::new(
                         "RAM speed",
@@ -1472,7 +1501,10 @@ pub fn build_report(r: &Readings) -> ScanReport {
     let ultimate_offer = match &r.power {
         Ok(power) if !is_laptop && !r.device.has_battery && device::is_known_desktop(&r.device) && !x3d => {
             let has_ultimate = power.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(ULTIMATE_GUID) || p.name.to_lowercase().contains("ultimate"));
-            (!has_ultimate).then(|| active_plan(power))
+            // A custom plan in use (a translated Ultimate copy, Bitsum's,
+            // an OEM one) is left alone: no second copy on top of it.
+            let custom = !is_slow_plan(power) && !power.active_guid.eq_ignore_ascii_case(HIGH_PERF_GUID);
+            (!has_ultimate && !custom).then(|| active_plan(power))
         }
         _ => None,
     };
@@ -2168,7 +2200,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         c.bytes = Some(f.shader_bytes);
         c.changes.push(preview::line(
             "Shader cache files older than 1 day",
-            "AppData\\Local: D3DSCache, NVIDIA\\DXCache, NVIDIA\\GLCache, AMD\\DxCache",
+            crate::temp::shader_cache_places(),
             format!("{} MB", thousands(mb(f.shader_bytes))),
             "Deleted (can't be undone)",
         ));
@@ -3027,6 +3059,57 @@ mod tests {
     }
 
     #[test]
+    fn only_balanced_or_power_saver_counts_as_slow() {
+        // A translated Ultimate copy, Bitsum's plan or an OEM plan: no points,
+        // no fix that switches down to High performance, no second Ultimate.
+        for name in ["Ultimative Leistung", "Bitsum Highest Performance", "OEM Turbo"] {
+            let mut r = gaming_pc();
+            r.device.chassis_types = vec![3];
+            r.device.has_battery = false;
+            if let Ok(p) = &mut r.power {
+                p.plans.push(PowerPlan { guid: "aaaaaaaa-1111-2222-3333-444444444444".into(), name: name.into() });
+                p.active_guid = "AAAAAAAA-1111-2222-3333-444444444444".into();
+            }
+            let rep = build_report(&r);
+            let c = check(&rep, "Power plan");
+            assert_eq!((c.status, c.penalty), (Status::Info, 0), "{name}");
+            assert!(find(&rep, "power").is_none(), "{name}");
+            assert!(find(&rep, "ultimate-plan").is_none(), "{name}");
+            assert!(power_target(r.power.as_ref().unwrap()).is_none(), "{name}");
+        }
+        // Power saver by its GUID is slow.
+        let mut r = gaming_pc();
+        if let Ok(p) = &mut r.power {
+            p.plans.push(PowerPlan { guid: POWER_SAVER_GUID.into(), name: "Energiesparmodus".into() });
+            p.active_guid = POWER_SAVER_GUID.into();
+        }
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "Power plan").status, Status::Bad);
+        assert!(find(&rep, "power").is_some());
+    }
+
+    #[test]
+    fn laptops_never_get_switched_to_ultimate() {
+        let mut r = gaming_pc();
+        if let Ok(p) = &mut r.power {
+            p.plans.push(PowerPlan { guid: "11111111-2222-3333-4444-555555555555".into(), name: "Ultimate Performance".into() });
+        }
+        let desktop = build_report(&r);
+        assert_eq!(find(&desktop, "power").unwrap().title, "Switch power plan to Ultimate Performance");
+        for (what, change) in [
+            ("laptop", (|r: &mut Readings| r.device.chassis_types = vec![10]) as fn(&mut Readings)),
+            ("battery", |r: &mut Readings| r.device.has_battery = true),
+        ] {
+            let mut x = r.clone();
+            change(&mut x);
+            let rep = build_report(&x);
+            assert_eq!(find(&rep, "power").unwrap().title, "Switch power plan to High performance", "{what}");
+            assert_eq!(check(&rep, "Power plan").tip.as_deref(), Some("Switch to High performance (fix available)"), "{what}");
+        }
+        assert_eq!(power_target_for(r.power.as_ref().unwrap(), true).unwrap().guid, HIGH_PERF_GUID);
+    }
+
+    #[test]
     fn driver_age_uses_main_gpu() {
         let rep = build_report(&gaming_pc());
         let c = check(&rep, "GPU driver");
@@ -3096,8 +3179,11 @@ mod tests {
         });
         let rep = build_report(&r);
         assert_eq!(check(&rep, "RAM size").status, Status::Warn);
-        assert_eq!(check(&rep, "RAM speed").penalty, 6);
-        assert!(check(&rep, "RAM speed").detail.contains("XMP or EXPO is likely off"));
+        // Nothing confirms the sticks are rated faster: a note, no points, no BIOS fix.
+        assert_eq!((check(&rep, "RAM speed").status, check(&rep, "RAM speed").penalty), (Status::Info, 0));
+        assert!(check(&rep, "RAM speed").detail.contains("XMP or EXPO may be off"));
+        assert!(check(&rep, "RAM speed").tip.as_deref().unwrap().contains("never touches the BIOS"));
+        assert!(find(&rep, "xmp").is_none());
         assert_eq!(check(&rep, "RAM channels").penalty, 5);
         assert!(rep.looks_low_end, "8 GB counts as low-end");
 
@@ -4332,7 +4418,8 @@ mod tests {
         let c = check(&rep, "RAM speed");
         assert_eq!((c.status, c.penalty), (Status::Info, 0));
         assert!(!rep.fixes.iter().any(|f| f.id == "xmp"));
-        // DDR5 at 4800 is the JEDEC default.
+        // DDR5 at 4800 is the JEDEC default, but many kits are rated 4800:
+        // a note with the XMP steps in its tip, no points and no BIOS fix.
         let stick = RamStick {
             capacity_bytes: 16 << 30,
             speed: Some(4800),
@@ -4345,8 +4432,10 @@ mod tests {
             total_bytes_fallback: 0,
         });
         let rep = build_report(&r);
-        assert_eq!(check(&rep, "RAM speed").status, Status::Warn);
-        assert!(rep.fixes.iter().any(|f| f.id == "xmp" && f.info_only));
+        let c = check(&rep, "RAM speed");
+        assert_eq!((c.status, c.penalty), (Status::Info, 0));
+        assert!(c.tip.as_deref().unwrap().contains("XMP"));
+        assert!(!rep.fixes.iter().any(|f| f.id == "xmp"));
     }
 
     fn bus(gpu: &str, width: u32, max_width: u32, bar: Option<u64>) -> crate::hw::GpuBusReading {
@@ -4797,7 +4886,23 @@ mod tests {
     fn busy_windows_parts_are_never_named_to_close() {
         let mut r = gaming_pc();
         let p = |n: &str, cpu: f64| ProcessSample { name: n.into(), cpu, ram_mb: 100.0 };
-        for name in ["MsMpEng.exe", "TiWorker.exe", "svchost.exe", "TweakHawk.exe"] {
+        for name in [
+            "MsMpEng.exe",
+            "TiWorker.exe",
+            "svchost.exe",
+            "TweakHawk.exe",
+            "MoUsoCoreWorker.exe",
+            "usoclient.exe",
+            "wuauclt.exe",
+            "WaaSMedicAgent.exe",
+            "SIHClient.exe",
+            "MpCmdRun.exe",
+            "MsSense.exe",
+            "NisSrv.exe",
+            "msiexec.exe",
+            "DismHost.exe",
+            "TrustedInstaller.exe",
+        ] {
             r.processes = Ok(vec![p(name, 35.0), p("chrome.exe", 2.0)]);
             let rep = build_report(&r);
             let c = check(&rep, "Background CPU");

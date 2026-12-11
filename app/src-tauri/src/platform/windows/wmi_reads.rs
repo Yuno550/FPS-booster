@@ -164,6 +164,8 @@ struct LogicalDisk {
 struct Process {
     #[serde(default, deserialize_with = "flex_u64")]
     process_id: Option<u64>,
+    #[serde(default, deserialize_with = "flex_u64")]
+    parent_process_id: Option<u64>,
     #[serde(default, deserialize_with = "flex_text")]
     name: Option<String>,
     /// CPU time in 100-nanosecond steps.
@@ -372,9 +374,43 @@ pub fn drive_kind(drive: &str) -> (MediaType, Option<bool>) {
     (media, nvme)
 }
 
+/// The programs TweakHawk itself starts: its WebView2 window and the Windows
+/// tools the scan and fixes run (and the console host Windows gives them).
+const OWN_CHILDREN: [&str; 5] = ["msedgewebview2.exe", "powershell.exe", "powercfg.exe", "fsutil.exe", "conhost.exe"];
+
+/// TweakHawk's own id, then every process on `OWN_CHILDREN` started from it
+/// at any depth, like core's footprint::family. Only those names count: a
+/// process id can be reused, so a stranger whose old parent had TweakHawk's
+/// id must not be hidden from the background list.
+fn own_family(me: u64, rows: &[&Process]) -> Vec<u64> {
+    let max = frameforge_core::footprint::MAX_FAMILY;
+    let mut out = vec![me];
+    let mut i = 0;
+    while i < out.len() && out.len() < max {
+        let parent = out[i];
+        for p in rows {
+            let (Some(pid), Some(ppid)) = (p.process_id, p.parent_process_id) else { continue };
+            let name = p.name.as_deref().unwrap_or("");
+            if ppid == parent
+                && pid != parent
+                && pid != 0
+                && !out.contains(&pid)
+                && OWN_CHILDREN.iter().any(|n| name.eq_ignore_ascii_case(n))
+                && out.len() < max
+            {
+                out.push(pid);
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
 /// CPU use per program, measured over 2 seconds like the script, plus RAM.
+/// TweakHawk and the programs it started itself are left out: they're not
+/// background noise to close.
 pub fn processes(conn: &WMIConnection, cores: u32) -> Result<Vec<ProcessSample>, String> {
-    let wql = "SELECT ProcessId, Name, KernelModeTime, UserModeTime, WorkingSetSize FROM Win32_Process";
+    let wql = "SELECT ProcessId, ParentProcessId, Name, KernelModeTime, UserModeTime, WorkingSetSize FROM Win32_Process";
     let first: Vec<Process> = query(conn, wql)?;
     let started = std::time::Instant::now();
     std::thread::sleep(std::time::Duration::from_secs(2));
@@ -384,12 +420,14 @@ pub fn processes(conn: &WMIConnection, cores: u32) -> Result<Vec<ProcessSample>,
     let secs = started.elapsed().as_secs_f64().max(2.0);
 
     let me = std::process::id() as u64;
+    // From both readings, so a tool that ended in between still links its own children.
+    let own = own_family(me, &first.iter().chain(second.iter()).collect::<Vec<_>>());
     let busy = |p: &Process| p.kernel_mode_time.unwrap_or(0) + p.user_mode_time.unwrap_or(0);
     // Each second is 10,000,000 steps of 100 ns, on every core.
     let window = secs * 10_000_000.0 * cores.max(1) as f64;
     Ok(second
         .iter()
-        .filter(|p| p.process_id.is_some_and(|id| id != 0 && id != me))
+        .filter(|p| p.process_id.is_some_and(|id| id != 0 && !own.contains(&id)))
         .map(|p| {
             let before = first.iter().find(|f| f.process_id == p.process_id).map(busy);
             let cpu = before.map(|b| busy(p).saturating_sub(b) as f64 / window * 100.0).unwrap_or(0.0);

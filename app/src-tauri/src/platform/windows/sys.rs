@@ -286,6 +286,41 @@ extern "system" {
     fn GetSystemWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
 }
 
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetOEMCP() -> u32;
+    fn MultiByteToWideChar(code_page: u32, flags: u32, text: *const u8, text_len: i32, out: *mut u16, out_len: i32) -> i32;
+}
+
+/// What a console tool like powercfg printed into a pipe. It writes in the
+/// OEM code page (850 in much of Europe, say), not UTF-8, so a plan named
+/// "Höchstleistung" would read wrong as UTF-8. Falls back to UTF-8 if
+/// Windows can't convert it.
+#[cfg(windows)]
+pub fn from_oem(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    if let Ok(len) = i32::try_from(bytes.len()) {
+        // Safety: the first call only asks how many UTF-16 units are
+        // needed; the second fills a buffer of exactly that many.
+        unsafe {
+            let page = GetOEMCP();
+            let need = MultiByteToWideChar(page, 0, bytes.as_ptr(), len, std::ptr::null_mut(), 0);
+            if need > 0 {
+                let mut buf = vec![0u16; need as usize];
+                let got = MultiByteToWideChar(page, 0, bytes.as_ptr(), len, buf.as_mut_ptr(), need);
+                if got > 0 {
+                    buf.truncate(got as usize);
+                    return String::from_utf16_lossy(&buf);
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 fn ask_folder(call: unsafe extern "system" fn(*mut u16, u32) -> u32, fallback: &str) -> PathBuf {
     let mut buf = [0u16; 512];
     // Safety: the buffer and its length; Windows writes at most that many.
@@ -433,6 +468,15 @@ pub const FOLDERID_LOCAL_APP_DATA: Guid = Guid {
     data4: [0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91],
 };
 
+/// FOLDERID_LocalAppDataLow, {A520A1A4-1780-4FF6-BD18-167343C5AF16}: your
+/// AppData\LocalLow, where current NVIDIA drivers keep their shader caches.
+pub const FOLDERID_LOCAL_APP_DATA_LOW: Guid = Guid {
+    data1: 0xA520_A1A4,
+    data2: 0x1780,
+    data3: 0x4FF6,
+    data4: [0xBD, 0x18, 0x16, 0x73, 0x43, 0xC5, 0xAF, 0x16],
+};
+
 /// FOLDERID_RoamingAppData, {3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}: your
 /// AppData\Roaming, where Discord keeps its cache.
 pub const FOLDERID_ROAMING_APP_DATA: Guid = Guid {
@@ -534,6 +578,52 @@ pub fn plain_env(cmd: &mut std::process::Command) -> &mut std::process::Command 
     let sys32 = system32();
     let path = format!("{};{};{}", sys32.display(), win.display(), sys32.join(r"WindowsPowerShell\v1.0").display());
     cmd.env("SystemRoot", &win).env("windir", &win).env("PATH", path)
+}
+
+/// Runs `cmd` like `Command::output`, but gives up after `limit`: the
+/// program is stopped and Ok(None) comes back. Without a limit a program
+/// that hangs (PowerShell, powercfg, fsutil) would keep Apply or the scan
+/// busy until TweakHawk restarts. What it prints is read on other threads,
+/// so a full pipe can't stall it; up to 1 MB of each is kept.
+pub fn output_within(cmd: &mut std::process::Command, limit: std::time::Duration) -> std::io::Result<Option<std::process::Output>> {
+    use std::io::Read;
+    use std::process::Stdio;
+    fn read_all<R: Read + Send + 'static>(pipe: Option<R>) -> std::thread::JoinHandle<Vec<u8>> {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.by_ref().take(1 << 20).read_to_end(&mut bytes);
+                // The rest is read and dropped, so the program never waits on a full pipe.
+                let _ = std::io::copy(&mut p, &mut std::io::sink());
+            }
+            bytes
+        })
+    }
+    let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    let stdout = read_all(child.stdout.take());
+    let stderr = read_all(child.stderr.take());
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if started.elapsed() < limit => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                // The reading threads end on their own once the pipes close.
+                return Ok(None);
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return Err(e);
+            }
+        }
+    };
+    Ok(Some(std::process::Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    }))
 }
 
 /// For deleting a temp file through an open handle (see temp_clean.rs).

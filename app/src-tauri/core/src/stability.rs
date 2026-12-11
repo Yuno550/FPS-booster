@@ -43,8 +43,9 @@ pub fn page_file(lines: &[String]) -> PageFile {
         let sizes: Vec<u64> = parts.iter().skip(1).filter_map(|p| p.parse().ok()).collect();
         match sizes.as_slice() {
             [] | [0, 0] => return PageFile::Managed,
-            [_, max] => fixed_total += max,
-            [one] => fixed_total += one,
+            // Saturating: an absurd registry value can't overflow.
+            [_, max] => fixed_total = fixed_total.saturating_add(*max),
+            [one] => fixed_total = fixed_total.saturating_add(*one),
             _ => return PageFile::Managed,
         }
     }
@@ -180,6 +181,8 @@ mod tests {
         assert_eq!(page_file(&l(&["C:\\pagefile.sys 1024 2048", "D:\\pagefile.sys 1024 1024"])), PageFile::Fixed { max_mb: 3072 });
         assert_eq!(page_file(&l(&[])), PageFile::None);
         assert_eq!(page_file(&l(&["", "  "])), PageFile::None);
+        let huge = format!("C:\\pagefile.sys 1 {}", u64::MAX);
+        assert_eq!(page_file(&l(&[huge.as_str(), "D:\\pagefile.sys 1 5"])), PageFile::Fixed { max_mb: u64::MAX });
     }
 
     #[test]

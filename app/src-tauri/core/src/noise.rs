@@ -76,13 +76,26 @@ pub const WINDOWS_OWN: &[&str] = &[
     "musnotification",
     "trustedinstaller",
     "tiworker",
+    // Windows Update and its helpers, Defender's scanners and the Windows
+    // installer: busy while they work, never something to close.
+    "mousocoreworker",
+    "usoclient",
+    "wuauclt",
+    "waasmedicagent",
+    "sihclient",
+    "mpcmdrun",
+    "mssense",
+    "msiexec",
+    "dismhost",
     // This app, under its name since the rename and before it.
     "tweakhawk",
     "frameforge",
 ];
 
-/// Widgets and the web views that draw them.
-pub const WIDGETS: &[&str] = &["widgets", "widgetservice", "msedgewebview2"];
+/// Widgets' own programs. Not the shared WebView2 runtime
+/// ("msedgewebview2"): TweakHawk and many other apps run on it too, so it
+/// says nothing about Widgets.
+pub const WIDGETS: &[&str] = &["widgets", "widgetservice"];
 
 /// Cloud sync apps.
 pub const CLOUD: &[&str] = &["onedrive", "dropbox", "googledrivefs", "iclouddrive", "icloudservices", "boxsync", "megasync"];
@@ -403,12 +416,16 @@ mod tests {
         let n = summary(Some(&[][..]), &all_regs(None), true, false, Vec::new());
         let w = n.sources.iter().find(|s| s.id == "widgets").unwrap();
         assert_eq!(w.fix.as_deref(), Some("widgets"));
-        // Already off, but the web views are still running: info only.
-        let rows = vec![p("msedgewebview2.exe", 0.4, 120.0), p("msedgewebview2.exe", 0.1, 60.0)];
+        // Already off, but Widgets is still running: info only.
+        let rows = vec![p("Widgets.exe", 0.4, 120.0), p("WidgetService.exe", 0.1, 60.0)];
         let n = summary(Some(rows.as_slice()), &all_regs(Some(0)), true, false, Vec::new());
         let w = n.sources.iter().find(|s| s.id == "widgets").unwrap();
-        assert_eq!(w.apps, vec!["msedgewebview2"]);
+        assert_eq!(w.apps, vec!["Widgets", "WidgetService"]);
         assert_eq!(w.fix, None);
+        // WebView2 alone (TweakHawk itself, Teams, many apps) is not Widgets.
+        let rows = vec![p("msedgewebview2.exe", 0.4, 120.0)];
+        let n = summary(Some(rows.as_slice()), &all_regs(Some(0)), true, false, Vec::new());
+        assert!(n.sources.iter().all(|s| s.id != "widgets"));
         // Windows 10 has no Widgets button: no fix.
         let n = summary(Some(&[][..]), &all_regs(None), false, false, Vec::new());
         assert!(n.sources.iter().all(|s| s.id != "widgets"));

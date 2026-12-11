@@ -4,7 +4,9 @@
 import { t } from '../i18n/index.js';
 import { html, SafeHtml } from '../ui.js';
 
-export function oneDriveTip(where: 'home' | 'fixes'): SafeHtml {
+/** `where` makes the button's key unique: 'home', or 'fixes-' and the
+ *  startup entry's id (OneDrive can start from two places). */
+export function oneDriveTip(where: string): SafeHtml {
   return html`
     <p class="row-note">${t('tip.oneDrive')}</p>
     <button class="btn btn-small" data-action="openInstalledApps" data-key="onedrive-apps-${where}">${t('tip.openInstalledApps')}</button>`;

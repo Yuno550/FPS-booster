@@ -116,7 +116,8 @@ pub fn from_hwinfo(b: &[u8], now: i64) -> Option<f64> {
         return None;
     }
     let updated = i64_at(b, 0x0C)?;
-    if (now - updated).abs() > HWINFO_STALE_SECS {
+    // abs_diff: a garbage time can't overflow, it only reads as stale.
+    if now.abs_diff(updated) > HWINFO_STALE_SECS as u64 {
         return None;
     }
     let sensors_at = u32_at(b, 0x14)? as usize;
@@ -278,5 +279,10 @@ mod tests {
         let mut huge = good.clone();
         huge[0x28..0x2C].copy_from_slice(&u32::MAX.to_le_bytes());
         assert_eq!(from_hwinfo(&huge, NOW), None, "a silly count can't run off the end");
+        // A garbage update time can't overflow; it only reads as stale.
+        let ancient = sample_hwinfo_block(i64::MIN, &["CPU [#0]: Intel"], &[(0, 1, "CPU Package", "°C", 66.0)]);
+        assert_eq!(from_hwinfo(&ancient, i64::MAX), None);
+        let future = sample_hwinfo_block(i64::MAX, &["CPU [#0]: Intel"], &[(0, 1, "CPU Package", "°C", 66.0)]);
+        assert_eq!(from_hwinfo(&future, -1), None);
     }
 }

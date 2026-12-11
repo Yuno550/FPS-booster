@@ -71,7 +71,10 @@ assert.ok(ps.indexOf("-and $scan.IsLaptop) {\n            # Same as the app: a l
 assert.ok(!ps.includes('$env:firmware_type') && ps.includes('GetFirmwareType([ref]$fw)'), 'firmware type from Windows, not a cmd-only variable');
 assert.ok(ps.includes("'Widgets and web results in Start search are on'") && ps.includes("'Windows tips, suggested apps or the advertising ID are on'"));
 assert.ok(ps.includes("if ($n -gt 6) { $names += '...' }"), 'the startup list says when it goes on');
-assert.ok(ps.includes("-or $lower.StartsWith('%systemdrive%\\windows\\')"));
+// %SystemDrive%\Windows\ still counts as Windows' folder (now in a list
+// checked ordinally, ignoring case, so a Turkish Windows sees it too).
+const winProg = between(ps, 'function Test-WindowsProgram', '\n}\n');
+assert.ok(winProg.includes("@('%windir%\\', '%systemroot%\\', '%systemdrive%\\windows\\')") && winProg.includes('$lower.StartsWith($start, [StringComparison]::OrdinalIgnoreCase)) { return $true }'), '%systemdrive%\\windows\\ is Windows\' folder');
 const gpu = between(ps, 'function Test-DedicatedGpuName', '\n}\n');
 assert.ok(gpu.includes("$u -match 'VEGA\\s*(\\d+)'") && gpu.includes("' (R9|R7|R5|HD) '"), 'AMD cards by the same rule as the app');
 assert.ok(/[^\x00-\x7F]/.test(ps) === false, 'the script stays ASCII');

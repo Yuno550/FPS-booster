@@ -700,6 +700,10 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .welcome {
   position: fixed; inset: 0; z-index: 10;
   display: grid; place-items: center; padding: var(--s-6);
+  /* A tall card (a guide step at the smallest window) scrolls instead of
+     being cut off at the top and bottom. */
+  place-items: safe center;
+  overflow-y: auto; overscroll-behavior: contain;
   animation: fade-in 0.25s var(--ease);
 }
 .welcome-card {
