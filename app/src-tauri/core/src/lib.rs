@@ -44,6 +44,7 @@
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
 
+pub mod anticheat;
 pub mod autopsy;
 pub mod backup;
 pub mod bloat;
@@ -77,6 +78,7 @@ pub mod recovery;
 pub mod rules;
 pub mod runs;
 pub mod settings_link;
+pub mod shader;
 pub mod startup;
 pub mod state;
 pub mod tasks;

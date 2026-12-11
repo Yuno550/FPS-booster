@@ -802,6 +802,10 @@ export interface AppState {
    *  counts while it's the size the fix shows, so a new scan with another
    *  size asks again. */
   recycleOk?: number;
+  /** The shader cache size the person ticked "Yes, reset them" for, under
+   *  the Advanced "Reset GPU shader caches" fix. Same rule as recycleOk, and
+   *  unticking the fix clears it. */
+  shaderOk?: number;
   /** Each fix's last Apply, by id (see fixResults.ts). */
   fixResults: Record<string, FixResult>;
   /** What's typed in the search box on Fixes. Only changes what shows. */

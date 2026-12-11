@@ -450,7 +450,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                         Status::Bad,
                         detail,
                         15,
-                        format!("Update from {place} (TweakHawk does not download anything)"),
+                        format!("Update from {place} (TweakHawk does not download anything). {}", crate::shader::AFTER_UPDATE),
                     ));
                     driver_old_days = Some(age);
                 } else if age > 180 {
@@ -459,7 +459,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
                         Status::Warn,
                         detail,
                         8,
-                        format!("A newer driver is likely out. Get it from {place}"),
+                        format!("A newer driver is likely out. Get it from {place}. {}", crate::shader::AFTER_UPDATE),
                     ));
                     driver_old_days = Some(age);
                 } else {
@@ -851,16 +851,17 @@ pub fn build_report(r: &Readings) -> ScanReport {
     }
 
     // --- GPU shader caches ---------------------------------------------------
-    // Games rebuild these, so clearing them only frees space or clears out
-    // a cache that went bad after a driver update.
+    // Not junk: games keep the shaders they built here, so they don't build
+    // them again mid-match. See shader.rs.
     let shader_bytes = r.shader_cache_bytes.unwrap_or(0);
     if shader_bytes > SHADER_CACHE_MIN {
+        let vendor = r.gpus.as_deref().ok().and_then(main_gpu).map(|g| crate::gpu::detect(&g.name).vendor).unwrap_or(crate::gpu::Vendor::Other);
         checks.push(Check::new(
             "Shader caches",
             Status::Info,
-            format!("{} MB of old shader cache files", thousands(mb(shader_bytes))),
+            format!("{} MB saved by your games", thousands(mb(shader_bytes))),
             0,
-            "Clearing them frees space and can fix stutter after a driver update. Games rebuild them, so the first minutes may stutter.",
+            crate::shader::row_tip(vendor),
         ));
     }
 
@@ -1256,6 +1257,11 @@ pub fn build_report(r: &Readings) -> ScanReport {
     let others = crate::optimizers::found(r.installed_apps.as_deref().unwrap_or_default(), &running);
     if !others.is_empty() {
         checks.push(Check::new("Other optimizers", Status::Info, format!("Found: {}", others.join(", ")), 0, crate::optimizers::TIP));
+    }
+    // FACEIT and the PawnIO driver: read only, never changed or removed.
+    let clash = crate::anticheat::faceit_clash(r.installed_apps.as_deref().unwrap_or_default(), &running);
+    if !clash.is_empty() {
+        checks.push(Check::new("FACEIT and PawnIO", Status::Info, format!("FACEIT with {}", clash.join(", ")), 0, crate::anticheat::TIP));
     }
     checks.push(overlays_row);
     if let Some(c) = rgb_row {
@@ -2148,11 +2154,13 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         fixes.push(t);
     }
     if f.shader_bytes > SHADER_CACHE_MIN {
+        // Advanced, behind a second confirm in the app: a reset for a cache
+        // that went bad, never a cleanup.
         let mut c = fix(
-            "shader-cache",
-            format!("Clear {} MB of old GPU shader caches", thousands(mb(f.shader_bytes))),
-            "Only files older than 1 day in DirectX's, NVIDIA's and AMD's cache folders. Close your games first. Games rebuild the cache, so the first minutes may stutter, and this one can't be undone.",
-            Risk::Moderate,
+            crate::cleanup::SHADER_RESET,
+            crate::shader::reset_title(&format!("{} MB", thousands(mb(f.shader_bytes)))),
+            crate::shader::RESET_WHY,
+            Risk::Risky,
             0,
         );
         c.undoable = false;
@@ -2795,7 +2803,7 @@ mod tests {
         assert_eq!(find(&rep, "hags").unwrap().tier, Tier::Advanced);
         assert_eq!(find(&rep, "gamemode").map(|f| f.tier), Some(Tier::Safe));
         assert_eq!(find(&rep, "usb-suspend").map(|f| f.tier), Some(Tier::Optional));
-        assert_eq!(find(&rep, "shader-cache").map(|f| f.tier), Some(Tier::Optional), "can't be undone");
+        assert_eq!(find(&rep, "shader-cache").map(|f| f.tier), Some(Tier::Advanced), "a reset, never a cleanup");
         // Even a fix that would be picked loses its pick once it's Advanced.
         let mut picked = find(&rep, "gamemode").unwrap().clone();
         picked.trial = true;
@@ -2825,8 +2833,14 @@ mod tests {
         assert_eq!(h.restart.as_deref(), Some("Restart your PC"));
 
         let c = find(&rep, "shader-cache").expect("shader fix");
-        assert!(!c.undoable && !c.selected);
-        assert!(c.title.contains("900 MB"));
+        assert!(!c.undoable && !c.selected && c.risk == Risk::Risky);
+        assert_eq!(c.title, "Reset GPU shader caches (900 MB)");
+        assert!(!crate::cleanup::CLEANUP_FIXES.contains(&"shader-cache"), "not on the Clean up card");
+        assert!(crate::cleanup::deletes_files("shader-cache"), "History still says the files were deleted");
+        let row = check(&rep, "Shader caches");
+        assert_eq!(row.detail, "900 MB saved by your games");
+        let tip = row.tip.as_deref().unwrap_or_default();
+        assert!(tip.contains("isn't junk") && tip.contains("Shader Cache Size"), "{tip}");
         assert_eq!(rep.score, build_report(&{
             let mut q = r.clone();
             q.mouse_speed = Some("0".into());
@@ -2847,6 +2861,24 @@ mod tests {
         assert_eq!(c.status, Status::Info);
         assert_eq!(c.penalty, 0);
         assert_eq!(c.detail, "Found: Razer Cortex");
+        assert_eq!(c.source.as_deref(), Some("Read from your installed apps and the apps running now"));
+        assert_eq!(rep.score, before.score, "costs no points");
+        assert_eq!(rep.fixes.len(), before.fixes.len(), "no fix: TweakHawk never changes them");
+    }
+
+    #[test]
+    fn faceit_and_pawnio_are_only_named() {
+        let mut r = gaming_pc();
+        let before = build_report(&r);
+        r.installed_apps = Some(vec!["FACEIT".into(), "Steam".into()]);
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "FACEIT and PawnIO"), "FACEIT alone, no row");
+        r.installed_apps = Some(vec!["FACEIT".into(), "LibreHardwareMonitor".into()]);
+        let rep = build_report(&r);
+        let c = check(&rep, "FACEIT and PawnIO");
+        assert_eq!(c.status, Status::Info);
+        assert_eq!(c.penalty, 0);
+        assert_eq!(c.detail, "FACEIT with LibreHardwareMonitor");
+        assert_eq!(c.tip.as_deref(), Some(crate::anticheat::TIP));
         assert_eq!(c.source.as_deref(), Some("Read from your installed apps and the apps running now"));
         assert_eq!(rep.score, before.score, "costs no points");
         assert_eq!(rep.fixes.len(), before.fixes.len(), "no fix: TweakHawk never changes them");

@@ -2,7 +2,8 @@
 // apart from the screens so the tests can check them on their own. Nothing
 // here changes Windows; the banner's Undo uses the same revert as Keep or
 // Revert (backup first, read back from Windows).
-import { CLEANUP_FIXES, fixesThatDoSomething } from './views/fixes.js';
+import { fixesThatDoSomething } from './views/fixes.js';
+import { deletesFiles } from './fixResults.js';
 import { shownFixes } from './format.js';
 import { pickedPair, proofFor } from './compare.js';
 import type { ApplyBanner, ApplyConfirm, AppState, Fix, FpsRun } from './types.js';
@@ -29,7 +30,7 @@ export function readConfirmArg(s: AppState, arg: string): Omit<ApplyConfirm, 'hi
 export function picksCleanup(s: AppState): boolean {
   // Only clean-up that will really run: shown (not under an ignored check),
   // and the Recycle Bin only with its size box ticked.
-  return fixesThatDoSomething(shownFixes(s), s.recycleOk).some((f) => f.selected && CLEANUP_FIXES.includes(f.id));
+  return fixesThatDoSomething(shownFixes(s), s.recycleOk, s.shaderOk).some((f) => f.selected && deletesFiles(f.id));
 }
 
 /** The fixes "Undo changes" (Keep or Revert, the banner, History's Put
@@ -50,8 +51,8 @@ export function bannerAfterFixes(prev: ApplyBanner | null, applied: string[] | u
   const ids = applied ?? [];
   // Only fixes the banner's Undo (revert_changes) can really put back. The
   // refresh rate, startup apps and scheduled tasks come back with Undo all.
-  const undoable = ids.filter((id) => REVERTABLE_FIXES.includes(id) && !CLEANUP_FIXES.includes(id) && fixes.find((f) => f.id === id)?.undoable === true);
-  const cleaned = ids.some((id) => CLEANUP_FIXES.includes(id));
+  const undoable = ids.filter((id) => REVERTABLE_FIXES.includes(id) && !deletesFiles(id) && fixes.find((f) => f.id === id)?.undoable === true);
+  const cleaned = ids.some((id) => deletesFiles(id));
   // Only clean-up ran: nothing to undo, so no new banner.
   if (undoable.length === 0) return prev && cleaned ? { ...prev, cleaned: true } : prev;
   return {

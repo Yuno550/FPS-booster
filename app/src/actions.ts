@@ -19,7 +19,7 @@ import { readCheck, sampleOffer } from './updates.js';
 import { APP_VERSION } from './version.js';
 import { restorableFixes, shownFixes, shownScore } from './format.js';
 import { getState, saveFixResults, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
-import { FIX_FILTERS, recordResults, SETTLES_AT_ONCE } from './fixResults.js';
+import { FIX_FILTERS, recordResults, SETTLES_AT_ONCE, SHADER_RESET } from './fixResults.js';
 import { GUIDE_STEPS, guideIndex } from './components/guide.js';
 import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
 import type { AppState, Fix, FixFilter, Notice, Route, Settings } from './types.js';
@@ -70,6 +70,13 @@ export function fixTitle(applied: number, failed: number): string {
 export function recycleConfirmed(s: AppState): number | null {
   const bin = s.fixes.find((f) => f.id === 'recycle-bin');
   return bin?.bytes && s.recycleOk === bin.bytes ? bin.bytes : null;
+}
+
+/** The shader cache reset, only while the person said yes to the size the
+ *  fix shows. False otherwise: Apply then leaves the caches alone. */
+export function shaderConfirmed(s: AppState): boolean {
+  const c = s.fixes.find((f) => f.id === SHADER_RESET);
+  return !!c?.bytes && s.shaderOk === c.bytes;
 }
 
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
@@ -673,6 +680,8 @@ export const actions: Record<string, (arg: string) => void> = {
     update((s) => {
       const fix = s.fixes.find((f) => f.id === id);
       if (fix && !fix.infoOnly) fix.selected = !fix.selected;
+      // Unticking the shader reset takes back its "Yes, reset them" too.
+      if (fix?.id === SHADER_RESET && !fix.selected) s.shaderOk = undefined;
     });
   },
 
@@ -701,6 +710,15 @@ export const actions: Record<string, (arg: string) => void> = {
       const bin = s.fixes.find((f) => f.id === 'recycle-bin');
       if (!bin?.bytes) return;
       s.recycleOk = s.recycleOk === bin.bytes ? undefined : bin.bytes;
+    });
+  },
+
+  /** The second box under "Reset GPU shader caches": yes to this size. */
+  toggleShaderOk() {
+    update((s) => {
+      const c = s.fixes.find((f) => f.id === SHADER_RESET);
+      if (!c?.bytes || !c.selected) return;
+      s.shaderOk = s.shaderOk === c.bytes ? undefined : c.bytes;
     });
   },
 
@@ -844,10 +862,11 @@ export const actions: Record<string, (arg: string) => void> = {
     const tasks = s0.fixes.find((f) => f.id === 'sched-tasks')?.tasks?.filter((x) => x.selected).map((x) => x.id) ?? [];
     // "Startup apps" or "Scheduled tasks" with every item unticked has
     // nothing to do, so leave it out, and so does the Recycle Bin without
-    // the second box ticked for the size shown. None for a check the person
-    // ignored: those aren't on the screen.
+    // the second box ticked for the size shown, and so does the shader cache
+    // reset. None for a check the person ignored: those aren't on the screen.
     const recycle = recycleConfirmed(s0);
-    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0) && !(f.id === 'sched-tasks' && tasks.length === 0) && !(f.id === 'recycle-bin' && recycle === null));
+    const shader = shaderConfirmed(s0);
+    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0) && !(f.id === 'sched-tasks' && tasks.length === 0) && !(f.id === 'recycle-bin' && recycle === null) && !(f.id === SHADER_RESET && !shader));
     if (picked.length === 0) return;
     const before = shownScore(s0);
 
@@ -875,6 +894,8 @@ export const actions: Record<string, (arg: string) => void> = {
         update((s) => {
           s.busy = null;
           s.notice = applyNotice;
+          // A reset is asked for each time, never carried over.
+          s.shaderOk = undefined;
           // Each fix's own result, from the Windows side's read-back, for the
           // chips on Fixes.
           recordResults(s.fixResults, { applied: r.appliedIds, unchanged: r.unchangedIds, failed: r.failedIds }, Date.now());

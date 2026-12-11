@@ -40,7 +40,8 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
     assert.ok(cleanupRs.includes(`assert_eq!(size_words(${b}), "${w}"`), `Rust says ${w} too`);
   }
   // Nov 30, Phase 2: Windows Temp and launcher web caches joined the card.
-  const ids = ['temp', 'windows-temp', 'shader-cache', 'launcher-cache', 'crash-dumps', 'recycle-bin'];
+  // Dec 11: shader caches left it. Games need them, so it's an Advanced reset.
+  const ids = ['temp', 'windows-temp', 'launcher-cache', 'crash-dumps', 'recycle-bin'];
   assert.ok(cleanupRs.includes(`pub const CLEANUP_FIXES: [&str; ${ids.length}] = [${ids.map((i) => `"${i}"`).join(', ')}];`), 'the Rust list matches');
   assert.deepEqual(CLEANUP_FIXES, ids);
 }

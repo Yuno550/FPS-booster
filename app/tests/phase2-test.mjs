@@ -59,7 +59,7 @@ assert.ok(sampleFixes.find((f) => f.id === 'gamemode').changes.some((c) => c.pla
 assert.equal(samplePcs.x3d.fixes.find((f) => f.id === 'dvr').changes.length, 2, 'X3D keeps Game DVR on');
 assert.ok(sampleFixes.find((f) => f.id === 'mouse' && f.risk === 'moderate' && !f.selected), 'mouse is Optional and not picked');
 assert.ok(sampleFixes.find((f) => f.id === 'usb-suspend' && f.risk === 'moderate' && !f.selected), 'USB is Optional and not picked');
-assert.ok(sampleFixes.find((f) => f.id === 'shader-cache' && !f.undoable && !f.selected));
+assert.ok(sampleFixes.find((f) => f.id === 'shader-cache' && f.risk === 'risky' && !f.undoable && !f.selected), 'the shader reset is Advanced and not picked');
 const hags = samplePcs.gaming.fixes.find((f) => f.id === 'hags');
 assert.ok(hags?.trial && !hags.selected && hags.restart === 'Restart your PC' && hags.needsAdmin, 'the HAGS trial');
 
@@ -78,13 +78,13 @@ let out = renderFixes(s).value;
 assert.ok(out.includes('data-action="togglePreview" data-arg="fix-gamemode"') && out.includes('aria-expanded="false"'), 'preview starts closed');
 assert.ok(!out.includes('AutoGameModeEnabled'), 'closed preview shows no lines');
 assert.ok(out.includes('Needs sign-out') && out.includes('Restart the game'), 'restart badges');
-assert.ok(!out.includes('g-try'), 'no trials on the desktop sample');
+assert.ok(out.includes('id="g-try"') && !out.includes('Reset GPU shader caches'), 'the desktop sample has only the shader reset under Advanced, closed');
 s.openPreview = ['fix-gamemode'];
 out = renderFixes(s).value;
 assert.ok(out.includes('aria-expanded="true"') && out.includes('aria-controls="pv-list-fix-gamemode"') && out.includes('id="pv-list-fix-gamemode"'));
 assert.ok(out.includes('HKCU:\\Software\\Microsoft\\GameBar\\AutoGameModeEnabled') && out.includes('Now: 0') && out.includes('Hide the changes'));
 const optional = out.slice(out.indexOf('id="g-opt"'), out.indexOf('id="g-diy"'));
-assert.ok(optional.includes('Turn off Enhance pointer precision') && optional.includes('Turn off USB selective suspend') && optional.includes('Clear 612 MB'));
+assert.ok(optional.includes('Turn off Enhance pointer precision') && optional.includes('Turn off USB selective suspend') && !optional.includes('shader caches'));
 const recommended = out.slice(out.indexOf('id="g-rec"'), out.indexOf('id="g-opt"'));
 assert.ok(!recommended.includes('pointer precision'), 'mouse is not under Recommended');
 

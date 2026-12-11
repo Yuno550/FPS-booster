@@ -572,6 +572,16 @@ $script:OtherOptimizers = @(
 )
 $script:OtherOptimizersTip = "This script never changes, closes or removes these. Two tools that change the same settings can undo each other's changes. If you keep one, turn off its game tweaks while you test this script's"
 
+# FACEIT and PawnIO, the same as the app's core/src/anticheat.rs: FACEIT's
+# anti-cheat has blocked the PawnIO driver that these monitor apps use. Read
+# only: the script never changes, closes or removes any of them.
+$script:FaceitNames = @('faceit', 'faceit anti-cheat', 'faceit ac')
+$script:PawnIoApps = @(
+    @{ Name = 'LibreHardwareMonitor'; Installed = @('librehardwaremonitor', 'libre hardware monitor'); Exes = @('librehardwaremonitor.exe') },
+    @{ Name = 'FanControl'; Installed = @('fancontrol', 'fan control'); Exes = @('fancontrol.exe') }
+)
+$script:FaceitTip = "FACEIT has blocked the PawnIO driver these apps use. If FACEIT won't start, that's the likely reason. This script never changes or removes them."
+
 function Test-NameStarts([string]$Name, [string]$Start) {
     $n = $Name.Trim().ToLowerInvariant()
     if (-not $n.StartsWith($Start)) { return $false }
@@ -1429,6 +1439,7 @@ function Get-CheckSource([string]$Area) {
         '^(Widgets|Tips and ads)$' { return $script:FromSettings }
         '^Uptime$' { return "Read live from Windows' uptime counter" }
         '^Other optimizers$' { return 'Read from your installed apps and the apps running now' }
+        '^FACEIT and PawnIO$' { return 'Read from your installed apps and the apps running now' }
         '^Page file$' { return "Read from Windows' memory settings" }
         '^(Graphics driver resets|Hardware errors)$' { return "Read from Windows' event log" }
         '^Secure Boot$' { return "Read from Windows' boot settings" }
@@ -3418,6 +3429,17 @@ function Invoke-Scan {
         if ($others.Count -gt 0) {
             $checks.Add((New-Check 'Other optimizers' 'Info' ("Found: " + ($others -join ', ')) 0 $script:OtherOptimizersTip)) | Out-Null
         }
+        $faceit = @($installed | Where-Object { $app = $_; @($script:FaceitNames | Where-Object { Test-NameStarts $app $_ }).Count -gt 0 }).Count -gt 0
+        if ($faceit) {
+            $pawn = @($script:PawnIoApps | Where-Object {
+                    $k = $_
+                    (@($installed | Where-Object { $app = $_; @($k.Installed | Where-Object { Test-NameStarts $app $_ }).Count -gt 0 }).Count -gt 0) -or
+                    (@($k.Exes | Where-Object { $running -contains ($_ -replace '\.exe$', '') }).Count -gt 0)
+                } | ForEach-Object { $_.Name })
+            if ($pawn.Count -gt 0) {
+                $checks.Add((New-Check 'FACEIT and PawnIO' 'Info' ("FACEIT with " + ($pawn -join ', ')) 0 $script:FaceitTip)) | Out-Null
+            }
+        }
     }
     catch { }   # a bonus row; skip quietly if Windows won't say
     # --- Game overlays and RGB apps (read only, never closed) --------------
@@ -3657,7 +3679,7 @@ $script:CheckAreas = @(
     'Background', 'Game overlays', 'RGB and device apps', 'Disk space', 'Drive type', 'Temp files', 'Shader caches',
     'Game Mode', 'Game Bar capture', 'GPU scheduling', 'Visual effects', 'Transparency', 'Background apps',
     'Widgets', 'Tips and ads', 'Fast Startup', 'Uptime', 'Delivery Optimization', 'Accessibility shortcuts',
-    'Copilot', 'Recall', 'Other optimizers', 'RAM sticks', 'Page file', 'Graphics driver resets', 'Hardware errors',
+    'Copilot', 'Recall', 'Other optimizers', 'FACEIT and PawnIO', 'RAM sticks', 'Page file', 'Graphics driver resets', 'Hardware errors',
     'Secure Boot', 'USB hub power saving', 'Preinstalled apps', 'Store apps in background', 'Browsers in background', 'Restart apps', 'Xbox mode'
 )
 

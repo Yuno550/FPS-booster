@@ -19,14 +19,12 @@ import { isOneDrive, shownFixes, shownScore, sizeWords } from '../format.js';
 import { toggle } from '../components/controls.js';
 import { oneDriveTip } from '../components/oneDriveTip.js';
 import { previewButton, previewList } from '../components/preview.js';
-import { FIX_FILTERS, fixShows, kindText, notOffered, notOfferedShows, resultChip, subMatches, chipDate, tierOf } from '../fixResults.js';
+import { CLEANUP_FIXES, FIX_FILTERS, fixShows, kindText, notOffered, notOfferedShows, resultChip, SHADER_RESET, subMatches, chipDate, tierOf } from '../fixResults.js';
 import type { NotOffered } from '../fixResults.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Fix, FixFilter, Tier } from '../types.js';
 
-/** The fixes on the Clean up card, in the order the Rust side lists them
- *  (cleanup::CLEANUP_FIXES). */
-export const CLEANUP_FIXES = ['temp', 'windows-temp', 'shader-cache', 'launcher-cache', 'crash-dumps', 'recycle-bin'];
+export { CLEANUP_FIXES, SHADER_RESET };
 const isCleanup = (f: Fix): boolean => CLEANUP_FIXES.includes(f.id);
 
 function meta(f: Fix): SafeHtml {
@@ -94,6 +92,24 @@ function recycleConfirm(s: AppState, f: Fix): SafeHtml {
     </ul>`;
 }
 
+/** Under "Reset GPU shader caches", once it's on: the second box. Without
+ *  it ticked for this size, Apply leaves the caches alone. */
+function shaderConfirm(s: AppState, f: Fix): SafeHtml {
+  if (f.id !== SHADER_RESET || !f.selected || !f.bytes) return html``;
+  const ok = s.shaderOk === f.bytes;
+  const label = t('fixes.shader.confirm', { size: sizeWords(f.bytes) });
+  return html`
+    <ul class="sublist" aria-label="${t('fixes.shader.list')}">
+      <li>
+        <div class="row-text">
+          <p class="row-title">${label}</p>
+          <p class="row-sub">${ok ? t('fixes.shader.ready') : t('fixes.shader.waiting')}</p>
+        </div>
+        ${toggle({ on: ok, label, action: 'toggleShaderOk', key: 'shader-ok' })}
+      </li>
+    </ul>`;
+}
+
 /** The scheduled tasks under "Choose scheduled tasks to turn off", each with
  *  its own switch. None is on until the person turns it on. */
 function taskList(s: AppState, f: Fix): SafeHtml {
@@ -149,6 +165,7 @@ function fixRow(s: AppState, f: Fix): SafeHtml {
         ${appList(s, f)}
         ${taskList(s, f)}
         ${recycleConfirm(s, f)}
+        ${shaderConfirm(s, f)}
         ${preview(s, f)}
       </div>
       ${f.infoOnly ? '' : toggle({ on: f.selected, label: f.title, action: 'toggleFix', arg: f.id, key: `fix-${f.id}` })}
@@ -211,12 +228,14 @@ function advancedGroup(s: AppState, all: Fix[]): SafeHtml {
  *  task ticked, or the Recycle Bin without the second box ticked for the
  *  size shown, does nothing, so it's left out. Home counts from this list
  *  too, so the two screens agree. */
-export function fixesThatDoSomething(fixes: Fix[], recycleOk?: number): Fix[] {
+export function fixesThatDoSomething(fixes: Fix[], recycleOk?: number, shaderOk?: number): Fix[] {
   const noStartupApps = !fixes.find((f) => f.id === 'startup')?.apps?.some((a) => a.selected);
   const noTasks = !fixes.find((f) => f.id === 'sched-tasks')?.tasks?.some((task) => task.selected);
   const bin = fixes.find((f) => f.id === 'recycle-bin');
   const noRecycleOk = !bin?.bytes || recycleOk !== bin.bytes;
-  return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps) && !(f.id === 'sched-tasks' && noTasks) && !(f.id === 'recycle-bin' && noRecycleOk));
+  const shader = fixes.find((f) => f.id === SHADER_RESET);
+  const noShaderOk = !shader?.bytes || shaderOk !== shader.bytes;
+  return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps) && !(f.id === 'sched-tasks' && noTasks) && !(f.id === 'recycle-bin' && noRecycleOk) && !(f.id === SHADER_RESET && noShaderOk));
 }
 
 /** The Clean up card: a row per cleanup with its size, and what the ticked
@@ -288,7 +307,7 @@ function notOfferedGroup(s: AppState, rows: NotOffered[], narrowed: boolean): Sa
 
 export function renderFixes(s: AppState): SafeHtml {
   const fixes = shownFixes(s);
-  const picked = fixesThatDoSomething(fixes, s.recycleOk).filter((f) => f.selected);
+  const picked = fixesThatDoSomething(fixes, s.recycleOk, s.shaderOk).filter((f) => f.selected);
   // Capped the same way as Home, from the score the ring shows.
   const gain = Math.min(100 - shownScore(s), picked.reduce((sum, f) => sum + f.gain, 0));
   const applying = s.busy === 'apply';

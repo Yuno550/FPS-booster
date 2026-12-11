@@ -214,7 +214,25 @@ export const changelog: ChangelogVersion[] = [
                   "bold": true
                 },
                 {
-                  "text": " removes old temp files, GPU shader caches and game launcher caches. These can't be undone, so they're never picked for you.",
+                  "text": " removes old temp files, crash dumps and game launcher caches. These can't be undone, so they're never picked for you.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "GPU shader caches aren't junk:",
+                  "bold": true
+                },
+                {
+                  "text": " games keep their built shaders there so they don't stutter building them again, so they're not on Clean up. ",
+                  "bold": false
+                },
+                {
+                  "text": "Reset GPU shader caches",
+                  "bold": true
+                },
+                {
+                  "text": " is an Advanced fix that waits for a second box naming the size, for a cache that went bad.",
                   "bold": false
                 }
               ],
@@ -319,6 +337,26 @@ export const changelog: ChangelogVersion[] = [
                 },
                 {
                   "text": " lists what was going on near each hitch, such as heat, video memory or a busy app.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "New graphics driver:",
+                  "bold": true
+                },
+                {
+                  "text": " a test on a new driver says the first runs rebuild shaders and can hitch, so run it twice and judge the second. When nothing else lined up with its hitches, Stutter Autopsy says they were likely shader compiling.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Shader tips:",
+                  "bold": true
+                },
+                {
+                  "text": " the scan points NVIDIA users to Shader Cache Size in the driver panel and the NVIDIA App's Auto Shader Compilation, and AMD users to Advanced Shader Delivery in the Xbox app.",
                   "bold": false
                 }
               ],
@@ -430,6 +468,16 @@ export const changelog: ChangelogVersion[] = [
               [
                 {
                   "text": "Never closes your apps and never claims an fps gain it hasn't measured.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "FACEIT and PawnIO:",
+                  "bold": true
+                },
+                {
+                  "text": " when FACEIT and LibreHardwareMonitor or FanControl are both on the PC, a read-only row says FACEIT has blocked the PawnIO driver those apps use. TweakHawk never changes or removes them.",
                   "bold": false
                 }
               ],

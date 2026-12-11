@@ -2,7 +2,10 @@
 //! frees space, never fps, and none can be undone, so none is picked for
 //! you. Sizes come from the read-only scan.
 //!
-//! - Temp files and shader caches: see temp.rs.
+//! - Temp files: see temp.rs.
+//! - GPU shader caches are not on this card. Games need them to run smooth,
+//!   and wiping them makes games stutter while they rebuild. Resetting them
+//!   is an Advanced fix behind a second confirm, for a cache that went bad.
 //! - Crash dumps: copies of an app's memory that Windows saves when one of
 //!   your apps crashes, for its makers to debug. Only your own
 //!   `%LOCALAPPDATA%\CrashDumps`, files older than a day, through the same
@@ -23,7 +26,17 @@
 //! Storage > Cleanup recommendations does both).
 
 /// The fixes on the Clean up card, in the order they show.
-pub const CLEANUP_FIXES: [&str; 6] = ["temp", "windows-temp", "shader-cache", "launcher-cache", "crash-dumps", "recycle-bin"];
+pub const CLEANUP_FIXES: [&str; 5] = ["temp", "windows-temp", "launcher-cache", "crash-dumps", "recycle-bin"];
+
+/// The Advanced fix that deletes the GPU shader caches. It needs a second
+/// confirm, like the Recycle Bin, and it isn't on the Clean up card.
+pub const SHADER_RESET: &str = "shader-cache";
+
+/// Fixes that delete files, so History and the apply summary say "Deleted
+/// (can't be undone)": the Clean up card's and the shader cache reset.
+pub fn deletes_files(id: &str) -> bool {
+    CLEANUP_FIXES.contains(&id) || id == SHADER_RESET
+}
 
 /// Files in Windows' own Temp folder count as old after this many days.
 pub const WINDOWS_TEMP_DAYS: u64 = 7;

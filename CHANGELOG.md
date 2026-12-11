@@ -30,7 +30,8 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Optional Windows restore point before fixes.
 - Fixes include the power plan, Game Mode, Game Bar capture, startup apps, Widgets, Windows tips and ads, mouse acceleration, USB selective suspend, Wi-Fi power saving, Fast Startup, hibernation and the Ultimate Performance plan (both desktops only), Accessibility shortcut hotkeys, the older Copilot sidebar, Recall snapshots, and sharing Windows updates with other PCs.
 - Three optional RAM fixes: keep noisy preinstalled Store apps from running in the background (Windows 11 Pro and up; apps already on the PC's blocked list stay), stop Edge and Chrome running after you close them, and stop Windows reopening apps after you sign in.
-- **Clean up** removes old temp files, GPU shader caches and game launcher caches. These can't be undone, so they're never picked for you.
+- **Clean up** removes old temp files, crash dumps and game launcher caches. These can't be undone, so they're never picked for you.
+- **GPU shader caches aren't junk:** games keep their built shaders there so they don't stutter building them again, so they're not on Clean up. **Reset GPU shader caches** is an Advanced fix that waits for a second box naming the size, for a cache that went bad.
 - **Recovery Kit:** export a folder with a copy of your backup and a double-click Undo script.
 
 #### Graphics
@@ -44,6 +45,8 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - **fps test** with Intel's free PresentMon: average fps, 1% and 0.1% lows, and stutter spikes.
 - **Compare two tests:** says **Keep** only when the gain is beyond run-to-run noise, and otherwise offers **Revert** for just the changes made between the tests.
 - **Stutter Autopsy** lists what was going on near each hitch, such as heat, video memory or a busy app.
+- **New graphics driver:** a test on a new driver says the first runs rebuild shaders and can hitch, so run it twice and judge the second. When nothing else lined up with its hitches, Stutter Autopsy says they were likely shader compiling.
+- **Shader tips:** the scan points NVIDIA users to Shader Cache Size in the driver panel and the NVIDIA App's Auto Shader Compilation, and AMD users to Advanced Shader Delivery in the Xbox app.
 - **What held fps back** says whether the graphics card or the CPU was the likely limit.
 
 #### While you play
@@ -63,6 +66,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Works offline, with no account, no ads, no telemetry and no kernel drivers. The only time it goes online is the update check, which asks GitHub for the newest version and sends nothing about your PC.
 - Never touches Windows Defender or other security features, Windows services, the BIOS, overclocking, or XMP and EXPO, and never turns off Windows Update.
 - Never closes your apps and never claims an fps gain it hasn't measured.
+- **FACEIT and PawnIO:** when FACEIT and LibreHardwareMonitor or FanControl are both on the PC, a read-only row says FACEIT has blocked the PawnIO driver those apps use. TweakHawk never changes or removes them.
 - `fps-booster.ps1`, the PowerShell version, shares the same backup, so either one can undo the other's fixes.
 - **Copy my report** makes a bug report with your PC type, parts and check results, without your PC's name.
 
