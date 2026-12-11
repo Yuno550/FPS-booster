@@ -164,7 +164,8 @@ const IDS = ['access-hotkeys', 'copilot-off', 'recall-off'];
   assert.ok(/Set-RegValue \$script:WindowsAiPolicyUser 'DisableAIDataAnalysis' 1 'DWord'/.test(ps));
   assert.ok(/Set-RegValue \$a\.Path 'Flags' \(\[string\]\$new\) 'String'/.test(ps), 'shortcuts go through the backup');
   assert.ok(ps.includes("Get-CimInstance -ClassName Win32_OptionalFeature -Filter \"Name='Recall'\""), 'Recall feature read the same way');
-  assert.ok(!/Enable-WindowsOptionalFeature|Disable-WindowsOptionalFeature|DISM/i.test(ps), 'no Windows feature is turned on or off');
+  // \b: the never-close list names DISM's helper process (dismhost), which runs nothing.
+  assert.ok(!/Enable-WindowsOptionalFeature|Disable-WindowsOptionalFeature|\bDISM\b/i.test(ps), 'no Windows feature is turned on or off');
   for (const line of [
     'can switch on from the keyboard mid-game',
     'No Accessibility shortcut can pop up mid-game',

@@ -188,15 +188,46 @@ pub fn safe_temp_root() -> Option<PathBuf> {
     safe_local_root("Temp")
 }
 
-/// The shader cache folders (see `temp::SHADER_CACHES`) that exist and pass
-/// the same safety check as the temp folder.
+/// The shader cache folders (see `temp::SHADER_CACHES` under AppData\Local
+/// and `temp::SHADER_CACHES_LOCAL_LOW` under AppData\LocalLow) that exist
+/// and pass the same safety check as the temp folder. Both the scan's size
+/// and the fix's delete use this one list.
 pub fn shader_cache_roots() -> Vec<PathBuf> {
-    temp::SHADER_CACHES.iter().filter_map(|sub| safe_local_root(sub)).collect()
+    temp::SHADER_CACHES
+        .iter()
+        .filter_map(|sub| safe_local_root(sub))
+        .chain(temp::SHADER_CACHES_LOCAL_LOW.iter().filter_map(|sub| safe_local_low_root(sub)))
+        .collect()
+}
+
+/// One folder under your AppData\LocalLow, after the checks in
+/// `temp::safe_local_low_root`: LocalLow itself must be exactly
+/// `<profile>\AppData\LocalLow`, and the folder must be right under it with
+/// no link on the way. None if it's missing or fails any of them.
+fn safe_local_low_root(sub: &str) -> Option<PathBuf> {
+    // Both asked of Windows itself, like `safe_root`.
+    let low = super::sys::known_folder(&super::sys::FOLDERID_LOCAL_APP_DATA_LOW)?;
+    let profile = super::sys::known_folder(&super::sys::FOLDERID_PROFILE)?;
+    let folder = low.join(sub);
+    // Look at the folder itself first: canonicalize follows a junction.
+    // Unreadable counts as a link: refuse.
+    let root_is_link = std::fs::symlink_metadata(&folder).map(|m| temp::is_link(&m)).unwrap_or(true);
+    let low_resolved = std::fs::canonicalize(&low).ok()?;
+    let profile_resolved = std::fs::canonicalize(&profile).ok()?;
+    let resolved = std::fs::canonicalize(&folder).ok()?;
+    temp::safe_local_low_root(
+        &low_resolved.to_string_lossy(),
+        &profile_resolved.to_string_lossy(),
+        &resolved.to_string_lossy(),
+        root_is_link,
+        sub,
+    )
+    .map(PathBuf::from)
 }
 
 /// Bytes of shader cache files older than a day. None when no cache folder
 /// passed the safety check.
-fn shader_cache_bytes() -> Option<u64> {
+pub fn shader_cache_bytes() -> Option<u64> {
     let roots = shader_cache_roots();
     (!roots.is_empty()).then(|| {
         roots
@@ -642,11 +673,13 @@ pub fn read_all() -> Readings {
 pub(super) fn trim_on() -> Option<bool> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new(super::sys::system32().join("fsutil.exe"))
-        .args(["behavior", "query", "DisableDeleteNotify"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
+    let out = super::sys::output_within(
+        std::process::Command::new(super::sys::system32().join("fsutil.exe"))
+            .args(["behavior", "query", "DisableDeleteNotify"])
+            .creation_flags(CREATE_NO_WINDOW),
+        std::time::Duration::from_secs(15),
+    )
+    .ok()??;
     if !out.status.success() {
         return None;
     }

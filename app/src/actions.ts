@@ -79,6 +79,14 @@ export function shaderConfirmed(s: AppState): boolean {
   return !!c?.bytes && s.shaderOk === c.bytes;
 }
 
+/** The shader cache size the person said yes to, for apply_fixes: only
+ *  while the reset is ticked and confirmed for the size it shows. Null
+ *  otherwise, and the Windows side then leaves the caches alone. */
+export function shaderConfirmedBytes(s: AppState): number | null {
+  const c = s.fixes.find((f) => f.id === SHADER_RESET);
+  return c?.selected && shaderConfirmed(s) ? c.bytes ?? null : null;
+}
+
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
   // HAGS is left out: it only reads as changed after a restart.
   return picked
@@ -113,6 +121,10 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     update((s) => {
       s.scan = { phase: 'done', found: report.checks };
       s.fixes = report.fixes;
+      // A new fix list starts with both cleanups unticked, so their second
+      // boxes start unticked too.
+      s.recycleOk = undefined;
+      s.shaderOk = undefined;
       s.pc = report.pc;
       s.isAdmin = report.isAdmin;
       s.presets = report.presets;
@@ -121,7 +133,9 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
       s.lowEnd = report.looksLowEnd;
       if (!report.presets.presets.some((p) => p.id === s.openPreset)) s.openPreset = '';
       s.lastScan = { date, score: report.score };
-      s.history.push({ date, score: report.score, fixesApplied, note });
+      // The score the ring shows (ignored checks left out), so the newest
+      // point on Results matches Home.
+      s.history.push({ date, score: shownScore(s), fixesApplied, note });
       s.knownGood = report.knownGood ?? null;
       s.drift = report.drift ?? null;
       if (!s.drift) s.driftOpen = false;
@@ -146,7 +160,18 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     // change writes a line to it.
     reloadDriverIfShown();
     reloadChangesIfLoaded();
+    reloadUsbIfLoaded();
   }
+}
+
+/** A change (USB hub power saving, or Undo) can change what USB ports
+ *  shows. On that screen it reads again now, elsewhere on the next visit.
+ *  Only reads. */
+function reloadUsbIfLoaded(): void {
+  const st = getState();
+  if (st.usb.phase !== 'done') return;
+  if (st.route === 'ports') actions.checkPorts('');
+  else update((s) => { s.usb.phase = 'idle'; });
 }
 
 /** Reads the driver panel again when it's showing or was read before, so
@@ -182,7 +207,7 @@ function sampleScan(): void {
         const score = scoreFrom(s.scan.found);
         const date = new Date().toISOString();
         s.lastScan = { date, score };
-        s.history.push({ date, score, fixesApplied: 0, note: t('notice.scanFromThisSession') });
+        s.history.push({ date, score: shownScore(s), fixesApplied: 0, note: t('notice.scanFromThisSession') });
         s.reportText = '';
         // Preview only: once a copy is saved, the next check shows how the
         // Drift Banner looks when Windows turns a setting back.
@@ -558,6 +583,9 @@ export const actions: Record<string, (arg: string) => void> = {
     update((s) => {
       s.samplePc = arg;
       s.openPreset = '';
+      // Another PC's fixes: no "yes" from the last one carries over.
+      s.recycleOk = undefined;
+      s.shaderOk = undefined;
       s.notice = null;
       if (pc) {
         s.scan = { phase: 'done', found: withSources(pc.checks).map((c) => ({ ...c })) };
@@ -682,6 +710,8 @@ export const actions: Record<string, (arg: string) => void> = {
       if (fix && !fix.infoOnly) fix.selected = !fix.selected;
       // Unticking the shader reset takes back its "Yes, reset them" too.
       if (fix?.id === SHADER_RESET && !fix.selected) s.shaderOk = undefined;
+      // So does unticking the Recycle Bin.
+      if (fix?.id === 'recycle-bin' && !fix.selected) s.recycleOk = undefined;
     });
   },
 
@@ -825,10 +855,16 @@ export const actions: Record<string, (arg: string) => void> = {
       .revertChanges(b.fixes, b.preset)
       .then(async (r) => {
         const notes = r.notes ?? [];
+        // Settings Undo couldn't put back stay in the backup. The report
+        // names settings, not fixes, so the banner stays for another try
+        // and the chips stay as they are.
+        const left = !r.nothingToUndo && r.left.length > 0;
         update((s) => {
           s.busy = null;
-          s.applyBanner = null;
-          for (const id of b.fixes) delete s.fixResults[id];
+          if (!left) {
+            s.applyBanner = null;
+            for (const id of b.fixes) delete s.fixResults[id];
+          }
           if (b.preset && s.presets && !r.nothingToUndo) delete s.presets.applied;
           if (r.nothingToUndo) {
             s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
@@ -865,8 +901,8 @@ export const actions: Record<string, (arg: string) => void> = {
     // the second box ticked for the size shown, and so does the shader cache
     // reset. None for a check the person ignored: those aren't on the screen.
     const recycle = recycleConfirmed(s0);
-    const shader = shaderConfirmed(s0);
-    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0) && !(f.id === 'sched-tasks' && tasks.length === 0) && !(f.id === 'recycle-bin' && recycle === null) && !(f.id === SHADER_RESET && !shader));
+    const shader = shaderConfirmedBytes(s0);
+    const picked = shownFixes(s0).filter((f) => f.selected && !f.infoOnly && !(f.id === 'startup' && startup.length === 0) && !(f.id === 'sched-tasks' && tasks.length === 0) && !(f.id === 'recycle-bin' && recycle === null) && !(f.id === SHADER_RESET && shader === null));
     if (picked.length === 0) return;
     const before = shownScore(s0);
 
@@ -878,7 +914,13 @@ export const actions: Record<string, (arg: string) => void> = {
       : Promise.resolve([]);
     restore
       .then(async (restoreNotes) => {
-        const r = await backend.apply(picked.map((f) => f.id), startup, picked.some((f) => f.id === 'sched-tasks') ? tasks : [], picked.some((f) => f.id === 'recycle-bin') ? recycle : null);
+        const r = await backend.apply(
+          picked.map((f) => f.id),
+          startup,
+          picked.some((f) => f.id === 'sched-tasks') ? tasks : [],
+          picked.some((f) => f.id === 'recycle-bin') ? recycle : null,
+          picked.some((f) => f.id === SHADER_RESET) ? shader : null,
+        );
         // The Windows side reads every change back, so "applied" only holds
         // fixes Windows really kept. Anything else is in "problems".
         const n = r.applied.length;
@@ -894,8 +936,9 @@ export const actions: Record<string, (arg: string) => void> = {
         update((s) => {
           s.busy = null;
           s.notice = applyNotice;
-          // A reset is asked for each time, never carried over.
+          // A reset or an emptied bin is asked for each time, never carried over.
           s.shaderOk = undefined;
+          s.recycleOk = undefined;
           // Each fix's own result, from the Windows side's read-back, for the
           // chips on Fixes.
           recordResults(s.fixResults, { applied: r.appliedIds, unchanged: r.unchangedIds, failed: r.failedIds }, Date.now());
@@ -1137,16 +1180,27 @@ export const actions: Record<string, (arg: string) => void> = {
       .then(async (notes) => {
         const lines = [...notes];
         let applied = 0;
+        // Fixes only, for Results: preset settings aren't fixes.
+        let fixesApplied = 0;
         // Fixes Windows already had: nothing to do, and nothing went wrong.
         let unchanged = 0;
         let problems = 0;
         if (fixes.length > 0) {
-          const r = await backend.apply(fixes.map((f) => f.id), []);
+          // No startup apps, tasks, Recycle Bin or shader reset: those are
+          // never part of Restore my setup.
+          const r = await backend.apply(fixes.map((f) => f.id), [], [], null, null);
           applied += r.applied.length;
+          fixesApplied = r.appliedIds?.length ?? r.applied.length;
           unchanged += r.unchanged?.length ?? 0;
           problems += r.problems.length;
           lines.push(...r.problems, ...r.notes);
           ranFixes = lines;
+          // Chips and Keep or Undo, the same as Apply on Fixes.
+          update((s) => {
+            recordResults(s.fixResults, { applied: r.appliedIds, unchanged: r.unchangedIds, failed: r.failedIds }, Date.now());
+            s.applyBanner = bannerAfterFixes(s.applyBanner, r.appliedIds, fixes);
+          });
+          saveFixResults();
         }
         if (card) {
           const r = await backend.applyPreset(card.id);
@@ -1155,14 +1209,17 @@ export const actions: Record<string, (arg: string) => void> = {
           lines.push(...r.problems, ...r.notes);
           if (r.applied.length > 0) {
             gpuChangedByHand();
-            update((s) => { if (s.presets) s.presets.hasBackup = true; });
+            update((s) => {
+              if (s.presets) s.presets.hasBackup = true;
+              s.applyBanner = bannerAfterPreset(s.applyBanner);
+            });
           }
         }
         const notice: Notice = applied > 0 || (unchanged > 0 && problems === 0)
           ? { tone: 'good', title: t('notice.restoreDone'), lines: [t('notice.restoreDoneLine', { list: what.join(', ') }), ...lines] }
           : { tone: 'bad', title: t('notice.restoreNothing'), lines };
         update((s) => { s.busy = null; s.driftOpen = false; s.notice = notice; });
-        await realScan(t('notice.restoreHistory'), applied, true);
+        await realScan(t('notice.restoreHistory'), fixesApplied, true);
       })
       .catch(async (e) => {
         const partly = ranFixes;
@@ -1305,7 +1362,8 @@ export const actions: Record<string, (arg: string) => void> = {
         });
         // Your pick: a running game's profile leaves it on when the game closes.
         if (r.applied.length > 0) gpuChangedByHand();
-        await realScan(t('notice.presetNote', { name: card.name }), r.applied.length, true);
+        // Driver settings, not fixes: Results counts fixes only.
+        await realScan(t('notice.presetNote', { name: card.name }), 0, true);
       })
       .catch(async (e) => {
         update((s) => {

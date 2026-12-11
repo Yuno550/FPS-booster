@@ -6,6 +6,7 @@ use std::ffi::c_void;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::Duration;
 
 use frameforge_core::model::{PowerPlan, PowerReading};
 use frameforge_core::parse;
@@ -22,15 +23,21 @@ fn powercfg_exe() -> PathBuf {
 }
 
 fn powercfg(args: &[&str]) -> Result<String, String> {
-    let out = super::sys::plain_env(&mut Command::new(powercfg_exe()))
-        .args(args)
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("powercfg didn't start: {e}"))?;
+    // powercfg /hibernate can take a while to delete or make hiberfil.sys.
+    let out = super::sys::output_within(
+        super::sys::plain_env(&mut Command::new(powercfg_exe()))
+            .args(args)
+            .creation_flags(CREATE_NO_WINDOW),
+        Duration::from_secs(30),
+    )
+    .map_err(|e| format!("powercfg didn't start: {e}"))?
+    .ok_or_else(|| format!("powercfg {} took too long to answer", args.join(" ")))?;
     if !out.status.success() {
         return Err(format!("powercfg {} failed", args.join(" ")));
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    // powercfg prints in the OEM code page, so plan names with letters
+    // like é or ö read right.
+    Ok(super::sys::from_oem(&out.stdout))
 }
 
 pub fn read() -> Result<PowerReading, String> {

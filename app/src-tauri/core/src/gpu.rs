@@ -748,7 +748,8 @@ fn amd_plan(p: &mut Plan, gpu: &GpuCaps, cap: Option<u32>) {
         ),
         Quality => (
             amd_vsync::ON_UNLESS_APP,
-            "On, unless the game asks",
+            // Same words as the driver panel's choice for this mode.
+            "On, unless the game says no",
             "No tearing, for a little more latency.",
         ),
     };

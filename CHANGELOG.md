@@ -81,6 +81,16 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 
 ### Bug fixes
 
+- **Reset GPU shader caches:** TweakHawk itself now checks the size you said yes to and deletes nothing if the caches grew since. The reset also finds the cache newer NVIDIA drivers keep in AppData\LocalLow, and AMD's DxcCache and VkCache, and a yes from an older scan no longer carries over.
+- **Background CPU:** Windows Update, Defender and installer parts are no longer named as apps to close, and TweakHawk's own helper programs and its window no longer count as background noise or as Widgets.
+- **Power plan:** a fast plan with a non-English name, or one from Process Lasso or your PC maker, no longer reads as slow and no longer gets a fix that switches it down. Laptops and PCs with a battery are never switched to Ultimate Performance.
+- **RAM speed:** RAM at its default speed only loses points when TweakHawk can see it's rated faster.
+- **Startup apps:** apps whose names only start like a safe one (ZoomIt, Teamspeak, Steam Deck Tools and others) are no longer ticked for you, and more security suites (Trend Micro, F-Secure, G DATA, Emsisoft, Comodo, ZoneAlarm, CrowdStrike, SentinelOne) are never offered.
+- **Stutter Autopsy** and **Results** now count stutter the same way.
+- **Restore point, powercfg and other Windows tools:** TweakHawk stops waiting if one hangs, instead of staying busy.
+- **USB ports** tab refreshes after a fix changes hub power. **Restore setup** shows result chips and the Keep or Undo banner like Apply. Results history counts only fixes, not graphics settings, and its score matches the Home ring.
+- The guide window scrolls on short screens, and **Undo** on the banner keeps its notice when something couldn't be put back.
+- **Script:** on PowerShell 7 it now says to use Windows PowerShell instead of a false "app is busy", **-Undo -ScanOnly** is refused instead of running Undo, and Turkish Windows' own scheduled tasks are recognised.
 - **Settings tab:** pressing **Settings** after the **History** or **This PC** tab now opens Settings, instead of staying on that tab. Each of those tabs also starts at the top and has its own window title.
 - **Undo** on the banner after Apply (and **Revert** after an fps test) now puts back every changed fix, not just the first 20.
 - **Settings > History** says "Partly applied, use Undo" when a fix stopped partway, instead of "nothing changed".

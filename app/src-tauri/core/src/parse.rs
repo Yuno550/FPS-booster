@@ -6,6 +6,7 @@ use crate::model::PowerPlan;
 pub const HIGH_PERF_GUID: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 pub const ULTIMATE_GUID: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
 pub const BALANCED_GUID: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+pub const POWER_SAVER_GUID: &str = "a1841308-3bcb-4da5-9e48-79c6bbc64b3c";
 
 /// Finds the first GUID (8-4-4-4-12 hex digits) in a line, in lower case.
 pub fn find_guid(text: &str) -> Option<String> {
@@ -162,6 +163,21 @@ pub const PROTECTED_STARTUP: &[&str] = &[
     "Sophos",
     "Webroot",
     "Avira",
+    "Trend Micro",
+    "TrendMicro",
+    "F-Secure",
+    "FSecure",
+    "WithSecure",
+    "G DATA",
+    "GDATA",
+    "Emsisoft",
+    "Comodo",
+    "Xcitium",
+    "ZoneAlarm",
+    "CrowdStrike",
+    "CSFalcon",
+    "SentinelOne",
+    "SentinelAgent",
 ];
 
 /// Usually fine to start yourself when you need them.
@@ -186,7 +202,10 @@ pub const USUALLY_SAFE_STARTUP: &[&str] = &[
     "Slack",
     "Dropbox",
     "iCloud",
+    "iCloudServices",
+    "iCloudDrive",
     "GoogleDrive",
+    "GoogleDriveFS",
     "Riot",
     "Overwolf",
     "Wallpaper",
@@ -222,11 +241,40 @@ pub fn is_protected_startup(name: &str, command: &str) -> bool {
     PROTECTED_STARTUP.iter().any(|w| contains_word(&text, w, true))
 }
 
-/// Matched at the start of a word only, so "Patriot Viper RGB" isn't Riot
-/// and "Ledger Live" isn't Edge.
+/// Look alike the usually-safe names but are tools you may need running:
+/// Steam Deck Tools drives the Deck's controls and fan on Windows.
+const NOT_USUALLY_SAFE: &[&str] = &["Steam Deck Tools", "SteamDeckTools"];
+
+/// Is `word` in `text` as a whole word, ignoring case? No letter, digit or
+/// _ right before or right after it, so "Zoom" matches "Zoom.exe" and
+/// "\Zoom\" but not "ZoomIt", and "Epic" not "Epicor".
+pub fn contains_whole_word(text: &str, word: &str) -> bool {
+    let text = text.to_lowercase();
+    let word = word.to_lowercase();
+    if word.is_empty() {
+        return false;
+    }
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let mut from = 0;
+    while let Some(pos) = text[from..].find(&word) {
+        let at = from + pos;
+        let end = at + word.len();
+        let before = text[..at].chars().next_back();
+        let after = text[end..].chars().next();
+        if !before.is_some_and(is_word) && !after.is_some_and(is_word) {
+            return true;
+        }
+        from = at + text[at..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+/// Matched as a whole word only, so "Patriot Viper RGB" isn't Riot,
+/// "Ledger Live" isn't Edge, "ZoomIt" isn't Zoom and "Teamspeak" isn't Teams.
 pub fn is_usually_safe_startup(name: &str, command: &str) -> bool {
     let text = format!("{name} {command}");
-    USUALLY_SAFE_STARTUP.iter().any(|w| contains_word(&text, w, true))
+    !NOT_USUALLY_SAFE.iter().any(|w| contains_word(&text, w, true))
+        && USUALLY_SAFE_STARTUP.iter().any(|w| contains_whole_word(&text, w))
 }
 
 /// Task Manager's on/off switch: first byte even = on, odd = off.
@@ -1112,5 +1160,50 @@ mod tests {
             r#""C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --no-startup-window"#
         ));
         assert!(is_usually_safe_startup("Discord", r"C:\Users\a\AppData\Local\Discord\Update.exe"));
+    }
+
+    #[test]
+    fn usually_safe_startup_needs_the_whole_word() {
+        for (name, command) in [
+            ("ZoomIt", r"C:\Tools\ZoomIt64.exe"),
+            ("OriginLab Pro", r"C:\Program Files\OriginLab\OriginPro\Origin64.exe"),
+            ("Epicor Client", r"C:\Epicor\Client\Epicor.exe"),
+            ("Edgecast Agent", r"C:\Program Files\Edgecast\agent.exe"),
+            ("Steam Deck Tools", r"C:\Program Files\SteamDeckTools\PowerControl.exe"),
+            ("Teamspeak 3", r"C:\Program Files\TeamSpeak 3 Client\ts3client_win64.exe"),
+        ] {
+            assert!(!is_usually_safe_startup(name, command), "{name}");
+        }
+        for (name, command) in [
+            ("Steam", r#""C:\Program Files (x86)\Steam\steam.exe" -silent"#),
+            ("EpicGamesLauncher", r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"),
+            ("Zoom", r"C:\Users\a\AppData\Roaming\Zoom\bin\Zoom.exe"),
+            ("com.squirrel.Teams.Teams", r"C:\Users\a\AppData\Local\Microsoft\Teams\Update.exe"),
+            ("GoogleDriveFS", r"C:\Program Files\Google\Drive File Stream\GoogleDriveFS.exe"),
+            ("EADesktop", r"C:\Program Files\Electronic Arts\EA Desktop\EADesktop.exe"),
+            ("Origin", r"C:\Program Files (x86)\Origin\Origin.exe"),
+        ] {
+            assert!(is_usually_safe_startup(name, command), "{name}");
+        }
+        assert!(contains_whole_word("ünïcode Zoom", "zoom"));
+        assert!(!contains_whole_word("x", ""));
+    }
+
+    #[test]
+    fn security_suites_are_protected_at_startup() {
+        for (name, command) in [
+            ("Trend Micro Client", r"C:\Program Files\Trend Micro\uiTray.exe"),
+            ("F-Secure", r"C:\Program Files\F-Secure\fshoster.exe"),
+            ("G DATA AntiVirus", r"C:\Program Files\G DATA\AVKTray.exe"),
+            ("Emsisoft", r"C:\Program Files\Emsisoft Anti-Malware\a2guard.exe"),
+            ("COMODO Internet Security", r"C:\Program Files\COMODO\cistray.exe"),
+            ("Xcitium", r"C:\Program Files\Xcitium\tray.exe"),
+            ("ZoneAlarm", r"C:\Program Files\CheckPoint\ZoneAlarm\zatray.exe"),
+            ("CrowdStrike", r"C:\Program Files\CrowdStrike\CSFalconService.exe"),
+            ("SentinelOne", r"C:\Program Files\SentinelOne\Sentinel Agent\SentinelUI.exe"),
+            ("Sophos", r"C:\Program Files\Sophos\tray.exe"),
+        ] {
+            assert!(is_protected_startup(name, command), "{name}");
+        }
     }
 }

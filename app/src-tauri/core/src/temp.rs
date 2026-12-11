@@ -38,7 +38,39 @@ pub fn safe_temp_root(local_app_data: &str, user_profile: &str, resolved: &str, 
 
 /// The GPU shader cache folders TweakHawk may clear, under `%LOCALAPPDATA%`.
 /// Games and drivers rebuild them.
-pub const SHADER_CACHES: [&str; 4] = [r"D3DSCache", r"NVIDIA\DXCache", r"NVIDIA\GLCache", r"AMD\DxCache"];
+pub const SHADER_CACHES: [&str; 6] = [
+    r"D3DSCache",
+    r"NVIDIA\DXCache",
+    r"NVIDIA\GLCache",
+    r"AMD\DxCache",
+    r"AMD\DxcCache",
+    r"AMD\VkCache",
+];
+
+/// The same, under `%USERPROFILE%\AppData\LocalLow`, where current NVIDIA
+/// drivers keep theirs. Checked with `safe_local_low_root`.
+pub const SHADER_CACHES_LOCAL_LOW: [&str; 2] = [r"NVIDIA\PerDriverVersion\DXCache", r"NVIDIA\PerDriverVersion\GLCache"];
+
+/// Every shader cache folder, for the fix's preview: where each list lives,
+/// then its folders.
+pub fn shader_cache_places() -> String {
+    format!(
+        "AppData\\Local: {}; AppData\\LocalLow: {}",
+        SHADER_CACHES.join(", "),
+        SHADER_CACHES_LOCAL_LOW.join(", ")
+    )
+}
+
+/// Like `safe_local_root`, for one folder `sub` under your LocalLow folder.
+/// `local_low` is the real full path of LocalLow on disk, which must be
+/// exactly `<user_profile>\AppData\LocalLow`.
+pub fn safe_local_low_root(local_low: &str, user_profile: &str, resolved: &str, root_is_link: bool, sub: &str) -> Option<String> {
+    let expected = format!("{}\\appdata\\locallow", plain(user_profile).to_lowercase());
+    if plain(local_low).to_lowercase() != expected {
+        return None;
+    }
+    safe_local_root(local_low, user_profile, resolved, root_is_link, sub)
+}
 
 /// Like `safe_temp_root`, for one folder `sub` (like `NVIDIA\DXCache`) under
 /// `%LOCALAPPDATA%`. `resolved` is its real path on disk, so a link anywhere
@@ -466,6 +498,27 @@ mod tests {
         for sub in SHADER_CACHES {
             assert!(ok(&format!("{l}\\{sub}"), sub).is_some(), "{sub}");
         }
+        assert!(SHADER_CACHES.contains(&r"AMD\DxcCache") && SHADER_CACHES.contains(&r"AMD\VkCache"));
+    }
+
+    #[test]
+    fn local_low_shader_cache_roots() {
+        let low = r"C:\Users\Sam\AppData\LocalLow";
+        let p = r"C:\Users\Sam";
+        let ok = |base: &str, resolved: &str, sub: &str| safe_local_low_root(base, p, resolved, false, sub);
+        for sub in SHADER_CACHES_LOCAL_LOW {
+            assert!(ok(low, &format!("{low}\\{sub}"), sub).is_some(), "{sub}");
+        }
+        let sub = r"NVIDIA\PerDriverVersion\DXCache";
+        // Only your own LocalLow, not Local or another folder.
+        assert!(ok(r"C:\Users\Sam\AppData\Local", &format!(r"C:\Users\Sam\AppData\Local\{sub}"), sub).is_none());
+        assert!(ok(r"D:\LocalLow", &format!(r"D:\LocalLow\{sub}"), sub).is_none());
+        // A junction on the way resolves somewhere else.
+        assert!(ok(low, r"D:\Elsewhere\DXCache", sub).is_none());
+        assert!(safe_local_low_root(low, p, &format!("{low}\\{sub}"), true, sub).is_none());
+        assert!(ok(low, &format!("{low}\\NVIDIA"), r"NVIDIA\..\NVIDIA").is_none());
+        let places = shader_cache_places();
+        assert!(places.contains(r"AMD\VkCache") && places.contains(r"LocalLow: NVIDIA\PerDriverVersion\DXCache"), "{places}");
     }
 
 }

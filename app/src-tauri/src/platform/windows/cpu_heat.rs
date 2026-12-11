@@ -6,10 +6,13 @@
 //! WMI is asked on its own thread, never on the window's: WMI needs COM set
 //! up a certain way, and the window's thread has its own. That thread asks
 //! every 2 seconds while an app answers, and every 10 seconds while none
-//! does, so a PC without one pays almost nothing.
+//! does, so a PC without one pays almost nothing. It stops once nothing has
+//! asked for CPU heat for a while (the live stats view is closed), and the
+//! next read starts it again.
 
 use std::ffi::c_void;
-use std::sync::{Mutex, Once};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use frameforge_core::cpu_heat::{self, Source};
@@ -121,10 +124,32 @@ pub(super) fn from_wmi(source: Source) -> Option<f64> {
 
 /// The WMI thread's latest answer.
 static FROM_WMI: Mutex<Option<(f64, Source)>> = Mutex::new(None);
-static START: Once = Once::new();
+/// When CPU heat was last asked for (Unix seconds).
+static LAST_READ: AtomicI64 = AtomicI64::new(0);
+/// The WMI thread is running.
+static WATCHING: AtomicBool = AtomicBool::new(false);
+/// The WMI thread stops after this many seconds with nobody asking.
+const IDLE_AFTER: i64 = 10;
+
+fn nobody_asking() -> bool {
+    now_unix() - LAST_READ.load(Ordering::SeqCst) > IDLE_AFTER
+}
 
 fn watch_wmi() {
     loop {
+        if nobody_asking() {
+            // Forget the old answer, so a later read never shows a stale one.
+            if let Ok(mut slot) = FROM_WMI.lock() {
+                *slot = None;
+            }
+            WATCHING.store(false, Ordering::SeqCst);
+            // A read that came in just before saw this thread still running
+            // and started none: keep going for it, unless another thread
+            // already took over.
+            if nobody_asking() || WATCHING.swap(true, Ordering::SeqCst) {
+                return;
+            }
+        }
         let found = [Source::LibreHardwareMonitor, Source::OpenHardwareMonitor]
             .into_iter()
             .find_map(|s| from_wmi(s).map(|c| (c, s)));
@@ -143,9 +168,12 @@ pub fn read() -> Option<(f64, Source)> {
     if let Some(c) = from_hwinfo() {
         return Some((c, Source::HwInfo));
     }
-    START.call_once(|| {
-        let _ = std::thread::Builder::new().name("cpu-heat".into()).spawn(watch_wmi);
-    });
+    LAST_READ.store(now_unix(), Ordering::SeqCst);
+    if WATCHING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok()
+        && std::thread::Builder::new().name("cpu-heat".into()).spawn(watch_wmi).is_err()
+    {
+        WATCHING.store(false, Ordering::SeqCst);
+    }
     FROM_WMI.lock().ok().and_then(|slot| *slot)
 }
 

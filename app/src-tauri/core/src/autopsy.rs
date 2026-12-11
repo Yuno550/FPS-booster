@@ -115,7 +115,8 @@ pub fn hitches(frames: &[Frame]) -> Vec<Hitch> {
         return Vec::new();
     }
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let median = sorted[(sorted.len() - 1) / 2];
+    // The same median as the Results screen's stutter spikes, so both agree.
+    let median = crate::fps::percentile(&sorted, 0.5);
     let mut at_ms = 0.0;
     let mut out = Vec::new();
     for f in frames {
@@ -398,6 +399,18 @@ mod tests {
 
     fn snap(at: f64) -> Snapshot {
         Snapshot { at, vram_used_mb: Some(4000.0), vram_total_mb: Some(8192.0), nv_reasons: Some(0), ..Snapshot::default() }
+    }
+
+    #[test]
+    fn hitches_use_the_same_median_as_the_results_screen() {
+        // An even count with two halves: the Results screen's median is the
+        // upper one (21 ms), so no frame is over twice it.
+        let mut f: Vec<Frame> = (0..20).map(|_| Frame { ms: 10.0, ..Frame::default() }).collect();
+        f.extend((0..20).map(|_| Frame { ms: 21.0, ..Frame::default() }));
+        let times: Vec<f64> = f.iter().map(|x| x.ms).collect();
+        let results = crate::fps::summarize(&times, "game").unwrap();
+        assert_eq!(results.stutter_spikes, 0);
+        assert_eq!(hitches(&f).len(), results.stutter_spikes);
     }
 
     #[test]

@@ -90,10 +90,10 @@ pub fn own_usage() -> Option<frameforge_core::footprint::Usage> {
 // another copy of the app or the script can't change a file in between.
 // The scan and the other reads don't take it.
 
-pub fn apply(ids: &[String], startup: &[String], tasks: &[String], recycle: Option<u64>) -> Result<ApplyReport, String> {
+pub fn apply(ids: &[String], startup: &[String], tasks: &[String], recycle: Option<u64>, shader: Option<u64>) -> Result<ApplyReport, String> {
     let _lock = files::lock_backup()?;
     let before = files::backup_or_empty();
-    let mut report = fixes::apply(ids, startup, tasks, recycle)?;
+    let mut report = fixes::apply(ids, startup, tasks, recycle, shader)?;
     history::after_fixes(&before, &mut report);
     Ok(report)
 }

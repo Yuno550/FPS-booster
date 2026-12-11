@@ -7,8 +7,13 @@
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::time::Duration;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// How long Windows gets to make the restore point before TweakHawk stops
+/// waiting, so a stuck System Restore can't keep Apply busy for good.
+const TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The fixed script. Nothing from the screens or the scan goes into it.
 ///
@@ -34,14 +39,17 @@ pub fn make() -> Result<String, String> {
     if !super::scan::is_admin() {
         return Err("A restore point needs TweakHawk to run as administrator. Right-click TweakHawk and pick Run as administrator, or turn off \"Make a restore point first\" in Settings.".into());
     }
-    let out = super::sys::plain_env(&mut Command::new(powershell()))
-        .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-        // So PowerShell 7's module folders don't stop Windows PowerShell
-        // loading its own.
-        .env_remove("PSModulePath")
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("Windows PowerShell didn't start: {e}"))?;
+    let out = super::sys::output_within(
+        super::sys::plain_env(&mut Command::new(powershell()))
+            .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
+            // So PowerShell 7's module folders don't stop Windows PowerShell
+            // loading its own.
+            .env_remove("PSModulePath")
+            .creation_flags(CREATE_NO_WINDOW),
+        TIMEOUT,
+    )
+    .map_err(|e| format!("Windows PowerShell didn't start: {e}"))?
+    .ok_or("Windows took more than 2 minutes to make a restore point, so TweakHawk stopped waiting and no restore point was made. Try again later, or turn off \"Make a restore point first\" in Settings. TweakHawk's own backup and Undo still cover every fix.")?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     if out.status.success() && stdout.contains("MADE") {
         return Ok("Made a Windows restore point first.".into());

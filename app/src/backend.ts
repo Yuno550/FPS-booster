@@ -57,7 +57,11 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 // a command name by hand.
 export const backend = {
   scan: () => call<ScanReport>('run_scan'),
-  apply: (ids: string[], startup: string[], tasks: string[] = [], recycle: number | null = null) => call<ApplyReport>('apply_fixes', { ids, startup, tasks, recycle }),
+  /** `shader`: the shader cache size (bytes) the person said yes to, or
+   *  null. The Windows side refuses the reset without it, or when the caches
+   *  grew past it. */
+  apply: (ids: string[], startup: string[], tasks: string[] = [], recycle: number | null = null, shader: number | null = null) =>
+    call<ApplyReport>('apply_fixes', { ids, startup, tasks, recycle, shader }),
   restorePoint: () => call<string>('make_restore_point'),
   undo: () => call<UndoReport>('undo_all'),
   gameMode: (on: boolean, opts: GameModeOptions) =>

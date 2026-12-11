@@ -161,8 +161,9 @@ pub fn parse_presentmon_frames(csv: &str, game: &str) -> Result<Vec<Frame>, Stri
     Ok(chains.into_iter().map(|(_, t)| t).max_by_key(|t| t.len()).unwrap_or_default())
 }
 
-/// The value at `share` (0 to 1) of a sorted list.
-fn percentile(sorted: &[f64], share: f64) -> f64 {
+/// The value at `share` (0 to 1) of a sorted list. The autopsy's hitches
+/// use it too, so its median matches the Results screen's.
+pub(crate) fn percentile(sorted: &[f64], share: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
     }

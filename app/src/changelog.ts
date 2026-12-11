@@ -619,6 +619,134 @@ export const changelog: ChangelogVersion[] = [
             "items": [
               [
                 {
+                  "text": "Reset GPU shader caches:",
+                  "bold": true
+                },
+                {
+                  "text": " TweakHawk itself now checks the size you said yes to and deletes nothing if the caches grew since. The reset also finds the cache newer NVIDIA drivers keep in AppData\\LocalLow, and AMD's DxcCache and VkCache, and a yes from an older scan no longer carries over.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Background CPU:",
+                  "bold": true
+                },
+                {
+                  "text": " Windows Update, Defender and installer parts are no longer named as apps to close, and TweakHawk's own helper programs and its window no longer count as background noise or as Widgets.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Power plan:",
+                  "bold": true
+                },
+                {
+                  "text": " a fast plan with a non-English name, or one from Process Lasso or your PC maker, no longer reads as slow and no longer gets a fix that switches it down. Laptops and PCs with a battery are never switched to Ultimate Performance.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "RAM speed:",
+                  "bold": true
+                },
+                {
+                  "text": " RAM at its default speed only loses points when TweakHawk can see it's rated faster.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Startup apps:",
+                  "bold": true
+                },
+                {
+                  "text": " apps whose names only start like a safe one (ZoomIt, Teamspeak, Steam Deck Tools and others) are no longer ticked for you, and more security suites (Trend Micro, F-Secure, G DATA, Emsisoft, Comodo, ZoneAlarm, CrowdStrike, SentinelOne) are never offered.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Stutter Autopsy",
+                  "bold": true
+                },
+                {
+                  "text": " and ",
+                  "bold": false
+                },
+                {
+                  "text": "Results",
+                  "bold": true
+                },
+                {
+                  "text": " now count stutter the same way.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Restore point, powercfg and other Windows tools:",
+                  "bold": true
+                },
+                {
+                  "text": " TweakHawk stops waiting if one hangs, instead of staying busy.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "USB ports",
+                  "bold": true
+                },
+                {
+                  "text": " tab refreshes after a fix changes hub power. ",
+                  "bold": false
+                },
+                {
+                  "text": "Restore setup",
+                  "bold": true
+                },
+                {
+                  "text": " shows result chips and the Keep or Undo banner like Apply. Results history counts only fixes, not graphics settings, and its score matches the Home ring.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The guide window scrolls on short screens, and ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo",
+                  "bold": true
+                },
+                {
+                  "text": " on the banner keeps its notice when something couldn't be put back.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Script:",
+                  "bold": true
+                },
+                {
+                  "text": " on PowerShell 7 it now says to use Windows PowerShell instead of a false \"app is busy\", ",
+                  "bold": false
+                },
+                {
+                  "text": "-Undo -ScanOnly",
+                  "bold": true
+                },
+                {
+                  "text": " is refused instead of running Undo, and Turkish Windows' own scheduled tasks are recognised.",
+                  "bold": false
+                }
+              ],
+              [
+                {
                   "text": "Settings tab:",
                   "bold": true
                 },

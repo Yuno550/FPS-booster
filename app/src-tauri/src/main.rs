@@ -90,13 +90,15 @@ async fn run_scan() -> Result<ScanReport, String> {
 /// names of the scheduled tasks they picked (see `tasks::task_id`). An older
 /// screen that sends no `tasks` turns none off. `recycle` is the Recycle Bin
 /// size they ticked a box to say yes to: without it, it's never emptied.
+/// `shader` is the same for the shader cache reset: the size of the old
+/// shader cache files they said yes to, or nothing is deleted.
 #[tauri::command]
-async fn apply_fixes(ids: Vec<String>, startup: Vec<String>, tasks: Option<Vec<String>>, recycle: Option<u64>) -> Result<ApplyReport, String> {
+async fn apply_fixes(ids: Vec<String>, startup: Vec<String>, tasks: Option<Vec<String>>, recycle: Option<u64>, shader: Option<u64>) -> Result<ApplyReport, String> {
     let ids = frameforge_core::parse::capped(ids, 64, 64);
     let startup = frameforge_core::parse::capped(startup, 256, 1024);
     let tasks = frameforge_core::parse::capped(tasks.unwrap_or_default(), frameforge_core::tasks::MAX_OFFER, 512);
     let _changing = CHANGING.enter();
-    in_background(move || platform::apply(&ids, &startup, &tasks, recycle)).await
+    in_background(move || platform::apply(&ids, &startup, &tasks, recycle, shader)).await
 }
 
 /// Makes a Windows restore point. Returns a note to show.
@@ -148,6 +150,7 @@ async fn revert_changes(fixes: Vec<String>, preset: bool) -> Result<UndoReport, 
 /// Saves what a fresh, read-only scan finds as "My Known-Good Setup".
 #[tauri::command]
 async fn save_known_good() -> Result<frameforge_core::drift::KnownGoodInfo, String> {
+    let _changing = CHANGING.enter();
     in_background(platform::save_known_good).await
 }
 
@@ -160,6 +163,7 @@ async fn own_usage() -> Result<Option<frameforge_core::footprint::Usage>, String
 /// Deletes "My Known-Good Setup". Changes nothing in Windows.
 #[tauri::command]
 async fn forget_known_good() -> Result<(), String> {
+    let _changing = CHANGING.enter();
     in_background(platform::forget_known_good).await
 }
 
