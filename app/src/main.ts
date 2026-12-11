@@ -13,6 +13,7 @@ import { applyBanner, applyConfirm } from './components/applySafety.js';
 import { guide } from './components/guide.js';
 import { gameModeNews, shownFixes, shownScore } from './format.js';
 import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
+import { applyScales, holdLift, once, popSteps, popToggles, readBefore, revealOpened, slideTab } from './motion.js';
 import { SHARE_MAX_CHARS } from './share.js';
 import { getState, loadFixResults, loadFpsRuns, loadHistory, saveSettings, subscribe, update } from './store.js';
 import { AUTO_CHECK_DELAY_MS, dueForCheck, readProgress, updatedSince } from './updates.js';
@@ -199,27 +200,33 @@ function frame(s: AppState): SafeHtml {
 const reducedMotion = () =>
   getState().settings.reduceMotion || isQuiet(getState(), document.hidden) || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Fills the score ring and counts the number up from 0, about 0.8 seconds. */
-function animateScore(root: HTMLElement): void {
+/**
+ * Eases the score ring from `from` to its new score and counts the number
+ * along with it, about 0.8 seconds. From 0 when Home appears or a check
+ * finishes; from the old score when it changed some other way (after Apply).
+ * The arc moves by stroke-dashoffset, which the graphics card handles.
+ */
+function animateScore(root: HTMLElement, from = 0): void {
   if (reducedMotion()) return;
   const ring = root.querySelector<HTMLElement>('.hero-ring .score-ring');
   const arc = ring?.querySelector<SVGCircleElement>('.ring-arc');
   const num = ring?.querySelector<HTMLElement>('.score-number');
   if (!ring || !arc || !num) return;
   const target = Number(num.textContent);
-  if (!Number.isFinite(target)) return; // "–" before the first check: nothing to count
-  const dash = arc.getAttribute('stroke-dasharray') ?? '';
-  const total = dash.split(' ')[1] ?? '0';
+  if (!Number.isFinite(target) || target === from) return; // "–" before the first check: nothing to count
+  const offset = arc.getAttribute('stroke-dashoffset') ?? '0';
+  const total = Number((arc.getAttribute('stroke-dasharray') ?? '0').split(' ')[0]);
   arc.style.transition = 'none';
-  arc.setAttribute('stroke-dasharray', `0 ${total}`);
-  arc.getBoundingClientRect(); // make the browser draw the empty ring first
+  arc.setAttribute('stroke-dashoffset', String(total * (1 - Math.max(0, Math.min(100, from)) / 100)));
+  arc.getBoundingClientRect(); // make the browser draw the starting arc first
   arc.style.transition = '';
-  arc.setAttribute('stroke-dasharray', dash);
+  arc.setAttribute('stroke-dashoffset', offset);
   const start = performance.now();
+  num.textContent = String(from);
   const step = (now: number) => {
     const t = Math.min(1, (now - start) / 800);
-    const eased = 1 - Math.pow(1 - t, 3); // fast at first, gentle at the end
-    num.textContent = String(Math.round(target * eased));
+    const eased = 1 - Math.pow(1 - t, 3); // fast at first, gentle at the end, like --ease-out
+    num.textContent = String(Math.round(from + (target - from) * eased));
     if (t < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -386,12 +393,15 @@ function render(): void {
     : null;
   // Redrawing replaces the scroll area too, so remember how far down you were.
   const scrollTop = app.querySelector<HTMLElement>('.main')?.scrollTop ?? 0;
+  // What moves needs to know how things looked before (see motion.ts).
+  const before = readBefore(app);
   app.innerHTML = frame(s).value;
   const view = s.route === 'settings' ? `settings:${s.settingsArea}` : s.route;
   if (lastView === view) app.querySelector<HTMLElement>('.main')?.scrollTo(0, scrollTop);
   applyWidths(app);
   document.documentElement.classList.toggle('reduce-motion', s.settings.reduceMotion);
   setQuietClass();
+  const moving = !reducedMotion();
   const sideArea = s.route === 'settings' ? SIDE_AREAS.find((a) => a.area === s.settingsArea) : undefined;
   document.title = `${t(sideArea ? sideArea.label : screens[s.route].label)} · ${APP_NAME}`;
   const scanFinished = lastPhase === 'running' && s.scan.phase === 'done';
@@ -429,8 +439,35 @@ function render(): void {
     // Another part of Settings (or the History or This PC tab): start at the top.
     app.querySelector<HTMLElement>('.main')?.scrollTo(0, 0);
   }
-  // Fade the page in only when the screen changes, not on every redraw.
-  if (newScreen && !reducedMotion()) app.querySelector('.page')?.classList.add('enter');
+  // Motion. These classes only start CSS animations, so focus (set above and
+  // just below) is never held up by them. Each entrance is a one-time class for this redraw only (see motion.ts):
+  // the next redraw, or a live tick, never plays it again.
+  const page = app.querySelector('.page');
+  // A new view is a new screen or another tab inside Settings (History, This
+  // PC and the parts of Settings), since each has its own tab.
+  const newView = lastView !== view;
+  const entrance = newView || scanFinished;
+  applyScales(app, newView ? null : before, moving, entrance);
+  if (moving) {
+    // A new view fades in; its rows, and a finished check's rows, come in one after another.
+    if (newView) once(page, 'enter');
+    if (entrance) once(page, 'stagger-in');
+    // Dialogs and the Keep or Undo banner scale in when they open, not on
+    // every click inside them.
+    const opened = (s.welcome && (!lastWelcome || lastRoute === null)) || (!!s.applyConfirm && !lastConfirm) || (s.howToOpen && !lastGuide);
+    if (opened) once(app.querySelector('.welcome'), 'is-opening');
+    if (!before.banner) once(app.querySelector('.apply-banner'), 'is-opening');
+    // The Fixes count springs when it changes.
+    const badge = app.querySelector('.nav-count');
+    if (badge && badge.firstChild?.textContent !== before.badge) once(badge, 'pop');
+    slideTab(app, before);
+    holdLift(app, before);
+    if (!newView) {
+      popToggles(app, before);
+      revealOpened(app, before);
+    }
+  }
+  popSteps(app, moving);
   if (s.welcome && !focusedKey?.startsWith('welcome')) app.querySelector<HTMLElement>('[data-key="welcome-start"]')?.focus();
   // "Back up before applying?": focus goes in when it opens, and back to the
   // button that opened it when it closes.
@@ -451,6 +488,8 @@ function render(): void {
 
   // Count the score up when Home appears, the welcome closes, or a check finishes.
   if (s.route === 'home' && !s.welcome && s.scan.phase !== 'running' && (newScreen || scanFinished || lastWelcome)) animateScore(app);
+  // Or eases from the old score when it changed on Home (after Apply or Undo).
+  else if (s.route === 'home' && s.scan.phase !== 'running' && before.score !== null) animateScore(app, before.score);
   lastRoute = s.route;
   lastView = view;
   lastPhase = s.scan.phase;

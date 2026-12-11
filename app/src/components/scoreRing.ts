@@ -2,8 +2,9 @@
 // other optimizer has an eye, they all have a plain ring or gauge.
 //
 // From the outside in:
-//   - a faint track and the score arc on top. The arc length comes from
-//     stroke-dasharray ("how much line, then how much gap"), and its color
+//   - a faint track and the score arc on top. The dash is one full circle
+//     long, and stroke-dashoffset slides it back by the part that's missing,
+//     so the arc can ease to a new score without redrawing it. Its color
 //     from how good the score is (see scoreTone): coral to magenta while
 //     there's work to do, gold to emerald once it's good.
 //   - a dark socket, then the amber iris with fine lines through it.
@@ -90,7 +91,7 @@ export function scoreRing(score: number | null, size = 168, scanning = false): S
         </defs>
         <circle class="ring-track" cx="${c}" cy="${c}" r="${n(arcR)}" stroke-width="${stroke}" fill="none"/>
         <circle class="ring-arc" cx="${c}" cy="${c}" r="${n(arcR)}" stroke-width="${stroke}" fill="none" stroke="url(#${id}-arc)"
-          stroke-linecap="round" stroke-dasharray="${n(filled)} ${n(circumference)}" transform="rotate(-90 ${c} ${c})"/>
+          stroke-linecap="round" stroke-dasharray="${n(circumference)} ${n(circumference)}" stroke-dashoffset="${n(circumference - filled)}" transform="rotate(-90 ${c} ${c})"/>
         <g class="eye-art">
           <circle class="eye-socket" cx="${c}" cy="${c}" r="${n(socketR)}"/>
           <circle class="eye-iris" cx="${c}" cy="${c}" r="${n(irisR)}" fill="url(#${id}-iris)"/>

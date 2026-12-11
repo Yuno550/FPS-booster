@@ -85,6 +85,7 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - **Fixes** has a search box and filters. A picked fix hidden by the search still runs, and Fixes says so.
 - Where TweakHawk names OneDrive, it says how to unlink and uninstall it yourself, with a button that opens **Settings > Apps > Installed apps**.
 - **Reduce motion** in Settings (or Windows' own animation setting) stops the moving lights.
+- **Smoother feel:** screens fade in fast, the lit sidebar tab slides, rows come in one after another after a check, bars and the score ease to new values, and switches, buttons and cards respond with a small spring or lift. It's all short and light on the graphics card, and it stops with **Reduce motion**, Windows' animation setting, or while a game runs.
 - After an update, Home offers **See what's new** once.
 - **Guide:** a short, step-by-step guide to using TweakHawk, from the welcome screen, the **Guide** button in the sidebar, or **Settings > General**. Its second step sets up a **safety point** (a Windows restore point and the recovery kit) before you change anything.
 

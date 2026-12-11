@@ -83,9 +83,9 @@ assert.ok(none.includes('tone-none') && none.includes('–'), 'not checked yet: 
 
 // The arc's length matches the score.
 const p = eyeParts(152);
-const dash = e62.match(/stroke-dasharray="([\d.]+) ([\d.]+)"/);
-assert.ok(dash, 'the arc has a dash');
-assert.ok(Math.abs(Number(dash[1]) / Number(dash[2]) - 0.62) < 0.001, 'the arc fills 62%');
+const dash = e62.match(/stroke-dasharray="([\d.]+) ([\d.]+)" stroke-dashoffset="([\d.]+)"/);
+assert.ok(dash, 'the arc has a dash and an offset');
+assert.ok(Math.abs(1 - Number(dash[3]) / Number(dash[1]) - 0.62) < 0.001, 'the arc fills 62%');
 assert.ok(Math.abs(Number(dash[2]) - 2 * Math.PI * p.arcR) < 0.02, 'the arc goes all the way round');
 
 // Two eyes on one page don't share gradient or lid ids.

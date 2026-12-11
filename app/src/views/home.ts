@@ -73,7 +73,7 @@ function meter(c: Stat): SafeHtml {
   return html`
     <span class="meter">
       <span class="meter-label">${c.label}</span>
-      <span class="meter-bar" aria-hidden="true"><span class="meter-fill tone-${c.tone}" data-bar="${c.key}" data-w="${pct}"></span></span>
+      <span class="meter-bar" aria-hidden="true"><span class="meter-fill tone-${c.tone}" data-bar="${c.key}" data-x="${pct}" data-xk="meter-${c.key}"></span></span>
       <span class="meter-value"><span data-live="${c.key}">${c.value}</span><span class="meter-unit">${c.unit}</span></span>
     </span>`;
 }
@@ -430,12 +430,12 @@ function noiseCard(s: AppState, more: boolean): SafeHtml {
       </div>
       <p class="card-sub">${lead}</p>
       ${n.top.length
-        ? html`<ul class="app-bars" aria-label="${t('home.noise.top')}">
+        ? html`<ul class="app-bars stagger" aria-label="${t('home.noise.top')}">
             ${n.top.map((a) => html`
               <li class="app-bar">
                 <span class="app-name">${a.name}</span>
                 <span class="app-value">${t('home.noise.app', { ram: a.ramMb.toLocaleString(LOCALE), cpu: a.cpu.toFixed(1) })}</span>
-                <span class="app-track" aria-hidden="true"><span class="app-fill" data-w="${Math.max(2, Math.round((a.ramMb / most) * 100))}"></span></span>
+                <span class="app-track" aria-hidden="true"><span class="app-fill" data-x="${Math.max(2, Math.round((a.ramMb / most) * 100))}" data-xk="app-${a.name}"></span></span>
               </li>`)}
           </ul>`
         : ''}
@@ -451,7 +451,7 @@ function noiseSources(s: AppState): SafeHtml {
   return html`
     <section class="group" aria-labelledby="noise-sources-title">
       <h3 class="group-sub" id="noise-sources-title">${t('home.noise.sources')}</h3>
-      <ul class="list">
+      <ul class="list stagger">
         ${n.sources.length
           ? n.sources.map((x) => sourceRow(x, n))
           : html`<li class="row"><div class="row-text"><p class="row-title">${t('home.noise.quiet')}</p></div></li>`}
@@ -535,7 +535,7 @@ export function renderHome(s: AppState): SafeHtml {
             ? html`<span class="count-pill">${problems.length === 1 ? t('home.issueOne') : t('home.issueMany', { n: problems.length })}</span>`
             : ''}
         </div>
-        <ul class="list issue-list">
+        <ul class="list issue-list stagger">
           ${(s.showAllProblems ? problems : problems.slice(0, TOP_PROBLEMS)).map((c) => checkRow(c))}
           ${done && problems.length === 0
             ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.allGood.title')}</p><p class="row-sub">${t('home.allGood.sub')}</p></div></li>`
@@ -607,6 +607,11 @@ export function tickHome(root: HTMLElement, s: AppState): void {
     if (unit) unit.textContent = c.unit;
     const bar = root.querySelector<HTMLElement>(`[data-bar="${c.key}"]`);
     const v = c.series.length ? c.series[c.series.length - 1] : 0;
-    if (bar) bar.style.width = `${Math.round(Math.max(0, Math.min(100, ((v - c.min) / ((c.max - c.min) || 1)) * 100)))}%`;
+    // Scaled, not resized: the graphics card eases it without a new layout.
+    if (bar) {
+      const pct = Math.round(Math.max(0, Math.min(100, ((v - c.min) / ((c.max - c.min) || 1)) * 100)));
+      bar.dataset.x = String(pct);
+      bar.style.transform = `scaleX(${pct / 100})`;
+    }
   }
 }
