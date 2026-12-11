@@ -83,7 +83,7 @@ jobs:
             "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
           } | Set-Content -Encoding ascii src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5 (v5.0.0), checked Nov 26, 2026
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5 (v5.0.0), checked Nov 26, 2026
         with:
           name: TweakHawk-setup
           path: |
@@ -99,7 +99,7 @@ jobs:
           npm install --no-save --no-audit --no-fund --ignore-scripts playwright-core@1.49.1
           node scripts/screenshots.mjs screenshots
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5 (v5.0.0), checked Nov 26, 2026
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5 (v5.0.0), checked Nov 26, 2026
         with:
           name: screenshots
           path: app/screenshots/*.png
@@ -114,7 +114,7 @@ jobs:
         continue-on-error: true
         run: node scripts/playtest.mjs playtest
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5 (v5.0.0), checked Nov 26, 2026
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5 (v5.0.0), checked Nov 26, 2026
         if: always()
         with:
           name: playtest
@@ -229,7 +229,7 @@ jobs:
           if (Test-Path $app.FullName) { throw 'Uninstall left the app behind' }
           'Uninstalled'
 
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5 (v5.0.0), checked Nov 26, 2026
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5 (v5.0.0), checked Nov 26, 2026
         if: always()
         with:
           name: live-test-results
