@@ -4,13 +4,18 @@
 //! MSPower_DeviceEnable class (never the Enum registry keys), only for hubs
 //! Windows lists as USB hubs right now, and each one is read back.
 
+use std::io::Read;
 use std::os::windows::process::CommandExt;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use frameforge_core::model::SettingState;
 use frameforge_core::usb::{self, HubPower, PowerRow};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// How long WMI gets to change the hubs before TweakHawk gives up.
+const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The fixed script. The hub names come in an environment variable and are
 /// compared as text, never run. CimCmdlets is loaded by full path from
@@ -35,20 +40,52 @@ fn set_enable(instances: &[&str], enable: bool) -> Result<(), String> {
     if instances.is_empty() || !instances.iter().all(|i| usb::hub_instance_ok(i)) {
         return Err("that isn't a USB hub TweakHawk changes, so it was left alone".into());
     }
-    let out = super::sys::plain_env(&mut Command::new(super::restore::powershell()))
+    let mut child = super::sys::plain_env(&mut Command::new(super::restore::powershell()))
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
         .env("TWEAKHAWK_HUBS", instances.join(";"))
         .env("TWEAKHAWK_HUB_ENABLE", if enable { "1" } else { "0" })
         // So PowerShell 7's module folders don't stop Windows PowerShell
         // loading its own.
         .env_remove("PSModulePath")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .creation_flags(CREATE_NO_WINDOW)
-        .output()
+        .spawn()
         .map_err(|e| format!("Windows PowerShell didn't start: {e}"))?;
-    if out.status.success() && String::from_utf8_lossy(&out.stdout).contains("DONE") {
+    // Read both on other threads, so a full pipe can't stall the script.
+    let read_all = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut p) = pipe {
+                let _ = p.by_ref().take(64 * 1024).read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout = read_all(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let stderr = read_all(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    // WMI can hang. Without a limit, Apply and Undo would stay busy until
+    // TweakHawk restarts. The backup is already saved, so Undo still works.
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if started.elapsed() < TIMEOUT => std::thread::sleep(Duration::from_millis(100)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Windows took too long to change the hub's power setting. Undo all can put back any hub it did change".into());
+            }
+            Err(e) => return Err(format!("Windows PowerShell stopped: {e}")),
+        }
+    };
+    let out_bytes = stdout.join().unwrap_or_default();
+    let err_bytes = stderr.join().unwrap_or_default();
+    if status.success() && String::from_utf8_lossy(&out_bytes).contains("DONE") {
         return Ok(());
     }
-    let why = String::from_utf8_lossy(&out.stderr)
+    let why = String::from_utf8_lossy(&err_bytes)
         .lines()
         .map(str::trim)
         .find(|l| !l.is_empty())

@@ -129,8 +129,9 @@ pub fn size_words(bytes: u64) -> String {
 }
 
 /// May the Recycle Bin be emptied? Only with your OK on a size (`confirmed`,
-/// in bytes), and only when it holds no more now than that size: something
-/// put in it since you looked wasn't part of your OK.
+/// in bytes), and only when it holds exactly that size now. Something put in
+/// it since you looked wasn't part of your OK, and a smaller bin can still
+/// hold a new file if another one was restored meanwhile.
 pub fn recycle_bin_ok(confirmed: Option<u64>, now: u64) -> Result<(), String> {
     match confirmed {
         None => Err("emptying the Recycle Bin needs your OK on its size, so it was left as it is".into()),
@@ -139,6 +140,11 @@ pub fn recycle_bin_ok(confirmed: Option<u64>, now: u64) -> Result<(), String> {
             "the Recycle Bin holds more now ({}) than when you said yes ({}), so it was left as it is. Scan again to see the new size",
             size_words(now),
             size_words(c)
+        )),
+        Some(c) if now != c => Err(format!(
+            "the Recycle Bin changed since you said yes ({} then, {} now), so it was left as it is. Scan again to see what's in it",
+            size_words(c),
+            size_words(now)
         )),
         Some(_) => Ok(()),
     }
@@ -162,7 +168,8 @@ mod tests {
         let gb = 1_073_741_824;
         assert!(recycle_bin_ok(None, gb).is_err(), "no OK, no emptying");
         assert!(recycle_bin_ok(Some(gb), gb).is_ok());
-        assert!(recycle_bin_ok(Some(gb), gb / 2).is_ok(), "less is fine: you OK'd more");
+        let shrank = recycle_bin_ok(Some(gb), gb / 2).unwrap_err();
+        assert!(shrank.contains("changed since"), "a smaller bin may still hold a new file: {shrank}");
         let grew = recycle_bin_ok(Some(gb), gb + 1).unwrap_err();
         assert!(grew.contains("holds more now"), "{grew}");
         assert!(recycle_bin_ok(Some(gb), 0).is_err(), "nothing to empty");
