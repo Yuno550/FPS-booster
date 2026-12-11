@@ -88,11 +88,11 @@ assert.ok(dash, 'the arc has a dash');
 assert.ok(Math.abs(Number(dash[1]) / Number(dash[2]) - 0.62) < 0.001, 'the arc fills 62%');
 assert.ok(Math.abs(Number(dash[2]) - 2 * Math.PI * p.arcR) < 0.02, 'the arc goes all the way round');
 
-// Two eyes on one page don't share gradient ids.
+// Two eyes on one page don't share gradient or lid ids.
 const ids = (s) => [...s.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
 const a = ids(eye(50, 152));
 const b = ids(eye(50, 152));
-assert.ok(a.length === 2 && a.every((id) => !b.includes(id)), 'each eye has its own gradient ids');
+assert.ok(a.length === 3 && a.every((id) => !b.includes(id)), 'each eye has its own gradient and lid ids');
 
 // The parts nest: arc outside the socket, socket outside the iris, iris
 // outside the pupil, and the number fits in the pupil.
@@ -130,5 +130,20 @@ assert.ok(home.includes('hawk-eye'), 'Home shows the hawk eye');
 assert.ok(home.includes('width="152"'), 'big enough for the eye to read');
 s.scan = { ...s.scan, phase: 'running', found: [] };
 assert.ok(renderHome(s).value.includes('is-scanning'), 'the pupil moves on Home while checking');
+
+// The blink: two lids clipped to the socket, open at rest, after the brow so
+// they cover it, and stopped (left open) when motion is off.
+const lidEye = eye(62, 152);
+assert.ok(lidEye.includes('eye-lid-top') && lidEye.includes('eye-lid-bottom'), 'the eye has an upper and a lower lid');
+assert.ok(/<clipPath id="eye-\d+-lid">/.test(lidEye) && /clip-path="url\(#eye-\d+-lid\)"/.test(lidEye), 'the lids are clipped to the socket');
+assert.ok(lidEye.indexOf('eye-lids') > lidEye.indexOf('eye-brow'), 'the lids are drawn over the brow');
+assert.ok(lidEye.indexOf('eye-lids') < lidEye.indexOf('score-center'), 'the number stays on top of the lids');
+const lidRule = css.slice(css.indexOf('.eye-lid {'), css.indexOf('}', css.indexOf('.eye-lid {')));
+assert.ok(/transform:\s*scaleY\(0\)/.test(lidRule), 'lids rest open, so the eye stays open with motion off');
+assert.ok(/animation:\s*eye-blink/.test(lidRule), 'lids blink');
+assert.ok(/@keyframes eye-blink \{[^\n]*scaleY\(1\)/.test(css), 'the blink closes the eye');
+assert.ok(/\.eye-lid-top\s*\{\s*transform-origin:\s*center top/.test(css) && /\.eye-lid-bottom\s*\{\s*transform-origin:\s*center bottom/.test(css), 'lids close from the top and bottom');
+const [, w] = lidEye.match(/eye-lid-top"[^>]*width="([\d.]+)"/);
+assert.equal(Number(w), eyeParts(152).socketR * 2, 'the lids span the socket');
 
 console.log('red-tail look and hawk eye: all passed');

@@ -295,7 +295,7 @@ h1 {
    isn't set here. */
 .score-ring { position: relative; flex: none; --ring-a: #fc734d; --ring-b: #d83995;
   --iris-1: #ffd98a; --iris-2: #ffb224; --iris-3: #e8622c; --iris-4: #7a2a0c;
-  --eye-socket: #120c08; --eye-pupil: #0a0604; --eye-lines: rgba(122, 42, 12, 0.4); }
+  --eye-socket: #120c08; --eye-pupil: #0a0604; --eye-lines: rgba(122, 42, 12, 0.4); --eye-lid: #2a1b10; }
 .score-ring.tone-blue { --ring-a: #ffb224; --ring-b: #22c55e; }
 .score-ring svg { display: block; overflow: visible; }
 .ring-stop-a { stop-color: var(--ring-a); }
@@ -319,6 +319,14 @@ h1 {
    Windows' animation setting and a running game, like every animation. */
 .is-scanning .eye-pupil { animation: pupil-scan 2.4s ease-in-out infinite; }
 @keyframes pupil-scan { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.8); } }
+/* The blink: the lids rest open (scaled to nothing) and close for a moment
+   about every 6 seconds. With motion off there's no animation, so they stay
+   open. The number sits on top, so it shows even mid-blink. */
+.eye-lid { fill: var(--eye-lid); transform-box: fill-box; transform: scaleY(0);
+  animation: eye-blink 6s ease-in-out 1.5s infinite; }
+.eye-lid-top { transform-origin: center top; }
+.eye-lid-bottom { transform-origin: center bottom; }
+@keyframes eye-blink { 0%, 90%, 100% { transform: scaleY(0); } 93%, 94% { transform: scaleY(1); } }
 .score-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .score-number { font: 700 34px/1 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: #fff;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); }

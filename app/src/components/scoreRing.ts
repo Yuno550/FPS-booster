@@ -12,6 +12,9 @@
 //   - a small glint, and the brow: a shadow across the top of the iris that
 //     gives the hawk its look. The brow stays above the pupil, so it never
 //     covers the number.
+// Every few seconds the eye blinks: two lids, clipped to the socket, close
+// from the top and bottom and open again. Open is their resting state, so
+// when motion is off the eye simply stays open.
 // While a check runs the pupil slowly narrows and opens. Reduce motion,
 // Windows' own animation setting and a running game stop that, like every
 // other animation (styles.css). In Windows High Contrast the drawing is
@@ -83,6 +86,7 @@ export function scoreRing(score: number | null, size = 168, scanning = false): S
             <stop class="iris-stop-3" offset="0.94"/>
             <stop class="iris-stop-4" offset="1"/>
           </radialGradient>
+          <clipPath id="${id}-lid"><circle cx="${c}" cy="${c}" r="${n(socketR)}"/></clipPath>
         </defs>
         <circle class="ring-track" cx="${c}" cy="${c}" r="${n(arcR)}" stroke-width="${stroke}" fill="none"/>
         <circle class="ring-arc" cx="${c}" cy="${c}" r="${n(arcR)}" stroke-width="${stroke}" fill="none" stroke="url(#${id}-arc)"
@@ -95,6 +99,10 @@ export function scoreRing(score: number | null, size = 168, scanning = false): S
           <ellipse class="eye-glint" cx="${n(c - pupilR * 0.82)}" cy="${n(c - pupilR * 0.6)}" rx="${n(pupilR * 0.17)}" ry="${n(pupilR * 0.1)}"
             transform="rotate(-35 ${n(c - pupilR * 0.82)} ${n(c - pupilR * 0.6)})"/>
           <path class="eye-brow" d="${brow}"/>
+          <g class="eye-lids" clip-path="url(#${id}-lid)">
+            <rect class="eye-lid eye-lid-top" x="${n(c - socketR)}" y="${n(c - socketR)}" width="${n(socketR * 2)}" height="${n(socketR + 1)}"/>
+            <rect class="eye-lid eye-lid-bottom" x="${n(c - socketR)}" y="${n(c - 1)}" width="${n(socketR * 2)}" height="${n(socketR + 1)}"/>
+          </g>
         </g>
       </svg>
       <div class="score-center">
