@@ -6,11 +6,13 @@
 //   sample = the browser preview. Plays pretend with sample data.
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
+import { sampleCard, sampleApps, sampleCost } from './sampleApps.js';
+import { ASKS_TWICE, STEP_IDS } from './views/apps.js';
 import { backend, connect, errorText } from './backend.js';
 import { initialState, SAMPLE_CALMED, sampleChanges, sampleChecks, sampleDrift, scoreFrom, withSources } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
-import { gameModeCounts, gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
+import { gameModeCounts, gameModeDoesSomething, gameModeOptions, gameModeSwitchedByHand, gpuChangedByHand, normalizeExe, refreshGpuChoices } from './profiles.js';
 import { languages, t } from './i18n/index.js';
 import { fixName, nameForRun, newRunId, pickedPair, presetName, proofFor } from './compare.js';
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
@@ -18,13 +20,13 @@ import { isBusy } from './busy.js';
 import { readCheck, sampleOffer } from './updates.js';
 import { APP_VERSION } from './version.js';
 import { restorableFixes, shownFixes, shownScore } from './format.js';
-import { getState, saveFixResults, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
+import { getState, saveAppsDone, saveFixResults, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
 import { FIX_FILTERS, recordResults, SETTLES_AT_ONCE, SHADER_RESET } from './fixResults.js';
 import { GUIDE_STEPS, guideIndex } from './components/guide.js';
 import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
-import type { AppState, Fix, FixFilter, Notice, Route, Settings } from './types.js';
+import type { AppState, BgAppsResult, BgCard, Fix, FixFilter, Notice, Route, Settings } from './types.js';
 
-const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'results', 'settings'];
+const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'apps', 'results', 'settings'];
 let scanTimer: number | undefined;
 /** A driver panel read asked for while one was running: it runs once that
  *  one ends, so a change made meanwhile never shows the older values. */
@@ -161,7 +163,90 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     reloadDriverIfShown();
     reloadChangesIfLoaded();
     reloadUsbIfLoaded();
+    reloadAppsIfLoaded();
   }
+}
+
+/** Undo everything puts Chrome's, Edge's and Discord's settings back too, so
+ *  the Background apps tab reads again: now on that screen, else next visit. */
+function reloadAppsIfLoaded(): void {
+  const st = getState();
+  if (st.apps.phase !== 'done') return;
+  if (st.route === 'apps') actions.loadApps('');
+  else update((s) => { s.apps.phase = 'idle'; });
+}
+
+/** The cost meter's timer: every 2 seconds while the tab shows. */
+let costTimer: number | undefined;
+let costTick = 0;
+let costInFlight = false;
+export const COST_EVERY_MS = 2000;
+
+/** Reads the cost meter once. Only reads. */
+function readCost(): void {
+  const s0 = getState();
+  if (!s0.real) {
+    costTick += 1;
+    update((s) => { s.apps.cost = sampleCost(costTick); });
+    return;
+  }
+  if (costInFlight) return;
+  costInFlight = true;
+  backend
+    .bgAppsCost()
+    .then((rows) => update((s) => { s.apps.cost = rows; }))
+    .catch(() => { /* keep the last numbers */ })
+    .finally(() => { costInFlight = false; });
+}
+
+/** Starts the meter, and stops it once the tab closes or the window hides. */
+export function watchCost(): void {
+  if (costTimer !== undefined) return;
+  readCost();
+  costTimer = window.setInterval(() => {
+    if (getState().route !== 'apps') {
+      window.clearInterval(costTimer);
+      costTimer = undefined;
+      return;
+    }
+    if (typeof document !== 'undefined' && document.hidden) return;
+    readCost();
+  }, COST_EVERY_MS);
+}
+
+/** The sample tab after a change or Undo, the way the app would show it. */
+function sampleAfter(card: string, choice: string | null): BgAppsResult {
+  const r = getState().apps.report ?? sampleApps();
+  const undo = choice === null;
+  const back: BgCard['state'] = card === 'discord-hwaccel' ? 'on' : 'default';
+  const state: BgCard['state'] = undo ? back : (choice as BgCard['state']);
+  const cards = r.cards.map((c) => (c.id === card ? sampleCard(card, state) : c));
+  return { changed: true, note: undo ? t('apps.sample.undone') : t('apps.sample.done'), report: { ...r, cards } };
+}
+
+function runAppsChange(card: string, choice: string | null): void {
+  const s0 = getState();
+  if (isBusy(s0) || s0.apps.busy) return;
+  const tag = `${card}:${choice ?? 'undo'}`;
+  if (!s0.real) {
+    const r = sampleAfter(card, choice);
+    update((s) => { s.apps.report = r.report; s.apps.note = { card, text: r.note, tone: 'good' }; s.apps.confirm = null; });
+    return;
+  }
+  update((s) => { s.apps.busy = tag; s.apps.confirm = null; s.apps.note = null; });
+  const call = choice === null ? backend.bgAppsUndo(card) : backend.bgAppsSet(card, choice);
+  call
+    .then((r) => update((s) => {
+      s.apps.report = r.report;
+      s.apps.phase = 'done';
+      s.apps.note = { card, text: r.note, tone: 'good' };
+    }))
+    .catch((e) => update((s) => { s.apps.note = { card, text: errorText(e), tone: 'bad' }; }))
+    .finally(() => {
+      update((s) => { s.apps.busy = null; });
+      // History has a new line now.
+      reloadChangesIfLoaded();
+    });
 }
 
 /** A change (USB hub power saving, or Undo) can change what USB ports
@@ -230,6 +315,11 @@ export const actions: Record<string, (arg: string) => void> = {
     });
     // The USB screen looks the first time it opens. Looking only reads.
     if (arg === 'ports' && getState().usb.phase === 'idle') actions.checkPorts('');
+    // The Background apps tab reads when it opens, and its meter runs while it shows. Only reads.
+    if (arg === 'apps') {
+      if (getState().apps.phase === 'idle') actions.loadApps('');
+      watchCost();
+    }
     // So does the driver panel on the Presets screen. Also only reads.
     if (arg === 'presets' && getState().driver.phase === 'idle') actions.loadDriver('');
   },
@@ -379,6 +469,60 @@ export const actions: Record<string, (arg: string) => void> = {
         s.usb = { phase: 'done', report: r, before: s.usb.report, checkedAt: new Date().toISOString(), error: '' };
       }))
       .catch((e) => update((s) => { s.usb.phase = s.usb.report ? 'done' : 'idle'; s.usb.error = errorText(e); }));
+  },
+
+  /** Background apps: reads Chrome's, Edge's and Discord's settings and
+   *  Wallpaper Engine. Only reads. */
+  loadApps() {
+    const s0 = getState();
+    if (s0.apps.phase === 'running' || s0.apps.busy) return;
+    if (!s0.real) {
+      update((s) => { s.apps.phase = 'done'; s.apps.report ??= sampleApps(); s.apps.error = ''; });
+      return;
+    }
+    update((s) => { s.apps.phase = 'running'; s.apps.error = ''; });
+    backend
+      .bgApps()
+      .then((r) => update((s) => { s.apps.report = r; s.apps.phase = 'done'; }))
+      .catch((e) => update((s) => { s.apps.phase = s.apps.report ? 'done' : 'idle'; s.apps.error = errorText(e); }));
+  },
+
+  /** A Background apps button, "card:choice". The graphics switches ask first. */
+  appsSet(arg) {
+    const [card, choice] = arg.split(':');
+    if (!card || !choice) return;
+    const c = getState().apps.report?.cards.find((x) => x.id === card);
+    if (!c) return;
+    if (ASKS_TWICE.includes(card)) {
+      update((s) => { s.apps.confirm = card; s.apps.note = null; });
+      return;
+    }
+    runAppsChange(card, choice);
+  },
+
+  /** "Yes, turn it off" for a graphics switch. */
+  appsConfirm(card) {
+    if (getState().apps.confirm !== card || !ASKS_TWICE.includes(card)) return;
+    runAppsChange(card, 'off');
+  },
+
+  appsCancel() {
+    update((s) => { s.apps.confirm = null; });
+  },
+
+  /** Puts one Background apps setting back to how it was before TweakHawk. */
+  appsUndo(card) {
+    if (!getState().apps.report?.cards.some((x) => x.id === card && x.ours)) return;
+    runAppsChange(card, null);
+  },
+
+  /** Ticks or unticks a "Do this in the app" row. Only kept in TweakHawk. */
+  appsStepDone(id) {
+    if (!STEP_IDS.includes(id)) return;
+    update((s) => {
+      s.apps.done = s.apps.done.includes(id) ? s.apps.done.filter((x) => x !== id) : [...s.apps.done, id];
+    });
+    saveAppsDone();
   },
 
   /** Copies the scan as text for a bug report. */
@@ -666,7 +810,7 @@ export const actions: Record<string, (arg: string) => void> = {
     // on when both things Game mode does are turned off in Settings.
     if (isBusy(s0)) return;
     const turnOn = !s0.gameMode;
-    if (turnOn && !s0.settings.gameModePowerPlan && !s0.settings.gameModeCalmApps) {
+    if (turnOn && !gameModeDoesSomething(s0.settings)) {
       // Nothing to switch, so it stays off: nothing on the PC would show it as on.
       update((s) => { s.gameModeNote = t('notice.thePowerPlanAnd'); });
       return;

@@ -173,14 +173,14 @@ await settle();
 assert.equal(getState().gameMode, false);
 assert.deepEqual(calls(), ['set_game_mode', 'set_game_mode']);
 assert.deepEqual(win.gameModeArgs.splice(0), [
-  { on: true, powerPlan: true, calmApps: true, game: null },
-  { on: false, powerPlan: true, calmApps: true, game: null },
+  { on: true, powerPlan: true, calmApps: true, stopWallpaper: false, game: null },
+  { on: false, powerPlan: true, calmApps: true, stopWallpaper: false, game: null },
 ]);
 // Only calming on: the power plan stays, background apps still calm.
 update((s) => { s.settings.gameModePowerPlan = false; });
 actions.toggleGameMode('');
 await settle();
-assert.deepEqual(win.gameModeArgs.splice(0), [{ on: true, powerPlan: false, calmApps: true, game: null }]);
+assert.deepEqual(win.gameModeArgs.splice(0), [{ on: true, powerPlan: false, calmApps: true, stopWallpaper: false, game: null }]);
 actions.toggleGameMode('');
 await settle();
 win.gameModeArgs.splice(0);

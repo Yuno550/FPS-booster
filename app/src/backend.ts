@@ -7,7 +7,7 @@
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
 import { t } from './i18n/index.js';
-import type { ApplyReport, ChangeRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UpdateCheck, UsbReport } from './types.js';
+import type { ApplyReport, BgAppsReport, BgAppsResult, ChangeRow, CostRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UpdateCheck, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
@@ -65,10 +65,17 @@ export const backend = {
   restorePoint: () => call<string>('make_restore_point'),
   undo: () => call<UndoReport>('undo_all'),
   gameMode: (on: boolean, opts: GameModeOptions) =>
-    call<GameModeReport>('set_game_mode', { on, powerPlan: opts.powerPlan, calmApps: opts.calmApps, game: opts.game ?? null }),
+    call<GameModeReport>('set_game_mode', { on, powerPlan: opts.powerPlan, calmApps: opts.calmApps, stopWallpaper: opts.stopWallpaper, game: opts.game ?? null }),
   gameModeIsOn: () => call<boolean>('game_mode_is_on'),
   live: () => call<LiveReading>('live_stats'),
   usbPorts: () => call<UsbReport>('usb_ports'),
+  /** The Background apps tab. Only reads. */
+  bgApps: () => call<BgAppsReport>('bg_apps_read'),
+  /** One Background apps change, backed up first ("chrome-memsaver", "on"). */
+  bgAppsSet: (card: string, choice: string) => call<BgAppsResult>('bg_apps_set', { card, choice }),
+  bgAppsUndo: (card: string) => call<BgAppsResult>('bg_apps_undo', { card }),
+  /** RAM, CPU and graphics card use per app. Only reads. */
+  bgAppsCost: () => call<CostRow[]>('bg_apps_cost'),
   applyPreset: (id: string) => call<ApplyReport>('apply_preset', { id }),
   undoPreset: () => call<UndoReport>('undo_preset'),
   ownUsage: () => call<OwnUsage | null>('own_usage'),

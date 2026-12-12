@@ -367,10 +367,11 @@ function gameModeText(s: AppState): string {
 }
 
 function offText(s: AppState): string {
-  const { gameModePowerPlan: plan, gameModeCalmApps: calm } = s.settings;
+  const { gameModePowerPlan: plan, gameModeCalmApps: calm, gameModeStopWallpaper: wall } = s.settings;
   if (plan && calm) return t('home.gm.offBoth');
   if (plan) return t('home.gm.offPlan');
   if (calm) return t('home.gm.offCalm');
+  if (wall) return t('home.gm.offWallpaper');
   return t('home.gm.offNone');
 }
 

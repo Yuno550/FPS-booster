@@ -4,6 +4,7 @@
 import { samplePresets } from './samplePresets.js';
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
+import { sampleApps, sampleCost } from './sampleApps.js';
 import { withPreview } from './samplePreview.js';
 import { sampleFpsRuns } from './sampleRuns.js';
 import type { AppState, BackgroundNoise, ChangeRow, Check, Drift, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
@@ -420,6 +421,7 @@ export function initialState(): AppState {
       applyReminder: true,
       gameModeCalmApps: true,
       gameModePowerPlan: true,
+      gameModeStopWallpaper: false,
       tempUnit: 'C',
       reduceMotion: false,
       profiles: [],
@@ -431,6 +433,7 @@ export function initialState(): AppState {
     },
     live: makeLive(),
     usb: { phase: 'done', report: sampleUsb(), before: null, checkedAt: hoursAgo(0), error: '' },
+    apps: { phase: 'done', report: sampleApps(), cost: sampleCost(), error: '', busy: null, confirm: null, note: null, done: [] },
     driver: { phase: 'done', panel: sampleDriverPanel(samplePresets.vendor, samplePresets.maxRefreshHz), error: '', busyKey: '' },
     lowEnd: false,
   };

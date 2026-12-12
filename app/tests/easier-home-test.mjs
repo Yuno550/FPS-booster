@@ -145,7 +145,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
   assert.equal(getState().notice, null, 'not while something else runs');
   update((x) => { x.busy = null; x.real = false; });
   const main = readFileSync(resolve('src', 'main.ts'), 'utf8').replace(/\r\n/g, '\n');
-  assert.ok(/const NAV: Route\[\] = \['home', 'fixes', 'presets', 'results', 'ports', 'settings'\];/.test(main), 'USB ports has its own tab in the sidebar');
+  assert.ok(/const NAV: Route\[\] = \['home', 'fixes', 'presets', 'results', 'ports', 'apps', 'settings'\];/.test(main), 'USB ports has its own tab in the sidebar');
   assert.ok(main.includes('data-action="askUndoAll"'), 'the top bar button asks, it never undoes straight away');
 }
 

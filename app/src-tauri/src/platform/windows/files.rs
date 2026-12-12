@@ -6,6 +6,8 @@
 //! - running.txt : TweakHawk's process id while it runs (see `calm::needs_recovery`).
 //! - known-good.json : "My Known-Good Setup", what a scan found when the PC played well (see `drift`).
 //! - history.json : every change applied or put back, for Settings > History (see `history`).
+//! - apps-backup.json : Discord's hardware acceleration from before the Background apps tab changed it (see `bgapps`).
+//! - wallpaper-stopped.json : Game mode stopped Wallpaper Engine and will start it again.
 //! - tools\ : where the person puts Intel's PresentMon for the fps test.
 
 use std::cell::Cell;
@@ -16,6 +18,7 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use frameforge_core::backup::Backup;
+use frameforge_core::bgapps::AppsBackup;
 use frameforge_core::calm::CalmState;
 use frameforge_core::drift::KnownGood;
 use frameforge_core::gpu_backup::GpuBackup;
@@ -359,6 +362,64 @@ pub fn save_calm(state: &CalmState) -> Result<(), String> {
 
 pub fn clear_calm() -> Result<(), String> {
     match fs::remove_file(calm_path()?) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn apps_backup_path() -> Result<PathBuf, String> {
+    Ok(folder()?.join("apps-backup.json"))
+}
+
+/// Discord's saved setting. No file = empty. A damaged file is an error, so
+/// the original is never written over.
+pub fn load_apps_backup() -> Result<AppsBackup, String> {
+    let path = apps_backup_path()?;
+    if !path.exists() {
+        return Ok(AppsBackup::default());
+    }
+    let text = fs::read_to_string(&path).map_err(|e| format!("Could not open the apps backup file: {e}"))?;
+    serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| {
+        format!(
+            "The apps backup file at {} can't be read, so nothing was changed. Move or rename it to start fresh.",
+            shown(&path)
+        )
+    })
+}
+
+/// Saved the same safe way as backup.json. An empty backup removes the file.
+pub fn save_apps_backup(backup: &mut AppsBackup) -> Result<(), String> {
+    let path = apps_backup_path()?;
+    if backup.is_empty() {
+        if path.exists() {
+            fs::remove_file(&path).map_err(|e| format!("Could not tidy up the apps backup: {e}"))?;
+        }
+        return Ok(());
+    }
+    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    backup.tool = "TweakHawk".into();
+    let json = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
+    write_safely(&path, &json).map_err(|e| format!("Could not save the apps backup: {e}"))
+}
+
+fn wallpaper_mark_path() -> Result<PathBuf, String> {
+    Ok(folder()?.join("wallpaper-stopped.json"))
+}
+
+/// Game mode stopped Wallpaper Engine and should start it again.
+pub fn wallpaper_marked() -> bool {
+    wallpaper_mark_path().map(|p| p.exists()).unwrap_or(false)
+}
+
+pub fn set_wallpaper_mark() -> Result<(), String> {
+    let path = wallpaper_mark_path()?;
+    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| e.to_string())?;
+    write_safely(&path, "{\"stopped\": true}").map_err(|e| e.to_string())
+}
+
+pub fn clear_wallpaper_mark() -> Result<(), String> {
+    match fs::remove_file(wallpaper_mark_path()?) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e.to_string()),

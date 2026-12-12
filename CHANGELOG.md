@@ -63,6 +63,8 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - While a game with a profile runs, TweakHawk stops its own readings and animations so it costs next to nothing.
 - **My saved good setup** (Drift Guard): tells you when Windows Update or a driver install changes a setting back, and can restore it.
 - Optional start with Windows, a tray icon, and shareable game profiles.
+- **Background apps tab:** what Chrome, Edge, Discord, Steam, Spotify and Wallpaper Engine cost right now, updated every 2 seconds. Chrome's Memory Saver, Edge's sleeping tabs, and graphics acceleration off for Chrome, Edge or Discord behind a second confirm, each backed up with its own Undo. Steps for what lives inside Discord, Steam and Spotify. It never closes these apps.
+- **Stop Wallpaper Engine while you play:** an optional Game mode switch that runs Wallpaper Engine's own stop command when Game mode turns on, freeing its memory and graphics card, and starts it again when Game mode turns off, only if TweakHawk stopped it.
 
 #### Updates
 
@@ -135,3 +137,5 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Windows lets only admins read the TPM, so without admin the anti-cheat row says **Couldn't verify** for TPM 2.0.
 - The update named on an fps test is the newest one Windows lists, which can be a .NET update and not the one that changed Windows. The Windows build is what Compare goes by.
 - Keep or Revert won't judge two tests from different Windows builds, since the update may explain the change.
+- Discord's hardware acceleration can only change while Discord is fully closed, because Discord writes its settings file back when it quits. TweakHawk never closes it for you.
+- Chrome and Edge say they're managed by your organization while one of their Background apps policies is set. Undo removes it.

@@ -14,7 +14,7 @@ use super::sys::{self, MemoryCounters, ProcessEntry, PROCESS_QUERY_LIMITED_INFOR
 static LAST: Mutex<Option<(Instant, u64, Vec<u32>)>> = Mutex::new(None);
 
 /// (process id, parent id, name) for every running process.
-fn list() -> Vec<(u32, u32, String)> {
+pub(super) fn list() -> Vec<(u32, u32, String)> {
     let mut out = Vec::new();
     // Safety: Windows gives back a handle (or -1 on failure) that we close below.
     let snap = unsafe { sys::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
@@ -35,7 +35,7 @@ fn list() -> Vec<(u32, u32, String)> {
 }
 
 /// One process's CPU time (100 ns units) and private memory (bytes).
-fn read(pid: u32) -> Option<(u64, u64)> {
+pub(super) fn read(pid: u32) -> Option<(u64, u64)> {
     // Safety: a handle (or null) that we close below.
     let handle = unsafe { sys::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if handle.is_null() {
