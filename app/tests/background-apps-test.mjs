@@ -157,7 +157,16 @@ const fresh = () => update((s) => { Object.assign(s, initialState()); s.route = 
   assert.equal((psList.match(/@\{ Key = /g) ?? []).length, rsCount, 'the script and the app know the same values');
 }
 
-// --- 9. README ----------------------------------------------------------------
+// --- 9. Fixes from the first Windows build ---------------------------------
+{
+  const actionsTs = read('src/actions.ts');
+  const reload = actionsTs.slice(actionsTs.indexOf('function reloadAppsIfLoaded'), actionsTs.indexOf('}', actionsTs.indexOf('function reloadAppsIfLoaded')));
+  assert.ok(reload.includes('!st.real') && !reload.includes('update('), "a check's end doesn't redraw for this tab (it cut the rows' entrance short)");
+  assert.ok(winMod.includes('#[cfg(test)]\npub fn game_mode('), 'the old Game mode call is only for the live tests');
+  assert.ok(winBg.includes('type CpuTimes = Vec<(u32, u64)>;'), 'no overly complex type for clippy');
+}
+
+// --- 10. README ----------------------------------------------------------------
 assert.ok(readme.includes('Background apps'), 'README names the tab');
 
 console.log('background apps checks: ok');

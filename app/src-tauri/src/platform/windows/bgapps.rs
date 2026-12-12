@@ -481,8 +481,10 @@ pub fn wallpaper_play() -> String {
 // The cost meter
 // ---------------------------------------------------------------------------
 
+/// Each process's id and CPU time at one reading.
+type CpuTimes = Vec<(u32, u64)>;
 /// The last reading: when, and each process's CPU time, for the next CPU percent.
-static LAST: Mutex<Option<(Instant, Vec<(u32, u64)>)>> = Mutex::new(None);
+static LAST: Mutex<Option<(Instant, CpuTimes)>> = Mutex::new(None);
 /// The GPU Engine counters, opened on the first reading and kept.
 static GPU: Mutex<Option<Option<live::Counters>>> = Mutex::new(None);
 

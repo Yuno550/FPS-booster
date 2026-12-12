@@ -124,6 +124,8 @@ pub fn undo() -> Result<UndoReport, String> {
     Ok(report)
 }
 
+/// Game mode without the Wallpaper Engine switch, for the live tests.
+#[cfg(test)]
 pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>) -> Result<GameModeReport, String> {
     game_mode_with(on, power_plan, calm_apps, false, game)
 }

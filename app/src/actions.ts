@@ -169,11 +169,15 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
 
 /** Undo everything puts Chrome's, Edge's and Discord's settings back too, so
  *  the Background apps tab reads again: now on that screen, else next visit. */
+let appsStale = false;
 function reloadAppsIfLoaded(): void {
   const st = getState();
-  if (st.apps.phase !== 'done') return;
+  // The preview's sample doesn't change on a check. And no redraw here when
+  // the tab isn't showing: a redraw right as a check ends would cut short
+  // its rows coming in one after another.
+  if (!st.real || st.apps.phase !== 'done') return;
   if (st.route === 'apps') actions.loadApps('');
-  else update((s) => { s.apps.phase = 'idle'; });
+  else appsStale = true;
 }
 
 /** The cost meter's timer: every 2 seconds while the tab shows. */
@@ -317,7 +321,7 @@ export const actions: Record<string, (arg: string) => void> = {
     if (arg === 'ports' && getState().usb.phase === 'idle') actions.checkPorts('');
     // The Background apps tab reads when it opens, and its meter runs while it shows. Only reads.
     if (arg === 'apps') {
-      if (getState().apps.phase === 'idle') actions.loadApps('');
+      if (getState().apps.phase === 'idle' || appsStale) actions.loadApps('');
       watchCost();
     }
     // So does the driver panel on the Presets screen. Also only reads.
@@ -476,6 +480,7 @@ export const actions: Record<string, (arg: string) => void> = {
   loadApps() {
     const s0 = getState();
     if (s0.apps.phase === 'running' || s0.apps.busy) return;
+    appsStale = false;
     if (!s0.real) {
       update((s) => { s.apps.phase = 'done'; s.apps.report ??= sampleApps(); s.apps.error = ''; });
       return;
