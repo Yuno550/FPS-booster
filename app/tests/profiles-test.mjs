@@ -24,7 +24,7 @@ s.scan.found[0].detail = 'Found on DESKTOP-SECRET today';
 const r = buildReport(s);
 assert.ok(!r.includes('DESKTOP-SECRET'), 'PC name hidden');
 assert.ok(r.includes('[PC name]'));
-assert.ok(r.startsWith('TweakHawk 0.1.0-beta.1 (preview, sample data)'));
+assert.ok(r.startsWith('TweakHawk 0.1.0-beta.2 (preview, sample data)'));
 assert.ok(r.includes('PC type: Desktop PC'));
 // A PC name that is also a normal word only goes when it stands alone.
 const g = initialState();

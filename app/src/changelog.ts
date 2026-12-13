@@ -3,6 +3,237 @@ import type { ChangelogVersion } from './types.js';
 
 export const changelog: ChangelogVersion[] = [
   {
+    "version": "0.1.0-beta.2",
+    "date": "2026-12-13",
+    "summary": "The second beta. It adds a game strip, a Look page and a laptop battery card, and polishes the design. Like beta.1, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.",
+    "sections": [
+      {
+        "kind": "new",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Game strip:",
+                  "bold": true
+                },
+                {
+                  "text": " a small see-through bar with CPU, GPU and RAM use that sits over games in windowed or borderless fullscreen. Clicks pass through it to the game, and it never touches the game itself: no hooks, no drivers. It's off until you turn it on in ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings",
+                  "bold": true
+                },
+                {
+                  "text": ", where you also pick its corner.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Look:",
+                  "bold": true
+                },
+                {
+                  "text": " a new page with six Windows appearance switches: dark mode, taskbar on the left, accent colour on the taskbar, hide the search box, hide the Task view button, and show file extensions. Each one changes only your own Windows account (no administrator), is backed up first and read back after, and has its own ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo",
+                  "bold": true
+                },
+                {
+                  "text": ". ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo everything",
+                  "bold": true
+                },
+                {
+                  "text": " covers them too.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Battery health",
+                  "bold": true
+                },
+                {
+                  "text": " on ",
+                  "bold": false
+                },
+                {
+                  "text": "This PC",
+                  "bold": true
+                },
+                {
+                  "text": ": on a laptop, what the battery holds when full now against when it was new, its health and its charge cycles, plus the screen and sleep times of the power plan in use. Read only. A desktop says there's no battery.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Screen off after 5 minutes on battery:",
+                  "bold": true
+                },
+                {
+                  "text": " an optional fix on ",
+                  "bold": false
+                },
+                {
+                  "text": "Fixes",
+                  "bold": true
+                },
+                {
+                  "text": ", offered when the screen stays on longer than that on battery (or never turns off). It changes only the on-battery screen time, never sleep and never the plugged-in time, and ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo",
+                  "bold": true
+                },
+                {
+                  "text": " puts the old time back.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "qol",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Better text contrast, so links and notes are easier to read.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "In a narrow window, the pages fold into a ",
+                  "bold": false
+                },
+                {
+                  "text": "Menu",
+                  "bold": true
+                },
+                {
+                  "text": " button. ",
+                  "bold": false
+                },
+                {
+                  "text": "Esc",
+                  "bold": true
+                },
+                {
+                  "text": " closes it, as well as the guide, the welcome screen and the Apply question.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "See fix",
+                  "bold": true
+                },
+                {
+                  "text": " on Home, USB ports and the battery card jumps straight to the right row on ",
+                  "bold": false
+                },
+                {
+                  "text": "Fixes",
+                  "bold": true
+                },
+                {
+                  "text": ".",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "fixed",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Settings > History",
+                  "bold": true
+                },
+                {
+                  "text": " and ",
+                  "bold": false
+                },
+                {
+                  "text": "This PC",
+                  "bold": true
+                },
+                {
+                  "text": " no longer show their name twice at the top. Screen readers still hear the section name.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "limits",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "The game strip doesn't show over games in exclusive fullscreen, and it doesn't hide by itself in games with anti-cheat. Turn it off in ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings",
+                  "bold": true
+                },
+                {
+                  "text": " before playing one if you'd rather be safe.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The Look and battery changes have been tested on sample data and in GitHub Actions, not yet on many real PCs.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against SHA256SUMS.txt before running it.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Only English for now.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.1.0-beta.1",
     "date": "2026-12-13",
     "summary": "The first public build of TweakHawk. It's a beta: it passes its tests on Windows in GitHub Actions, but it hasn't been run on many real gaming PCs yet.",
