@@ -123,6 +123,19 @@ fn read_channel(channel: &str, xpath: &str, out: &mut Vec<RawCrashEvent>) -> Res
     Ok(())
 }
 
+fn join_log_errors(app_res: &Result<(), String>, sys_res: &Result<(), String>) -> Option<String> {
+    let errs: Vec<&str> = [app_res.as_ref().err(), sys_res.as_ref().err()]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .collect();
+    if errs.is_empty() {
+        None
+    } else {
+        Some(errs.join("; "))
+    }
+}
+
 /// Reads recent Application & System crash/WER events from the last 14 days
 /// and explains their likely causes in plain words. Strictly read-only.
 pub fn recent_crashes() -> CrashReport {
@@ -145,8 +158,28 @@ pub fn recent_crashes() -> CrashReport {
     let sys_res = read_channel("System", &sys_xpath, &mut raw);
 
     let mut report = explain_crashes(&raw);
-    if let (Err(a), Err(b)) = (app_res, sys_res) {
-        report.log_error = Some(format!("{a}; {b}"));
-    }
+    report.log_error = join_log_errors(&app_res, &sys_res);
     report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::join_log_errors;
+
+    #[test]
+    fn reports_single_or_both_channel_errors() {
+        assert_eq!(join_log_errors(&Ok(()), &Ok(())), None);
+        assert_eq!(
+            join_log_errors(&Err("app fail".into()), &Ok(())),
+            Some("app fail".into())
+        );
+        assert_eq!(
+            join_log_errors(&Ok(()), &Err("sys fail".into())),
+            Some("sys fail".into())
+        );
+        assert_eq!(
+            join_log_errors(&Err("app fail".into()), &Err("sys fail".into())),
+            Some("app fail; sys fail".into())
+        );
+    }
 }
