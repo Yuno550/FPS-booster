@@ -47,7 +47,7 @@ function cardRow(s: AppState, c: LookCard): SafeHtml {
         <ul class="list">${c.changes.map((x) => html`<li class="row"><div class="row-text"><p class="row-title">${x.setting}</p><p class="row-meta">${x.now} → ${x.new}</p><p class="row-meta">${x.place}</p></div></li>`)}</ul>
       </details>`
     : '';
-  const source = SOURCES[c.id] ? html`<a class="link" href="${SOURCES[c.id]}" target="_blank" rel="noopener noreferrer">${t('look.source')}</a>` : '';
+  const source = SOURCES[c.id] ? html`<span class="row-meta">${t('look.source')}: <span class="mono">${SOURCES[c.id]}</span></span>` : '';
   return html`
     <li class="row row-top" data-look-card="${c.id}">
       <div class="row-text">
