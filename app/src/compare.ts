@@ -24,6 +24,7 @@ const FIX_KEYS: Record<string, TextKey> = {
   mouse: 'name.fix.mouse',
   'usb-suspend': 'name.fix.usbSuspend',
   'wifi-power': 'name.fix.wifiPower',
+  'screen-off-battery': 'name.fix.screenOffBattery',
   widgets: 'name.fix.widgets',
   tips: 'name.fix.tips',
   'fast-startup': 'name.fix.fastStartup',

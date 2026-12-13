@@ -64,7 +64,9 @@ const { SHADER_RESET } = await import(`${dist}/js/fixResults.js`);
 const settle = () => new Promise((r) => setTimeout(r, 60));
 const src = (f) => readFileSync(resolve('src', f), 'utf8').replace(/\r\n/g, '\n');
 const rules = readFileSync(resolve('src-tauri', 'core', 'src', 'rules.rs'), 'utf8').replace(/\r\n/g, '\n');
-const tasksRs = readFileSync(resolve('src-tauri', 'core', 'src', 'tasks.rs'), 'utf8');
+const tasksRs = readFileSync(resolve('src-tauri', 'core', 'src', 'tasks.rs'), 'utf8')
+  // Dec 13: the battery row's name is battery.rs's AREA.
+  + readFileSync(resolve('src-tauri', 'core', 'src', 'battery.rs'), 'utf8');
 const css = readFileSync(resolve('public', 'styles.css'), 'utf8').replace(/\r\n/g, '\n');
 
 assert.equal(await connect(), true);

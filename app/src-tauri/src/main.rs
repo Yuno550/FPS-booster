@@ -339,6 +339,12 @@ async fn ssd_health() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, Str
     in_background(platform::ssd_health_now).await
 }
 
+/// The Battery health card on This PC. Only reads.
+#[tauri::command]
+async fn battery_info() -> Result<frameforge_core::battery::BatteryCard, String> {
+    in_background(|| Ok(platform::battery_now())).await
+}
+
 #[tauri::command]
 async fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     in_background(platform::old_installers).await
@@ -670,6 +676,7 @@ fn main() {
             system_vitals,
             top_processes,
             ssd_health,
+            battery_info,
             old_installers,
             recycle_installers,
             open_installer,

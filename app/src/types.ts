@@ -962,6 +962,30 @@ export interface SsdHealth {
   problems: string[];
 }
 
+/** The active plan's screen and sleep timeouts in seconds (0 = never).
+ *  null: Windows wouldn't say. (core/src/battery.rs) */
+export interface PowerTimeouts {
+  screenOnBattery: number | null;
+  screenPluggedIn: number | null;
+  sleepOnBattery: number | null;
+  sleepPluggedIn: number | null;
+}
+
+/** The Battery health card on This PC (core/src/battery.rs). null: Windows
+ *  didn't give the value, or gave 0, so it's shown as Couldn't verify. */
+export interface BatteryCard {
+  /** false on a desktop: no battery, no errors. */
+  present: boolean;
+  designMwh: number | null;
+  fullMwh: number | null;
+  /** Can be over 100: shown as it is. */
+  healthPercent: number | null;
+  cycles: number | null;
+  timeouts: PowerTimeouts;
+  screenOff: 'good' | 'offer' | 'unknown' | 'noBattery';
+  error: string | null;
+}
+
 export interface StatusState {
   netUp: number[];
   netDown: number[];
@@ -1107,6 +1131,11 @@ export interface AppState {
   changes: ChangeRow[] | null;
   /** Why History couldn't be read, or ''. */
   changesError: string;
+  /** This PC's Battery health card. null until This PC is opened. The
+   *  preview doesn't use it: it shows the sample PC's card. */
+  battery: BatteryCard | null;
+  /** Why the card couldn't be read at all, or ''. */
+  batteryError: string;
   /** The Advanced group on Fixes is open. Closed by default. */
   advancedOpen: boolean;
   presentMon: PresentMonStatus | null;

@@ -462,10 +462,10 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 24] = [
+pub const REVERTABLE_FIXES: [&str; 25] = [
     "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend", "wifi-power",
     "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan", "usb-hub-power",
-    "store-bg-deny", "browser-bg", "restart-apps",
+    "store-bg-deny", "browser-bg", "restart-apps", "screen-off-battery",
 ];
 
 /// Each fix TweakHawk has applied and not undone, with the backup entries
@@ -534,6 +534,15 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         .collect();
     if !wifi.is_empty() {
         out.push(("wifi-power".into(), wifi));
+    }
+    let screen: Vec<String> = backup
+        .entries
+        .iter()
+        .filter(|e| e.kind_of_entry == "PowerSettingDc" && e.setting.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(crate::paths::VIDEO_IDLE)))
+        .map(|e| e.id.clone())
+        .collect();
+    if !screen.is_empty() {
+        out.push(("screen-off-battery".into(), screen));
     }
     let hubs: Vec<String> = backup.entries.iter().filter(|e| e.kind_of_entry == "UsbHubPower").map(|e| e.id.clone()).collect();
     if !hubs.is_empty() {
@@ -735,6 +744,14 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(applied_fixes(&b), ["gamemode", "hags", "windowed", "power", "usb-suspend", "wifi-power"]);
+        // The on-battery screen entry is the screen-off fix, never Wi-Fi or USB.
+        b.entries.push(Entry {
+            id: crate::backup::power_setting_dc_id("scheme", VIDEO_IDLE),
+            kind_of_entry: "PowerSettingDc".into(),
+            setting: Some(VIDEO_IDLE.into()),
+            ..Default::default()
+        });
+        assert_eq!(applied_fixes(&b), ["gamemode", "hags", "windowed", "power", "usb-suspend", "wifi-power", "screen-off-battery"]);
         // Tags never hold the PC's name.
         let tags = RunTags { preset: Some("maxfps".into()), driver: Some("32.0.15.6094".into()), fixes: applied_fixes(&b), ..Default::default() };
         assert!(!format!("{tags:?}").contains("PC\""));
