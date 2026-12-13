@@ -143,8 +143,8 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
             }
         }
     }
-    if !report.applied.is_empty() {
-        report.notes.push("Restart or sign out so every change kicks in.".into());
+    if let Some(note) = preview::apply_restart_note(&report.applied_ids) {
+        report.notes.push(note.into());
     }
     Ok(report)
 }

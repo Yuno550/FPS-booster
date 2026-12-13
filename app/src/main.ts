@@ -379,6 +379,8 @@ const FOCUS_AFTER: Record<string, string> = {
 
 /** The last notice the page was scrolled to, so it happens once per notice. */
 let shownNotice: AppState['notice'] = null;
+/** The button that opened the current notice, so Esc can return focus there. */
+let noticeOpener: string | null = null;
 
 let lastRoute: Route | null = null;
 /** The route plus the Settings part, so the History and This PC tabs (which
@@ -422,6 +424,8 @@ function render(): void {
   // button that made it may be far below.
   const noticeIsNew = !!s.notice && s.notice !== shownNotice;
   shownNotice = s.notice;
+  if (noticeIsNew) noticeOpener = focusedKey && !focusedKey.startsWith('notice-') ? focusedKey : null;
+  if (!s.notice) noticeOpener = null;
   const noticeBox = app.querySelector<HTMLElement>('.notice');
   if (noticeIsNew && noticeBox && lastRoute === s.route) noticeBox.scrollIntoView({ block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
 
@@ -550,7 +554,8 @@ app.addEventListener('keydown', (event) => {
 });
 
 // Esc closes the welcome, the guide and "Back up before applying?", like most dialogs,
-// and the open Menu on a narrow window (focus goes back to the Menu button).
+// the open Menu on a narrow window (focus goes back to the Menu button), and
+// an open notice banner such as "Undo everything?" (focus goes back to what opened it).
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (getState().welcome) actions.dismissWelcome('');
@@ -559,6 +564,15 @@ document.addEventListener('keydown', (event) => {
   else if (getState().navOpen) {
     actions.toggleNav('');
     document.querySelector<HTMLElement>('.menu-btn')?.focus();
+  } else if (getState().notice) {
+    const current = getState().notice;
+    const opener = noticeOpener ?? (current?.title === t('notice.undoAllAsk') ? 'top-undo' : null);
+    actions.dismissNotice('');
+    const target = (opener ? app.querySelector<HTMLElement>(`[data-key="${CSS.escape(opener)}"]`) : null)
+      ?? app.querySelector<HTMLElement>('.page h1')
+      ?? app.querySelector<HTMLElement>('#content');
+    if (target && target.matches('.page h1') && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+    target?.focus();
   }
 });
 

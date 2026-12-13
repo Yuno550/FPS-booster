@@ -143,4 +143,14 @@ const real = (battery, batteryError = '') => ({ ...initialState(), real: true, b
   assert.ok(!/batteryreport|srumutil|Command::new|std::fs|temp_dir/i.test(code), 'no battery report, no programs run, no temp files');
 }
 
+// --- 2d. Applying screen-off-battery doesn't say Restart or sign out -------
+{
+  const fixesRs = readFileSync(resolve('src-tauri/src/platform/windows/fixes.rs'), 'utf8');
+  assert.ok(fixesRs.includes('preview::apply_restart_note(&report.applied_ids)'), 'apply uses apply_restart_note instead of an unconditional restart note');
+  assert.ok(!fixesRs.includes('Restart or sign out so every change kicks in.'), 'fixes.rs no longer unconditionally pushes the restart note');
+  const previewRs = readFileSync(resolve('src-tauri/core/src/preview.rs'), 'utf8');
+  const fnBody = previewRs.slice(previewRs.indexOf('pub fn needs_restart_or_signout'), previewRs.indexOf('pub fn apply_restart_note'));
+  assert.ok(!fnBody.includes('screen-off-battery'), 'screen-off-battery does not need a restart or sign-out');
+}
+
 console.log('battery-power-test: all good');
