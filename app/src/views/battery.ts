@@ -103,8 +103,13 @@ export function batteryGroups(s: AppState): SafeHtml {
       <p class="group-note">${t('battery.timeouts.note')}</p>
       <ul class="list">${rows}</ul>
       ${card.screenOff === 'offer' ? html`<div class="report-row">
-        <button class="btn btn-small" data-action="go" data-arg="fixes" data-key="battery-to-fixes">${t('nav.fixes')}</button>
         <p class="hint">${t('battery.offer')}</p>
+        ${s.fixes.some((f) => f.id === 'screen-off-battery')
+          // Straight to the fix, like the other See fix links.
+          ? html`<button class="btn btn-small" data-action="seeFix" data-arg="screen-off-battery" data-key="battery-to-fixes"
+              aria-label="${t('home.seeFixLabel', { area: t('name.fix.screenOffBattery') })}">${t('home.seeFix')}</button>`
+          // No check yet, so no row to point at: open Fixes.
+          : html`<button class="btn btn-small" data-action="go" data-arg="fixes" data-key="battery-to-fixes">${t('nav.fixes')}</button>`}
       </div>` : ''}
     </section>`;
 }

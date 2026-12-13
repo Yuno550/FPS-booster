@@ -106,6 +106,13 @@ const real = (battery, batteryError = '') => ({ ...initialState(), real: true, b
   // The gaming laptop sample shows a worn battery with the offer.
   const lap = pcPage({ ...initialState(), samplePc: 'gaming' });
   assert.ok(lap.includes('86%') && lap.includes('212') && lap.includes('battery-to-fixes'));
+  assert.ok(lap.includes('data-action="go" data-arg="fixes"'), 'no check listed yet: open Fixes');
+  // When the check has listed the fix (as picking that sample PC does), the
+  // button goes straight to its row.
+  const { samplePcs } = await import(`${dist}/js/samplePcs.js`);
+  const listed = pcPage({ ...initialState(), samplePc: 'gaming', fixes: samplePcs.gaming.fixes });
+  assert.ok(listed.includes('data-action="seeFix" data-arg="screen-off-battery"'), 'See fix jumps to the row');
+  assert.ok(listed.indexOf('optional fix') < listed.indexOf('battery-to-fixes'), 'the sentence comes before its button');
 }
 
 // --- 2c. The fix has a name and its own Undo -------------------------------
