@@ -27,6 +27,7 @@ const paths = {
   arrowUp: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   copy: '<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3"/>',
+  apps: '<rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><path d="M17.25 13.5v7.5M13.5 17.25H21"/>',
   usb: '<path d="M12 2.5v15"/><circle cx="12" cy="19" r="2"/><path d="M12 13.5 7 10.5V8"/><rect x="5.5" y="5" width="3" height="3" rx=".5"/><path d="M12 11.5l5-3V6.5"/><circle cx="17" cy="5.5" r="1.5"/><path d="M9.5 5 12 2.5 14.5 5"/>',
   mouse: '<rect x="6" y="3" width="12" height="18" rx="6"/><path d="M12 7v3.5"/>',
   keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.3 10h.01M12.6 10h.01M15.9 10h.01M18.5 10h.01M6 13.5h.01M18.5 13.5h.01M9 14.5h6"/>',

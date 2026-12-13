@@ -510,6 +510,26 @@ export const changelog: ChangelogVersion[] = [
                   "text": "Optional start with Windows, a tray icon, and shareable game profiles.",
                   "bold": false
                 }
+              ],
+              [
+                {
+                  "text": "Background apps tab:",
+                  "bold": true
+                },
+                {
+                  "text": " what Chrome, Edge, Discord, Steam, Spotify and Wallpaper Engine cost right now, updated every 2 seconds. Chrome's Memory Saver, Edge's sleeping tabs, and graphics acceleration off for Chrome, Edge or Discord behind a second confirm, each backed up with its own Undo. Steps for what lives inside Discord, Steam and Spotify. It never closes these apps.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Stop Wallpaper Engine while you play:",
+                  "bold": true
+                },
+                {
+                  "text": " an optional Game mode switch that runs Wallpaper Engine's own stop command when Game mode turns on, freeing its memory and graphics card, and starts it again when Game mode turns off, only if TweakHawk stopped it.",
+                  "bold": false
+                }
               ]
             ]
           },
@@ -1250,6 +1270,18 @@ export const changelog: ChangelogVersion[] = [
               [
                 {
                   "text": "Keep or Revert won't judge two tests from different Windows builds, since the update may explain the change.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Discord's hardware acceleration can only change while Discord is fully closed, because Discord writes its settings file back when it quits. TweakHawk never closes it for you.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Chrome and Edge say they're managed by your organization while one of their Background apps policies is set. Undo removes it.",
                   "bold": false
                 }
               ]

@@ -120,7 +120,8 @@ pub fn checked_backup(b: &Backup) -> (Backup, usize) {
 }
 
 /// A place TweakHawk changes that isn't one fix's list: a startup app's
-/// on/off switch, a game's graphics choice, TweakHawk's own Run line.
+/// on/off switch, a game's graphics choice, TweakHawk's own Run line, or a
+/// Chrome or Edge policy the Background apps tab sets.
 fn known_place(path: &str, name: &str) -> bool {
     let p = path.trim_end_matches('\\').to_lowercase();
     let approved = ["\\explorer\\startupapproved\\run", "\\explorer\\startupapproved\\run32", "\\explorer\\startupapproved\\startupfolder"];
@@ -129,6 +130,7 @@ fn known_place(path: &str, name: &str) -> bool {
         || p == crate::paths::DIRECTX_USER.to_lowercase()
         || p == crate::paths::APPCOMPAT_LAYERS.to_lowercase()
         || (p == crate::startup::RUN_KEY.to_lowercase() && name == crate::startup::RUN_NAME)
+        || crate::bgapps::POLICY_PLACES.iter().any(|(_, at, n)| p == at.to_lowercase() && name.eq_ignore_ascii_case(n))
 }
 
 /// READ ME.txt, with the day it was made and what went in.

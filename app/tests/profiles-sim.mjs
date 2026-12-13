@@ -87,7 +87,7 @@ assert.deepEqual(calls(), []);
 win.running = ['cs2.exe'];
 await tick();
 assert.deepEqual(calls(), ['apply maxfps', 'gameMode true']);
-assert.deepEqual(win.gameModeArgs.splice(0), [{ on: true, powerPlan: true, calmApps: true, game: 'cs2.exe' }], 'the game itself is never calmed');
+assert.deepEqual(win.gameModeArgs.splice(0), [{ on: true, powerPlan: true, calmApps: true, stopWallpaper: false, game: 'cs2.exe' }], 'the game itself is never calmed');
 assert.equal(getState().presets.applied, 'maxfps');
 assert.equal(getState().activeProfile, 'cs2.exe');
 assert.equal(getState().notice.tone, 'good');

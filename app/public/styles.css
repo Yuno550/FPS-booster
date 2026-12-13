@@ -1331,3 +1331,16 @@ input[type="checkbox"].pop, .step-n.pop, .nav-count.pop { animation: pop var(--d
 
 /* The lit sidebar tab's bar and tint slide from the last lit tab. */
 .tab.tab-slide::before, .tab.tab-slide::after { animation: tab-slide var(--dur-med) var(--ease-out); }
+
+/* Background apps tab (views/apps.ts) */
+.row-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; flex: none; }
+.row-text .row-actions { margin-top: var(--s-2); }
+.btn.is-picked { border-color: rgba(245, 197, 66, 0.7); background: rgba(245, 197, 66, 0.14); }
+.apps-gametime { flex-wrap: wrap; gap: var(--s-2); }
+.apps-gametime .link { margin-left: auto; }
+.apps-advanced { margin-top: var(--s-4); font-size: var(--t-sm); }
+.apps-confirm { margin-top: var(--s-2); }
+.apps-note { margin-top: var(--s-2); }
+.apps-steps .row.is-done .row-title { color: var(--text-2); text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, 0.35); }
+.apps-steps .row .btn { flex: none; }
+@media (max-width: 720px) { .row-actions { width: 100%; } }

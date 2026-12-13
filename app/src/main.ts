@@ -21,6 +21,7 @@ import { applyWidths, html, SafeHtml } from './ui.js';
 import { fixesThatDoSomething, renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
 import { renderPorts, usbChanges } from './views/ports.js';
+import { renderApps } from './views/apps.js';
 import { renderPresets } from './views/presets.js';
 import { renderResults } from './views/results.js';
 import { renderSettings } from './views/settings.js';
@@ -42,12 +43,13 @@ const screens: Record<Route, Screen> = {
   fixes: { label: 'nav.fixes', icon: 'fixes', render: renderFixes },
   presets: { label: 'nav.presets', icon: 'gpu', render: renderPresets },
   ports: { label: 'nav.ports', icon: 'usb', render: renderPorts },
+  apps: { label: 'nav.apps', icon: 'apps', render: renderApps },
   results: { label: 'nav.results', icon: 'benchmark', render: renderResults },
   settings: { label: 'nav.settings', icon: 'settings', render: renderSettings },
 };
 
 /** The screens in the sidebar, in order. */
-const NAV: Route[] = ['home', 'fixes', 'presets', 'results', 'ports', 'settings'];
+const NAV: Route[] = ['home', 'fixes', 'presets', 'results', 'ports', 'apps', 'settings'];
 
 /** Parts of Settings people come back to often enough to want in plain
  *  sight. They also stay in Settings' own list. */
@@ -574,6 +576,7 @@ function blankState(s: AppState): void {
   s.live.ramUsed = [];
   s.live.ramTotal = 0;
   s.usb = { phase: 'idle', report: null, before: null, checkedAt: '', error: '' };
+  s.apps = { ...s.apps, phase: 'idle', report: null, cost: [], error: '', busy: null, confirm: null, note: null };
   s.driver = { phase: 'idle', panel: null, error: '', busyKey: '' };
   s.lowEnd = false;
   // The sample's made-up games never show as yours while Windows is asked.

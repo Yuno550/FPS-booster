@@ -6,7 +6,7 @@ import { backend, errorText } from './backend.js';
 import { isBusy } from './busy.js';
 import { t } from './i18n/index.js';
 import { getState, update } from './store.js';
-import type { ApplyReport, GameModeCounts, GameModeOptions, GameModeReport, GameProfile } from './types.js';
+import type { ApplyReport, GameModeCounts, GameModeOptions, GameModeReport, GameProfile, Settings } from './types.js';
 
 const ACTIVE_KEY = 'frameforge.activeProfile';
 const EVERY_MS = 5000;
@@ -38,10 +38,16 @@ export function gameModeCounts(r: GameModeReport): GameModeCounts {
 
 export { normalizeExe };
 
+/** Game mode has something to switch: the power plan, background apps or
+ *  Wallpaper Engine. With all three off it stays off. */
+export function gameModeDoesSomething(s: Settings): boolean {
+  return s.gameModePowerPlan || s.gameModeCalmApps || s.gameModeStopWallpaper;
+}
+
 /** What Game mode should do, from Settings. */
 export function gameModeOptions(game?: string): GameModeOptions {
   const s = getState().settings;
-  return { powerPlan: s.gameModePowerPlan, calmApps: s.gameModeCalmApps, ...(game ? { game } : {}) };
+  return { powerPlan: s.gameModePowerPlan, calmApps: s.gameModeCalmApps, stopWallpaper: s.gameModeStopWallpaper, ...(game ? { game } : {}) };
 }
 
 /** Pure decision, tested on its own: start a profile, stop one, or wait. */
@@ -190,7 +196,7 @@ async function start(profile: GameProfile): Promise<void> {
         lines.push(t('profile.compatError', { error: errorText(e) }));
       }
     }
-    if (profile.gameMode && !getState().gameMode && (s0.settings.gameModePowerPlan || s0.settings.gameModeCalmApps)) {
+    if (profile.gameMode && !getState().gameMode && gameModeDoesSomething(s0.settings)) {
       const r = await backend.gameMode(true, gameModeOptions(profile.exe));
       active.turnedOnGameMode = r.on;
       saveActive(active);

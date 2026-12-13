@@ -1531,7 +1531,17 @@ $script:UndoMachineValues = @(
     @{ Key = 'SOFTWARE\Policies\Microsoft\Windows\AppPrivacy'; Name = 'LetAppsRunInBackground'; Allowed = @(0, 1, 2) },
     @{ Key = 'SOFTWARE\Policies\Microsoft\Edge'; Name = 'StartupBoostEnabled'; Allowed = @(0, 1) },
     @{ Key = 'SOFTWARE\Policies\Microsoft\Edge'; Name = 'BackgroundModeEnabled'; Allowed = @(0, 1) },
-    @{ Key = 'SOFTWARE\Policies\Google\Chrome'; Name = 'BackgroundModeEnabled'; Allowed = @(0, 1) }
+    @{ Key = 'SOFTWARE\Policies\Google\Chrome'; Name = 'BackgroundModeEnabled'; Allowed = @(0, 1) },
+    # The app's Background apps tab: Chrome's Memory Saver (on 0/1, savings
+    # 0-2) and graphics acceleration (0/1), Edge's sleeping tabs (on 0/1, and
+    # the timeouts Edge lists) and graphics acceleration (0/1). The script
+    # never sets these itself; its Undo can put back what the app set.
+    @{ Key = 'SOFTWARE\Policies\Google\Chrome'; Name = 'HighEfficiencyModeEnabled'; Allowed = @(0, 1) },
+    @{ Key = 'SOFTWARE\Policies\Google\Chrome'; Name = 'MemorySaverModeSavings'; Allowed = @(0, 1, 2) },
+    @{ Key = 'SOFTWARE\Policies\Google\Chrome'; Name = 'HardwareAccelerationModeEnabled'; Allowed = @(0, 1) },
+    @{ Key = 'SOFTWARE\Policies\Microsoft\Edge'; Name = 'HardwareAccelerationModeEnabled'; Allowed = @(0, 1) },
+    @{ Key = 'SOFTWARE\Policies\Microsoft\Edge'; Name = 'SleepingTabsEnabled'; Allowed = @(0, 1) },
+    @{ Key = 'SOFTWARE\Policies\Microsoft\Edge'; Name = 'SleepingTabsTimeout'; Allowed = @(30, 300, 900, 1800, 3600, 7200, 10800, 21600, 43200) }
 )
 
 # The blocked apps list Undo may put back: deleted, or a list (or text split

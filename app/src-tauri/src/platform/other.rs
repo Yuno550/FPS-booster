@@ -46,12 +46,28 @@ pub fn undo() -> Result<UndoReport, String> {
     Err(ONLY_WINDOWS.into())
 }
 
-pub fn game_mode(_on: bool, _power_plan: bool, _calm_apps: bool, _game: Option<&str>) -> Result<GameModeReport, String> {
+pub fn game_mode_with(_on: bool, _power_plan: bool, _calm_apps: bool, _stop_wallpaper: bool, _game: Option<&str>) -> Result<GameModeReport, String> {
     Err(ONLY_WINDOWS.into())
 }
 
 pub fn game_mode_is_on() -> bool {
     false
+}
+
+pub fn bg_apps_read() -> frameforge_core::bgapps::BgAppsReport {
+    frameforge_core::bgapps::BgAppsReport::default()
+}
+
+pub fn bg_apps_set(_card: &str, _choice: &str) -> Result<frameforge_core::bgapps::BgAppsResult, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn bg_apps_undo(_card: &str) -> Result<frameforge_core::bgapps::BgAppsResult, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn bg_apps_cost() -> Vec<frameforge_core::bgapps::CostRow> {
+    Vec::new()
 }
 
 pub fn live() -> LiveStats {

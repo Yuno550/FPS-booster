@@ -116,13 +116,46 @@ async fn undo_all() -> Result<UndoReport, String> {
 }
 
 #[tauri::command]
-async fn set_game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<String>) -> Result<GameModeReport, String> {
+async fn set_game_mode(on: bool, power_plan: bool, calm_apps: bool, stop_wallpaper: Option<bool>, game: Option<String>) -> Result<GameModeReport, String> {
     let game = match game {
         Some(g) => Some(frameforge_core::profiles::normalize_exe(&g).ok_or("That game's file name isn't one TweakHawk can use, so Game mode wasn't changed.")?),
         None => None,
     };
     let _changing = CHANGING.enter();
-    in_background(move || platform::game_mode(on, power_plan, calm_apps, game.as_deref())).await
+    let stop_wallpaper = stop_wallpaper.unwrap_or(false);
+    in_background(move || platform::game_mode_with(on, power_plan, calm_apps, stop_wallpaper, game.as_deref())).await
+}
+
+/// The Background apps tab: Chrome, Edge, Discord and Wallpaper Engine. Only reads.
+#[tauri::command]
+async fn bg_apps_read() -> Result<frameforge_core::bgapps::BgAppsReport, String> {
+    in_background(|| Ok(platform::bg_apps_read())).await
+}
+
+/// One Background apps change. Only the cards and choices core knows are taken.
+#[tauri::command]
+async fn bg_apps_set(card: String, choice: String) -> Result<frameforge_core::bgapps::BgAppsResult, String> {
+    if !frameforge_core::bgapps::CARD_IDS.contains(&card.as_str()) || !frameforge_core::bgapps::choices(&card).contains(&choice.as_str()) {
+        return Err("That isn't a setting the Background apps tab changes, so nothing changed.".into());
+    }
+    let _changing = CHANGING.enter();
+    in_background(move || platform::bg_apps_set(&card, &choice)).await
+}
+
+/// Puts one Background apps setting back to how it was before TweakHawk.
+#[tauri::command]
+async fn bg_apps_undo(card: String) -> Result<frameforge_core::bgapps::BgAppsResult, String> {
+    if !frameforge_core::bgapps::CARD_IDS.contains(&card.as_str()) {
+        return Err("That isn't a setting the Background apps tab changes, so nothing changed.".into());
+    }
+    let _changing = CHANGING.enter();
+    in_background(move || platform::bg_apps_undo(&card)).await
+}
+
+/// RAM, CPU and graphics card use per app family, for the tab's meter. Only reads.
+#[tauri::command]
+async fn bg_apps_cost() -> Result<Vec<frameforge_core::bgapps::CostRow>, String> {
+    in_background(|| Ok(platform::bg_apps_cost())).await
 }
 
 /// So the switch shows "on" if the app was closed while Game mode was on.
@@ -435,6 +468,10 @@ fn main() {
             apply_fixes,
             make_restore_point,
             undo_all,
+            bg_apps_read,
+            bg_apps_set,
+            bg_apps_undo,
+            bg_apps_cost,
             set_game_mode,
             game_mode_is_on,
             live_stats,

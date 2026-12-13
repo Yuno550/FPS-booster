@@ -375,7 +375,7 @@ fn user_policy_key(rest: &str) -> bool {
 /// Startup: 0 = off, 1 = on. Delivery Optimization: Microsoft's download
 /// modes only (0, 1, 2, 3, 99, 100), never its policy.
 const DO_MODES: &[u32] = &[0, 1, 2, 3, 99, 100];
-const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 8] = [
+const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 14] = [
     (r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2]),
     (r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", &[0, 1]),
     (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config", "DODownloadMode", DO_MODES),
@@ -392,6 +392,16 @@ const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 8] = [
     (r"SOFTWARE\Policies\Microsoft\Edge", "StartupBoostEnabled", &[0, 1]),
     (r"SOFTWARE\Policies\Microsoft\Edge", "BackgroundModeEnabled", &[0, 1]),
     (r"SOFTWARE\Policies\Google\Chrome", "BackgroundModeEnabled", &[0, 1]),
+    // The Background apps tab (bgapps.rs): Chrome's Memory Saver (0 off,
+    // 1 on) and its level (0 moderate, 1 balanced, 2 maximum), graphics
+    // acceleration in Chrome and Edge, and Edge's sleeping tabs with the
+    // timeouts Edge takes.
+    (r"SOFTWARE\Policies\Google\Chrome", "HighEfficiencyModeEnabled", &[0, 1]),
+    (r"SOFTWARE\Policies\Google\Chrome", "MemorySaverModeSavings", &[0, 1, 2]),
+    (r"SOFTWARE\Policies\Google\Chrome", "HardwareAccelerationModeEnabled", &[0, 1]),
+    (r"SOFTWARE\Policies\Microsoft\Edge", "HardwareAccelerationModeEnabled", &[0, 1]),
+    (r"SOFTWARE\Policies\Microsoft\Edge", "SleepingTabsEnabled", &[0, 1]),
+    (r"SOFTWARE\Policies\Microsoft\Edge", "SleepingTabsTimeout", &crate::bgapps::SLEEP_TIMEOUTS),
 ];
 
 /// The PC's list of apps that may never run in the background. Undo may
