@@ -13,7 +13,8 @@ import { dateTime } from '../format.js';
 import { looksTechnical, plainValue } from '../plainValues.js';
 import { whatsNew } from '../components/whatsNew.js';
 import { noteLines, percent } from '../updates.js';
-import type { AppState, ChangeRow, Settings, SettingsArea } from '../types.js';
+import { STRIP_CORNERS } from '../stripText.js';
+import type { AppState, ChangeRow, Settings, SettingsArea, StripCorner } from '../types.js';
 
 type BoolSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
@@ -55,6 +56,33 @@ function startupRow(s: AppState): SafeHtml {
           <button class="btn btn-small" data-action="cancelStartup" data-key="startup-cancel">${t('settings.cancel')}</button>
         </div>
       </li>` : ''}`;
+}
+
+const CORNER_TEXT: Record<StripCorner, TextKey> = {
+  topLeft: 'settings.gameStrip.topLeft',
+  topRight: 'settings.gameStrip.topRight',
+  bottomLeft: 'settings.gameStrip.bottomLeft',
+  bottomRight: 'settings.gameStrip.bottomRight',
+};
+
+/** The game strip: its switch, which corner, and where it can show. */
+function stripGroup(s: AppState): SafeHtml {
+  return html`
+    <section class="group" aria-labelledby="set-strip">
+      <h2 class="group-title" id="set-strip">${t('settings.gameStrip.group')}</h2>
+      <p class="group-note">${t('settings.gameStrip.note')}</p>
+      <ul class="list">
+        ${row(s, 'gameStrip', 'settings.gameStrip', 'settings.gameStrip.sub')}
+        <li class="row">
+          <div class="row-text"><p class="row-title">${t('settings.gameStrip.corner')}</p></div>
+          <div class="segmented" role="group" aria-label="${t('settings.gameStrip.corner')}">
+            ${STRIP_CORNERS.map((c) => html`
+              <button class="seg ${s.settings.gameStripCorner === c ? 'is-active' : ''}" aria-pressed="${String(s.settings.gameStripCorner === c)}"
+                data-action="setStripCorner" data-arg="${c}" data-key="strip-${c}">${t(CORNER_TEXT[c])}</button>`)}
+          </div>
+        </li>
+      </ul>
+    </section>`;
 }
 
 function undoRow(s: AppState): SafeHtml {
@@ -289,7 +317,8 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
             </li>
             ${row(s, 'reduceMotion', 'settings.reduceMotion', 'settings.reduceMotion.sub')}
           </ul>
-        </section>`;
+        </section>
+        ${stripGroup(s)}`;
     case 'updates':
       return updatesArea(s);
     case 'sample':
