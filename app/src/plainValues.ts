@@ -17,6 +17,16 @@ export function looksTechnical(v: string): boolean {
   const plain = plainValue(v);
   return GUID.test(plain)
     || /^HK(LM|CU|EY_)/i.test(plain)
-    || /^[A-Za-z][\w.]*: \S/.test(plain)
+    || registryNameValue(plain)
     || /^"?[^\s"]+=[^\s"]*;?"?$/.test(plain);
+}
+
+/** "AppCaptureEnabled: 0" or "MouseSpeed: \"1\"" is a registry value; a plain
+ *  label such as "Discord: on" is not. A registry-style name has two or more
+ *  capitals, an underscore or a dot; a raw value is a number, hex or quoted. */
+function registryNameValue(v: string): boolean {
+  const m = v.match(/^([A-Za-z][\w.]*): (\S.*)$/);
+  if (!m) return false;
+  const [, name, value] = m;
+  return /[A-Z].*[A-Z]|[_.]/.test(name) || /^(-?\d+|0x[0-9a-f]+|".*")$/i.test(value.trim());
 }

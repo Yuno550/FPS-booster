@@ -250,8 +250,6 @@ s.real = false;
   assert.ok(renderPorts(u).value.includes('skeleton'));
 }
 
-console.log('view tests pass');
-
 // --- Plain words first: raw registry values and GUIDs wait under Technical details
 {
   const { plainValue, looksTechnical } = await import(`${dist}/js/plainValues.js`);
@@ -266,4 +264,32 @@ console.log('view tests pass');
   const hist = renderSettings(st).value;
   assert.ok(hist.includes('Your setting') && hist.includes('Technical details'), 'History shows plain words first');
   assert.ok(hist.includes('AppCaptureEnabled: 0'), 'the raw value is still there, behind the toggle');
+  // A plain label with a colon (background apps) stays in view.
+  assert.ok(!looksTechnical('Discord: on') && !looksTechnical('Discord: off'), 'plain app labels are not technical');
+  assert.ok(looksTechnical('GlobalUserDisabled: 1') && looksTechnical('Start_TrackDocs: 0'), 'registry names still are');
 }
+
+// --- Fixes: manual steps say so, and the browser preview's Apply button says where it works
+{
+  const st = initialState();
+  const manual = st.fixes.filter((f) => f.infoOnly);
+  assert.ok(manual.length > 0, 'the mock has manual steps');
+  const out = renderFixes(st).value;
+  const metas = [...out.matchAll(/<p class="row-meta">([\s\S]*?)<\/p>/g)].map((m) => m[1]);
+  const manualMetas = metas.filter((m) => m.includes('Manual step · Done outside TweakHawk'));
+  assert.equal(manualMetas.length, manual.length, 'every manual step is marked');
+  for (const m of manualMetas) assert.ok(!m.includes('Can undo') && !m.includes('Needs admin'), 'no Undo or admin on a manual step');
+  st.fixes.find((f) => !f.infoOnly && f.gain > 0).selected = true; // the plan card shows once a fix is picked
+  assert.ok(!st.real && renderFixes(st).value.includes('Apply fixes (Windows app only)'), 'the preview Apply label');
+}
+
+// --- What will this change: raw values sit under Technical details, no stray comma
+{
+  const { previewList } = await import(`${dist}/js/components/preview.js`);
+  const pv = previewList('x', [{ setting: 'Power plan', place: 'powercfg', now: 'Balanced (381b4222-f694-41f0-9685-ff5bb260df2e)', new: 'High performance (8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c)' }]).value;
+  assert.ok(pv.includes('<details class="tech">'), 'Technical details are there');
+  assert.ok(pv.includes('after:') && !pv.includes(', after:') && !/>\s*,\s*</.test(pv), 'no stray comma');
+  assert.ok(pv.includes('Balanced') && pv.includes('381b4222-f694-41f0-9685-ff5bb260df2e'), 'plain word first, GUID behind the toggle');
+}
+
+console.log('view tests pass');
