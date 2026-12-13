@@ -221,6 +221,10 @@ pub fn battery_now() -> frameforge_core::battery::BatteryCard {
     frameforge_core::battery::card(Err(ONLY_WINDOWS.into()), frameforge_core::battery::Timeouts::default())
 }
 
+pub fn wake_now() -> frameforge_core::wake::WakeCard {
+    frameforge_core::wake::card(Err(ONLY_WINDOWS.into()), Err(ONLY_WINDOWS.into()))
+}
+
 pub fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     Err(ONLY_WINDOWS.into())
 }

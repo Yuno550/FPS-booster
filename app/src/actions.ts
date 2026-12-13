@@ -1774,7 +1774,10 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!area) return;
     update((s) => { s.settingsArea = area; });
     if (area === 'history') actions.loadChanges('');
-    if (area === 'pc') actions.loadBattery('');
+    if (area === 'pc') {
+      actions.loadBattery('');
+      actions.loadWake('');
+    }
   },
 
   /** This PC's Battery health card, read again each time This PC opens
@@ -1785,6 +1788,16 @@ export const actions: Record<string, (arg: string) => void> = {
       .batteryInfo()
       .then((card) => update((s) => { s.battery = card; s.batteryError = ''; }))
       .catch((e) => update((s) => { s.batteryError = errorText(e); }));
+  },
+
+  /** This PC's Wake-cause explainer card, read when This PC opens or when
+   *  Read again is clicked (only reads). */
+  loadWake() {
+    if (!getState().real) return;
+    backend
+      .wakeInfo()
+      .then((card) => update((s) => { s.wake = card; s.wakeError = ''; }))
+      .catch((e) => update((s) => { s.wakeError = errorText(e); }));
   },
 
   /** A sidebar tab for a part of Settings (History, This PC): opens Settings

@@ -7,7 +7,7 @@
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
 import { t } from './i18n/index.js';
-import type { BatteryCard, DriveSpace, MapView, OldInstaller, ProcessRow, ProcessSort, ScanProgress, SsdHealth, StripCorner, SweepReport, Vitals } from './types.js';
+import type { BatteryCard, DriveSpace, MapView, OldInstaller, ProcessRow, ProcessSort, ScanProgress, SsdHealth, StripCorner, SweepReport, Vitals, WakeCard } from './types.js';
 import type { ApplyReport, LookReport, LookResult, BgAppsReport, BgAppsResult, ChangeRow, CostRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UpdateCheck, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
@@ -97,6 +97,8 @@ export const backend = {
   ssdHealth: () => call<SsdHealth[]>('ssd_health'),
   /** The Battery health card and the power plan's four timeouts. Only reads. */
   batteryInfo: () => call<BatteryCard>('battery_info'),
+  /** What last woke the PC and which devices are allowed to wake it. Only reads. */
+  wakeInfo: () => call<WakeCard>('wake_info'),
   /** Old installers at the top of Downloads. Only reads. */
   oldInstallers: () => call<OldInstaller[]>('old_installers'),
   /** Moves the ticked ones to the Recycle Bin, never deletes them. */

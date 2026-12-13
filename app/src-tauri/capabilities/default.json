@@ -32,6 +32,7 @@
     "allow-top-processes",
     "allow-ssd-health",
     "allow-battery-info",
+    "allow-wake-info",
     "allow-old-installers",
     "allow-recycle-installers",
     "allow-open-installer",
