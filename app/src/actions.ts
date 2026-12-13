@@ -277,6 +277,8 @@ function runLookChange(card: string, undo: boolean): void {
     .catch((e) => update((s) => { s.look.note = { card, text: errorText(e), tone: 'bad' }; }))
     .finally(() => {
       update((s) => { s.look.busy = null; });
+      // Read again, so a change that only half went through still shows Undo.
+      actions.loadLook('');
       // History has a new line now.
       reloadChangesIfLoaded();
     });
