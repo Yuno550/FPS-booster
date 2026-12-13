@@ -22,6 +22,9 @@ import { fixesThatDoSomething, renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
 import { renderPorts, usbChanges } from './views/ports.js';
 import { renderApps } from './views/apps.js';
+import { renderStorage } from './views/storage.js';
+import { renderStatus, tickStatusPage } from './views/status.js';
+import { readStatus } from './storageActions.js';
 import { renderPresets } from './views/presets.js';
 import { renderResults } from './views/results.js';
 import { renderSettings } from './views/settings.js';
@@ -44,12 +47,14 @@ const screens: Record<Route, Screen> = {
   presets: { label: 'nav.presets', icon: 'gpu', render: renderPresets },
   ports: { label: 'nav.ports', icon: 'usb', render: renderPorts },
   apps: { label: 'nav.apps', icon: 'apps', render: renderApps },
+  storage: { label: 'nav.storage', icon: 'storage', render: renderStorage },
+  status: { label: 'nav.status', icon: 'pulse', render: renderStatus },
   results: { label: 'nav.results', icon: 'benchmark', render: renderResults },
   settings: { label: 'nav.settings', icon: 'settings', render: renderSettings },
 };
 
 /** The screens in the sidebar, in order. */
-const NAV: Route[] = ['home', 'fixes', 'presets', 'results', 'ports', 'apps', 'settings'];
+const NAV: Route[] = ['home', 'fixes', 'presets', 'results', 'ports', 'apps', 'storage', 'status', 'settings'];
 
 /** Parts of Settings people come back to often enough to want in plain
  *  sight. They also stay in Settings' own list. */
@@ -576,6 +581,9 @@ function blankState(s: AppState): void {
   s.live.ramUsed = [];
   s.live.ramTotal = 0;
   s.usb = { phase: 'idle', report: null, before: null, checkedAt: '', error: '' };
+  s.storage = { drives: [], drive: '', progress: null, view: null, busy: false, error: '' };
+  s.status = { ...s.status, netUp: [], netDown: [], vitals: null, processes: [], ssd: null, ssdError: '' };
+  s.sweep = { phase: 'idle', list: [], picked: [], confirm: false, busy: false, error: '', note: null };
   s.apps = { ...s.apps, phase: 'idle', report: null, cost: [], error: '', busy: null, confirm: null, note: null };
   s.driver = { phase: 'idle', panel: null, error: '', busyKey: '' };
   s.lowEnd = false;
@@ -699,6 +707,8 @@ window.setInterval(() => {
   if (s.real && ticks % OWN_EVERY === 1) {
     void backend.ownUsage().then((u) => { s.own = u; tickStatus(app, s); }).catch(() => { /* keep the last number */ });
   }
+  // System Status adds network, drive space and the program list, only while it shows.
+  if (s.route === 'status') readStatus(() => tickStatusPage(app, getState()));
   if (!s.real) {
     nextLive(s.live, s.gameMode);
     tickStatus(app, s);
