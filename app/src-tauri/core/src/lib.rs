@@ -42,6 +42,8 @@
 //! - `update` : auto-update rules (key, address, versions, release notes).
 //! - `overlays`: which game overlays are on, from Steam's settings file and
 //!   the apps running now. Only reads.
+//! - `strip`  : the game strip (a small see-through CPU/GPU/RAM bar): which
+//!   corner, and where on the screen that is.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -86,6 +88,7 @@ pub mod shader;
 pub mod ssd_health;
 pub mod storage_walk;
 pub mod startup;
+pub mod strip;
 pub mod state;
 pub mod tasks;
 pub mod treemap;

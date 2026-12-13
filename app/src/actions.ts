@@ -18,6 +18,7 @@ import { languages, t } from './i18n/index.js';
 import { fixName, nameForRun, newRunId, pickedPair, presetName, proofFor } from './compare.js';
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { isBusy } from './busy.js';
+import { isStripCorner } from './stripText.js';
 import { readCheck, sampleOffer } from './updates.js';
 import { APP_VERSION } from './version.js';
 import { restorableFixes, shownFixes, shownScore } from './format.js';
@@ -1912,6 +1913,34 @@ export const actions: Record<string, (arg: string) => void> = {
         saveSettings();
       });
     }
+    if (key === 'gameStrip' && getState().real) {
+      const { gameStrip: want, gameStripCorner: corner } = getState().settings;
+      // The strip window didn't open (or close): the switch shows what's true.
+      void backend.setGameStrip(want, corner).catch((e) => {
+        update((s) => {
+          s.settings.gameStrip = !want;
+          s.notice = { tone: 'bad', title: t('notice.gameStripFailed'), lines: [errorText(e)] };
+        });
+        saveSettings();
+      });
+    }
+  },
+
+  /** Moves the game strip to another corner (`arg` is the corner name). */
+  setStripCorner(corner) {
+    if (!isStripCorner(corner)) return;
+    const before = getState().settings.gameStripCorner;
+    update((s) => { s.settings.gameStripCorner = corner; });
+    saveSettings();
+    const s0 = getState();
+    if (!s0.real || !s0.settings.gameStrip) return;
+    void backend.setGameStrip(true, corner).catch((e) => {
+      update((s) => {
+        s.settings.gameStripCorner = before;
+        s.notice = { tone: 'bad', title: t('notice.gameStripFailed'), lines: [errorText(e)] };
+      });
+      saveSettings();
+    });
   },
 
   cancelStartup() {
