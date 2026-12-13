@@ -24,14 +24,14 @@ const { presetName, defaultPair } = await import(`${dist}/js/compare.js`);
 const { getState, update } = await import(`${dist}/js/store.js`);
 const { actions } = await import(`${dist}/js/actions.js`);
 
-// --- 1. One big button: Fix N safe things, or Test a game when nothing is left
+// --- 1. One big button: Review N safe fixes, or Test a game when nothing is left
 {
   const s = initialState();
   const o = renderHome(s).value;
   const big = o.match(/<button class="btn btn-primary btn-big" data-action="go" data-arg="(\w+)" data-key="home-fixes">([^<]*)</);
   assert.ok(big, 'the big button is on Home after a check');
   assert.equal(big[1], 'fixes', 'it opens the Fixes screen, where Apply still asks first');
-  assert.match(big[2], /^Fix \d+ safe things?$/);
+  assert.match(big[2], /^Review \d+ safe fix(es)?$/);
   assert.equal((o.match(/btn-primary/g) ?? []).length, 1, 'one main button on the screen');
 
   s.fixes = [];
@@ -61,7 +61,15 @@ const { actions } = await import(`${dist}/js/actions.js`);
   const o = renderHome(s).value;
   const steps = [...o.matchAll(/<li class="step ([^"]*)">/g)].map((m) => m[1].trim());
   assert.equal(steps.length, 3);
-  assert.deepEqual(steps, ['is-done', 'is-next', s.fpsRuns.length ? 'is-done' : ''], 'checked, fix is next');
+  // A saved test from before the fixes doesn't make step 3 done while fix is next.
+  assert.deepEqual(steps, ['is-done', 'is-next', ''], 'checked, fix is next, test pending');
+  assert.match(o, /data-key="home-step-fix">Review \d+ fixes?</, 'step 2 has a Review N fixes button');
+  const fixedState = initialState();
+  fixedState.fixes = [];
+  if (fixedState.fpsRuns.length) {
+    const done = [...renderHome(fixedState).value.matchAll(/<li class="step ([^"]*)">/g)].map((m) => m[1].trim());
+    assert.deepEqual(done, ['is-done', 'is-done', 'is-done'], 'after the fixes, a saved test counts');
+  }
   assert.ok(o.includes('<span class="sr-only">, Done</span>') && o.includes('<span class="sr-only">, Next</span>'), 'screen readers hear done and next');
   s.scan = { phase: 'idle', found: [] };
   const idle = [...renderHome(s).value.matchAll(/<li class="step ([^"]*)">/g)].map((m) => m[1].trim());

@@ -59,6 +59,11 @@ fn steam() -> Vec<Library> {
     read_capped(&list).map(|t| library::steam_libraries(&t)).unwrap_or_default()
 }
 
+/// Steam's library folders, like "D:\SteamLibrary".
+pub(super) fn steam_library_paths() -> Vec<String> {
+    steam().into_iter().map(|l| l.path).collect()
+}
+
 /// Epic's games: one manifest per installed game.
 fn epic() -> Vec<Library> {
     let Some(data) = sys::known_folder(&FOLDERID_PROGRAM_DATA) else {

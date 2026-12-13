@@ -215,10 +215,13 @@ function hero(s: AppState): SafeHtml {
 /** Check, Fix, Test a game: what's done and what comes next. */
 function steps(s: AppState): SafeHtml {
   const checked = s.scan.phase === 'done';
-  const fixed = checked && safeFixes(s).length === 0;
+  const safeCount = safeFixes(s).length;
+  const fixed = checked && safeCount === 0;
   const runs = s.fpsRuns.length;
   const tested = runs > 0;
-  const step = (n: number, title: string, sub: string, done: boolean, next: boolean, action: SafeHtml = html``) => html`
+  // Step 3 counts as done only after the fixes: a test from before them isn't
+  // the "after" yet, so it stays pending while step 2 is next.
+  const step =(n: number, title: string, sub: string, done: boolean, next: boolean, action: SafeHtml = html``) => html`
     <li class="step ${done ? 'is-done' : next ? 'is-next' : ''}">
       <span class="step-n" aria-hidden="true">${done ? '✓' : String(n)}</span>
       <div class="step-text">
@@ -230,8 +233,11 @@ function steps(s: AppState): SafeHtml {
   return html`
     <ol class="steps home-steps" aria-label="${t('home.steps')}">
       ${step(1, t('home.step.check'), checked && s.lastScan.date ? t('home.step.checkDone', { when: timeAgo(s.lastScan.date) }) : t('home.step.checkTodo'), checked, !checked)}
-      ${step(2, t('home.step.fix'), fixed ? t('home.step.fixDone') : t('home.step.fixTodo'), fixed, checked && !fixed)}
-      ${step(3, t('home.step.test'), tested ? (runs === 1 ? t('home.step.testDoneOne') : t('home.step.testDone', { n: runs })) : t('home.step.testTodo'), tested, fixed && !tested,
+      ${step(2, t('home.step.fix'), fixed ? t('home.step.fixDone') : t('home.step.fixTodo'), fixed, checked && !fixed,
+        checked && !fixed
+          ? html`<button class="btn btn-small" data-action="go" data-arg="fixes" data-key="home-step-fix">${safeCount === 1 ? t('home.step.fixGoOne') : t('home.step.fixGo', { n: safeCount })}</button>`
+          : html``)}
+      ${step(3, t('home.step.test'), tested ? (runs === 1 ? t('home.step.testDoneOne') : t('home.step.testDone', { n: runs })) : t('home.step.testTodo'), fixed && tested, fixed && !tested,
         html`<button class="btn btn-small" data-action="go" data-arg="results" data-key="home-step-test">${t('home.step.testGo')}</button>`)}
     </ol>`;
 }

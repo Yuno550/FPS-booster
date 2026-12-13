@@ -115,7 +115,7 @@ const src = (f) => readFileSync(resolve(f), 'utf8').replace(/\r\n/g, '\n');
   s.fixes.find((x) => x.id === 'hags').risk = 'safe';
   const home = page(renderHome(s));
   const n = s.fixes.filter((x) => tierOf(x) === 'safe' && !x.infoOnly).length;
-  assert.ok(home.includes(`Fix ${n} safe things`), 'Home never counts an Advanced fix');
+  assert.ok(home.includes(`Review ${n} safe fixes`), 'Home never counts an Advanced fix');
   actions.toggleAdvanced('');
   assert.equal(getState().advancedOpen, true);
   actions.toggleAdvanced('');

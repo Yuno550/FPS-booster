@@ -9,7 +9,7 @@
 /// Where a release build asks for the newest version, unless the build sets
 /// `TWEAKHAWK_UPDATE_URL`. GitHub sends the `latest.json` file attached to
 /// the newest published release (drafts and pre-releases are skipped).
-pub const DEFAULT_ENDPOINT: &str = "https://github.com/Yuno123alt/FPS-booster/releases/latest/download/latest.json";
+pub const DEFAULT_ENDPOINT: &str = "https://github.com/Yuno550/FPS-booster/releases/latest/download/latest.json";
 
 /// The longest release notes the app will show. GitHub's own limit is far
 /// higher, so a giant file can't fill the window.
