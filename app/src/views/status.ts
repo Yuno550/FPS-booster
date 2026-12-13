@@ -13,6 +13,7 @@ import { sparkline, Tone } from '../components/charts.js';
 import { scoreLabel, shownScore, sizeWords, temp } from '../format.js';
 import { isQuiet } from '../quiet.js';
 import { ssdBadge } from './storage.js';
+import { crashesSection } from './crashes.js';
 import { applyWidths, html, SafeHtml } from '../ui.js';
 import type { AppState, DriveSpace, ProcessRow, ProcessSort, ProcessTag } from '../types.js';
 
@@ -244,7 +245,8 @@ export function renderStatus(s: AppState): SafeHtml {
     ${paused ? html`<p class="callout">${icon('info')}<span>${t('status.paused', { game: s.activeProfile })}</span></p>` : ''}
     <div class="vitals-grid" data-tick="status-cards">${statusCards(s)}</div>
     ${processTable(s)}
-    ${ssdSection(s)}`;
+    ${ssdSection(s)}
+    ${crashesSection(s)}`;
 }
 
 /** Swaps the cards and the table's rows without redrawing the page, so
