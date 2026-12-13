@@ -8,7 +8,7 @@ In a normal browser (`npm run preview`) there's no Rust side, so the app shows s
 
 ## Screens
 
-Six screens, so there's never much to hunt for. The first time the app opens, a welcome card explains it in one sentence with a single **Check my PC** button.
+Seven screens, so there's never much to hunt for. The first time the app opens, a welcome card explains it in one sentence with a single **Check my PC** button.
 
 | Screen | What it shows |
 | --- | --- |
@@ -16,6 +16,7 @@ Six screens, so there's never much to hunt for. The first time the app opens, a 
 | Fixes | Three groups: **Recommended** (safe, picked for you), **Optional** (read first), **Do it yourself** (BIOS, drivers and laptop settings, explained but never applied by the app) |
 | Graphics mode (GPU presets) | Most fps, Balanced and Best looks for NVIDIA and AMD, the **driver panel** (each NVIDIA Control Panel or AMD Software setting, one by one), in-game settings (with extra advice for built-in graphics), **Game profiles**, and community **Game guides** |
 | USB ports | Every mouse and keyboard, where it's plugged in, and a badge: **Right port**, **Good** or **Move it**, with a **Refresh** button |
+| Background apps | What Chrome, Discord, Edge, Steam, Spotify and Wallpaper Engine cost right now, the browser and Discord settings TweakHawk can change for you with Undo, and the steps for the ones only the app itself can change |
 | Results | The real fps test (Intel PresentMon), your past tests, and your score over time |
 | Settings | Switches, **Undo all changes**, restore point, this PC's specs and **Copy my report** |
 
@@ -137,6 +138,17 @@ The USB ports screen lists each mouse, keyboard and wireless receiver and says w
 
 Windows knows the controller and port number, not which hole on the case that is. So the screen shows where each device is now: move it, press **Refresh**, and the badge updates and says what changed. It can't measure the real delay from a click to the screen; that needs a camera or a special tester. The rules are in `core/src/usb.rs`.
 
+### Background apps
+
+The Background apps screen is for the apps you leave open while you play. A meter adds up each app's memory, CPU and graphics card use every 2 seconds while the screen is open, and only reads.
+
+- **Chrome and Edge:** Memory Saver and sleeping tabs (idle tabs go to sleep), and graphics acceleration off. These are browser policies under `HKLM\SOFTWARE\Policies`, so they need admin, and Chrome and Edge show "Managed by your organization" while one is set. Each one is backed up first, read back after, and has its own Undo; **Undo all changes** puts them back too. Turning graphics acceleration off asks first, because it moves the work to the CPU.
+- **Discord:** hardware acceleration off, written to Discord's own `settings.json`, only while Discord is closed (quit it from the tray first). The file is backed up first and read back after, and Undo puts the old value back.
+- **Wallpaper Engine:** a Settings switch has Game mode pause it while you play and start it again after, only if TweakHawk was the one that paused it.
+- **Steam, Spotify and the rest of Discord:** a short list of steps to do in the app itself, which you can tick off.
+
+What this screen never does: it never closes or pauses Chrome, Discord or Spotify, never changes Discord's app files or your Discord account, and never changes Chrome's own settings files. Discord stays off Game mode's efficiency list, so voice stays smooth. The rules are in `core/src/bgapps.rs`. The PowerShell script doesn't have this screen, but its `-Undo` puts back the browser policies the app set.
+
 ### Driver panel
 
 Under the presets, the Presets screen lists the NVIDIA Control Panel or AMD Software settings that matter most for fps, each with the value your driver has now, a few choices and the one TweakHawk suggests for your PC. Pick a choice and only that setting changes.
@@ -256,6 +268,7 @@ cargo test
 1. Run the installer from a pull request's build on a real PC and compare the scan with `fps-booster.ps1 -ScanOnly`.
 2. Try game profiles and the fps test with a real game: run a Baseline, apply Most fps, run again, and check Compare two tests and the likely limit make sense.
 3. Open USB ports with a real mouse and keyboard, move one through a hub and back, and press Refresh.
-4. Open the driver panel on NVIDIA and AMD cards, change a few settings, check the vendor's own app shows the same values, then Put back. Shader Cache Size especially: check 100 GB shows as 100 GB in the NVIDIA Control Panel.
-5. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.
-6. Move the other screens to `src/i18n/` and add languages.
+4. Open Background apps with Chrome, Edge and Discord installed, try each setting and its Undo, and check the meter against Task Manager.
+5. Open the driver panel on NVIDIA and AMD cards, change a few settings, check the vendor's own app shows the same values, then Put back. Shader Cache Size especially: check 100 GB shows as 100 GB in the NVIDIA Control Panel.
+6. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.
+7. Move the other screens to `src/i18n/` and add languages.

@@ -3,7 +3,7 @@
 // then removes them, so they cost nothing when the app runs.
 
 /** The six screens. Few places to look means the app is easier to learn. */
-export type Route = 'home' | 'fixes' | 'presets' | 'ports' | 'results' | 'settings';
+export type Route = 'home' | 'fixes' | 'presets' | 'ports' | 'apps' | 'results' | 'settings';
 
 /** How risky a fix is. Risky fixes are shown as info only and never applied by the app. */
 export type Risk = 'safe' | 'moderate' | 'risky';
@@ -325,6 +325,8 @@ export interface Settings {
   /** Game mode runs browsers, launchers and sync apps in efficiency mode. */
   gameModeCalmApps: boolean;
   gameModePowerPlan: boolean;
+  /** Game mode stops Wallpaper Engine and starts it again after. Off until turned on. */
+  gameModeStopWallpaper: boolean;
   tempUnit: 'C' | 'F';
   reduceMotion: boolean;
   profiles: GameProfile[];
@@ -567,6 +569,7 @@ export interface UndoReport {
 export interface GameModeOptions {
   powerPlan: boolean;
   calmApps: boolean;
+  stopWallpaper: boolean;
   game?: string;
 }
 
@@ -750,6 +753,71 @@ export interface UsbState {
   error: string;
 }
 
+/** Background apps tab (core/src/bgapps.rs): Chrome, Edge, Discord and
+ *  Wallpaper Engine while you play. */
+export type BgCardState = 'default' | 'on' | 'max' | 'off' | 'managed' | 'missing' | 'unknown' | 'closed' | 'mixed';
+
+export interface BgCard {
+  id: string;
+  state: BgCardState;
+  /** One line: what's set now, in words. */
+  detail: string;
+  /** TweakHawk set it, so the card's Undo has something to put back. */
+  ours: boolean;
+}
+
+export interface DiscordInstall {
+  folder: string;
+  name: string;
+  running: boolean;
+  /** From its settings file. null: not set, Discord's default (on). */
+  hwAccel: boolean | null;
+  ours: boolean;
+  problem: string | null;
+}
+
+export interface BgAppsReport {
+  /** Running as administrator: the Chrome and Edge cards need it. */
+  admin: boolean;
+  cards: BgCard[];
+  discord: DiscordInstall[];
+  wallpaper: { running: boolean; stoppedByUs: boolean };
+}
+
+export interface BgAppsResult {
+  changed: boolean;
+  note: string;
+  report: BgAppsReport;
+}
+
+/** One app family's use right now, for the cost meter. */
+export interface CostRow {
+  family: string;
+  count: number;
+  /** Private memory, bytes. */
+  ram: number;
+  /** Percent of the whole CPU. null on the first reading. */
+  cpu: number | null;
+  /** Percent of the graphics card. null when Windows has no GPU counters. */
+  gpu: number | null;
+}
+
+export interface AppsState {
+  phase: 'idle' | 'running' | 'done';
+  report: BgAppsReport | null;
+  cost: CostRow[];
+  error: string;
+  /** The card a change or Undo is running for. */
+  busy: string | null;
+  /** The card waiting on "Yes, turn it off" (graphics acceleration). */
+  confirm: string | null;
+  /** The last change's words, under its card. */
+  note: { card: string; text: string; tone: 'good' | 'bad' } | null;
+  /** "Do these in the app" rows ticked as done. Only kept here: TweakHawk
+   *  can't read the apps' own switches. */
+  done: string[];
+}
+
 /** One choice in the driver panel, like "Prefer maximum performance". */
 export interface PanelChoice {
   id: string;
@@ -910,6 +978,8 @@ export interface AppState {
   settings: Settings;
   live: LiveStats;
   usb: UsbState;
+  /** The Background apps tab. */
+  apps: AppsState;
   /** The driver panel on the Presets screen. */
   driver: DriverState;
   /** The last check said this PC looks low-end, so the panel suggests the faster choices. */

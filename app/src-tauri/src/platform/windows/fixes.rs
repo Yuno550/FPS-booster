@@ -1790,6 +1790,8 @@ fn describe(step: &UndoStep) -> String {
 /// `game` is a game profile's program, never calmed.
 pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>) -> Result<GameModeReport, String> {
     if !on {
+        // Wallpaper Engine first, only if Game mode stopped it (see bgapps.rs).
+        let wallpaper = super::bgapps::wallpaper_play();
         // Background apps first: they never depend on the plan.
         let (restored, calm_err) = match calm::stop() {
             Ok(n) => (n, None),
@@ -1831,7 +1833,7 @@ pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>
         return match (plan, calm_err) {
             (Ok(note), None) => Ok(GameModeReport {
                 on: false,
-                note: frameforge_core::calm::join_notes(&note, &frameforge_core::calm::note_off(restored)),
+                note: frameforge_core::calm::join_notes(&frameforge_core::calm::join_notes(&note, &frameforge_core::calm::note_off(restored)), &wallpaper),
                 calmed: 0,
                 restored: restored as u32,
             }),
@@ -1895,5 +1897,5 @@ fn plan_on() -> Result<String, String> {
 /// True if Game mode switched the plan and hasn't switched it back yet
 /// (for example, the app was closed while it was on).
 pub fn game_mode_is_on() -> bool {
-    files::game_mode_saved() || calm::is_on()
+    files::game_mode_saved() || calm::is_on() || files::wallpaper_marked()
 }

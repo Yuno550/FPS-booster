@@ -229,6 +229,13 @@ pub fn after_driver(key: &str, was: Option<(String, String)>, put_back: bool, la
     note(report, files::append_history(vec![e]));
 }
 
+/// A Background apps change (Chrome, Edge or Discord): one line. Its key
+/// is the card's id, so Settings offers no Put back for it: the card's own
+/// Undo does that.
+pub fn app_change(key: &str, name: &str, before: &str, after: &str, status: Status) -> Option<String> {
+    files::append_history(vec![entry(Kind::Fix, key, name, before, after, status)])
+}
+
 /// After Undo all: one line, with how many settings went back.
 pub fn after_undo_all(report: &mut UndoReport) {
     if report.nothing_to_undo && report.left.is_empty() {

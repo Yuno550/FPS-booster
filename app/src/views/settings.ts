@@ -261,6 +261,7 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
           <ul class="list">
             ${row(s, 'gameModeCalmApps', 'settings.calmApps', 'settings.calmApps.sub')}
             ${row(s, 'gameModePowerPlan', 'settings.powerPlan', 'settings.powerPlan.sub')}
+            ${row(s, 'gameModeStopWallpaper', 'settings.stopWallpaper', 'settings.stopWallpaper.sub')}
           </ul>
         </section>`;
     case 'display':

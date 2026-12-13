@@ -2,6 +2,7 @@
 
 mod adlx;
 mod apply_now;
+mod bgapps;
 mod calm;
 mod cpu_heat;
 mod devnode;
@@ -111,13 +112,62 @@ pub fn restore_point() -> Result<String, String> {
 pub fn undo() -> Result<UndoReport, String> {
     let _lock = files::lock_backup()?;
     let mut report = fixes::undo_all()?;
+    // Discord's setting lives in its own backup (apps-backup.json). Chrome's
+    // and Edge's policies are in backup.json, so undo_all already did them.
+    match bgapps::undo_all_apps() {
+        Ok(apps) => {
+            report.restored += apps.restored;
+            report.left.extend(apps.left);
+            report.nothing_to_undo = report.nothing_to_undo && apps.nothing_to_undo;
+        }
+        Err(e) => {
+            report.left.push(format!("Discord: {e}"));
+            report.nothing_to_undo = false;
+        }
+    }
     history::after_undo_all(&mut report);
     Ok(report)
 }
 
+/// Game mode without the Wallpaper Engine switch, for the live tests.
+#[cfg(test)]
 pub fn game_mode(on: bool, power_plan: bool, calm_apps: bool, game: Option<&str>) -> Result<GameModeReport, String> {
+    game_mode_with(on, power_plan, calm_apps, false, game)
+}
+
+/// Game mode, and on the way on, Wallpaper Engine stopped when asked. Off
+/// starts it again only if Game mode stopped it, whatever is asked.
+pub fn game_mode_with(on: bool, power_plan: bool, calm_apps: bool, stop_wallpaper: bool, game: Option<&str>) -> Result<GameModeReport, String> {
     let _lock = files::lock_backup()?;
-    fixes::game_mode(on, power_plan, calm_apps, game)
+    let mut report = fixes::game_mode(on, power_plan, calm_apps, game)?;
+    if on && stop_wallpaper {
+        let note = bgapps::wallpaper_stop();
+        if !note.is_empty() {
+            let was = if power_plan || calm_apps { report.note.as_str() } else { "" };
+            report.note = frameforge_core::calm::join_notes(was, &note);
+        }
+    }
+    Ok(report)
+}
+
+/// The Background apps tab: Chrome, Edge, Discord and Wallpaper Engine. Only reads.
+pub fn bg_apps_read() -> frameforge_core::bgapps::BgAppsReport {
+    bgapps::read()
+}
+
+/// Changes one Background apps setting, backing it up first.
+pub fn bg_apps_set(card: &str, choice: &str) -> Result<frameforge_core::bgapps::BgAppsResult, String> {
+    bgapps::set(card, choice)
+}
+
+/// Puts one Background apps setting back.
+pub fn bg_apps_undo(card: &str) -> Result<frameforge_core::bgapps::BgAppsResult, String> {
+    bgapps::undo(card)
+}
+
+/// RAM, CPU and graphics card use per app family. Only reads.
+pub fn bg_apps_cost() -> Vec<frameforge_core::bgapps::CostRow> {
+    bgapps::cost()
 }
 
 pub fn game_mode_is_on() -> bool {

@@ -11,8 +11,10 @@ const WELCOME_KEY = 'frameforge.welcomed';
 const HISTORY_KEY = 'frameforge.history';
 const FPS_KEY = 'frameforge.fpsRuns';
 const FIX_RESULTS_KEY = 'frameforge.fixResults';
+const APPS_DONE_KEY = 'frameforge.appsDone';
 const state: AppState = initialState();
 loadSettings();
+state.apps.done = loadAppsDone();
 try {
   if (localStorage.getItem(WELCOME_KEY) === '1') state.welcome = false;
 } catch {
@@ -277,4 +279,26 @@ export function loadFixResults(): Record<string, FixResult> {
     /* start with no chips */
   }
   return out;
+}
+
+
+/** Saves the Background apps "Done" ticks. They're only kept here, because
+ *  TweakHawk can't read the switches inside Discord, Steam or Spotify. */
+export function saveAppsDone(): void {
+  try {
+    localStorage.setItem(APPS_DONE_KEY, JSON.stringify(state.apps.done.slice(0, 60)));
+  } catch {
+    /* storage full or blocked: the ticks last until the app closes */
+  }
+}
+
+/** The saved ticks, only short ids in the "app-step" form. */
+export function loadAppsDone(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(APPS_DONE_KEY) ?? '[]');
+    if (!Array.isArray(saved)) return [];
+    return [...new Set(saved.filter((x): x is string => typeof x === 'string' && /^[a-z]{2,12}-[a-z0-9-]{1,30}$/.test(x)))].slice(0, 60);
+  } catch {
+    return [];
+  }
 }
