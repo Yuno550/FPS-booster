@@ -127,7 +127,7 @@ const src = (f) => readFileSync(resolve(f), 'utf8').replace(/\r\n/g, '\n');
   assert.equal(getState().real, false);
   assert.equal(getState().changes, null, 'not read until it opens');
   let out = page(renderSettings(getState()));
-  assert.ok(out.includes('data-action="setSettingsArea" data-arg="history"'), 'History is a part of Settings');
+  assert.ok(!out.includes('data-action="setSettingsArea" data-arg="history"'), 'History has its own sidebar tab, so the Settings list does not light a second one');
   actions.setSettingsArea('history');
   assert.deepEqual(getState().changes, sampleChanges);
   out = page(renderSettings(getState()));

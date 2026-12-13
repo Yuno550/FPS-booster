@@ -314,7 +314,7 @@ h1 {
    work to do, gold to emerald once the PC is set up well. The arc's stroke
    is set on the element itself (each eye has its own gradient id), so it
    isn't set here. */
-.score-ring { position: relative; flex: none; --ring-a: #fc734d; --ring-b: #d83995;
+.score-ring { position: relative; flex: none; --ring-a: #fc734d; --ring-b: #e5532f;
   --iris-1: #ffd98a; --iris-2: #ffb224; --iris-3: #e8622c; --iris-4: #7a2a0c;
   --eye-socket: #0a0f1e; --eye-pupil: #0a0604; --eye-lines: rgba(122, 42, 12, 0.4); --eye-lid: #1a2443; }
 .score-ring.tone-blue { --ring-a: #f5c542; --ring-b: #22c55e; }
@@ -402,7 +402,8 @@ h1 {
 .row-note { color: var(--text-2); font-size: var(--t-xs); margin-top: 2px; }
 /* The button under a tip, like Open Installed Apps under the OneDrive tip. */
 .row-note + .btn { margin-top: 6px; }
-.row-ignore { flex: none; font-size: var(--t-sm); }
+.row-ignore { flex: none; font-size: var(--t-sm); color: var(--text-2); }
+.row-ignore:hover { color: var(--text); }
 .row-ignored .row-title, .row-ignored .row-sub { opacity: 0.7; }
 .group-sub { font-size: var(--t-sm); font-weight: 600; color: var(--text-2); padding: var(--s-3) var(--s-1) 0; }
 .row-how { color: var(--text-2); font-size: var(--t-sm); margin-top: var(--s-1); }
@@ -450,7 +451,7 @@ h1 {
   min-width: 52px; text-align: right; font-size: var(--t-sm); font-weight: 600;
   color: var(--green); font-variant-numeric: tabular-nums;
 }
-.delta-down { color: var(--pink); }
+.delta-down { color: var(--orange); }
 .delta-none { color: var(--text-3); font-weight: 400; }
 
 /* Status: a dot plus words, so color is never the only clue. */
@@ -458,7 +459,7 @@ h1 {
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); flex: none; }
 .status-good .dot { background: var(--green); }
 .status-warn .dot { background: var(--orange); }
-.status-bad .dot { background: var(--magenta); }
+.status-bad .dot { background: var(--orange); }
 .status-bad { color: var(--text); }
 /* Couldn't verify: a hollow ring, neutral, so it never reads as a problem. */
 .status-unknown .dot { background: transparent; border: 1.5px solid var(--text-3); }
@@ -517,7 +518,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .meter-bar { grid-area: bar; width: 76px; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .meter-fill { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, #e6b02e, #f5c542);
   transform: scaleX(0); transform-origin: left center; transition: transform var(--dur-med) var(--ease-out); }
-.meter-fill.tone-orange { background: linear-gradient(90deg, #fc734d, #d83995); }
+.meter-fill.tone-orange { background: linear-gradient(90deg, #f58a5b, #fc734d); }
 
 /* Shared by Results */
 .stat-label { color: var(--text-2); font-size: var(--t-sm); }
@@ -605,7 +606,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
   flex: none; padding: 1px var(--s-2); border-radius: 10px;
   font-size: var(--t-xs); font-weight: 600; white-space: nowrap;
 }
-.tag-pick { color: var(--blue); background: rgba(245, 197, 66, 0.12); }
+.tag-pick { color: var(--text-2); background: rgba(255, 255, 255, 0.08); }
 .tag-on { color: var(--green); background: rgba(34, 197, 94, 0.12); }
 .plan-value { max-width: 40%; text-align: right; font-size: var(--t-sm); font-weight: 600; }
 /* Driver panel: one row per NVIDIA or AMD setting, choices as pills. */
@@ -662,7 +663,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
   background: linear-gradient(90deg, rgba(34, 197, 94, 0.09), rgba(255, 255, 255, 0.02) 40%);
   border: 1px solid var(--line); border-left: 3px solid var(--green);
 }
-.notice-bad { border-left-color: var(--pink); background: linear-gradient(90deg, rgba(216, 57, 149, 0.1), rgba(255, 255, 255, 0.02) 40%); }
+.notice-bad { border-left-color: var(--orange); background: linear-gradient(90deg, rgba(252, 115, 77, 0.1), rgba(255, 255, 255, 0.02) 40%); }
 .notice-text { flex: 1; min-width: 0; }
 .notice-title { font-weight: 600; }
 .notice ul { margin-top: var(--s-1); padding-left: var(--s-4); color: var(--text-2); font-size: var(--t-sm); list-style: disc; }
@@ -897,6 +898,34 @@ h1 .tag-safety { font-family: var(--font); font-size: var(--t-xs); letter-spacin
   .status-preview { white-space: normal; }
 }
 
+/* Phone-width window (640px and below): a slim ~48px top bar with a Menu
+   button, and one page scroll instead of a scrolling box inside a box. */
+.menu-btn { display: none; }
+/* Lights the card "See fix" jumped to. Only opacity moves. */
+.fix-flash { position: relative; }
+.fix-flash::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: 8px;
+  background: rgba(245, 197, 66, 0.14); outline: 2px solid var(--blue); animation: fix-flash 1.6s var(--ease-out) forwards; }
+@keyframes fix-flash { 0%, 40% { opacity: 1; } 100% { opacity: 0; } }
+.row-seefix { flex: none; font-size: var(--t-sm); }
+@media (max-width: 640px) {
+  html, body { height: auto; }
+  .app, .frame-behind { height: auto; min-height: 100vh; grid-template-rows: auto minmax(0, 1fr); }
+  .workspace, .main, .statusbar { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .workspace { min-height: 0; }
+  .main { overflow: visible; scrollbar-gutter: auto; }
+  .page { padding: var(--s-4) var(--s-3) var(--s-8); }
+  .sidebar { position: sticky; top: 0; z-index: 20; min-height: 48px; box-sizing: border-box; background: var(--sidebar); flex-wrap: nowrap; padding: 0 var(--s-3); gap: var(--s-2); }
+  .brand { min-height: 48px; }
+  .menu-btn { display: inline-flex; align-items: center; gap: var(--s-2); margin-left: auto; height: 36px; padding: 0 var(--s-3);
+    border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.18); background: transparent; color: var(--text); cursor: pointer; font-size: var(--t-sm); }
+  .menu-btn:hover { background: rgba(255, 255, 255, 0.06); }
+  .sidenav, .side-tools { display: none; }
+  .sidebar.is-open { flex-wrap: wrap; padding-bottom: var(--s-2); max-height: 100vh; overflow-y: auto; }
+  .sidebar.is-open .sidenav { display: block; flex: 1 1 100%; order: 3; }
+  .sidebar.is-open .side-tools { display: flex; flex: 1 1 100%; order: 4; margin: 0; }
+  .statusbar { flex-wrap: wrap; }
+}
+
 @media (max-width: 600px) {
   .page-head { flex-direction: column; gap: var(--s-3); }
   .cards, .cards.cards-3, .cards.cards-2 { grid-template-columns: 1fr; }
@@ -977,7 +1006,7 @@ select.field option { background: var(--surface); color: var(--text); }
 .ab-table th[scope="row"] { text-align: left; font-weight: 500; color: var(--text-2); }
 .ab-verdict { font-size: var(--t-sm); font-weight: 600; white-space: nowrap; }
 .ab-better { color: var(--green); }
-.ab-worse { color: var(--pink); }
+.ab-worse { color: var(--orange); }
 .ab-close, .ab-none { color: var(--text-3); font-weight: 400; }
 .ab-unfair { color: var(--orange); font-weight: 400; }
 .ab-notes { margin: var(--s-3) 0 0; padding-left: var(--s-5); color: var(--text-2); display: grid; gap: var(--s-1); list-style: disc; }
@@ -1133,14 +1162,14 @@ select.field option { background: var(--surface); color: var(--text); }
   background: #55627f;
 }
 .issue-list > li:has(.impact-big)::before { background: var(--orange); }
-.issue-list > li:has(.impact-some)::before { background: var(--magenta); }
+.issue-list > li:has(.impact-some)::before { background: #6b7794; }
 .issue-list > li:has(.impact-small)::before { background: var(--blue); }
 .issue-list > li.row-loading::before { display: none; }
 
 /* How much a problem matters, in words, on a tinted high-contrast badge. */
 .impact { white-space: nowrap; padding: 2px 10px; }
 .impact-big { color: #ffb39e; background: rgba(252, 115, 77, 0.16); box-shadow: inset 0 0 0 1px rgba(252, 115, 77, 0.45); }
-.impact-some { color: #f9a8d4; background: rgba(216, 57, 149, 0.16); box-shadow: inset 0 0 0 1px rgba(216, 57, 149, 0.5); }
+.impact-some { color: var(--text-2); background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2); }
 .impact-small { color: #ffe7a3; background: rgba(245, 197, 66, 0.12); box-shadow: inset 0 0 0 1px rgba(245, 197, 66, 0.35); }
 
 /* Background noise on the right: the top programs with a memory bar each. */
@@ -1223,7 +1252,7 @@ select.field option { background: var(--surface); color: var(--text); }
 .tag-neutral { color: var(--text-2); background: rgba(255, 255, 255, 0.08); }
 .tag-good { color: var(--green); background: rgba(34, 197, 94, 0.12); }
 .tag-attention { color: var(--orange); background: rgba(252, 115, 77, 0.12); }
-.tag-bad { color: var(--pink); background: rgba(216, 57, 149, 0.14); }
+.tag-bad { color: #ffb39e; background: rgba(252, 115, 77, 0.14); }
 .empty-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-bottom: var(--s-4); color: var(--text-2); }
 
 /* ---------- Home on smaller windows ----------
@@ -1286,7 +1315,7 @@ select.field option { background: var(--surface); color: var(--text); }
 .news-older summary { cursor: pointer; }
 .news-section { margin-top: var(--s-3); }
 .news-kind { font-size: var(--t-sm); font-weight: 600; margin: 0 0 var(--s-1); color: var(--blue); }
-.news-fixed .news-kind { color: var(--pink); }
+.news-fixed .news-kind { color: var(--orange); }
 .news-qol .news-kind { color: var(--green); }
 .news-limits .news-kind { color: var(--orange); }
 .news-group { font-size: var(--t-sm); color: var(--text); font-weight: 600; margin: var(--s-2) 0 var(--s-1); }
@@ -1386,7 +1415,7 @@ input[type="checkbox"].pop, .step-n.pop, .nav-count.pop { animation: pop var(--d
    but a box's brightness on hover, and that stops with motion off. */
 .bar { display: block; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .bar-fill { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #e6b02e, #f5c542); }
-.bar-fill.tone-orange { background: linear-gradient(90deg, #fc734d, #d83995); }
+.bar-fill.tone-orange { background: linear-gradient(90deg, #f58a5b, #fc734d); }
 
 .map-empty { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-6) var(--s-5); border: 1px dashed rgba(255, 255, 255, 0.14); border-radius: var(--radius); color: var(--text-2); font-size: var(--t-sm); }
 .map-empty .icon { color: var(--blue); flex: none; }

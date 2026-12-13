@@ -361,6 +361,7 @@ export function initialState(): AppState {
     noise: sampleNoise(),
     welcome: true,
     howToOpen: false,
+    navOpen: false,
     howToStep: 0,
     applyConfirm: null,
     applyBanner: null,
