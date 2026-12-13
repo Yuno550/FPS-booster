@@ -1459,7 +1459,11 @@ pub fn build_report(r: &Readings) -> ScanReport {
     // A lit screen drains a laptop battery fastest. Only the on-battery
     // value is read for the row; plugged in and sleep are left alone.
     let mut screen_off_now = None;
-    let on_battery_pc = is_laptop || r.device.has_battery;
+    // The battery driver's answer, UPS left out, decides: the same as This
+    // PC's card, so a desktop with a UPS isn't offered this. Win32_Battery
+    // (`has_battery`) lists a UPS too, so it isn't used. If the driver
+    // couldn't be read, only a laptop or tablet counts.
+    let on_battery_pc = r.system_battery.unwrap_or(is_laptop);
     if let Some(c) = crate::battery::row(on_battery_pc, r.screen_off_battery) {
         if crate::battery::screen_off(on_battery_pc, r.screen_off_battery) == crate::battery::ScreenOff::Offer {
             screen_off_now = r.screen_off_battery;
@@ -4332,7 +4336,21 @@ mod tests {
         assert!(rep.checks.iter().all(|c| c.area != crate::battery::AREA), "no row on a desktop");
         assert!(find(&rep, "screen-off-battery").is_none());
 
+        // A desktop whose only battery is a UPS: Win32_Battery lists it, the
+        // battery driver (UPS left out) says no battery, as the card does.
         r.device.has_battery = true;
+        r.system_battery = Some(false);
+        let rep = build_report(&r);
+        assert!(rep.checks.iter().all(|c| c.area != crate::battery::AREA), "no row on a desktop with a UPS");
+        assert!(find(&rep, "screen-off-battery").is_none(), "no fix on a desktop with a UPS");
+        // The driver couldn't be read: only a laptop counts, never has_battery.
+        r.system_battery = None;
+        assert!(find(&build_report(&r), "screen-off-battery").is_none(), "a desktop isn't trusted on has_battery alone");
+        r.device.chassis_types = vec![10];
+        assert!(find(&build_report(&r), "screen-off-battery").is_some(), "a laptop is, when the driver didn't answer");
+        r.device.chassis_types = vec![3];
+
+        r.system_battery = Some(true);
         for (now, text) in [(900u32, "15 minutes (900)"), (0, "Never (0)")] {
             r.screen_off_battery = Some(now);
             let rep = build_report(&r);

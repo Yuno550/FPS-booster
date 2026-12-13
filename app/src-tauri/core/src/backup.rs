@@ -393,8 +393,9 @@ const UNDO_POWER_SETTINGS: [(&str, &str, u32); 2] = [
 
 /// The on-battery power plan settings Undo may put back. Only "Turn off
 /// display after" (seconds, 0 = never), which the screen-off-battery fix
-/// changes. Never sleep, never a plugged-in value.
-const UNDO_DC_POWER_SETTINGS: [(&str, &str, u32); 1] = [(crate::paths::VIDEO_SUBGROUP, crate::paths::VIDEO_IDLE, u32::MAX)];
+/// changes. Never sleep, never a plugged-in value. The highest value is the
+/// same as fps-booster.ps1's (it reads a DWORD as signed).
+const UNDO_DC_POWER_SETTINGS: [(&str, &str, u32); 1] = [(crate::paths::VIDEO_SUBGROUP, crate::paths::VIDEO_IDLE, i32::MAX as u32)];
 
 impl Backup {
     pub fn new(computer: &str) -> Backup {
@@ -1010,6 +1011,13 @@ mod tests {
         let mut bad = b.entries[0].clone();
         bad.value = Some(BackupValue::Number(-1));
         assert!(matches!(step_for(&bad), UndoStep::Broken { .. }));
+        // The highest value matches fps-booster.ps1's: i32::MAX is put back,
+        // one more is refused.
+        let mut top = b.entries[0].clone();
+        top.value = Some(BackupValue::Number(i32::MAX as i64));
+        assert!(matches!(step_for(&top), UndoStep::PowerSetting { value, .. } if value == i32::MAX as u32));
+        top.value = Some(BackupValue::Number(i32::MAX as i64 + 1));
+        assert!(matches!(step_for(&top), UndoStep::Broken { .. }));
     }
 
     #[test]
