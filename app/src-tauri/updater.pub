@@ -8,3 +8,4 @@
 # The private key (tweakhawk-updater.key) and its password go ONLY into the
 # repository secrets TAURI_SIGNING_PRIVATE_KEY and
 # TAURI_SIGNING_PRIVATE_KEY_PASSWORD, never into this repo.
+dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDUxQzRCNzU4NzA3RERFQkMKUldTODNuMXdXTGZFVWRIbStDMTNMYm84ZVE1ZExka1VPQTRyamVZSDVJa2xJM3FtQVdmVkV2bk4K
