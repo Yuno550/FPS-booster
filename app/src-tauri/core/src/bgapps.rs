@@ -705,6 +705,40 @@ pub fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
 }
 
+/// Whether the running Wallpaper Engine at `path` may be started with
+/// "-control stop" or "play". The name alone isn't enough: any program you
+/// run can copy a file to %TEMP%\wallpaper64.exe and start it, and an
+/// elevated TweakHawk would then run it as administrator.
+///
+/// So the file must sit inside a Program Files folder, or inside a Steam
+/// library's steamapps\common folder. Elevated, Steam libraries don't count:
+/// their list and folders are your own account's to change, so only Program
+/// Files, which only administrators can write to, is trusted then.
+pub fn wallpaper_path_allowed(path: &str, program_files: &[String], steam_libraries: &[String], elevated: bool) -> bool {
+    let path = path.replace('/', "\\");
+    // Plain drive paths only: no network share, no \\?\ form, no "." or "..".
+    if path.starts_with('\\') || !is_wallpaper_exe(file_name(&path)) {
+        return false;
+    }
+    if path.split('\\').any(|part| part == "." || part == ".." || part.is_empty()) {
+        return false;
+    }
+    let lower = path.to_ascii_lowercase();
+    let inside = |root: &str, below: &str| {
+        let root = root.replace('/', "\\");
+        let root = root.trim_end_matches('\\');
+        // A root of just "C:" or less would trust a whole drive.
+        if root.len() < 4 || root.starts_with('\\') {
+            return false;
+        }
+        lower.starts_with(&format!("{}\\{below}", root.to_ascii_lowercase()))
+    };
+    if program_files.iter().any(|r| inside(r, "")) {
+        return true;
+    }
+    !elevated && steam_libraries.iter().any(|r| inside(r, "steamapps\\common\\"))
+}
+
 /// Wallpaper Engine for the card.
 #[derive(Debug, Clone, PartialEq, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
@@ -1026,6 +1060,32 @@ mod tests {
         assert_eq!(file_name(r"C:\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe"), "wallpaper64.exe");
         assert_eq!(wallpaper_note(true, false), "Wallpaper Engine is stopped while you play.");
         assert_eq!(wallpaper_note(false, false), "");
+    }
+
+    #[test]
+    fn wallpaper_engine_runs_only_from_trusted_folders() {
+        let pf = vec![r"C:\Program Files".to_string(), r"C:\Program Files (x86)\".to_string()];
+        let steam = vec![r"D:\SteamLibrary".to_string(), "C:/Program Files (x86)/Steam".to_string()];
+        let ok = |p: &str, admin: bool| wallpaper_path_allowed(p, &pf, &steam, admin);
+        // The usual Steam installs.
+        assert!(ok(r"C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe", false));
+        assert!(ok(r"C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe", true));
+        assert!(ok(r"d:\steamlibrary\steamapps\common\wallpaper_engine\Wallpaper32.exe", false));
+        // A Steam library outside Program Files is yours to write, so not when elevated.
+        assert!(!ok(r"D:\SteamLibrary\steamapps\common\wallpaper_engine\wallpaper64.exe", true));
+        // A planted copy, or a look-alike folder.
+        assert!(!ok(r"C:\Users\Sam\AppData\Local\Temp\wallpaper64.exe", false));
+        assert!(!ok(r"C:\Program Files Evil\wallpaper64.exe", false));
+        assert!(!ok(r"D:\SteamLibrary\wallpaper64.exe", false));
+        assert!(!ok(r"D:\SteamLibraryX\steamapps\common\w\wallpaper64.exe", false));
+        // Climbing out with "..", a share, the \\?\ form, the wrong file.
+        assert!(!ok(r"C:\Program Files\..\Users\Sam\wallpaper64.exe", false));
+        assert!(!ok(r"\\server\share\Program Files\wallpaper64.exe", false));
+        assert!(!ok(r"\\?\C:\Program Files\wallpaper_engine\wallpaper64.exe", false));
+        assert!(!ok(r"C:\Program Files\wallpaper_engine\evil.exe", false));
+        // A root that's a whole drive trusts nothing.
+        assert!(!wallpaper_path_allowed(r"D:\wallpaper64.exe", &[r"D:\".to_string()], &[], false));
+        assert!(!wallpaper_path_allowed(r"C:\Program Files\w\wallpaper64.exe", &[], &[], false));
     }
 
     #[test]
