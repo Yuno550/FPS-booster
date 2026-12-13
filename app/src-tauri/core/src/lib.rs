@@ -21,7 +21,8 @@
 //! - `calm`   : calming background apps while Game mode is on.
 //! - `noise`  : the Background noise card: what runs and what wakes up (read only).
 //! - `state`  : whether a setting is On, Off or Unknown, and how we checked.
-//! - `live`   : graphics card use from Windows' GPU Engine counters.
+//! - `live`   : graphics card use from Windows' GPU Engine counters, and the
+//!   CPU meter Home and the game strip share.
 //! - `cpu_heat` : CPU heat from a monitor app you already run (HWiNFO...).
 //! - `usb`    : the USB port finder (which port your mouse and keyboard are in).
 //! - `hw`     : PCIe lanes, Resizable BAR and Ryzen X3D chips (read only).

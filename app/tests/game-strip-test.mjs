@@ -18,15 +18,16 @@ globalThis.localStorage = {
 };
 globalThis.window = { setInterval() { return 1; }, clearInterval() {} };
 
-const win = { calls: [], fail: false };
+const win = { calls: [], fail: false, failNext: 0 };
 globalThis.__TAURI__ = {
   core: {
     invoke: async (cmd, args = {}) => {
       if (cmd === 'app_mode') return 'windows';
       if (cmd === 'gpu_choices') return [];
       win.calls.push({ cmd, args });
+      const fails = cmd === 'set_game_strip' && (win.fail || (win.failNext > 0 && win.failNext-- > 0));
       await new Promise((r) => setTimeout(r, 5));
-      if (cmd === 'set_game_strip' && win.fail) throw 'The window could not open.';
+      if (fails) throw 'The window could not open.';
       return null;
     },
   },
@@ -134,6 +135,27 @@ assert.equal(getState().settings.gameStripCorner, 'topLeft', 'back to the old co
 win.fail = false;
 update((s) => { s.notice = null; });
 
+// An old failure that comes back after newer clicks never undoes them.
+win.failNext = 1;
+actions.setStripCorner('bottomRight');
+actions.setStripCorner('topRight');
+await settle();
+assert.equal(getState().settings.gameStripCorner, 'topRight', 'the newer corner stays');
+assert.equal(getState().notice, null, 'no notice for an old failure');
+assert.equal(getState().settings.gameStrip, true);
+win.failNext = 1;
+actions.toggleSetting('gameStrip'); // off: fails late
+actions.toggleSetting('gameStrip'); // on
+actions.toggleSetting('gameStrip'); // off: the newest click
+await settle();
+assert.equal(getState().settings.gameStrip, false, 'the newest click wins');
+assert.equal(getState().notice, null);
+assert.equal(JSON.parse(kept.get('frameforge.settings')).gameStrip, false);
+actions.toggleSetting('gameStrip');
+actions.setStripCorner('topLeft');
+await settle();
+assert.equal(getState().settings.gameStrip, true);
+
 // The preview (no Windows side) never calls it.
 update((s) => { s.real = false; });
 win.calls.length = 0;
@@ -180,6 +202,10 @@ assert.deepEqual(stripCalls(), []);
     assert.ok(!cmd.includes(never), `no ${never}`);
   }
   assert.match(rs, /set_close_to_tray,\s+set_game_strip,/, 'registered');
+  assert.ok(cmd.includes('STRIP_LOCK.lock().await'), 'one strip call at a time');
+  assert.ok(cmd.indexOf('STRIP_LOCK.lock().await') < cmd.indexOf('if !on'), 'locked before it looks for the window');
+  const live = read('src-tauri/src/platform/windows/live.rs');
+  assert.match(live, /CpuMeter/, 'Home and the strip share one CPU meter that reuses close reads');
   assert.match(rs, /if window\.label\(\) == STRIP \{\s+return;/, 'closing the strip never hides the main window');
 }
 
