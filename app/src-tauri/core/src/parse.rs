@@ -512,6 +512,27 @@ fn user_key_listed(rest: &str) -> bool {
     UNDO_USER_KEYS.iter().chain(UNDO_USER_STARTUP_KEYS.iter()).any(|k| k.eq_ignore_ascii_case(rest))
 }
 
+/// In two listed keys only some values are TweakHawk's, so Undo is limited
+/// further: in Winlogon only RestartApps (a number), and in the
+/// Compatibility list (Layers) only a line for a program, named by its full
+/// .exe path, holding text. Layers Undo also only ever takes TweakHawk's own
+/// flags off (see layers_undo). Every other key in the list: any value.
+fn user_value_listed(rest: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
+    let rest = rest.trim_end_matches('\\');
+    let key = |p: &str| rest.eq_ignore_ascii_case(p.trim_start_matches(r"HKCU:\"));
+    if key(crate::paths::WINLOGON_USER) {
+        return name.eq_ignore_ascii_case("RestartApps") && matches!(data, None | Some(crate::backup::RegData::Dword(_)));
+    }
+    if key(crate::paths::APPCOMPAT_LAYERS) {
+        let b = name.as_bytes();
+        let full_path = (b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\') || name.starts_with(r"\\");
+        return full_path
+            && name.to_ascii_lowercase().ends_with(".exe")
+            && matches!(data, None | Some(crate::backup::RegData::Str(_)));
+    }
+    true
+}
+
 fn listed_value(list: &[(&str, &str, &[u32])], rest: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
     let rest = rest.trim_end_matches('\\');
     list.iter().any(|(k, n, allowed)| {
@@ -537,7 +558,7 @@ pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup:
             if user_policy_key(rest) {
                 listed_value(&UNDO_USER_POLICY_VALUES, rest, name, data)
             } else {
-                user_key_listed(rest) || own_run_value(rest, name)
+                (user_key_listed(rest) && user_value_listed(rest, name, data)) || own_run_value(rest, name)
             }
         }
         Some((Hive::LocalMachine, rest)) if plain_key(rest) => {
@@ -935,11 +956,34 @@ mod tests {
         use crate::backup::RegData;
         let d = RegData::Dword(0);
         // Every key a fix sets, so Undo of existing backups still works.
-        for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "mouse", "widgets", "ads", "restart-apps"] {
-            for tg in crate::preview::registry_targets(id, false, None).iter().filter(|t| t.path.starts_with("HKCU:")) {
+        for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "mouse", "widgets", "tips", "restart-apps"] {
+            let targets = crate::preview::registry_targets(id, false, None);
+            assert!(!targets.is_empty(), "{id} has no registry targets");
+            for tg in targets.iter().filter(|t| t.path.starts_with("HKCU:")) {
                 assert!(ok(tg.path, tg.name, Some(&tg.new)), "{id}: {} {}", tg.path, tg.name);
                 assert!(ok(tg.path, tg.name, None), "{id}: {} {}", tg.path, tg.name);
             }
+        }
+        // "tips" covers the three keys of the ads and tips fix.
+        let tips: Vec<&str> = crate::preview::registry_targets("tips", false, None).iter().map(|t| t.path).collect();
+        for key in [crate::paths::CONTENT_DELIVERY, crate::paths::ADVERTISING, crate::paths::PRIVACY] {
+            assert!(tips.contains(&key), "tips misses {key}");
+        }
+        // Winlogon: only RestartApps, as a number.
+        let wl = crate::paths::WINLOGON_USER;
+        assert!(ok(wl, "RestartApps", Some(&RegData::Dword(1))));
+        assert!(!ok(wl, "RestartApps", Some(&RegData::Str("1".into()))));
+        for name in ["Shell", "Userinit", "AutoAdminLogon"] {
+            assert!(!ok(wl, name, Some(&RegData::Str(r"C:\evil.exe".into()))), "{name}");
+            assert!(!ok(wl, name, None), "{name}");
+        }
+        // Compatibility list: a program's full .exe path holding text only.
+        let layers = crate::paths::APPCOMPAT_LAYERS;
+        assert!(ok(layers, r"C:\Games\g.exe", Some(&RegData::Str("~ HIGHDPIAWARE".into()))));
+        assert!(ok(layers, r"\\server\share\g.exe", None));
+        assert!(!ok(layers, r"C:\Games\g.exe", Some(&d)));
+        for name in ["g.exe", r"C:\Games\g.dll", "Evil", ""] {
+            assert!(!ok(layers, name, Some(&RegData::Str("~ RUNASADMIN".into()))), "{name}");
         }
         for (path, name) in crate::preview::hotkey_places() {
             assert!(ok(path, name, Some(&RegData::Str("510".into()))));
