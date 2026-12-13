@@ -22,6 +22,7 @@ import { fixesThatDoSomething, renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
 import { renderPorts, usbChanges } from './views/ports.js';
 import { renderApps } from './views/apps.js';
+import { renderLook } from './views/look.js';
 import { renderStorage } from './views/storage.js';
 import { renderStatus, tickStatusPage } from './views/status.js';
 import { readStatus } from './storageActions.js';
@@ -45,6 +46,7 @@ const screens: Record<Route, Screen> = {
   home: { label: 'nav.home', icon: 'home', render: renderHome },
   fixes: { label: 'nav.fixes', icon: 'fixes', render: renderFixes },
   presets: { label: 'nav.presets', icon: 'gpu', render: renderPresets },
+  look: { label: 'nav.look', icon: 'sparkle', render: renderLook },
   ports: { label: 'nav.ports', icon: 'usb', render: renderPorts },
   apps: { label: 'nav.apps', icon: 'apps', render: renderApps },
   storage: { label: 'nav.storage', icon: 'storage', render: renderStorage },
@@ -54,7 +56,7 @@ const screens: Record<Route, Screen> = {
 };
 
 /** The screens in the sidebar, in order. */
-const NAV: Route[] = ['home', 'fixes', 'presets', 'results', 'ports', 'apps', 'storage', 'status', 'settings'];
+const NAV: Route[] = ['home', 'fixes', 'presets', 'look', 'results', 'ports', 'apps', 'storage', 'status', 'settings'];
 
 /** Parts of Settings people come back to often enough to want in plain
  *  sight. They also stay in Settings' own list. */
@@ -589,6 +591,7 @@ function blankState(s: AppState): void {
   s.storage = { drives: [], drive: '', progress: null, view: null, busy: false, error: '' };
   s.status = { ...s.status, netUp: [], netDown: [], vitals: null, processes: [], ssd: null, ssdError: '' };
   s.sweep = { phase: 'idle', list: [], picked: [], confirm: false, busy: false, error: '', note: null };
+  s.look = { phase: 'idle', report: null, error: '', busy: null, note: null };
   s.apps = { ...s.apps, phase: 'idle', report: null, cost: [], error: '', busy: null, confirm: null, note: null };
   s.driver = { phase: 'idle', panel: null, error: '', busyKey: '' };
   s.lowEnd = false;

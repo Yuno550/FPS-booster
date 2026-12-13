@@ -224,3 +224,15 @@ pub fn recycle_installers(_names: &[String]) -> Result<frameforge_core::installe
 pub fn open_installer(_name: Option<&str>) -> Result<(), String> {
     Err(ONLY_WINDOWS.into())
 }
+
+pub fn look_read() -> frameforge_core::look::LookReport {
+    frameforge_core::look::LookReport::default()
+}
+
+pub fn look_set(_card: &str) -> Result<frameforge_core::look::LookResult, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn look_undo(_card: &str) -> Result<frameforge_core::look::LookResult, String> {
+    Err(ONLY_WINDOWS.into())
+}

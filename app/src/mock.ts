@@ -1,6 +1,7 @@
 // SAMPLE DATA. Nothing here comes from your real PC yet.
 // The checks and fixes copy the ones in fps-booster.ps1, so when we wire the
 // real scan in, the UI already knows how to show them.
+import { sampleLook } from './sampleLook.js';
 import { samplePresets } from './samplePresets.js';
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
@@ -437,6 +438,7 @@ export function initialState(): AppState {
     },
     live: makeLive(),
     usb: { phase: 'done', report: sampleUsb(), before: null, checkedAt: hoursAgo(0), error: '' },
+    look: { phase: 'done', report: sampleLook(), error: '', busy: null, note: null },
     apps: { phase: 'done', report: sampleApps(), cost: sampleCost(), error: '', busy: null, confirm: null, note: null, done: [] },
     storage: { drives: sampleDrives(), drive: 'C:', progress: null, view: null, busy: false, error: '' },
     status: { netUp: [], netDown: [], vitals: sampleVitals(0), processes: sampleProcesses(0, 'ram'), sort: 'ram', ssd: sampleSsd(), ssdError: '' },
