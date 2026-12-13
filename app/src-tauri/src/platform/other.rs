@@ -221,6 +221,13 @@ pub fn battery_now() -> frameforge_core::battery::BatteryCard {
     frameforge_core::battery::card(Err(ONLY_WINDOWS.into()), frameforge_core::battery::Timeouts::default())
 }
 
+pub fn recent_crashes() -> frameforge_core::crashes::CrashReport {
+    frameforge_core::crashes::CrashReport {
+        log_error: Some(ONLY_WINDOWS.into()),
+        ..frameforge_core::crashes::CrashReport::default()
+    }
+}
+
 pub fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     Err(ONLY_WINDOWS.into())
 }

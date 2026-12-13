@@ -11,6 +11,7 @@ import { sampleLook, sampleLookCard, LOOK_IDS } from './sampleLook.js';
 import { ASKS_TWICE, STEP_IDS } from './views/apps.js';
 import { backend, connect, errorText } from './backend.js';
 import { loadInstallers, loadSsd, loadStorageDrives, storageActions } from './storageActions.js';
+import { crashActions, loadCrashes } from './crashActions.js';
 import { initialState, SAMPLE_CALMED, sampleChanges, sampleChecks, sampleDrift, scoreFrom, withSources } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
@@ -343,6 +344,7 @@ let stripCalls = 0;
 
 export const actions: Record<string, (arg: string) => void> = {
   ...storageActions,
+  ...crashActions,
   /** The Menu button in the slim top bar. */
   toggleNav() {
     update((s) => { s.navOpen = !s.navOpen; });
@@ -392,6 +394,7 @@ export const actions: Record<string, (arg: string) => void> = {
     // installers in Downloads. All only read.
     if (arg === 'storage') loadStorageDrives();
     if ((arg === 'storage' || arg === 'status') && getState().status.ssd === null) loadSsd();
+    if (arg === 'status' && getState().status.crashes === null) loadCrashes();
     if (arg === 'fixes' && getState().sweep.phase === 'idle') loadInstallers();
     // So does the driver panel on the Presets screen. Also only reads.
     if (arg === 'presets' && getState().driver.phase === 'idle') actions.loadDriver('');

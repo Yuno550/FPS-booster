@@ -986,6 +986,27 @@ export interface BatteryCard {
   error: string | null;
 }
 
+export interface ExplainedCrash {
+  id: string;
+  time: string;
+  app: string;
+  module: string;
+  code: string;
+  kind: string;
+  severity: 'warn' | 'info' | string;
+  title: string;
+  cause: string;
+  tip: string;
+  count: number;
+}
+
+export interface CrashReport {
+  windowDays: number;
+  totalEvents: number;
+  crashes: ExplainedCrash[];
+  logError: string | null;
+}
+
 export interface StatusState {
   netUp: number[];
   netDown: number[];
@@ -995,6 +1016,9 @@ export interface StatusState {
   ssd: SsdHealth[] | null;
   /** Why SSD health couldn't be read (needs administrator, or no SSD). */
   ssdError: string;
+  /** Recent Windows crash/WER events explained in plain words. Strictly read-only. */
+  crashes: CrashReport | null;
+  crashesError: string;
 }
 
 /** Old installers in Downloads (core/src/installers.rs). */
