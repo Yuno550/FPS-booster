@@ -30,7 +30,7 @@ export function previewList(id: string, lines: FixChange[], restart?: string): S
           <li>
             <p class="preview-setting">${c.setting}</p>
             <p class="preview-values"><span class="preview-now">${t('preview.now', { value: shown(c.now, false) })}</span>
-              <span class="preview-arrow" aria-hidden="true">→</span><span class="sr-only">${t('preview.after')}</span>
+              <span class="preview-arrow"><span aria-hidden="true">→</span> <span class="sr-only">${t('preview.after')} </span></span>
               <span class="preview-new">${shown(c.new, true)}</span></p>
             <details class="tech">
               <summary>${t('preview.technical')}</summary>

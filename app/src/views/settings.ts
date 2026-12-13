@@ -364,7 +364,19 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
  * One part at a time keeps each page short enough to take in at a glance.
  */
 export function renderSettings(s: AppState): SafeHtml {
-  const shown = areas.filter((a) => a.id !== 'sample' || !s.real);
+  // History and This PC have their own tabs in the sidebar, so they are not
+  // listed again here, and they open under their own heading. That way two
+  // tabs are never lit for one page.
+  const own = areas.filter((a) => a.id === 'history' || a.id === 'pc');
+  const standalone = own.find((a) => a.id === s.settingsArea);
+  if (standalone) {
+    return html`
+      <header class="page-head">
+        <div class="head-text"><h1>${t(standalone.label)}</h1></div>
+      </header>
+      <div class="settings-body">${area(s, standalone.id)}</div>`;
+  }
+  const shown = areas.filter((a) => (a.id !== 'sample' || !s.real) && a.id !== 'history' && a.id !== 'pc');
   const current = shown.some((a) => a.id === s.settingsArea) ? s.settingsArea : 'general';
   return html`
     <header class="page-head">

@@ -23,7 +23,7 @@ import { readCheck, sampleOffer } from './updates.js';
 import { APP_VERSION } from './version.js';
 import { restorableFixes, shownFixes, shownScore } from './format.js';
 import { getState, saveAppsDone, saveFixResults, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
-import { FIX_FILTERS, recordResults, SETTLES_AT_ONCE, SHADER_RESET } from './fixResults.js';
+import { FIX_FILTERS, recordResults, tierOf, SETTLES_AT_ONCE, SHADER_RESET } from './fixResults.js';
 import { GUIDE_STEPS, guideIndex } from './components/guide.js';
 import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
 import type { AppState, BgAppsResult, BgCard, Fix, FixFilter, Notice, Route, Settings } from './types.js';
@@ -314,10 +314,36 @@ let stripCalls = 0;
 
 export const actions: Record<string, (arg: string) => void> = {
   ...storageActions,
+  /** The Menu button in the slim top bar. */
+  toggleNav() {
+    update((s) => { s.navOpen = !s.navOpen; });
+  },
+
+  /** "See fix": open Fixes on the card for one check, clear of any search
+   *  or filter that would hide it, and move focus to it. */
+  seeFix(arg) {
+    const fix = getState().fixes.find((f) => f.id === arg);
+    if (!fix) return;
+    actions.go('fixes');
+    update((s) => {
+      s.fixQuery = '';
+      s.fixFilter = 'all';
+      if (tierOf(fix) === 'advanced') s.advancedOpen = true;
+    });
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-fixrow="${arg}"]`);
+      if (!row) return;
+      row.scrollIntoView({ block: 'center' });
+      row.querySelector<HTMLElement>('[data-key]')?.focus({ preventScroll: true });
+      row.classList.add('fix-flash');
+    }));
+  },
+
   go(arg) {
     // Only accept routes we know, so a bad value can't break the page.
     if (!routes.includes(arg as Route)) return;
     update((s) => {
+      s.navOpen = false;
       s.route = arg as Route;
       // History and This PC have their own sidebar tabs. Pressing Settings
       // after one of them should open Settings itself, not stay on that tab.

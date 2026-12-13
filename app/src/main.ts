@@ -112,12 +112,14 @@ function sidebar(s: AppState): SafeHtml {
               </button>
             </li>`;
   return html`
-    <header class="sidebar">
+    <header class="sidebar ${s.navOpen ? 'is-open' : ''}">
       <div class="brand">
         <img src="assets/logo.svg" alt="" width="36" height="36"/>
         <span>${APP_NAME}</span>
       </div>
-      <nav class="sidenav" aria-label="${t('nav.label')}">
+      <button class="menu-btn" data-action="toggleNav" data-key="nav-menu" aria-expanded="${String(s.navOpen)}" aria-controls="sidenav"
+        aria-label="${t('nav.menuLabel')}">${icon('menu')}<span>${t('nav.menu')}</span></button>
+      <nav class="sidenav" id="sidenav" aria-label="${t('nav.label')}">
         <ul>
           ${NAV.filter((r) => r !== 'settings').map(navTab)}
           ${SIDE_AREAS.map(areaTab)}

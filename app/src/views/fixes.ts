@@ -160,7 +160,7 @@ function fixRow(s: AppState, f: Fix): SafeHtml {
   // Found by the search in a startup app's or task's name: say which.
   const inside = subMatches(f, s.fixQuery);
   return html`
-    <li class="row row-top">
+    <li class="row row-top" data-fixrow="${f.id}">
       <div class="row-text">
         <p class="row-title">${f.title}${tierTag(f)}${f.bytes ? html` <span class="tag tag-size">${sizeWords(f.bytes)}</span>` : ''}${chip(s, f)}</p>
         <p class="row-sub">${f.why}</p>
