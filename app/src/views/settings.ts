@@ -13,7 +13,9 @@ import { dateTime } from '../format.js';
 import { looksTechnical, plainValue } from '../plainValues.js';
 import { whatsNew } from '../components/whatsNew.js';
 import { noteLines, percent } from '../updates.js';
-import type { AppState, ChangeRow, Settings, SettingsArea } from '../types.js';
+import { STRIP_CORNERS } from '../stripText.js';
+import { batteryGroups } from './battery.js';
+import type { AppState, ChangeRow, Settings, SettingsArea, StripCorner } from '../types.js';
 
 type BoolSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
 
@@ -55,6 +57,33 @@ function startupRow(s: AppState): SafeHtml {
           <button class="btn btn-small" data-action="cancelStartup" data-key="startup-cancel">${t('settings.cancel')}</button>
         </div>
       </li>` : ''}`;
+}
+
+const CORNER_TEXT: Record<StripCorner, TextKey> = {
+  topLeft: 'settings.gameStrip.topLeft',
+  topRight: 'settings.gameStrip.topRight',
+  bottomLeft: 'settings.gameStrip.bottomLeft',
+  bottomRight: 'settings.gameStrip.bottomRight',
+};
+
+/** The game strip: its switch, which corner, and where it can show. */
+function stripGroup(s: AppState): SafeHtml {
+  return html`
+    <section class="group" aria-labelledby="set-strip">
+      <h2 class="group-title" id="set-strip">${t('settings.gameStrip.group')}</h2>
+      <p class="group-note">${t('settings.gameStrip.note')}</p>
+      <ul class="list">
+        ${row(s, 'gameStrip', 'settings.gameStrip', 'settings.gameStrip.sub')}
+        <li class="row">
+          <div class="row-text"><p class="row-title">${t('settings.gameStrip.corner')}</p></div>
+          <div class="segmented" role="group" aria-label="${t('settings.gameStrip.corner')}">
+            ${STRIP_CORNERS.map((c) => html`
+              <button class="seg ${s.settings.gameStripCorner === c ? 'is-active' : ''}" aria-pressed="${String(s.settings.gameStripCorner === c)}"
+                data-action="setStripCorner" data-arg="${c}" data-key="strip-${c}">${t(CORNER_TEXT[c])}</button>`)}
+          </div>
+        </li>
+      </ul>
+    </section>`;
 }
 
 function undoRow(s: AppState): SafeHtml {
@@ -289,7 +318,8 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
             </li>
             ${row(s, 'reduceMotion', 'settings.reduceMotion', 'settings.reduceMotion.sub')}
           </ul>
-        </section>`;
+        </section>
+        ${stripGroup(s)}`;
     case 'updates':
       return updatesArea(s);
     case 'sample':
@@ -326,7 +356,8 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
           </div>
           ${s.reportText ? html`<label class="report-box"><span class="hint">${t('settings.copyReport.fallback')}</span>
             <textarea readonly rows="10" data-key="report-text">${s.reportText}</textarea></label>` : ''}
-        </section>`;
+        </section>
+        ${batteryGroups(s)}`;
   }
 }
 
@@ -335,7 +366,19 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
  * One part at a time keeps each page short enough to take in at a glance.
  */
 export function renderSettings(s: AppState): SafeHtml {
-  const shown = areas.filter((a) => a.id !== 'sample' || !s.real);
+  // History and This PC have their own tabs in the sidebar, so they are not
+  // listed again here, and they open under their own heading. That way two
+  // tabs are never lit for one page.
+  const own = areas.filter((a) => a.id === 'history' || a.id === 'pc');
+  const standalone = own.find((a) => a.id === s.settingsArea);
+  if (standalone) {
+    return html`
+      <header class="page-head">
+        <div class="head-text"><h1>${t(standalone.label)}</h1></div>
+      </header>
+      <div class="settings-body is-standalone">${area(s, standalone.id)}</div>`;
+  }
+  const shown = areas.filter((a) => (a.id !== 'sample' || !s.real) && a.id !== 'history' && a.id !== 'pc');
   const current = shown.some((a) => a.id === s.settingsArea) ? s.settingsArea : 'general';
   return html`
     <header class="page-head">

@@ -5,6 +5,8 @@
 //! - `parse`  : small readers for text Windows gives us (powercfg, dates...).
 //! - `rules`  : readings in, checks + score + fixes out.
 //! - `backup` : remembers originals and plans the Undo.
+//! - `battery`: the Battery health card and the screen and sleep timeouts
+//!   on This PC, and when the screen-off-on-battery fix is offered.
 //! - `bgapps` : the Background apps tab (Chrome, Edge, Discord, Wallpaper
 //!   Engine while you play) and its cost meter.
 //! - `bloat`  : the Bloatware Radar (read only), the Store and browser
@@ -21,7 +23,8 @@
 //! - `calm`   : calming background apps while Game mode is on.
 //! - `noise`  : the Background noise card: what runs and what wakes up (read only).
 //! - `state`  : whether a setting is On, Off or Unknown, and how we checked.
-//! - `live`   : graphics card use from Windows' GPU Engine counters.
+//! - `live`   : graphics card use from Windows' GPU Engine counters, and the
+//!   CPU meter Home and the game strip share.
 //! - `cpu_heat` : CPU heat from a monitor app you already run (HWiNFO...).
 //! - `usb`    : the USB port finder (which port your mouse and keyboard are in).
 //! - `hw`     : PCIe lanes, Resizable BAR and Ryzen X3D chips (read only).
@@ -42,6 +45,8 @@
 //! - `update` : auto-update rules (key, address, versions, release notes).
 //! - `overlays`: which game overlays are on, from Steam's settings file and
 //!   the apps running now. Only reads.
+//! - `strip`  : the game strip (a small see-through CPU/GPU/RAM bar): which
+//!   corner, and where on the screen that is.
 //!
 //! None of it calls Windows. The app in `src-tauri/src` does that, then
 //! asks this crate what the numbers mean.
@@ -49,6 +54,7 @@
 pub mod anticheat;
 pub mod autopsy;
 pub mod backup;
+pub mod battery;
 pub mod bgapps;
 pub mod bloat;
 pub mod busy;
@@ -67,6 +73,7 @@ pub mod history;
 pub mod hw;
 pub mod installers;
 pub mod library;
+pub mod look;
 pub mod link;
 pub mod live;
 pub mod model;
@@ -86,6 +93,7 @@ pub mod shader;
 pub mod ssd_health;
 pub mod storage_walk;
 pub mod startup;
+pub mod strip;
 pub mod state;
 pub mod tasks;
 pub mod treemap;

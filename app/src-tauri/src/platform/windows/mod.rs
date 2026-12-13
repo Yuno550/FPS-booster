@@ -2,6 +2,8 @@
 
 mod adlx;
 mod apply_now;
+mod look;
+mod battery;
 mod bgapps;
 mod calm;
 mod cpu_heat;
@@ -412,6 +414,12 @@ pub fn ssd_health_now() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, S
     ssd_health::health()
 }
 
+/// The battery's health and the power plan's screen and sleep timeouts.
+/// Only reads.
+pub fn battery_now() -> frameforge_core::battery::BatteryCard {
+    battery::card()
+}
+
 /// Old .exe, .msi and .iso files in Downloads. Only reads.
 pub fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     installers::list()
@@ -429,4 +437,19 @@ pub fn recycle_installers(names: &[String]) -> Result<frameforge_core::installer
 /// Open in Explorer for one listed old installer, or Downloads itself.
 pub fn open_installer(name: Option<&str>) -> Result<(), String> {
     installers::open(name)
+}
+
+/// The Look page. Only reads.
+pub fn look_read() -> frameforge_core::look::LookReport {
+    look::read()
+}
+
+/// Turns one Look setting on, backed up first.
+pub fn look_set(card: &str) -> Result<frameforge_core::look::LookResult, String> {
+    look::set(card)
+}
+
+/// Puts one Look setting back to how it was before TweakHawk.
+pub fn look_undo(card: &str) -> Result<frameforge_core::look::LookResult, String> {
+    look::undo(card)
 }

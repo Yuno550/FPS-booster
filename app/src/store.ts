@@ -4,6 +4,7 @@
 // easier to find than having little copies spread around the page.
 import { normalizeExe } from './exe.js';
 import { initialState } from './mock.js';
+import { isStripCorner } from './stripText.js';
 import type { AppState, AutopsyFinding, Diagnosis, FixResult, FpsRun, GameProfile, HistoryEntry, Settings } from './types.js';
 
 const SETTINGS_KEY = 'frameforge.settings';
@@ -52,6 +53,7 @@ function loadSettings(): void {
       const value = from[key];
       if (typeof value !== typeof into[key]) continue;
       if (key === 'tempUnit' && value !== 'C' && value !== 'F') continue;
+      if (key === 'gameStripCorner' && !isStripCorner(value)) continue;
       into[key] = value;
     }
     state.settings.profiles = loadProfiles(from.profiles);

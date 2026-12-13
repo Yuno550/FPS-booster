@@ -8,7 +8,7 @@ import { t } from '../i18n/index.js';
 import { icon } from '../icons.js';
 import type { TextKey } from '../i18n/en.js';
 import { html, SafeHtml } from '../ui.js';
-import type { AppState, UsbController, UsbDevice, UsbHubPower, UsbReport, UsbVerdict } from '../types.js';
+import type { AppState, Fix, UsbController, UsbDevice, UsbHubPower, UsbReport, UsbVerdict } from '../types.js';
 
 const badges: Record<UsbVerdict, { key: TextKey; tone: string }> = {
   best: { key: 'ports.badge.best', tone: 'best' },
@@ -63,7 +63,7 @@ function changeText(d: UsbDevice, before: UsbReport | null, now: UsbReport | nul
   return t('ports.movedSame');
 }
 
-function deviceCard(d: UsbDevice, r: UsbReport, before: UsbReport | null): SafeHtml {
+function deviceCard(d: UsbDevice, r: UsbReport, before: UsbReport | null, fixes: Fix[] = []): SafeHtml {
   const b = badges[d.verdict];
   const change = changeText(d, before, r);
   const facts: string[] = [];
@@ -85,7 +85,7 @@ function deviceCard(d: UsbDevice, r: UsbReport, before: UsbReport | null): SafeH
       ${facts.length > 0 ? html`<p class="row-meta">${facts.join(' · ')}</p>` : ''}
       ${change ? html`<p class="port-change">${icon('refresh')}${change}</p>` : ''}
       ${d.verdict === 'notusb' ? '' : html`<ul class="port-reasons">${d.reasons.map((x) => html`<li>${x}</li>`)}</ul>`}
-      ${hubPowerLine(d, r)}
+      ${hubPowerLine(d, r, fixes)}
       ${d.tip ? html`<p class="callout port-tip">${icon('info')}<span>${d.tip}</span></p>` : ''}
       ${d.fastPollNote ? html`<p class="callout port-tip">${icon('info')}<span>${d.fastPollNote}</span></p>` : ''}
     </article>`;
@@ -112,7 +112,7 @@ export function hubPowerText(hubs: UsbHubPower[]): { text: string; tone: 'on' | 
   return { text: hubs.length === 1 ? t('ports.hubPower.offOne') : t('ports.hubPower.offMany'), tone: 'off' };
 }
 
-function hubPowerLine(d: UsbDevice, r: UsbReport): SafeHtml | '' {
+function hubPowerLine(d: UsbDevice, r: UsbReport, fixes: Fix[]): SafeHtml | '' {
   const hubs = hubsFor(d, r);
   const line = hubPowerText(hubs);
   if (!line) return '';
@@ -121,6 +121,9 @@ function hubPowerLine(d: UsbDevice, r: UsbReport): SafeHtml | '' {
     <div class="port-hub-power">
       <p class="${look}"><strong>${t('ports.hubPower.label')}</strong> ${line.text}</p>
       <p class="row-meta">${t('ports.hubPower.how', { source: hubs[0].source })}</p>
+      ${line.tone === 'on' && fixes.some((f) => f.id === 'usb-hub-power')
+        ? html`<button class="link row-seefix" data-action="seeFix" data-arg="usb-hub-power" data-key="seefix-hub-${d.id}"
+            aria-label="${t('home.seeFixLabel', { area: t('ports.hubPower.label') })}">${t('home.seeFix')}</button>` : ''}
     </div>`;
 }
 
@@ -193,7 +196,7 @@ export function renderPorts(s: AppState): SafeHtml {
     ${head}
     ${error}
     <div class="strip">${summary}<span class="strip-label">${r.controllers.length === 1 ? t('ports.controllerOne') : t('ports.controllerMany', { n: r.controllers.length })}</span></div>
-    ${r.devices.length > 0 ? html`<div class="port-cards">${r.devices.map((d) => deviceCard(d, r, u.before))}</div>` : ''}
+    ${r.devices.length > 0 ? html`<div class="port-cards">${r.devices.map((d) => deviceCard(d, r, u.before, s.fixes))}</div>` : ''}
     ${r.controllers.length > 0 ? html`
       <section class="group" aria-labelledby="usb-controllers">
         <h2 class="group-title" id="usb-controllers">${t('ports.controllers')}</h2>

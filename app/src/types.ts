@@ -3,7 +3,7 @@
 // then removes them, so they cost nothing when the app runs.
 
 /** The six screens. Few places to look means the app is easier to learn. */
-export type Route = 'home' | 'fixes' | 'presets' | 'ports' | 'apps' | 'storage' | 'status' | 'results' | 'settings';
+export type Route = 'home' | 'fixes' | 'presets' | 'look' | 'ports' | 'apps' | 'storage' | 'status' | 'results' | 'settings';
 
 /** How risky a fix is. Risky fixes are shown as info only and never applied by the app. */
 export type Risk = 'safe' | 'moderate' | 'risky';
@@ -313,6 +313,9 @@ export interface GameGuide {
   settings: { setting: string; value: string; why: string }[];
 }
 
+/** Game strip corners. The Rust side accepts these names only. */
+export type StripCorner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+
 export interface Settings {
   /** Browser preview only. In the app, Windows' startup list is the truth (AppState.startup). */
   startWithWindows: boolean;
@@ -329,6 +332,11 @@ export interface Settings {
   gameModeStopWallpaper: boolean;
   tempUnit: 'C' | 'F';
   reduceMotion: boolean;
+  /** The game strip: a small see-through CPU/GPU/RAM bar on top of the
+   *  screen (windowed or borderless fullscreen games only). Off until turned on. */
+  gameStrip: boolean;
+  /** Which screen corner the game strip sits in. */
+  gameStripCorner: StripCorner;
   profiles: GameProfile[];
   /** "en", "es"... */
   language: string;
@@ -818,6 +826,39 @@ export interface AppsState {
   done: string[];
 }
 
+/** The Look page (core/src/look.rs): a few Windows appearance settings. */
+export interface LookCard {
+  id: string;
+  /** "on" (already set), "off" (Windows' own look), "unsupported" or "unknown". */
+  state: 'on' | 'off' | 'unsupported' | 'unknown';
+  /** One line: what's set now, in words. */
+  detail: string;
+  /** TweakHawk set it, so the card's Undo has something to put back. */
+  ours: boolean;
+  /** "What will this change?": each value now and after. */
+  changes: { setting: string; place: string; now: string; new: string }[];
+}
+
+export interface LookReport {
+  cards: LookCard[];
+}
+
+export interface LookResult {
+  changed: boolean;
+  note: string;
+  report: LookReport;
+}
+
+export interface LookState {
+  phase: 'idle' | 'running' | 'done';
+  report: LookReport | null;
+  error: string;
+  /** The card a change or Undo is running for. */
+  busy: string | null;
+  /** The last change's words, under its card. */
+  note: { card: string; text: string; tone: 'good' | 'bad' } | null;
+}
+
 /** Storage Map (core/src/treemap.rs and storage_walk.rs). Only reads. */
 export type MapCategory = 'games' | 'caches' | 'media' | 'system';
 
@@ -919,6 +960,30 @@ export interface SsdHealth {
   mediaErrors: number | null;
   status: CheckStatus;
   problems: string[];
+}
+
+/** The active plan's screen and sleep timeouts in seconds (0 = never).
+ *  null: Windows wouldn't say. (core/src/battery.rs) */
+export interface PowerTimeouts {
+  screenOnBattery: number | null;
+  screenPluggedIn: number | null;
+  sleepOnBattery: number | null;
+  sleepPluggedIn: number | null;
+}
+
+/** The Battery health card on This PC (core/src/battery.rs). null: Windows
+ *  didn't give the value, or gave 0, so it's shown as Couldn't verify. */
+export interface BatteryCard {
+  /** false on a desktop: no battery, no errors. */
+  present: boolean;
+  designMwh: number | null;
+  fullMwh: number | null;
+  /** Can be over 100: shown as it is. */
+  healthPercent: number | null;
+  cycles: number | null;
+  timeouts: PowerTimeouts;
+  screenOff: 'good' | 'offer' | 'unknown' | 'noBattery';
+  error: string | null;
 }
 
 export interface StatusState {
@@ -1066,6 +1131,11 @@ export interface AppState {
   changes: ChangeRow[] | null;
   /** Why History couldn't be read, or ''. */
   changesError: string;
+  /** This PC's Battery health card. null until This PC is opened. The
+   *  preview doesn't use it: it shows the sample PC's card. */
+  battery: BatteryCard | null;
+  /** Why the card couldn't be read at all, or ''. */
+  batteryError: string;
   /** The Advanced group on Fixes is open. Closed by default. */
   advancedOpen: boolean;
   presentMon: PresentMonStatus | null;
@@ -1093,6 +1163,8 @@ export interface AppState {
   welcome: boolean;
   /** "How to use TweakHawk" is open. */
   howToOpen: boolean;
+  /** The Menu in the slim top bar (narrow windows) is open. */
+  navOpen: boolean;
   /** The guide's step, kept when it closes so it opens where you left off. */
   howToStep: number;
   /** "Back up before applying?", open until Cancel or Back up & apply. */
@@ -1121,6 +1193,8 @@ export interface AppState {
   usb: UsbState;
   /** The Background apps tab. */
   apps: AppsState;
+  /** The Look page. */
+  look: LookState;
   /** The Storage Map tab. */
   storage: StorageState;
   /** The System Status tab. */

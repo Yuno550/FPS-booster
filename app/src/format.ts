@@ -106,7 +106,7 @@ export const FIX_AREAS: Record<string, string> = {
   vfx: 'Visual effects', transparency: 'Transparency', bgapps: 'Background apps', widgets: 'Widgets',
   tips: 'Tips and ads', hags: 'GPU scheduling', refresh: 'Refresh rate', windowed: 'Windowed games',
   temp: 'Temp files', 'shader-cache': 'Shader caches', mouse: 'Mouse', 'usb-suspend': 'USB power saving',
-  'wifi-power': 'Wi-Fi power saving', 'usb-hub-power': 'USB hub power saving',
+  'wifi-power': 'Wi-Fi power saving', 'usb-hub-power': 'USB hub power saving', 'screen-off-battery': 'Screen off on battery',
   'fast-startup': 'Fast Startup', 'delivery-opt': 'Delivery Optimization', 'access-hotkeys': 'Accessibility shortcuts',
   'copilot-off': 'Copilot', 'recall-off': 'Recall', 'windows-temp': 'Temp files', 'hibernate-off': 'Hibernation', 'ultimate-plan': 'Power plan',
   'store-bg-deny': 'Store apps in background', 'browser-bg': 'Browsers in background', 'restart-apps': 'Restart apps',

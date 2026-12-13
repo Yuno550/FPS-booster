@@ -19,7 +19,8 @@ import { CLOSE_PCT, presetName, windowsDiffers } from '../compare.js';
 import { windowsChangedSinceLastTest } from '../winUpdates.js';
 import { smoothLine } from '../components/charts.js';
 import type { TextKey } from '../i18n/en.js';
-import type { AppState, BackgroundNoise, Check, FpsRun, NoiseSource, NoiseSourceId } from '../types.js';
+import { fixIdForCheck } from '../seeFix.js';
+import type { AppState, BackgroundNoise, Check, Fix, FpsRun, NoiseSource, NoiseSourceId } from '../types.js';
 import { fixesThatDoSomething } from './fixes.js';
 import { tierOf } from '../fixResults.js';
 import { driftBanner, knownGoodPanel } from '../components/drift.js';
@@ -80,11 +81,12 @@ function meter(c: Stat): SafeHtml {
 
 /** One check: what it found, how it was read and, on rows worth a look,
  *  a reversible Ignore. */
-function checkRow(c: Check, ignored = false): SafeHtml {
+function checkRow(c: Check, fixes: Fix[], ignored = false): SafeHtml {
   const canIgnore = ignored || c.status === 'bad' || c.status === 'warn' || c.status === 'unknown';
   const problem = !ignored && (c.status === 'bad' || c.status === 'warn');
   const plainKey = problem ? plainTitle(c.area) : undefined;
   const plain = plainKey ? t(plainKey) : '';
+  const fixId = ignored ? null : fixIdForCheck(c.area, c.tip, fixes);
   return html`
     <li class="row ${ignored ? 'row-ignored' : ''}">
       <div class="row-text">
@@ -93,6 +95,10 @@ function checkRow(c: Check, ignored = false): SafeHtml {
       </div>
       ${c.source ? howChecked(c.source) : ''}
       ${problem ? impactTag(c.penalty) : statusMark(c.status)}
+      ${fixId
+        ? html`<button class="link row-seefix" data-action="seeFix" data-arg="${fixId}" data-key="seefix-${c.area}"
+            aria-label="${t('home.seeFixLabel', { area: plain || c.area })}">${t('home.seeFix')}</button>`
+        : ''}
       ${canIgnore
         ? html`<button class="link row-ignore" data-action="toggleIgnoreCheck" data-arg="${c.area}" data-key="ignore-${c.area}"
             aria-label="${ignored ? t('home.stopIgnoringLabel', { area: c.area }) : t('home.ignoreLabel', { area: c.area })}">${ignored ? t('home.stopIgnoring') : t('home.ignore')}</button>`
@@ -543,7 +549,7 @@ export function renderHome(s: AppState): SafeHtml {
             : ''}
         </div>
         <ul class="list issue-list stagger">
-          ${(s.showAllProblems ? problems : problems.slice(0, TOP_PROBLEMS)).map((c) => checkRow(c))}
+          ${(s.showAllProblems ? problems : problems.slice(0, TOP_PROBLEMS)).map((c) => checkRow(c, s.fixes))}
           ${done && problems.length === 0
             ? html`<li class="row"><div class="row-text"><p class="row-title">${t('home.allGood.title')}</p><p class="row-sub">${t('home.allGood.sub')}</p></div></li>`
             : ''}
@@ -553,7 +559,7 @@ export function renderHome(s: AppState): SafeHtml {
           ${s.scan.phase === 'running'
             ? html`<li class="row row-loading" aria-hidden="true"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li>`
             : ''}
-          ${done ? unsure.map((c) => checkRow(c)) : ''}
+          ${done ? unsure.map((c) => checkRow(c, s.fixes)) : ''}
         </ul>
         ${problems.length > TOP_PROBLEMS
           ? html`<button class="link problems-more" data-action="toggleAllProblems" data-key="home-problems" aria-expanded="${String(s.showAllProblems)}">${s.showAllProblems
@@ -589,13 +595,13 @@ export function renderHome(s: AppState): SafeHtml {
                     ${s.showAllChecks ? t('home.hidePassed') : (passed.length === 1 ? t('home.showPassed1') : t('home.showPassed', { n: passed.length }))}
                   </button>
                 </div>
-                ${s.showAllChecks ? html`<ul class="list">${passed.map((c) => checkRow(c))}</ul>` : ''}
+                ${s.showAllChecks ? html`<ul class="list">${passed.map((c) => checkRow(c, s.fixes))}</ul>` : ''}
               </section>`
             : ''}
           ${done && ignored.length > 0
             ? html`<h3 class="group-sub" id="ignored-title">${t('home.ignoredTitle', { n: ignored.length })}</h3>
                 <p class="group-note">${t('home.ignoredNote')}</p>
-                <ul class="list" aria-labelledby="ignored-title">${ignored.map((c) => checkRow(c, true))}</ul>`
+                <ul class="list" aria-labelledby="ignored-title">${ignored.map((c) => checkRow(c, s.fixes, true))}</ul>`
             : ''}
           ${knownGoodPanel(s)}
         </div>` : ''}

@@ -7,6 +7,7 @@
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { sampleCard, sampleApps, sampleCost } from './sampleApps.js';
+import { sampleLook, sampleLookCard, LOOK_IDS } from './sampleLook.js';
 import { ASKS_TWICE, STEP_IDS } from './views/apps.js';
 import { backend, connect, errorText } from './backend.js';
 import { loadInstallers, loadSsd, loadStorageDrives, storageActions } from './storageActions.js';
@@ -18,16 +19,17 @@ import { languages, t } from './i18n/index.js';
 import { fixName, nameForRun, newRunId, pickedPair, presetName, proofFor } from './compare.js';
 import { exportProfiles, mergeProfiles, readSharedProfiles } from './share.js';
 import { isBusy } from './busy.js';
+import { isStripCorner } from './stripText.js';
 import { readCheck, sampleOffer } from './updates.js';
 import { APP_VERSION } from './version.js';
 import { restorableFixes, shownFixes, shownScore } from './format.js';
 import { getState, saveAppsDone, saveFixResults, saveFpsRuns, saveHistory, saveSettings, saveWelcomed, update } from './store.js';
-import { FIX_FILTERS, recordResults, SETTLES_AT_ONCE, SHADER_RESET } from './fixResults.js';
+import { FIX_FILTERS, recordResults, tierOf, SETTLES_AT_ONCE, SHADER_RESET } from './fixResults.js';
 import { GUIDE_STEPS, guideIndex } from './components/guide.js';
 import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
 import type { AppState, BgAppsResult, BgCard, Fix, FixFilter, Notice, Route, Settings } from './types.js';
 
-const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'apps', 'storage', 'status', 'results', 'settings'];
+const routes: Route[] = ['home', 'fixes', 'presets', 'look', 'ports', 'apps', 'storage', 'status', 'results', 'settings'];
 let scanTimer: number | undefined;
 /** A driver panel read asked for while one was running: it runs once that
  *  one ends, so a change made meanwhile never shows the older values. */
@@ -254,6 +256,34 @@ function runAppsChange(card: string, choice: string | null): void {
     });
 }
 
+function runLookChange(card: string, undo: boolean): void {
+  const s0 = getState();
+  if (isBusy(s0) || s0.look.busy || !LOOK_IDS.includes(card)) return;
+  if (!s0.real) {
+    const cards = (s0.look.report ?? sampleLook()).cards.map((c) => (c.id === card ? sampleLookCard(card, !undo) : c));
+    update((s) => {
+      s.look.report = { cards };
+      s.look.note = { card, text: undo ? t('apps.sample.undone') : t('apps.sample.done'), tone: 'good' };
+    });
+    return;
+  }
+  update((s) => { s.look.busy = `${card}:${undo ? 'undo' : 'set'}`; s.look.note = null; });
+  (undo ? backend.lookUndo(card) : backend.lookSet(card))
+    .then((r) => update((s) => {
+      s.look.report = r.report;
+      s.look.phase = 'done';
+      s.look.note = { card, text: r.note, tone: 'good' };
+    }))
+    .catch((e) => update((s) => { s.look.note = { card, text: errorText(e), tone: 'bad' }; }))
+    .finally(() => {
+      update((s) => { s.look.busy = null; });
+      // Read again, so a change that only half went through still shows Undo.
+      actions.loadLook('');
+      // History has a new line now.
+      reloadChangesIfLoaded();
+    });
+}
+
 /** A change (USB hub power saving, or Undo) can change what USB ports
  *  shows. On that screen it reads again now, elsewhere on the next visit.
  *  Only reads. */
@@ -308,12 +338,41 @@ function sampleScan(): void {
   }, 300);
 }
 
+/** Counts game strip calls, so only the newest one's failure rolls back. */
+let stripCalls = 0;
+
 export const actions: Record<string, (arg: string) => void> = {
   ...storageActions,
+  /** The Menu button in the slim top bar. */
+  toggleNav() {
+    update((s) => { s.navOpen = !s.navOpen; });
+  },
+
+  /** "See fix": open Fixes on the card for one check, clear of any search
+   *  or filter that would hide it, and move focus to it. */
+  seeFix(arg) {
+    const fix = getState().fixes.find((f) => f.id === arg);
+    if (!fix) return;
+    actions.go('fixes');
+    update((s) => {
+      s.fixQuery = '';
+      s.fixFilter = 'all';
+      if (tierOf(fix) === 'advanced') s.advancedOpen = true;
+    });
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-fixrow="${arg}"]`);
+      if (!row) return;
+      row.scrollIntoView({ block: 'center' });
+      row.querySelector<HTMLElement>('[data-key]')?.focus({ preventScroll: true });
+      row.classList.add('fix-flash');
+    }));
+  },
+
   go(arg) {
     // Only accept routes we know, so a bad value can't break the page.
     if (!routes.includes(arg as Route)) return;
     update((s) => {
+      s.navOpen = false;
       s.route = arg as Route;
       // History and This PC have their own sidebar tabs. Pressing Settings
       // after one of them should open Settings itself, not stay on that tab.
@@ -321,6 +380,8 @@ export const actions: Record<string, (arg: string) => void> = {
     });
     // The USB screen looks the first time it opens. Looking only reads.
     if (arg === 'ports' && getState().usb.phase === 'idle') actions.checkPorts('');
+    // The Look page reads when it opens. Only reads.
+    if (arg === 'look') actions.loadLook('');
     // The Background apps tab reads when it opens, and its meter runs while it shows. Only reads.
     if (arg === 'apps') {
       if (getState().apps.phase === 'idle' || appsStale) actions.loadApps('');
@@ -481,6 +542,34 @@ export const actions: Record<string, (arg: string) => void> = {
         s.usb = { phase: 'done', report: r, before: s.usb.report, checkedAt: new Date().toISOString(), error: '' };
       }))
       .catch((e) => update((s) => { s.usb.phase = s.usb.report ? 'done' : 'idle'; s.usb.error = errorText(e); }));
+  },
+
+  /** The Look page: reads the appearance settings. Only reads. */
+  loadLook() {
+    const s0 = getState();
+    if (s0.look.phase === 'running' || s0.look.busy) return;
+    if (!s0.real) {
+      update((s) => { s.look.phase = 'done'; s.look.report ??= sampleLook(); s.look.error = ''; });
+      return;
+    }
+    update((s) => { s.look.phase = 'running'; s.look.error = ''; });
+    backend
+      .look()
+      .then((r) => update((s) => { s.look.report = r; s.look.phase = 'done'; }))
+      .catch((e) => update((s) => { s.look.phase = s.look.report ? 'done' : 'idle'; s.look.error = errorText(e); }));
+  },
+
+  /** Turns one Look setting on. */
+  lookSet(card) {
+    const c = getState().look.report?.cards.find((x) => x.id === card);
+    if (!c || c.state !== 'off') return;
+    runLookChange(card, false);
+  },
+
+  /** Puts one Look setting back to how it was before TweakHawk. */
+  lookUndo(card) {
+    if (!getState().look.report?.cards.some((x) => x.id === card && x.ours)) return;
+    runLookChange(card, true);
   },
 
   /** Background apps: reads Chrome's, Edge's and Discord's settings and
@@ -1685,6 +1774,17 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!area) return;
     update((s) => { s.settingsArea = area; });
     if (area === 'history') actions.loadChanges('');
+    if (area === 'pc') actions.loadBattery('');
+  },
+
+  /** This PC's Battery health card, read again each time This PC opens
+   *  (only reads). The preview shows the sample PC's card instead. */
+  loadBattery() {
+    if (!getState().real) return;
+    backend
+      .batteryInfo()
+      .then((card) => update((s) => { s.battery = card; s.batteryError = ''; }))
+      .catch((e) => update((s) => { s.batteryError = errorText(e); }));
   },
 
   /** A sidebar tab for a part of Settings (History, This PC): opens Settings
@@ -1912,6 +2012,40 @@ export const actions: Record<string, (arg: string) => void> = {
         saveSettings();
       });
     }
+    if (key === 'gameStrip' && getState().real) {
+      const { gameStrip: want, gameStripCorner: corner } = getState().settings;
+      // The strip window didn't open (or close): the switch shows what's true.
+      // Only for the newest click: a later one already decided the strip
+      // (the Rust side runs them in order), so an old failure must not undo it.
+      const call = ++stripCalls;
+      void backend.setGameStrip(want, corner).catch((e) => {
+        if (call !== stripCalls) return;
+        update((s) => {
+          s.settings.gameStrip = !want;
+          s.notice = { tone: 'bad', title: t('notice.gameStripFailed'), lines: [errorText(e)] };
+        });
+        saveSettings();
+      });
+    }
+  },
+
+  /** Moves the game strip to another corner (`arg` is the corner name). */
+  setStripCorner(corner) {
+    if (!isStripCorner(corner)) return;
+    const before = getState().settings.gameStripCorner;
+    update((s) => { s.settings.gameStripCorner = corner; });
+    saveSettings();
+    const s0 = getState();
+    if (!s0.real || !s0.settings.gameStrip) return;
+    const call = ++stripCalls;
+    void backend.setGameStrip(true, corner).catch((e) => {
+      if (call !== stripCalls) return;
+      update((s) => {
+        s.settings.gameStripCorner = before;
+        s.notice = { tone: 'bad', title: t('notice.gameStripFailed'), lines: [errorText(e)] };
+      });
+      saveSettings();
+    });
   },
 
   cancelStartup() {
