@@ -88,11 +88,11 @@ s.real = false;
   const power = { id: 'power', title: 'Power plan', why: 'w', risk: 'safe', undoable: true, needsAdmin: false, infoOnly: false, gain: 5, selected: true };
   f.fixes = [power, startup];
   f.lastScan.score = 50;
-  assert.equal(lead(), 'Fix 1 safe thing', 'no app ticked: Startup apps not counted');
+  assert.equal(lead(), 'Review 1 safe fix', 'no app ticked: Startup apps not counted');
   const plan = renderFixes(f).value;
   assert.ok(plan.includes('>1 fix<'), 'the Fixes plan says the same');
   startup.apps[0].selected = true;
-  assert.equal(lead(), 'Fix 2 safe things');
+  assert.equal(lead(), 'Review 2 safe fixes');
 }
 
 // Home in the real app: the graphics card box shows only once Windows counts it.

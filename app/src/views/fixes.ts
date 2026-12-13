@@ -33,8 +33,12 @@ function meta(f: Fix): SafeHtml {
   // Points only where a check took them off; disk cleanups free space; the
   // rest don't move the score, and we don't promise they will.
   bits.push(f.gain === 1 ? t('fixes.gainOne') : f.gain > 0 ? t('fixes.gain', { n: f.gain }) : isCleanup(f) ? t('fixes.freesSpace') : t('fixes.noPoints'));
-  bits.push(f.undoable ? t('fixes.canUndo') : t('fixes.cantUndo'));
-  if (f.needsAdmin) bits.push(t('fixes.needsAdmin'));
+  // Do it yourself: the app changes nothing, so Undo and admin don't apply.
+  if (f.infoOnly) bits.push(t('fixes.manualStep'), t('fixes.doneOutside'));
+  else {
+    bits.push(f.undoable ? t('fixes.canUndo') : t('fixes.cantUndo'));
+    if (f.needsAdmin) bits.push(t('fixes.needsAdmin'));
+  }
   return html`<p class="row-meta">${bits.join(' · ')}${f.risk === 'risky' ? html` · <span class="text-orange">${t('fixes.risky')}</span>` : ''}${f.restart
     ? html` · <span class="tag tag-restart">${restartBadge(f.restart)}</span>`
     : ''}</p>`;
@@ -438,7 +442,7 @@ export function renderFixes(s: AppState): SafeHtml {
               ${s.real
                 ? html`<button class="btn btn-primary btn-block" data-action="askApply" data-arg="fixes" aria-describedby="apply-note" data-key="apply"
                     ${blocked ? html`aria-disabled="true"` : ''}>${applying ? t('fixes.applying') : picked.length === 1 ? t('fixes.applyOne') : t('fixes.applyMany')}</button>`
-                : html`<button class="btn btn-primary btn-block" aria-disabled="true" aria-describedby="apply-note" data-key="apply">${picked.length === 1 ? t('fixes.applyOne') : t('fixes.applyMany')}</button>`}
+                : html`<button class="btn btn-primary btn-block" aria-disabled="true" aria-describedby="apply-note" data-key="apply">${t('fixes.applyPreview')}</button>`}
               ${hiddenPicked > 0 ? html`<p class="hint">${hiddenPicked === 1 ? t('fixes.search.hiddenOne') : t('fixes.search.hidden', { n: hiddenPicked })}</p>` : ''}
               <p class="hint" id="apply-note">${s.real
                 ? t('fixes.applyNote')
