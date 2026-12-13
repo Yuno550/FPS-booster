@@ -490,11 +490,13 @@ async fn set_game_strip(app: AppHandle, on: bool, corner: String) -> Result<(), 
     use frameforge_core::strip;
     let corner = strip::parse_corner(&corner).ok_or("Unknown corner")?;
     let _one_at_a_time = STRIP_LOCK.lock().await;
-    STRIP_WANTED.store(on, Ordering::SeqCst);
     if !on {
         if let Some(w) = app.get_webview_window(STRIP) {
             w.destroy().map_err(|e| e.to_string())?;
         }
+        // Only now: if the close failed, the guard keeps watching the strip
+        // that is still up.
+        STRIP_WANTED.store(false, Ordering::SeqCst);
         return Ok(());
     }
     let w = match app.get_webview_window(STRIP) {
@@ -533,24 +535,32 @@ async fn set_game_strip(app: AppHandle, on: bool, corner: String) -> Result<(), 
     // over a protected game that is already running.
     // Couldn't look: stay hidden until the guard gets a real answer.
     let blocked = in_background(|| Ok(strip::blocked(platform::running_programs().as_deref(), true))).await?;
+    show_strip(&w, !blocked)?;
+    // Stored only once the window really is shown or hidden.
     STRIP_BLOCKED.store(blocked, Ordering::SeqCst);
-    show_strip(&w, !blocked).map_err(|e| e.to_string())?;
+    STRIP_WANTED.store(true, Ordering::SeqCst);
     start_strip_guard(app);
     Ok(())
 }
 
-/// Shows or hides the strip without taking focus from the game.
-fn show_strip(w: &tauri::WebviewWindow, show: bool) -> tauri::Result<()> {
+/// Shows or hides the strip without taking focus from the game. On Windows
+/// there is no fallback to Tauri's `show`/`hide`: `show` takes focus, and
+/// `hide` is skipped when Tauri thinks the strip is already hidden, so it
+/// would say it worked when it didn't. A failure is an error the caller
+/// tries again.
+fn show_strip(w: &tauri::WebviewWindow, show: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
-        if platform::show_without_focus(w.hwnd()?.0, show) {
-            return Ok(());
+        let hwnd = w.hwnd().map_err(|e| e.to_string())?;
+        if platform::show_without_focus(hwnd.0, show) {
+            Ok(())
+        } else {
+            Err("Windows didn't show or hide the game strip".into())
         }
     }
-    if show {
-        w.show()
-    } else {
-        w.hide()
+    #[cfg(not(windows))]
+    {
+        if show { w.show() } else { w.hide() }.map_err(|e| e.to_string())
     }
 }
 
@@ -576,15 +586,15 @@ fn start_strip_guard(app: AppHandle) {
         if !STRIP_WANTED.load(Ordering::SeqCst) {
             continue;
         }
-        // Couldn't look: keep the last answer.
-        let last = STRIP_BLOCKED.load(Ordering::SeqCst);
-        let blocked = strip::blocked(platform::running_programs().as_deref(), last);
-        if STRIP_BLOCKED.swap(blocked, Ordering::SeqCst) == blocked {
+        // Couldn't look: keep the last answer. A failed hide or show leaves
+        // the state as it was, so the next look tries again.
+        let Some(w) = app.get_webview_window(STRIP) else {
             continue;
-        }
-        if let Some(w) = app.get_webview_window(STRIP) {
-            let _ = show_strip(&w, !STRIP_BLOCKED.load(Ordering::SeqCst));
-        }
+        };
+        let last = STRIP_BLOCKED.load(Ordering::SeqCst);
+        let running = platform::running_programs();
+        let now = strip::guard_step(last, running.as_deref(), |hide| show_strip(&w, !hide).is_ok());
+        STRIP_BLOCKED.store(now, Ordering::SeqCst);
     });
     if started.is_err() {
         STRIP_GUARD_STARTED.store(false, Ordering::SeqCst);
