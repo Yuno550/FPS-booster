@@ -568,13 +568,15 @@ fn start_strip_guard(app: AppHandle) {
         if !STRIP_WANTED.load(Ordering::SeqCst) {
             continue;
         }
-        let blocked = strip::protected_game(&platform::running_programs()).is_some();
-        if STRIP_BLOCKED.swap(blocked, Ordering::SeqCst) == blocked {
-            continue;
-        }
-        // Not in the middle of an on, off or corner change.
+        // Not in the middle of an on, off or corner change. Taken before the
+        // look at the process list, so an older look can't land after a
+        // newer one from `set_game_strip`.
         let _one_at_a_time = tauri::async_runtime::block_on(STRIP_LOCK.lock());
         if !STRIP_WANTED.load(Ordering::SeqCst) {
+            continue;
+        }
+        let blocked = strip::protected_game(&platform::running_programs()).is_some();
+        if STRIP_BLOCKED.swap(blocked, Ordering::SeqCst) == blocked {
             continue;
         }
         if let Some(w) = app.get_webview_window(STRIP) {
@@ -588,7 +590,8 @@ fn start_strip_guard(app: AppHandle) {
 
 /// The game strip window's label. Every other window is the main one.
 const STRIP: &str = "strip";
-/// Held for the whole of `set_game_strip`, so calls run in the order sent.
+/// Held for the whole of `set_game_strip`, so calls run in the order sent,
+/// and for each look of `start_strip_guard`.
 static STRIP_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
 /// The Settings switch is on.
 static STRIP_WANTED: AtomicBool = AtomicBool::new(false);
