@@ -4,6 +4,34 @@ All notable changes to TweakHawk are listed here, newest first. Versions follow 
 
 The app shows this file in **Settings > Updates and what's new**, so each version keeps the same four parts: `### New`, `### Quality of life`, `### Bug fixes` and `### Known limits`, with `####` groups inside them if needed. `app/scripts/changelog.mjs` checks the layout when the app builds.
 
+## [0.1.0-beta.2] - 2026-12-13
+
+The second beta. It adds a game strip, a Look page and a laptop battery card, and polishes the design. Like beta.1, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.
+
+### New
+
+- **Game strip:** a small see-through bar with CPU, GPU and RAM use that sits over games in windowed or borderless fullscreen. Clicks pass through it to the game, and it never touches the game itself: no hooks, no drivers. It's off until you turn it on in **Settings**, where you also pick its corner.
+- **Look:** a new page with six Windows appearance switches: dark mode, taskbar on the left, accent colour on the taskbar, hide the search box, hide the Task view button, and show file extensions. Each one changes only your own Windows account (no administrator), is backed up first and read back after, and has its own **Undo**. **Undo everything** covers them too.
+- **Battery health** on **This PC**: on a laptop, what the battery holds when full now against when it was new, its health and its charge cycles, plus the screen and sleep times of the power plan in use. Read only. A desktop says there's no battery.
+- **Screen off after 5 minutes on battery:** an optional fix on **Fixes**, offered when the screen stays on longer than that on battery (or never turns off). It changes only the on-battery screen time, never sleep and never the plugged-in time, and **Undo** puts the old time back.
+
+### Quality of life
+
+- Better text contrast, so links and notes are easier to read.
+- In a narrow window, the pages fold into a **Menu** button. **Esc** closes it, as well as the guide, the welcome screen and the Apply question.
+- **See fix** on Home, USB ports and the battery card jumps straight to the right row on **Fixes**.
+
+### Bug fixes
+
+- **Settings > History** and **This PC** no longer show their name twice at the top. Screen readers still hear the section name.
+
+### Known limits
+
+- The game strip doesn't show over games in exclusive fullscreen, and it doesn't hide by itself in games with anti-cheat. Turn it off in **Settings** before playing one if you'd rather be safe.
+- The Look and battery changes have been tested on sample data and in GitHub Actions, not yet on many real PCs.
+- The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against `SHA256SUMS.txt` before running it.
+- Only English for now.
+
 ## [0.1.0-beta.1] - 2026-12-13
 
 The first public build of TweakHawk. It's a beta: it passes its tests on Windows in GitHub Actions, but it hasn't been run on many real gaming PCs yet.
