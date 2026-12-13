@@ -212,7 +212,7 @@ export function renderStorage(s: AppState): SafeHtml {
       ? html`<ul class="drives" aria-label="${t('storage.drives')}">${st.drives.map((d) => driveCard(s, d))}</ul>`
       : html`<ul class="list"><li class="row row-loading"><span class="skeleton"></span><span class="skeleton skeleton-short"></span></li></ul>`}
     ${progressLine(s)}
-    ${st.view ? mapCard(s, st.view) : running ? '' : html`<p class="row-meta">${t('storage.before')}</p>`}
+    ${st.view ? mapCard(s, st.view) : running ? '' : html`<div class="map-empty">${icon('scan')}<p>${t('storage.before')}</p></div>`}
     <section class="group" aria-labelledby="storage-never">
       <h2 class="group-title" id="storage-never">${t('storage.never.title')}</h2>
       <p class="group-note">${t('storage.never')}</p>

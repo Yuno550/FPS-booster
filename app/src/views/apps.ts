@@ -128,7 +128,7 @@ function gameTime(s: AppState): SafeHtml {
   if (plan) bits.push(html`<span class="chip"><span class="dot" aria-hidden="true"></span>${t('apps.gameTime.plan')}</span>`);
   return html`
     <div class="strip apps-gametime">
-      <span class="meter">${s.gameMode ? t('apps.gameTime.on') : t('apps.gameTime.off')}</span>
+      <span class="strip-label">${s.gameMode ? t('apps.gameTime.on') : t('apps.gameTime.off')}</span>
       ${bits.length > 0 ? bits : html`<span class="chip">${t('apps.gameTime.nothing')}</span>`}
       <button class="link" data-action="openSettingsArea" data-arg="gameMode" data-key="apps-gm-settings">${t('apps.gameTime.settings')}</button>
     </div>`;
