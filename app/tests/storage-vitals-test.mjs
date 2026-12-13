@@ -139,6 +139,7 @@ const fresh = (route) => update((s) => { Object.assign(s, initialState()); s.rou
   out = renderStatus(getState()).value;
   assert.ok(out.includes('Valorant'), 'Gaming Mode shows the paused note');
   assert.ok(main.includes("if (s.route === 'status') readStatus("), 'the live loop reads status');
+  assert.ok(main.includes('preventScroll: noticeIsNew || next === same'), 'a timed redraw keeps the scroll, focus or not');
   // tickStatusPage swaps only the two ticking parts.
   const parts = {};
   const root = { querySelector: (sel) => (parts[sel] ??= { innerHTML: '', querySelectorAll: () => [] }) };
