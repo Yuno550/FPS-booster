@@ -339,7 +339,7 @@ const UNDO_MACHINE_KEYS: [&str; 3] = [
 /// keys: only administrators may write there (see `undo_may_write_value`).
 pub fn undo_may_write(path: &str) -> bool {
     match split_reg_path(path) {
-        Some((Hive::CurrentUser, rest)) => plain_key(rest) && !user_policy_key(rest),
+        Some((Hive::CurrentUser, rest)) => plain_key(rest) && !user_policy_key(rest) && user_key_listed(rest),
         Some((Hive::LocalMachine, rest)) => plain_key(rest) && startup_switch_key(rest),
         // Single values only (see `undo_may_write_value`), never a key.
         Some((Hive::Users, _)) | None => false,
@@ -468,6 +468,50 @@ pub fn hotkey_cleared(flags: u32) -> Option<u32> {
     hotkey_armed(flags).then_some(flags & !ACCESS_HOTKEY)
 }
 
+/// Your own (HKCU) keys Undo may write any value in: the keys TweakHawk's
+/// fixes and the script ever set (see paths.rs and preview.rs), and the two
+/// startup switch keys. Nothing else in your account, so a planted backup
+/// entry can't set things like Environment or Software\Classes.
+const UNDO_USER_KEYS: [&str; 20] = [
+    r"Software\Microsoft\GameBar",
+    r"Software\Microsoft\Windows\CurrentVersion\GameDVR",
+    r"System\GameConfigStore",
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects",
+    r"Control Panel\Desktop\WindowMetrics",
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+    r"Software\Microsoft\Windows\DWM",
+    r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+    r"Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications",
+    r"Software\Microsoft\Windows\CurrentVersion\Search",
+    r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
+    r"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo",
+    r"Software\Microsoft\Windows\CurrentVersion\Privacy",
+    r"Software\Microsoft\DirectX\UserGpuPreferences",
+    r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers",
+    r"Control Panel\Mouse",
+    r"Control Panel\Accessibility\StickyKeys",
+    r"Control Panel\Accessibility\Keyboard Response",
+    r"Control Panel\Accessibility\ToggleKeys",
+    r"Software\Microsoft\Windows NT\CurrentVersion\Winlogon",
+];
+
+/// Your own startup switch keys (Settings > Apps > Startup), any app's switch.
+const UNDO_USER_STARTUP_KEYS: [&str; 2] = [
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder",
+];
+
+/// Your own Run key: only TweakHawk's own "start with Windows" entry.
+fn own_run_value(rest: &str, name: &str) -> bool {
+    let run = crate::startup::RUN_KEY.trim_start_matches(r"HKCU:\");
+    rest.trim_end_matches('\\').eq_ignore_ascii_case(run) && name.eq_ignore_ascii_case(crate::startup::RUN_NAME)
+}
+
+fn user_key_listed(rest: &str) -> bool {
+    let rest = rest.trim_end_matches('\\');
+    UNDO_USER_KEYS.iter().chain(UNDO_USER_STARTUP_KEYS.iter()).any(|k| k.eq_ignore_ascii_case(rest))
+}
+
 fn listed_value(list: &[(&str, &str, &[u32])], rest: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
     let rest = rest.trim_end_matches('\\');
     list.iter().any(|(k, n, allowed)| {
@@ -482,14 +526,19 @@ fn listed_value(list: &[(&str, &str, &[u32])], rest: &str, name: &str, data: Opt
 }
 
 /// Whether Undo may put this value back (`data`) or delete it (None).
-/// Your own keys: yes, but in your policy keys only the values TweakHawk
-/// sets. Machine-wide: a startup switch only back to "on" (TweakHawk only
+/// Your own keys: only the keys TweakHawk writes (`UNDO_USER_KEYS`), its own
+/// Run entry, and in your policy keys only the values TweakHawk sets.
+/// Machine-wide: a startup switch only back to "on" (TweakHawk only
 /// ever turns apps off, so Undo never needs to turn one off), and single
 /// values TweakHawk changes, only with a value they normally hold.
 pub fn undo_may_write_value(path: &str, name: &str, data: Option<&crate::backup::RegData>) -> bool {
     match split_reg_path(path) {
         Some((Hive::CurrentUser, rest)) if plain_key(rest) => {
-            !user_policy_key(rest) || listed_value(&UNDO_USER_POLICY_VALUES, rest, name, data)
+            if user_policy_key(rest) {
+                listed_value(&UNDO_USER_POLICY_VALUES, rest, name, data)
+            } else {
+                user_key_listed(rest) || own_run_value(rest, name)
+            }
         }
         Some((Hive::LocalMachine, rest)) if plain_key(rest) => {
             if startup_switch_key(rest) {
@@ -876,8 +925,43 @@ mod tests {
             assert!(!undo_may_write_value(planted, "DisableTaskMgr", Some(&RegData::Dword(0))), "{planted}");
             assert!(!undo_may_write_value(planted, "DisableTaskMgr", None), "{planted}");
         }
-        assert!(undo_may_write_value(r"HKCU:\Software\PoliciesNot\X", "A", Some(&RegData::Dword(1))), "a look-alike name is a plain key");
+        assert!(!undo_may_write_value(r"HKCU:\Software\PoliciesNot\X", "A", Some(&RegData::Dword(1))), "not a key TweakHawk writes");
         assert!(undo_may_write_value(r"HKCU:\Software\Microsoft\GameBar", "AutoGameModeEnabled", Some(&RegData::Dword(1))));
+    }
+
+    #[test]
+    fn undo_writes_only_your_keys_tweakhawk_uses() {
+        use super::undo_may_write_value as ok;
+        use crate::backup::RegData;
+        let d = RegData::Dword(0);
+        // Every key a fix sets, so Undo of existing backups still works.
+        for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "mouse", "widgets", "ads", "restart-apps"] {
+            for tg in crate::preview::registry_targets(id, false, None).iter().filter(|t| t.path.starts_with("HKCU:")) {
+                assert!(ok(tg.path, tg.name, Some(&tg.new)), "{id}: {} {}", tg.path, tg.name);
+                assert!(ok(tg.path, tg.name, None), "{id}: {} {}", tg.path, tg.name);
+            }
+        }
+        for (path, name) in crate::preview::hotkey_places() {
+            assert!(ok(path, name, Some(&RegData::Str("510".into()))));
+        }
+        assert!(ok(crate::paths::DIRECTX_USER, r"C:\Games\g.exe", Some(&RegData::Str("GpuPreference=2;".into()))));
+        assert!(ok(crate::paths::APPCOMPAT_LAYERS, r"C:\Games\g.exe", None));
+        assert!(ok(r"hkcu:\control panel\mouse\", "MouseSpeed", Some(&RegData::Str("1".into()))));
+        assert!(ok(r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder", "x.lnk", None));
+        // TweakHawk's own start-with-Windows entry, and nothing else in Run.
+        assert!(ok(crate::startup::RUN_KEY, crate::startup::RUN_NAME, None));
+        assert!(!ok(crate::startup::RUN_KEY, "Evil", Some(&RegData::Str(r"C:\evil.exe".into()))));
+        // Planted entries elsewhere in your account.
+        for (path, name) in [
+            (r"HKCU:\Environment", "Path"),
+            (r"HKCU:\Software\Classes\exefile\shell\open\command", ""),
+            (r"HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce", "x"),
+            (r"HKCU:\Software\Microsoft\GameBar\Sub", "x"),
+            (r"HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\x.exe", "Debugger"),
+        ] {
+            assert!(!ok(path, name, Some(&d)), "{path}");
+            assert!(!ok(path, name, None), "{path}");
+        }
     }
 
     #[test]
