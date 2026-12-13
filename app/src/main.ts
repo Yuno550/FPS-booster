@@ -22,6 +22,7 @@ import { fixesThatDoSomething, renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
 import { renderPorts, usbChanges } from './views/ports.js';
 import { renderApps } from './views/apps.js';
+import { renderLook } from './views/look.js';
 import { renderStorage } from './views/storage.js';
 import { renderStatus, tickStatusPage } from './views/status.js';
 import { readStatus } from './storageActions.js';
@@ -45,6 +46,7 @@ const screens: Record<Route, Screen> = {
   home: { label: 'nav.home', icon: 'home', render: renderHome },
   fixes: { label: 'nav.fixes', icon: 'fixes', render: renderFixes },
   presets: { label: 'nav.presets', icon: 'gpu', render: renderPresets },
+  look: { label: 'nav.look', icon: 'sparkle', render: renderLook },
   ports: { label: 'nav.ports', icon: 'usb', render: renderPorts },
   apps: { label: 'nav.apps', icon: 'apps', render: renderApps },
   storage: { label: 'nav.storage', icon: 'storage', render: renderStorage },
@@ -54,7 +56,7 @@ const screens: Record<Route, Screen> = {
 };
 
 /** The screens in the sidebar, in order. */
-const NAV: Route[] = ['home', 'fixes', 'presets', 'results', 'ports', 'apps', 'storage', 'status', 'settings'];
+const NAV: Route[] = ['home', 'fixes', 'presets', 'look', 'results', 'ports', 'apps', 'storage', 'status', 'settings'];
 
 /** Parts of Settings people come back to often enough to want in plain
  *  sight. They also stay in Settings' own list. */
@@ -112,12 +114,14 @@ function sidebar(s: AppState): SafeHtml {
               </button>
             </li>`;
   return html`
-    <header class="sidebar">
+    <header class="sidebar ${s.navOpen ? 'is-open' : ''}">
       <div class="brand">
         <img src="assets/logo.svg" alt="" width="36" height="36"/>
         <span>${APP_NAME}</span>
       </div>
-      <nav class="sidenav" aria-label="${t('nav.label')}">
+      <button class="menu-btn" data-action="toggleNav" data-key="nav-menu" aria-expanded="${String(s.navOpen)}" aria-controls="sidenav"
+        aria-label="${t('nav.menuLabel')}">${icon('menu')}<span>${t('nav.menu')}</span></button>
+      <nav class="sidenav" id="sidenav" aria-label="${t('nav.label')}">
         <ul>
           ${NAV.filter((r) => r !== 'settings').map(navTab)}
           ${SIDE_AREAS.map(areaTab)}
@@ -545,12 +549,17 @@ app.addEventListener('keydown', (event) => {
   actions[box.dataset.enter]?.('');
 });
 
-// Esc closes the welcome, the guide and "Back up before applying?", like most dialogs.
+// Esc closes the welcome, the guide and "Back up before applying?", like most dialogs,
+// and the open Menu on a narrow window (focus goes back to the Menu button).
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (getState().welcome) actions.dismissWelcome('');
   else if (getState().howToOpen) actions.closeHowTo('');
   else if (getState().applyConfirm) actions.cancelApply('');
+  else if (getState().navOpen) {
+    actions.toggleNav('');
+    document.querySelector<HTMLElement>('.menu-btn')?.focus();
+  }
 });
 
 subscribe(render);
@@ -587,6 +596,7 @@ function blankState(s: AppState): void {
   s.storage = { drives: [], drive: '', progress: null, view: null, busy: false, error: '' };
   s.status = { ...s.status, netUp: [], netDown: [], vitals: null, processes: [], ssd: null, ssdError: '' };
   s.sweep = { phase: 'idle', list: [], picked: [], confirm: false, busy: false, error: '', note: null };
+  s.look = { phase: 'idle', report: null, error: '', busy: null, note: null };
   s.apps = { ...s.apps, phase: 'idle', report: null, cost: [], error: '', busy: null, confirm: null, note: null };
   s.driver = { phase: 'idle', panel: null, error: '', busyKey: '' };
   s.lowEnd = false;
@@ -644,6 +654,8 @@ void connect().then((real) => {
   actions.checkPresentMon('');
   const s = getState();
   void backend.setCloseToTray(s.settings.closeToTray).catch(() => { /* stays off */ });
+  // The game strip was on last time: open it again where it was.
+  if (s.settings.gameStrip) void backend.setGameStrip(true, s.settings.gameStripCorner).catch(() => { /* no strip this time */ });
   refreshStartup();
   // The tray menu's "Revert all now" opens the window, then runs the same
   // Undo all as Settings, with its notice on screen.

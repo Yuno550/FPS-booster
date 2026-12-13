@@ -49,7 +49,7 @@ const WIFI_SET = '12bbebe6-58d6-4636-95bb-3217ef867c1a';
 // --- 2. The Windows side: plugged-in value only, backup, read-back, Undo ----
 {
   const fx = win('fixes.rs');
-  const wifi = between(fx, 'fn fix_wifi_power', '/// The opt-in trial');
+  const wifi = between(fx, 'fn fix_wifi_power', 'fn fix_screen_off_battery');
   assert.ok(wifi.includes('set_ac_off(backup, WIFI_SUBGROUP, WIFI_POWER_SAVING'), 'the shared plan setting step');
   assert.ok(wifi.includes('WIFI_POWER_SAVING_MAX'), 'never a value Windows lacks');
   // Dec 10: the shared step sets the plan in use and, while Game mode is on,
@@ -67,7 +67,10 @@ const WIFI_SET = '12bbebe6-58d6-4636-95bb-3217ef867c1a';
   assert.ok(body.indexOf('save_backup') < body.indexOf('write_ac'), 'saved before it changes');
   assert.ok(!/write_dc|PowerWriteDCValueIndex/.test(body + wifi), 'the battery value is left alone');
   const power = win('power.rs');
-  assert.ok(between(power, 'pub fn write_ac', '\n}\n').includes('read_ac(scheme, sub, setting)'), 'read back');
+  // Dec 13: write_ac and write_dc share write_value, which reads back the
+  // same (plugged-in or on-battery) value it wrote.
+  assert.ok(between(power, 'pub fn write_ac', '\n}\n').includes('write_value(scheme, sub, setting, value, false)'), 'plugged in');
+  assert.ok(between(power, 'fn write_value', '\n}\n').includes('read_value(scheme, sub, setting, on_battery)'), 'read back');
   const b = core('backup.rs');
   assert.ok(/UNDO_POWER_SETTINGS[\s\S]{0,300}WIFI_POWER_SAVING, crate::paths::WIFI_POWER_SAVING_MAX/.test(b), 'Undo accepts only this setting, 0 to 3');
   const paths = core('paths.rs');

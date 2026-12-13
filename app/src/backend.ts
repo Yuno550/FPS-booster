@@ -7,8 +7,8 @@
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
 import { t } from './i18n/index.js';
-import type { DriveSpace, MapView, OldInstaller, ProcessRow, ProcessSort, ScanProgress, SsdHealth, SweepReport, Vitals } from './types.js';
-import type { ApplyReport, BgAppsReport, BgAppsResult, ChangeRow, CostRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UpdateCheck, UsbReport } from './types.js';
+import type { BatteryCard, DriveSpace, MapView, OldInstaller, ProcessRow, ProcessSort, ScanProgress, SsdHealth, StripCorner, SweepReport, Vitals } from './types.js';
+import type { ApplyReport, LookReport, LookResult, BgAppsReport, BgAppsResult, ChangeRow, CostRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UpdateCheck, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
@@ -77,6 +77,11 @@ export const backend = {
   bgAppsUndo: (card: string) => call<BgAppsResult>('bg_apps_undo', { card }),
   /** RAM, CPU and graphics card use per app. Only reads. */
   bgAppsCost: () => call<CostRow[]>('bg_apps_cost'),
+  /** The Look page. Only reads. */
+  look: () => call<LookReport>('look_read'),
+  /** Turns one Look setting on, backed up first ("look-dark"). */
+  lookSet: (card: string) => call<LookResult>('look_set', { card }),
+  lookUndo: (card: string) => call<LookResult>('look_undo', { card }),
   /** Storage Map. Every call only reads; the map never deletes anything. */
   storageDrives: () => call<DriveSpace[]>('storage_drives'),
   storageScan: (drive: string) => call<ScanProgress>('storage_scan', { drive }),
@@ -90,6 +95,8 @@ export const backend = {
   systemVitals: () => call<Vitals>('system_vitals'),
   topProcesses: (sort: ProcessSort) => call<ProcessRow[]>('top_processes', { sort }),
   ssdHealth: () => call<SsdHealth[]>('ssd_health'),
+  /** The Battery health card and the power plan's four timeouts. Only reads. */
+  batteryInfo: () => call<BatteryCard>('battery_info'),
   /** Old installers at the top of Downloads. Only reads. */
   oldInstallers: () => call<OldInstaller[]>('old_installers'),
   /** Moves the ticked ones to the Recycle Bin, never deletes them. */
@@ -131,6 +138,8 @@ export const backend = {
   setStartWithWindows: (on: boolean) => call<StartupStatus>('set_start_with_windows', { on }),
   /** Closing the window hides it in the tray instead of quitting. */
   setCloseToTray: (on: boolean) => call<void>('set_close_to_tray', { on }),
+  /** Shows the game strip in `corner`, moves it there, or hides it. */
+  setGameStrip: (on: boolean, corner: StripCorner) => call<void>('set_game_strip', { on, corner }),
   /** True when Windows started TweakHawk hidden in the tray. */
   startedInTray: () => call<boolean>('started_in_tray'),
   /** Settings > History, newest first. Only reads. */

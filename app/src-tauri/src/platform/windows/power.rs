@@ -124,13 +124,20 @@ pub fn delete_plan(guid: &str) -> Result<(), String> {
     Ok(())
 }
 
-// --- One setting inside a plan (USB selective suspend) ----------------------
+// --- One setting inside a plan (USB selective suspend, Wi-Fi, screen off) --
 // Windows' own power API, so nothing depends on powercfg's translated text.
+// AC is plugged in, DC is on battery: the same settings powercfg's
+// /setacvalueindex and /setdcvalueindex change.
+// https://learn.microsoft.com/en-us/windows/win32/api/powersetting/nf-powersetting-powerreaddcvalueindex
+// https://learn.microsoft.com/en-us/windows/win32/api/powersetting/nf-powersetting-powerwritedcvalueindex
+// https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options
 
 #[link(name = "powrprof")]
 extern "system" {
     fn PowerReadACValueIndex(root: *mut c_void, scheme: *const Guid, sub: *const Guid, setting: *const Guid, value: *mut u32) -> u32;
     fn PowerWriteACValueIndex(root: *mut c_void, scheme: *const Guid, sub: *const Guid, setting: *const Guid, value: u32) -> u32;
+    fn PowerReadDCValueIndex(root: *mut c_void, scheme: *const Guid, sub: *const Guid, setting: *const Guid, value: *mut u32) -> u32;
+    fn PowerWriteDCValueIndex(root: *mut c_void, scheme: *const Guid, sub: *const Guid, setting: *const Guid, value: u32) -> u32;
     fn PowerSetActiveScheme(root: *mut c_void, scheme: *const Guid) -> u32;
 }
 
@@ -175,19 +182,53 @@ fn guid(text: &str) -> Option<Guid> {
 
 /// One setting of a power plan, plugged in. None if Windows won't say.
 pub fn read_ac(scheme: &str, sub: &str, setting: &str) -> Option<u32> {
+    read_value(scheme, sub, setting, false)
+}
+
+/// One setting of a power plan, on battery. None if Windows won't say.
+pub fn read_dc(scheme: &str, sub: &str, setting: &str) -> Option<u32> {
+    read_value(scheme, sub, setting, true)
+}
+
+fn read_value(scheme: &str, sub: &str, setting: &str, on_battery: bool) -> Option<u32> {
     let (s, g, t) = (guid(scheme)?, guid(sub)?, guid(setting)?);
     let mut value = 0u32;
-    let rc = unsafe { PowerReadACValueIndex(std::ptr::null_mut(), &s, &g, &t, &mut value) };
+    // Safe: three GUIDs we built and one number for Windows to fill in.
+    let rc = unsafe {
+        if on_battery {
+            PowerReadDCValueIndex(std::ptr::null_mut(), &s, &g, &t, &mut value)
+        } else {
+            PowerReadACValueIndex(std::ptr::null_mut(), &s, &g, &t, &mut value)
+        }
+    };
     (rc == 0).then_some(value)
 }
 
 /// Writes one setting of a power plan, plugged in, makes Windows use it now
 /// when that plan is the one in use, and reads it back.
 pub fn write_ac(scheme: &str, sub: &str, setting: &str, value: u32) -> Result<(), String> {
+    write_value(scheme, sub, setting, value, false)
+}
+
+/// Writes one setting of a power plan, on battery, the same way. The
+/// plugged-in value is never touched.
+pub fn write_dc(scheme: &str, sub: &str, setting: &str, value: u32) -> Result<(), String> {
+    write_value(scheme, sub, setting, value, true)
+}
+
+fn write_value(scheme: &str, sub: &str, setting: &str, value: u32, on_battery: bool) -> Result<(), String> {
     let (Some(s), Some(g), Some(t)) = (guid(scheme), guid(sub), guid(setting)) else {
         return Err("not a power setting id".into());
     };
-    match unsafe { PowerWriteACValueIndex(std::ptr::null_mut(), &s, &g, &t, value) } {
+    // Safe: three GUIDs we built and a plain number.
+    let rc = unsafe {
+        if on_battery {
+            PowerWriteDCValueIndex(std::ptr::null_mut(), &s, &g, &t, value)
+        } else {
+            PowerWriteACValueIndex(std::ptr::null_mut(), &s, &g, &t, value)
+        }
+    };
+    match rc {
         0 => {}
         5 => return Err("Windows said no to changing the power plan. Try running TweakHawk as administrator.".into()),
         n => return Err(format!("Windows refused the power plan change (error {n})")),
@@ -199,7 +240,7 @@ pub fn write_ac(scheme: &str, sub: &str, setting: &str, value: u32) -> Result<()
             return Err(format!("the setting was saved, but Windows didn't start using it (error {rc})"));
         }
     }
-    match read_ac(scheme, sub, setting) {
+    match read_value(scheme, sub, setting, on_battery) {
         Some(now) if now == value => Ok(()),
         Some(now) => Err(format!("Windows still shows {now}")),
         None => Err("Windows wouldn't say whether it took".into()),

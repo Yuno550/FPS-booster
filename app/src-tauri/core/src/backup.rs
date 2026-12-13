@@ -277,7 +277,8 @@ pub enum UndoStep {
         path: String,
         name: String,
     },
-    /// Put a power plan setting's plugged-in value back.
+    /// Put a power plan setting's value back: plugged in, or on battery
+    /// when `on_battery` (a "PowerSettingDc" entry).
     PowerSetting {
         id: String,
         scheme: String,
@@ -285,6 +286,7 @@ pub enum UndoStep {
         setting: String,
         value: u32,
         label: String,
+        on_battery: bool,
     },
     /// Turn another company's scheduled task back on. The only thing Undo
     /// ever does to a task: never off, never delete or create.
@@ -373,6 +375,14 @@ pub fn power_setting_id(scheme: &str, setting: &str) -> String {
     format!("power|{}|{}", scheme.to_lowercase(), setting.to_lowercase())
 }
 
+/// A power plan setting's on-battery entry. Its own id and kind, so the
+/// plugged-in and on-battery originals of one setting never mix, and an
+/// older Undo that only knows "PowerSetting" keeps it instead of writing it
+/// to the plugged-in value.
+pub fn power_setting_dc_id(scheme: &str, setting: &str) -> String {
+    format!("powerdc|{}|{}", scheme.to_lowercase(), setting.to_lowercase())
+}
+
 /// The power plan settings Undo may put back, with the highest value each
 /// takes. backup.json can be edited by any program you run, so a planted
 /// entry can't change any other setting.
@@ -380,6 +390,12 @@ const UNDO_POWER_SETTINGS: [(&str, &str, u32); 2] = [
     (crate::paths::USB_SUBGROUP, crate::paths::USB_SELECTIVE_SUSPEND, 1),
     (crate::paths::WIFI_SUBGROUP, crate::paths::WIFI_POWER_SAVING, crate::paths::WIFI_POWER_SAVING_MAX),
 ];
+
+/// The on-battery power plan settings Undo may put back. Only "Turn off
+/// display after" (seconds, 0 = never), which the screen-off-battery fix
+/// changes. Never sleep, never a plugged-in value. The highest value is the
+/// same as fps-booster.ps1's (it reads a DWORD as signed).
+const UNDO_DC_POWER_SETTINGS: [(&str, &str, u32); 1] = [(crate::paths::VIDEO_SUBGROUP, crate::paths::VIDEO_IDLE, i32::MAX as u32)];
 
 impl Backup {
     pub fn new(computer: &str) -> Backup {
@@ -443,6 +459,27 @@ impl Backup {
         self.entries.push(Entry {
             id,
             kind_of_entry: "PowerSetting".into(),
+            guid: Some(scheme.to_lowercase()),
+            subgroup: Some(subgroup.to_lowercase()),
+            setting: Some(setting.to_lowercase()),
+            label: Some(label.into()),
+            kind: Some("DWord".into()),
+            value: Some(BackupValue::Number(value as i64)),
+            ..Entry::default()
+        });
+        true
+    }
+
+    /// Remembers a power plan setting's on-battery value before it changes,
+    /// with the plan's GUID, so Undo puts back that exact value on that plan.
+    pub fn record_power_setting_dc(&mut self, scheme: &str, subgroup: &str, setting: &str, label: &str, value: u32) -> bool {
+        let id = power_setting_dc_id(scheme, setting);
+        if self.has(&id) {
+            return false;
+        }
+        self.entries.push(Entry {
+            id,
+            kind_of_entry: "PowerSettingDc".into(),
             guid: Some(scheme.to_lowercase()),
             subgroup: Some(subgroup.to_lowercase()),
             setting: Some(setting.to_lowercase()),
@@ -631,7 +668,8 @@ fn step_for(e: &Entry) -> UndoStep {
                 }
             }
         }
-        "PowerSetting" => {
+        kind @ ("PowerSetting" | "PowerSettingDc") => {
+            let on_battery = kind == "PowerSettingDc";
             // Exactly one GUID and nothing else.
             let guid_ok = |g: &Option<String>| {
                 g.as_deref()
@@ -641,9 +679,15 @@ fn step_for(e: &Entry) -> UndoStep {
             let (Some(scheme), Some(subgroup), Some(setting)) = (guid_ok(&e.guid), guid_ok(&e.subgroup), guid_ok(&e.setting)) else {
                 return broken("the saved power setting is missing a part");
             };
-            let Some((_, _, max)) = UNDO_POWER_SETTINGS.iter().find(|(g, s, _)| *g == subgroup && *s == setting) else {
+            let allowed: &[(&str, &str, u32)] = if on_battery { &UNDO_DC_POWER_SETTINGS } else { &UNDO_POWER_SETTINGS };
+            let Some((_, _, max)) = allowed.iter().find(|(g, s, _)| *g == subgroup && *s == setting) else {
                 return broken("the saved power setting isn't one TweakHawk changes");
             };
+            // The on-battery id is made from the plan and setting. One that
+            // doesn't match was edited by something else.
+            if on_battery && !e.id.eq_ignore_ascii_case(&power_setting_dc_id(&scheme, &setting)) {
+                return broken("the saved entry's name doesn't match its power setting");
+            }
             match &e.value {
                 Some(BackupValue::Number(n)) if (0..=*max as i64).contains(n) => UndoStep::PowerSetting {
                     id,
@@ -652,6 +696,7 @@ fn step_for(e: &Entry) -> UndoStep {
                     setting,
                     value: *n as u32,
                     label: e.label.clone().unwrap_or_else(|| "Power setting".into()),
+                    on_battery,
                 },
                 _ => broken("the saved power setting value doesn't look right"),
             }
@@ -924,6 +969,55 @@ mod tests {
         let mut bad = b.entries[0].clone();
         bad.guid = Some("not a guid".into());
         assert!(matches!(step_for(&bad), UndoStep::Broken { .. }));
+    }
+
+    // 2c: the on-battery screen timeout keeps its exact old value and plan,
+    // apart from the plugged-in entry, and nothing else can be planted in it.
+    #[test]
+    fn on_battery_screen_off_round_trip_and_limits() {
+        use crate::paths::{SLEEP_IDLE, SLEEP_SUBGROUP, VIDEO_IDLE, VIDEO_SUBGROUP};
+        let plan = "6AA8193C-CD45-4AE7-9C8F-0B4EB4D50686";
+        for old in [900u32, 0, 7200] {
+            let mut b = Backup::new("PC");
+            assert!(b.record_power_setting_dc(plan, VIDEO_SUBGROUP, VIDEO_IDLE, "Screen off on battery", old));
+            assert!(!b.record_power_setting_dc(plan, VIDEO_SUBGROUP, VIDEO_IDLE, "Screen off on battery", 300), "first original wins");
+            assert_eq!(b.entries[0].kind_of_entry, "PowerSettingDc");
+            assert_eq!(b.entries[0].id, power_setting_dc_id(plan, VIDEO_IDLE));
+            match &b.undo_steps()[0] {
+                UndoStep::PowerSetting { scheme, subgroup, setting, value, on_battery, .. } => {
+                    assert_eq!(scheme, &plan.to_lowercase());
+                    assert_eq!((subgroup.as_str(), setting.as_str()), (VIDEO_SUBGROUP, VIDEO_IDLE));
+                    assert_eq!(*value, old, "the exact old value");
+                    assert!(*on_battery);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        let mut b = Backup::new("PC");
+        b.record_power_setting_dc(plan, VIDEO_SUBGROUP, VIDEO_IDLE, "Screen off on battery", 900);
+        // The plugged-in entry for the same setting is its own entry, and a
+        // plugged-in VIDEOIDLE entry isn't one Undo may write.
+        assert!(b.record_power_setting(plan, VIDEO_SUBGROUP, VIDEO_IDLE, "Screen off plugged in", 600));
+        assert!(matches!(&b.undo_steps()[1], UndoStep::Broken { .. }));
+        // Sleep on battery, a planted id, or a negative value is refused.
+        let mut bad = b.entries[0].clone();
+        bad.subgroup = Some(SLEEP_SUBGROUP.into());
+        bad.setting = Some(SLEEP_IDLE.into());
+        bad.id = power_setting_dc_id(plan, SLEEP_IDLE);
+        assert!(matches!(step_for(&bad), UndoStep::Broken { .. }));
+        let mut bad = b.entries[0].clone();
+        bad.id = power_setting_dc_id("381b4222-f694-41f0-9685-ff5bb260df2e", VIDEO_IDLE);
+        assert!(matches!(step_for(&bad), UndoStep::Broken { .. }));
+        let mut bad = b.entries[0].clone();
+        bad.value = Some(BackupValue::Number(-1));
+        assert!(matches!(step_for(&bad), UndoStep::Broken { .. }));
+        // The highest value matches fps-booster.ps1's: i32::MAX is put back,
+        // one more is refused.
+        let mut top = b.entries[0].clone();
+        top.value = Some(BackupValue::Number(i32::MAX as i64));
+        assert!(matches!(step_for(&top), UndoStep::PowerSetting { value, .. } if value == i32::MAX as u32));
+        top.value = Some(BackupValue::Number(i32::MAX as i64 + 1));
+        assert!(matches!(step_for(&top), UndoStep::Broken { .. }));
     }
 
     #[test]

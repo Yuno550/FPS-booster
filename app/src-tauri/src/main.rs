@@ -152,6 +152,32 @@ async fn bg_apps_undo(card: String) -> Result<frameforge_core::bgapps::BgAppsRes
     in_background(move || platform::bg_apps_undo(&card)).await
 }
 
+/// The Look page: Windows appearance settings. Only reads.
+#[tauri::command]
+async fn look_read() -> Result<frameforge_core::look::LookReport, String> {
+    in_background(|| Ok(platform::look_read())).await
+}
+
+/// Turns one Look setting on. Only the cards core knows are taken.
+#[tauri::command]
+async fn look_set(card: String) -> Result<frameforge_core::look::LookResult, String> {
+    if !frameforge_core::look::CARD_IDS.contains(&card.as_str()) {
+        return Err("That isn't a setting the Look page changes, so nothing changed.".into());
+    }
+    let _changing = CHANGING.enter();
+    in_background(move || platform::look_set(&card)).await
+}
+
+/// Puts one Look setting back to how it was before TweakHawk.
+#[tauri::command]
+async fn look_undo(card: String) -> Result<frameforge_core::look::LookResult, String> {
+    if !frameforge_core::look::CARD_IDS.contains(&card.as_str()) {
+        return Err("That isn't a setting the Look page changes, so nothing changed.".into());
+    }
+    let _changing = CHANGING.enter();
+    in_background(move || platform::look_undo(&card)).await
+}
+
 /// RAM, CPU and graphics card use per app family, for the tab's meter. Only reads.
 #[tauri::command]
 async fn bg_apps_cost() -> Result<Vec<frameforge_core::bgapps::CostRow>, String> {
@@ -313,6 +339,12 @@ async fn ssd_health() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, Str
     in_background(platform::ssd_health_now).await
 }
 
+/// The Battery health card on This PC. Only reads.
+#[tauri::command]
+async fn battery_info() -> Result<frameforge_core::battery::BatteryCard, String> {
+    in_background(|| Ok(platform::battery_now())).await
+}
+
 #[tauri::command]
 async fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     in_background(platform::old_installers).await
@@ -438,6 +470,69 @@ fn set_close_to_tray(on: bool) {
     CLOSE_TO_TRAY.store(on, Ordering::SeqCst);
 }
 
+/// The Settings switch "Game strip": a small see-through bar with CPU, GPU
+/// and RAM use in a corner of the main screen. It's a plain window kept on
+/// top, that clicks pass through, so it shows over games in windowed or
+/// borderless fullscreen only. It never hooks into a game, loads no driver
+/// and downloads nothing: its page asks `live_stats`, like Home does.
+///
+/// `async` on purpose: making a window inside a plain command can freeze
+/// the app on Windows.
+///
+/// One call at a time (`STRIP_LOCK`): a quick on-then-off must not find no
+/// window yet, skip the close, and then have the "on" call show it anyway.
+#[tauri::command]
+async fn set_game_strip(app: AppHandle, on: bool, corner: String) -> Result<(), String> {
+    use frameforge_core::strip;
+    let corner = strip::parse_corner(&corner).ok_or("Unknown corner")?;
+    let _one_at_a_time = STRIP_LOCK.lock().await;
+    if !on {
+        if let Some(w) = app.get_webview_window(STRIP) {
+            w.destroy().map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    let w = match app.get_webview_window(STRIP) {
+        Some(w) => w,
+        None => tauri::WebviewWindowBuilder::new(&app, STRIP, tauri::WebviewUrl::App("strip.html".into()))
+            .title("TweakHawk game strip")
+            .inner_size(strip::WIDTH, strip::HEIGHT)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .maximizable(false)
+            .minimizable(false)
+            .focused(false)
+            .focusable(false)
+            .visible(false)
+            .build()
+            .map_err(|e| e.to_string())?,
+    };
+    // Clicks go to the game under it, never to the strip.
+    w.set_ignore_cursor_events(true).map_err(|e| e.to_string())?;
+    if let Some(m) = app.primary_monitor().map_err(|e| e.to_string())? {
+        let r = m.work_area();
+        let area = strip::Area {
+            x: r.position.x,
+            y: r.position.y,
+            width: r.size.width,
+            height: r.size.height,
+        };
+        let (x, y) = strip::place(corner, area, m.scale_factor());
+        w.set_position(tauri::PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+    }
+    w.show().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// The game strip window's label. Every other window is the main one.
+const STRIP: &str = "strip";
+/// Held for the whole of `set_game_strip`, so calls run in the order sent.
+static STRIP_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+
 /// True when Windows started TweakHawk hidden in the tray, so the screens
 /// wait to run the startup scan until the window is opened.
 #[tauri::command]
@@ -534,6 +629,16 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() == STRIP {
+                return;
+            }
+            // The main window is gone for good: take the strip with it, or
+            // the app would keep running with no window to quit from.
+            if let WindowEvent::Destroyed = event {
+                if let Some(strip) = window.app_handle().get_webview_window(STRIP) {
+                    let _ = strip.destroy();
+                }
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if CLOSE_TO_TRAY.load(Ordering::SeqCst) && TRAY_OK.load(Ordering::SeqCst) {
                     api.prevent_close();
@@ -555,6 +660,9 @@ fn main() {
             bg_apps_set,
             bg_apps_undo,
             bg_apps_cost,
+            look_read,
+            look_set,
+            look_undo,
             set_game_mode,
             game_mode_is_on,
             live_stats,
@@ -568,6 +676,7 @@ fn main() {
             system_vitals,
             top_processes,
             ssd_health,
+            battery_info,
             old_installers,
             recycle_installers,
             open_installer,
@@ -598,6 +707,7 @@ fn main() {
             start_with_windows_status,
             set_start_with_windows,
             set_close_to_tray,
+            set_game_strip,
             started_in_tray,
             check_for_update,
             install_update

@@ -213,6 +213,10 @@ pub fn ssd_health_now() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, S
     Err(ONLY_WINDOWS.into())
 }
 
+pub fn battery_now() -> frameforge_core::battery::BatteryCard {
+    frameforge_core::battery::card(Err(ONLY_WINDOWS.into()), frameforge_core::battery::Timeouts::default())
+}
+
 pub fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     Err(ONLY_WINDOWS.into())
 }
@@ -222,5 +226,17 @@ pub fn recycle_installers(_names: &[String]) -> Result<frameforge_core::installe
 }
 
 pub fn open_installer(_name: Option<&str>) -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn look_read() -> frameforge_core::look::LookReport {
+    frameforge_core::look::LookReport::default()
+}
+
+pub fn look_set(_card: &str) -> Result<frameforge_core::look::LookResult, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn look_undo(_card: &str) -> Result<frameforge_core::look::LookResult, String> {
     Err(ONLY_WINDOWS.into())
 }

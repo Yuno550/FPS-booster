@@ -13,7 +13,7 @@ use crate::device::{self, DeviceKind};
 use crate::model::*;
 use crate::hw;
 use crate::noise;
-use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP, WIFI_POWER_SAVING, WIFI_SUBGROUP};
+use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP, VIDEO_IDLE, VIDEO_SUBGROUP, WIFI_POWER_SAVING, WIFI_SUBGROUP};
 use crate::backup::RegData;
 use crate::preview;
 use crate::state;
@@ -190,6 +190,9 @@ struct Facts {
     /// Wi-Fi Power Saving Mode, plugged in, when it isn't Maximum
     /// Performance and the PC is online over Wi-Fi.
     wifi_power_now: Option<u32>,
+    /// "Turn off display after" on battery, when it's never or over 5
+    /// minutes on a PC with a battery.
+    screen_off_now: Option<u32>,
     /// HwSchMode as read: 1 = supported but off, 2 = on.
     hags_now: Option<u32>,
     /// Fast Startup is on (HiberbootEnabled = 1, hibernation not off) and no
@@ -1452,6 +1455,22 @@ pub fn build_report(r: &Readings) -> ScanReport {
         }
     }
 
+    // --- Screen off on battery, only on a PC with a battery -----------------
+    // A lit screen drains a laptop battery fastest. Only the on-battery
+    // value is read for the row; plugged in and sleep are left alone.
+    let mut screen_off_now = None;
+    // The battery driver's answer, UPS left out, decides: the same as This
+    // PC's card, so a desktop with a UPS isn't offered this. Win32_Battery
+    // (`has_battery`) lists a UPS too, so it isn't used. If the driver
+    // couldn't be read, only a laptop or tablet counts.
+    let on_battery_pc = r.system_battery.unwrap_or(is_laptop);
+    if let Some(c) = crate::battery::row(on_battery_pc, r.screen_off_battery) {
+        if crate::battery::screen_off(on_battery_pc, r.screen_off_battery) == crate::battery::ScreenOff::Offer {
+            screen_off_now = r.screen_off_battery;
+        }
+        checks.push(c);
+    }
+
     // --- Do Not Disturb while gaming (Windows 11 22H2 and later) ----------
     // Microsoft doesn't document where Windows keeps this switch, so we never
     // guess: the row says so and gives the steps.
@@ -1902,6 +1921,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         usb_suspend_on,
         usb_hub_offer,
         wifi_power_now,
+        screen_off_now,
         hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
         fast_startup_on: fast_startup_on && !fast_required,
         delivery_sharing_on,
@@ -2361,6 +2381,24 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Maximum Performance (0)",
         ));
         fixes.push(w);
+    }
+    if let Some(now) = f.screen_off_now {
+        let mut s = fix(
+            "screen-off-battery",
+            "Turn off the screen after 5 minutes on battery".into(),
+            "Makes a charge last longer: the screen turns off after 5 minutes of no use on battery. Plugged in, and when the PC sleeps, stay as they are. It doesn't change fps.",
+            Risk::Safe,
+            0,
+        );
+        s.selected = false;
+        let now_text = crate::battery::timeout_text(now);
+        s.changes.push(preview::line(
+            "Turn off the screen after (on battery)",
+            format!("Power plan in use > Display > Turn off display after, on battery ({VIDEO_SUBGROUP} / {VIDEO_IDLE})"),
+            format!("{now_text} ({now})"),
+            format!("{} ({})", crate::battery::timeout_text(crate::battery::SCREEN_OFF_TARGET), crate::battery::SCREEN_OFF_TARGET),
+        ));
+        fixes.push(s);
     }
     if f.hags_now == Some(preview::HAGS_OFF) {
         let mut h = fix(
@@ -4283,6 +4321,61 @@ mod tests {
         assert!(!rep.built_in_graphics);
         assert!(!rep.presets.built_in);
         assert_eq!(check(&rep, "GPU driver").status, Status::Bad);
+    }
+
+    // 2b and 2c from the battery scope: the fix is offered only on a PC with
+    // a battery when the screen stays on over 5 minutes or never turns off,
+    // and it only ever names the on-battery display value.
+    #[test]
+    fn screen_off_on_battery_only_with_a_battery_and_over_five_minutes() {
+        let mut r = gaming_pc();
+        r.device.has_battery = false;
+        r.device.chassis_types = vec![3];
+        r.screen_off_battery = Some(0);
+        let rep = build_report(&r);
+        assert!(rep.checks.iter().all(|c| c.area != crate::battery::AREA), "no row on a desktop");
+        assert!(find(&rep, "screen-off-battery").is_none());
+
+        // A desktop whose only battery is a UPS: Win32_Battery lists it, the
+        // battery driver (UPS left out) says no battery, as the card does.
+        r.device.has_battery = true;
+        r.system_battery = Some(false);
+        let rep = build_report(&r);
+        assert!(rep.checks.iter().all(|c| c.area != crate::battery::AREA), "no row on a desktop with a UPS");
+        assert!(find(&rep, "screen-off-battery").is_none(), "no fix on a desktop with a UPS");
+        // The driver couldn't be read: only a laptop counts, never has_battery.
+        r.system_battery = None;
+        assert!(find(&build_report(&r), "screen-off-battery").is_none(), "a desktop isn't trusted on has_battery alone");
+        r.device.chassis_types = vec![10];
+        assert!(find(&build_report(&r), "screen-off-battery").is_some(), "a laptop is, when the driver didn't answer");
+        r.device.chassis_types = vec![3];
+
+        r.system_battery = Some(true);
+        for (now, text) in [(900u32, "15 minutes (900)"), (0, "Never (0)")] {
+            r.screen_off_battery = Some(now);
+            let rep = build_report(&r);
+            let c = check(&rep, crate::battery::AREA);
+            assert_eq!((c.status, c.penalty), (Status::Info, 0));
+            let f = find(&rep, "screen-off-battery").expect("fix offered");
+            assert!(!f.selected, "never picked for you");
+            assert_eq!(f.gain, 0);
+            assert!(!f.needs_admin, "a standard account can change its own plan's display timeout");
+            assert_eq!(f.changes.len(), 1, "one change only: plugged in and sleep stay");
+            let line = &f.changes[0];
+            assert!(line.place.contains(VIDEO_IDLE) && line.place.contains("on battery"));
+            assert!(!line.place.contains(crate::paths::SLEEP_IDLE));
+            assert_eq!((line.now.as_str(), line.new.as_str()), (text, "5 minutes (300)"));
+        }
+        for good in [180, 300] {
+            r.screen_off_battery = Some(good);
+            let rep = build_report(&r);
+            assert_eq!(check(&rep, crate::battery::AREA).status, Status::Good);
+            assert!(find(&rep, "screen-off-battery").is_none(), "nothing to do at {good}");
+        }
+        r.screen_off_battery = None;
+        let rep = build_report(&r);
+        assert!(rep.checks.iter().all(|c| c.area != crate::battery::AREA), "no row when the plan didn't answer");
+        assert!(find(&rep, "screen-off-battery").is_none());
     }
 
     #[test]
