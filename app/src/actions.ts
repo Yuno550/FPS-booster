@@ -1774,6 +1774,17 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!area) return;
     update((s) => { s.settingsArea = area; });
     if (area === 'history') actions.loadChanges('');
+    if (area === 'pc') actions.loadBattery('');
+  },
+
+  /** This PC's Battery health card, read again each time This PC opens
+   *  (only reads). The preview shows the sample PC's card instead. */
+  loadBattery() {
+    if (!getState().real) return;
+    backend
+      .batteryInfo()
+      .then((card) => update((s) => { s.battery = card; s.batteryError = ''; }))
+      .catch((e) => update((s) => { s.batteryError = errorText(e); }));
   },
 
   /** A sidebar tab for a part of Settings (History, This PC): opens Settings

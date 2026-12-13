@@ -18,6 +18,7 @@ const AREA_FIX: Record<string, string> = {
   'Fast Startup': 'fast-startup',
   'Hibernation': 'hibernate-off',
   'Wi-Fi power saving': 'wifi-power',
+  'Screen off on battery': 'screen-off-battery',
   'Delivery Optimization': 'delivery-opt',
   'Accessibility shortcuts': 'access-hotkeys',
   'Copilot': 'copilot-off',

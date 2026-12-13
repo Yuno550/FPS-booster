@@ -408,6 +408,8 @@ export function initialState(): AppState {
     updatedTo: '',
     changes: null,
     changesError: '',
+    battery: null,
+    batteryError: '',
     advancedOpen: false,
     presentMon: null,
     fpsRuns: sampleFpsRuns(),

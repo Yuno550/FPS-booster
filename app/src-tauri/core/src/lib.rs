@@ -5,6 +5,8 @@
 //! - `parse`  : small readers for text Windows gives us (powercfg, dates...).
 //! - `rules`  : readings in, checks + score + fixes out.
 //! - `backup` : remembers originals and plans the Undo.
+//! - `battery`: the Battery health card and the screen and sleep timeouts
+//!   on This PC, and when the screen-off-on-battery fix is offered.
 //! - `bgapps` : the Background apps tab (Chrome, Edge, Discord, Wallpaper
 //!   Engine while you play) and its cost meter.
 //! - `bloat`  : the Bloatware Radar (read only), the Store and browser
@@ -52,6 +54,7 @@
 pub mod anticheat;
 pub mod autopsy;
 pub mod backup;
+pub mod battery;
 pub mod bgapps;
 pub mod bloat;
 pub mod busy;

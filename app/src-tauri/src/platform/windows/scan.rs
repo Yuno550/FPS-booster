@@ -459,6 +459,11 @@ pub fn read_all() -> Readings {
         .as_ref()
         .ok()
         .and_then(|p| power::read_ac(&p.active_guid, WIFI_SUBGROUP, WIFI_POWER_SAVING));
+    // Read only. The rules show it only on a PC with a battery.
+    let screen_off_battery = power_now
+        .as_ref()
+        .ok()
+        .and_then(|p| power::read_dc(&p.active_guid, VIDEO_SUBGROUP, VIDEO_IDLE));
 
     // Phase A: tell a missing value (Windows' default) apart from one
     // Windows wouldn't let us read.
@@ -629,6 +634,7 @@ pub fn read_all() -> Readings {
         unreadable,
         usb_suspend_ac,
         wifi_power_ac,
+        screen_off_battery,
         usb_hubs: super::usb::scan_hubs(),
         shader_cache_bytes: shader_cache_bytes(),
         crash_dump_bytes: crash_dump_bytes(),

@@ -40,6 +40,7 @@ const ORDER: &[&str] = &[
     "mouse",
     "usb-suspend",
     "wifi-power",
+    "screen-off-battery",
     "usb-hub-power",
     "hags",
     "fast-startup",
@@ -101,6 +102,7 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
             "mouse" => fix_mouse(&mut backup),
             "usb-suspend" => fix_usb_suspend(&mut backup),
             "wifi-power" => fix_wifi_power(&mut backup),
+            "screen-off-battery" => fix_screen_off_battery(&mut backup),
             "usb-hub-power" => fix_usb_hub_power(&mut backup, admin),
             "hags" => fix_hags(&mut backup, admin),
             "fast-startup" => fix_fast_startup(&mut backup, admin),
@@ -163,6 +165,7 @@ pub(super) fn title(id: &str) -> &'static str {
         "mouse" => "Enhance pointer precision",
         "usb-suspend" => "USB selective suspend",
         "wifi-power" => "Wi-Fi power saving",
+        "screen-off-battery" => "Screen off on battery",
         "usb-hub-power" => "USB hub power saving",
         "hags" => "GPU scheduling",
         "fast-startup" => "Fast Startup",
@@ -526,6 +529,29 @@ fn fix_wifi_power(backup: &mut Backup) -> FixResult {
     if !set_ac_off(backup, WIFI_SUBGROUP, WIFI_POWER_SAVING, "Wi-Fi power saving", WIFI_POWER_SAVING_MAX, unreadable)? {
         return unchanged("Wi-Fi was already set to Maximum Performance when plugged in.");
     }
+    Ok(None)
+}
+
+/// "Turn off display after" on battery to 5 minutes, on the power plan in
+/// use only. The exact old on-battery value is saved with that plan's GUID
+/// before the change, so Undo puts that value back on that plan. The
+/// plugged-in value and both sleep values are never touched. No admin
+/// needed: Windows lets a standard account change its own plan's display
+/// timeout (powercfg /setdcvalueindex, the same write).
+/// https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/display-settings-display-idle-timeout
+/// https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options
+fn fix_screen_off_battery(backup: &mut Backup) -> FixResult {
+    use frameforge_core::battery::{screen_off, ScreenOff, SCREEN_OFF_TARGET};
+    let scheme = power::read()?.active_guid;
+    let now = power::read_dc(&scheme, VIDEO_SUBGROUP, VIDEO_IDLE).ok_or("Windows wouldn't say when the screen turns off on battery on this power plan")?;
+    // Read again right before the change: only never, or over 5 minutes.
+    if screen_off(true, Some(now)) != ScreenOff::Offer {
+        return unchanged("The screen already turns off within 5 minutes on battery.");
+    }
+    if backup.record_power_setting_dc(&scheme, VIDEO_SUBGROUP, VIDEO_IDLE, "Screen off on battery", now) {
+        files::save_backup(backup)?;
+    }
+    power::write_dc(&scheme, VIDEO_SUBGROUP, VIDEO_IDLE, SCREEN_OFF_TARGET)?;
     Ok(None)
 }
 
@@ -1572,7 +1598,7 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
             }
             UndoStep::SetRegistry { path, name, data, .. } => needs_admin_check(path, admin).and_then(|_| reg::restore(path, name, data)),
             UndoStep::DeleteRegistry { path, name, .. } => needs_admin_check(path, admin).and_then(|_| reg::delete(path, name)),
-            UndoStep::PowerSetting { scheme, subgroup, setting, value, label, .. } => {
+            UndoStep::PowerSetting { scheme, subgroup, setting, value, label, on_battery, .. } => {
                 // A plan that's gone (deleted, or a reset) can't be put back,
                 // and trying on every Undo would never finish the backup.
                 let gone = power::read().is_ok_and(|now| !now.plans.iter().any(|p| p.guid.eq_ignore_ascii_case(scheme)));
@@ -1582,7 +1608,11 @@ fn undo_backup_entries(only: Option<&[String]>) -> Result<UndoReport, String> {
                     }
                     continue;
                 }
-                power::write_ac(scheme, subgroup, setting, *value)
+                if *on_battery {
+                    power::write_dc(scheme, subgroup, setting, *value)
+                } else {
+                    power::write_ac(scheme, subgroup, setting, *value)
+                }
             }
             UndoStep::EnableTask { .. } if !admin => Err(parse::NEEDS_ADMIN.into()),
             UndoStep::EnableTask { path, name, .. } => match super::sched::turn_on(path, name) {

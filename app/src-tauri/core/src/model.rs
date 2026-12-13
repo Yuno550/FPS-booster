@@ -667,6 +667,9 @@ pub struct Readings {
     /// Wi-Fi Power Saving Mode on the active power plan, plugged in:
     /// 0 = Maximum Performance up to 3 = Maximum Power Saving.
     pub wifi_power_ac: Option<u32>,
+    /// "Turn off display after" on battery for the active power plan, in
+    /// seconds, 0 = never. None = no battery or Windows wouldn't say.
+    pub screen_off_battery: Option<u32>,
     /// The hubs your USB mice, keyboards and receivers are on, with
     /// Device Manager's "Allow the computer to turn off this device" box
     /// for each (see `usb::hub_power`). None = the device list wasn't read.
@@ -825,6 +828,7 @@ impl Readings {
             mouse_speed: None,
             usb_suspend_ac: None,
             wifi_power_ac: None,
+            screen_off_battery: None,
             usb_hubs: None,
             shader_cache_bytes: None,
             crash_dump_bytes: None,
