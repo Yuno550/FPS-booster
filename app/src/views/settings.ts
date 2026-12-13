@@ -10,6 +10,7 @@ import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import { APP_VERSION } from '../version.js';
 import { dateTime } from '../format.js';
+import { looksTechnical, plainValue } from '../plainValues.js';
 import { whatsNew } from '../components/whatsNew.js';
 import { noteLines, percent } from '../updates.js';
 import type { AppState, ChangeRow, Settings, SettingsArea } from '../types.js';
@@ -94,12 +95,21 @@ const STATUS_TONE: Record<ChangeRow['status'], string> = { applied: 'neutral', '
 function changeRow(s: AppState, c: ChangeRow): SafeHtml {
   const id = `${c.kind}:${c.key}`;
   const busy = isBusy(s);
+  const values = (before: string, after: string) => html`<span>${before}</span><span class="change-arrow" aria-hidden="true">→</span><span class="sr-only"> ${t('settings.history.to')} </span><span class="change-after${c.status === 'failed' ? ' change-after-failed' : ''}">${after}</span>`;
+  // Raw registry values ("AppCaptureEnabled: 0") wait under Technical details.
+  const raw = c.status !== 'failed' && (looksTechnical(c.before) || looksTechnical(c.after));
+  const plain = c.status === 'put-back'
+    ? values(t('settings.history.ours'), t('settings.history.yoursBack'))
+    : values(t('settings.history.yours'), t('settings.history.ours'));
   return html`
     <li class="row row-top">
       <div class="row-text">
         <p class="change-when">${dateTime(c.at)}${c.source === 'script' ? html` · ${t('settings.history.byScript')}` : ''}</p>
         <p class="row-title">${c.name} <span class="tag tag-result tag-${STATUS_TONE[c.status]}">${t(STATUS_KEYS[c.status])}</span></p>
-        <p class="change-values"><span>${c.before}</span><span class="change-arrow" aria-hidden="true">→</span><span class="sr-only"> ${t('settings.history.to')} </span><span class="change-after${c.status === 'failed' ? ' change-after-failed' : ''}">${c.after}</span></p>
+        ${raw
+          ? html`<p class="change-values">${plain}</p>
+            <details class="tech"><summary>${t('preview.technical')}</summary><p class="change-values mono">${values(c.before, c.after)}</p></details>`
+          : html`<p class="change-values">${values(plainValue(c.before), plainValue(c.after))}</p>`}
       </div>
       ${c.canPutBack
         ? html`<button class="btn btn-small" data-action="putBackChange" data-arg="${id}" data-key="putback-${id}"

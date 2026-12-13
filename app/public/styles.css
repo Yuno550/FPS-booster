@@ -632,6 +632,12 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .preview-list li { padding: var(--s-2) 0; }
 .preview-setting { font-size: var(--t-sm); font-weight: 600; color: var(--text); }
 .preview-place { color: var(--text-3); }
+/* Technical details: the raw registry value, GUID or path, folded away. */
+.tech { margin-top: var(--s-1); font-size: var(--t-xs); color: var(--text-3); }
+.tech > summary { cursor: pointer; width: fit-content; color: var(--text-2); }
+.tech > summary:hover { color: var(--blue); }
+.tech > summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
+.tech > p { margin: var(--s-1) 0 0; overflow-wrap: anywhere; }
 .preview-values { font-size: var(--t-sm); color: var(--text-2); display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); }
 .preview-arrow { color: var(--text-3); }
 .preview-new { color: var(--blue); font-weight: 600; }
