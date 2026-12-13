@@ -1399,7 +1399,7 @@ button.map-name { color: var(--blue); }
 .map-legend { list-style: none; display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); font-size: var(--t-sm); color: var(--text-2); }
 .map-legend li { display: inline-flex; align-items: center; gap: var(--s-2); }
 
-.bento { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); margin-bottom: var(--s-6); }
+.vitals-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4); margin-bottom: var(--s-6); }
 .vital .card-title { display: inline-flex; align-items: center; gap: var(--s-2); }
 .vital .card-title .icon { width: 16px; height: 16px; }
 .vital .sparkline { width: 100%; height: 48px; margin-top: auto; }
@@ -1431,8 +1431,8 @@ th[aria-sort="ascending"] .th-sort.is-active::after { content: " ↑"; }
 .sweep .row .icon-btn { flex: none; }
 
 @media (max-width: 1000px) {
-  .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vitals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .map-wrap { grid-template-columns: minmax(0, 1fr); }
   .map-list { max-height: 320px; }
 }
-@media (max-width: 600px) { .bento { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .vitals-grid { grid-template-columns: minmax(0, 1fr); } }

@@ -371,7 +371,10 @@ async function go(page, route) {
     const box = await btn.boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.waitForTimeout(300);
-    await page.focus(`.switch[data-key="${key}"]`);
+    // Focus without scrolling: the switch can be a screen away from the
+    // button (Fixes' Clean up button sits under the Recommended rows), and a
+    // scroll would move the button out from under the pointer.
+    await page.evaluate((k) => document.querySelector(`.switch[data-key="${k}"]`)?.focus({ preventScroll: true }), key);
     const sampling = page.evaluate(async (k) => {
       const ys = [];
       const t0 = performance.now();

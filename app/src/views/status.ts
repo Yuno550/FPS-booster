@@ -242,7 +242,7 @@ export function renderStatus(s: AppState): SafeHtml {
       </div>
     </div>
     ${paused ? html`<p class="callout">${icon('info')}<span>${t('status.paused', { game: s.activeProfile })}</span></p>` : ''}
-    <div class="bento" data-tick="status-cards">${statusCards(s)}</div>
+    <div class="vitals-grid" data-tick="status-cards">${statusCards(s)}</div>
     ${processTable(s)}
     ${ssdSection(s)}`;
 }
