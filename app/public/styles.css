@@ -159,7 +159,7 @@ button { font: inherit; color: inherit; }
 
 .app, .frame-behind { display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); height: 100vh; }
 .app:has(.frame-behind) { display: block; }
-.workspace { display: grid; grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 
 .sidebar {
   display: flex; flex-direction: column; min-height: 0; overflow-y: auto;
@@ -893,6 +893,7 @@ h1 .tag-safety { font-family: var(--font); font-size: var(--t-xs); letter-spacin
   .side-undo { width: auto; height: 32px; margin: 0; padding: 0 var(--s-3); font-size: var(--t-sm); }
   .statusbar { padding: var(--s-1) var(--s-4); }
   .statusbar-end { margin-left: 0; }
+  .statusbar > span { white-space: normal; }
   .status-preview { white-space: normal; }
 }
 
