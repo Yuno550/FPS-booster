@@ -309,6 +309,9 @@ function sampleScan(): void {
   }, 300);
 }
 
+/** Counts game strip calls, so only the newest one's failure rolls back. */
+let stripCalls = 0;
+
 export const actions: Record<string, (arg: string) => void> = {
   ...storageActions,
   go(arg) {
@@ -1916,7 +1919,11 @@ export const actions: Record<string, (arg: string) => void> = {
     if (key === 'gameStrip' && getState().real) {
       const { gameStrip: want, gameStripCorner: corner } = getState().settings;
       // The strip window didn't open (or close): the switch shows what's true.
+      // Only for the newest click: a later one already decided the strip
+      // (the Rust side runs them in order), so an old failure must not undo it.
+      const call = ++stripCalls;
       void backend.setGameStrip(want, corner).catch((e) => {
+        if (call !== stripCalls) return;
         update((s) => {
           s.settings.gameStrip = !want;
           s.notice = { tone: 'bad', title: t('notice.gameStripFailed'), lines: [errorText(e)] };
@@ -1934,7 +1941,9 @@ export const actions: Record<string, (arg: string) => void> = {
     saveSettings();
     const s0 = getState();
     if (!s0.real || !s0.settings.gameStrip) return;
+    const call = ++stripCalls;
     void backend.setGameStrip(true, corner).catch((e) => {
+      if (call !== stripCalls) return;
       update((s) => {
         s.settings.gameStripCorner = before;
         s.notice = { tone: 'bad', title: t('notice.gameStripFailed'), lines: [errorText(e)] };

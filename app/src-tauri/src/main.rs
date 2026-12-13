@@ -446,10 +446,14 @@ fn set_close_to_tray(on: bool) {
 ///
 /// `async` on purpose: making a window inside a plain command can freeze
 /// the app on Windows.
+///
+/// One call at a time (`STRIP_LOCK`): a quick on-then-off must not find no
+/// window yet, skip the close, and then have the "on" call show it anyway.
 #[tauri::command]
 async fn set_game_strip(app: AppHandle, on: bool, corner: String) -> Result<(), String> {
     use frameforge_core::strip;
     let corner = strip::parse_corner(&corner).ok_or("Unknown corner")?;
+    let _one_at_a_time = STRIP_LOCK.lock().await;
     if !on {
         if let Some(w) = app.get_webview_window(STRIP) {
             w.destroy().map_err(|e| e.to_string())?;
@@ -494,6 +498,8 @@ async fn set_game_strip(app: AppHandle, on: bool, corner: String) -> Result<(), 
 
 /// The game strip window's label. Every other window is the main one.
 const STRIP: &str = "strip";
+/// Held for the whole of `set_game_strip`, so calls run in the order sent.
+static STRIP_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
 
 /// True when Windows started TweakHawk hidden in the tray, so the screens
 /// wait to run the startup scan until the window is opened.
