@@ -258,6 +258,33 @@ pub fn restart_for(id: &str) -> Option<&'static str> {
     }
 }
 
+/// True when applying `id` needs a Windows restart or sign-out to take full effect.
+pub fn needs_restart_or_signout(id: &str) -> bool {
+    matches!(
+        id,
+        "vfx"
+            | "bgapps"
+            | "widgets"
+            | "startup"
+            | "hags"
+            | "delivery-opt"
+            | "copilot-off"
+            | "recall-off"
+            | "store-bg-deny"
+            | "restart-apps"
+    )
+}
+
+/// Banner note after Apply: only asks to restart or sign out when at least
+/// one applied fix needs it (not for immediate fixes like screen-off).
+pub fn apply_restart_note<S: AsRef<str>>(applied_ids: &[S]) -> Option<&'static str> {
+    if applied_ids.iter().any(|id| needs_restart_or_signout(id.as_ref())) {
+        Some("Restart or sign out so every change kicks in.")
+    } else {
+        None
+    }
+}
+
 /// The pointer speed-up Windows should be running, as SystemParametersInfo
 /// takes it ([first step, second step, on]), from the three registry texts.
 /// A missing or odd value counts as Windows' default (6, 10, on).
@@ -423,6 +450,22 @@ mod tests {
         assert_eq!(restart_for("tips"), None);
         assert_eq!(restart_for("transparency"), None);
         assert_eq!(restart_for("fast-startup"), Some("Next time you shut down"));
+        assert_eq!(restart_for("screen-off-battery"), None);
+    }
+
+    #[test]
+    fn apply_restart_note_only_when_needed() {
+        assert_eq!(apply_restart_note::<&str>(&[]), None);
+        assert_eq!(apply_restart_note(&["screen-off-battery"]), None);
+        assert_eq!(apply_restart_note(&["power", "gamemode", "screen-off-battery"]), None);
+        assert_eq!(
+            apply_restart_note(&["vfx"]),
+            Some("Restart or sign out so every change kicks in.")
+        );
+        assert_eq!(
+            apply_restart_note(&["screen-off-battery", "hags"]),
+            Some("Restart or sign out so every change kicks in.")
+        );
     }
 
     #[test]
