@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "strip",
+  "description": "What the game strip window is allowed to do: read CPU, GPU and RAM use with live_stats, and nothing else. It can't apply fixes, undo, open pages, change settings or update the app.",
+  "windows": ["strip"],
+  "permissions": ["allow-live-stats"]
+}
