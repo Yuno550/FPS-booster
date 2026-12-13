@@ -2,6 +2,7 @@
 
 mod adlx;
 mod apply_now;
+mod look;
 mod bgapps;
 mod calm;
 mod cpu_heat;
@@ -429,4 +430,19 @@ pub fn recycle_installers(names: &[String]) -> Result<frameforge_core::installer
 /// Open in Explorer for one listed old installer, or Downloads itself.
 pub fn open_installer(name: Option<&str>) -> Result<(), String> {
     installers::open(name)
+}
+
+/// The Look page. Only reads.
+pub fn look_read() -> frameforge_core::look::LookReport {
+    look::read()
+}
+
+/// Turns one Look setting on, backed up first.
+pub fn look_set(card: &str) -> Result<frameforge_core::look::LookResult, String> {
+    look::set(card)
+}
+
+/// Puts one Look setting back to how it was before TweakHawk.
+pub fn look_undo(card: &str) -> Result<frameforge_core::look::LookResult, String> {
+    look::undo(card)
 }

@@ -67,6 +67,7 @@ pub mod history;
 pub mod hw;
 pub mod installers;
 pub mod library;
+pub mod look;
 pub mod link;
 pub mod live;
 pub mod model;

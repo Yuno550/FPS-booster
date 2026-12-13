@@ -152,6 +152,32 @@ async fn bg_apps_undo(card: String) -> Result<frameforge_core::bgapps::BgAppsRes
     in_background(move || platform::bg_apps_undo(&card)).await
 }
 
+/// The Look page: Windows appearance settings. Only reads.
+#[tauri::command]
+async fn look_read() -> Result<frameforge_core::look::LookReport, String> {
+    in_background(|| Ok(platform::look_read())).await
+}
+
+/// Turns one Look setting on. Only the cards core knows are taken.
+#[tauri::command]
+async fn look_set(card: String) -> Result<frameforge_core::look::LookResult, String> {
+    if !frameforge_core::look::CARD_IDS.contains(&card.as_str()) {
+        return Err("That isn't a setting the Look page changes, so nothing changed.".into());
+    }
+    let _changing = CHANGING.enter();
+    in_background(move || platform::look_set(&card)).await
+}
+
+/// Puts one Look setting back to how it was before TweakHawk.
+#[tauri::command]
+async fn look_undo(card: String) -> Result<frameforge_core::look::LookResult, String> {
+    if !frameforge_core::look::CARD_IDS.contains(&card.as_str()) {
+        return Err("That isn't a setting the Look page changes, so nothing changed.".into());
+    }
+    let _changing = CHANGING.enter();
+    in_background(move || platform::look_undo(&card)).await
+}
+
 /// RAM, CPU and graphics card use per app family, for the tab's meter. Only reads.
 #[tauri::command]
 async fn bg_apps_cost() -> Result<Vec<frameforge_core::bgapps::CostRow>, String> {
@@ -555,6 +581,9 @@ fn main() {
             bg_apps_set,
             bg_apps_undo,
             bg_apps_cost,
+            look_read,
+            look_set,
+            look_undo,
             set_game_mode,
             game_mode_is_on,
             live_stats,

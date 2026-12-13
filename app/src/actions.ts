@@ -7,6 +7,7 @@
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { sampleCard, sampleApps, sampleCost } from './sampleApps.js';
+import { sampleLook, sampleLookCard, LOOK_IDS } from './sampleLook.js';
 import { ASKS_TWICE, STEP_IDS } from './views/apps.js';
 import { backend, connect, errorText } from './backend.js';
 import { loadInstallers, loadSsd, loadStorageDrives, storageActions } from './storageActions.js';
@@ -27,7 +28,7 @@ import { GUIDE_STEPS, guideIndex } from './components/guide.js';
 import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
 import type { AppState, BgAppsResult, BgCard, Fix, FixFilter, Notice, Route, Settings } from './types.js';
 
-const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'apps', 'storage', 'status', 'results', 'settings'];
+const routes: Route[] = ['home', 'fixes', 'presets', 'look', 'ports', 'apps', 'storage', 'status', 'results', 'settings'];
 let scanTimer: number | undefined;
 /** A driver panel read asked for while one was running: it runs once that
  *  one ends, so a change made meanwhile never shows the older values. */
@@ -254,6 +255,32 @@ function runAppsChange(card: string, choice: string | null): void {
     });
 }
 
+function runLookChange(card: string, undo: boolean): void {
+  const s0 = getState();
+  if (isBusy(s0) || s0.look.busy || !LOOK_IDS.includes(card)) return;
+  if (!s0.real) {
+    const cards = (s0.look.report ?? sampleLook()).cards.map((c) => (c.id === card ? sampleLookCard(card, !undo) : c));
+    update((s) => {
+      s.look.report = { cards };
+      s.look.note = { card, text: undo ? t('apps.sample.undone') : t('apps.sample.done'), tone: 'good' };
+    });
+    return;
+  }
+  update((s) => { s.look.busy = `${card}:${undo ? 'undo' : 'set'}`; s.look.note = null; });
+  (undo ? backend.lookUndo(card) : backend.lookSet(card))
+    .then((r) => update((s) => {
+      s.look.report = r.report;
+      s.look.phase = 'done';
+      s.look.note = { card, text: r.note, tone: 'good' };
+    }))
+    .catch((e) => update((s) => { s.look.note = { card, text: errorText(e), tone: 'bad' }; }))
+    .finally(() => {
+      update((s) => { s.look.busy = null; });
+      // History has a new line now.
+      reloadChangesIfLoaded();
+    });
+}
+
 /** A change (USB hub power saving, or Undo) can change what USB ports
  *  shows. On that screen it reads again now, elsewhere on the next visit.
  *  Only reads. */
@@ -321,6 +348,8 @@ export const actions: Record<string, (arg: string) => void> = {
     });
     // The USB screen looks the first time it opens. Looking only reads.
     if (arg === 'ports' && getState().usb.phase === 'idle') actions.checkPorts('');
+    // The Look page reads when it opens. Only reads.
+    if (arg === 'look') actions.loadLook('');
     // The Background apps tab reads when it opens, and its meter runs while it shows. Only reads.
     if (arg === 'apps') {
       if (getState().apps.phase === 'idle' || appsStale) actions.loadApps('');
@@ -481,6 +510,34 @@ export const actions: Record<string, (arg: string) => void> = {
         s.usb = { phase: 'done', report: r, before: s.usb.report, checkedAt: new Date().toISOString(), error: '' };
       }))
       .catch((e) => update((s) => { s.usb.phase = s.usb.report ? 'done' : 'idle'; s.usb.error = errorText(e); }));
+  },
+
+  /** The Look page: reads the appearance settings. Only reads. */
+  loadLook() {
+    const s0 = getState();
+    if (s0.look.phase === 'running' || s0.look.busy) return;
+    if (!s0.real) {
+      update((s) => { s.look.phase = 'done'; s.look.report ??= sampleLook(); s.look.error = ''; });
+      return;
+    }
+    update((s) => { s.look.phase = 'running'; s.look.error = ''; });
+    backend
+      .look()
+      .then((r) => update((s) => { s.look.report = r; s.look.phase = 'done'; }))
+      .catch((e) => update((s) => { s.look.phase = s.look.report ? 'done' : 'idle'; s.look.error = errorText(e); }));
+  },
+
+  /** Turns one Look setting on. */
+  lookSet(card) {
+    const c = getState().look.report?.cards.find((x) => x.id === card);
+    if (!c || c.state !== 'off') return;
+    runLookChange(card, false);
+  },
+
+  /** Puts one Look setting back to how it was before TweakHawk. */
+  lookUndo(card) {
+    if (!getState().look.report?.cards.some((x) => x.id === card && x.ours)) return;
+    runLookChange(card, true);
   },
 
   /** Background apps: reads Chrome's, Edge's and Discord's settings and

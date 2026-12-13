@@ -3,7 +3,7 @@
 // then removes them, so they cost nothing when the app runs.
 
 /** The six screens. Few places to look means the app is easier to learn. */
-export type Route = 'home' | 'fixes' | 'presets' | 'ports' | 'apps' | 'storage' | 'status' | 'results' | 'settings';
+export type Route = 'home' | 'fixes' | 'presets' | 'look' | 'ports' | 'apps' | 'storage' | 'status' | 'results' | 'settings';
 
 /** How risky a fix is. Risky fixes are shown as info only and never applied by the app. */
 export type Risk = 'safe' | 'moderate' | 'risky';
@@ -818,6 +818,39 @@ export interface AppsState {
   done: string[];
 }
 
+/** The Look page (core/src/look.rs): a few Windows appearance settings. */
+export interface LookCard {
+  id: string;
+  /** "on" (already set), "off" (Windows' own look), "unsupported" or "unknown". */
+  state: 'on' | 'off' | 'unsupported' | 'unknown';
+  /** One line: what's set now, in words. */
+  detail: string;
+  /** TweakHawk set it, so the card's Undo has something to put back. */
+  ours: boolean;
+  /** "What will this change?": each value now and after. */
+  changes: { setting: string; place: string; now: string; new: string }[];
+}
+
+export interface LookReport {
+  cards: LookCard[];
+}
+
+export interface LookResult {
+  changed: boolean;
+  note: string;
+  report: LookReport;
+}
+
+export interface LookState {
+  phase: 'idle' | 'running' | 'done';
+  report: LookReport | null;
+  error: string;
+  /** The card a change or Undo is running for. */
+  busy: string | null;
+  /** The last change's words, under its card. */
+  note: { card: string; text: string; tone: 'good' | 'bad' } | null;
+}
+
 /** Storage Map (core/src/treemap.rs and storage_walk.rs). Only reads. */
 export type MapCategory = 'games' | 'caches' | 'media' | 'system';
 
@@ -1121,6 +1154,8 @@ export interface AppState {
   usb: UsbState;
   /** The Background apps tab. */
   apps: AppsState;
+  /** The Look page. */
+  look: LookState;
   /** The Storage Map tab. */
   storage: StorageState;
   /** The System Status tab. */
