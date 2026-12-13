@@ -5,12 +5,18 @@
 use super::sys::{self, ProcessEntry, PROCESS_QUERY_LIMITED_INFORMATION, TH32CS_SNAPPROCESS};
 
 pub fn running() -> Vec<String> {
+    running_checked().unwrap_or_default()
+}
+
+/// Like `running`, but None when Windows couldn't list the programs, so a
+/// caller can tell "nothing runs" from "couldn't look".
+pub fn running_checked() -> Option<Vec<String>> {
     let mut names = Vec::new();
     each(|name, _| {
         names.push(name);
         false
-    });
-    names
+    })
+    .then_some(names)
 }
 
 /// Where a running program is installed, like "C:\Games\cs2.exe", read
@@ -45,12 +51,12 @@ pub fn image_path(pid: u32) -> Option<String> {
 }
 
 /// Walks the process list, giving each program's name and id, until `stop`
-/// returns true.
-pub fn each(mut stop: impl FnMut(String, u32) -> bool) {
+/// returns true. False when Windows couldn't give the list at all.
+pub fn each(mut stop: impl FnMut(String, u32) -> bool) -> bool {
     // Safety: Windows gives back a handle (or -1 on failure) that we close below.
     let snap = unsafe { sys::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snap.is_null() || snap as isize == -1 {
-        return;
+        return false;
     }
     let mut entry = ProcessEntry::new();
     // Safety: `entry.size` says how big our box is, as the docs require.
@@ -64,4 +70,5 @@ pub fn each(mut stop: impl FnMut(String, u32) -> bool) {
     unsafe {
         sys::CloseHandle(snap);
     }
+    true
 }
