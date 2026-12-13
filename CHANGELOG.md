@@ -4,7 +4,7 @@ All notable changes to TweakHawk are listed here, newest first. Versions follow 
 
 The app shows this file in **Settings > Updates and what's new**, so each version keeps the same four parts: `### New`, `### Quality of life`, `### Bug fixes` and `### Known limits`, with `####` groups inside them if needed. `app/scripts/changelog.mjs` checks the layout when the app builds.
 
-## [0.1.0-beta.1] - Unreleased
+## [0.1.0-beta.1] - 2026-12-13
 
 The first public build of TweakHawk. It's a beta: it passes its tests on Windows in GitHub Actions, but it hasn't been run on many real gaming PCs yet.
 
