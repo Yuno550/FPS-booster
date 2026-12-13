@@ -1093,6 +1093,8 @@ export interface AppState {
   welcome: boolean;
   /** "How to use TweakHawk" is open. */
   howToOpen: boolean;
+  /** The Menu in the slim top bar (narrow windows) is open. */
+  navOpen: boolean;
   /** The guide's step, kept when it closes so it opens where you left off. */
   howToStep: number;
   /** "Back up before applying?", open until Cancel or Back up & apply. */
