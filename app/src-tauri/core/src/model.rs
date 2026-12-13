@@ -670,6 +670,11 @@ pub struct Readings {
     /// "Turn off display after" on battery for the active power plan, in
     /// seconds, 0 = never. None = no battery or Windows wouldn't say.
     pub screen_off_battery: Option<u32>,
+    /// The battery driver lists a battery that isn't a UPS: the same answer
+    /// as This PC's Battery health card. None = the driver couldn't be read.
+    /// Win32_Battery (`device.has_battery`) also lists a UPS, so this one
+    /// decides who gets "Screen off on battery".
+    pub system_battery: Option<bool>,
     /// The hubs your USB mice, keyboards and receivers are on, with
     /// Device Manager's "Allow the computer to turn off this device" box
     /// for each (see `usb::hub_power`). None = the device list wasn't read.
@@ -829,6 +834,7 @@ impl Readings {
             usb_suspend_ac: None,
             wifi_power_ac: None,
             screen_off_battery: None,
+            system_battery: None,
             usb_hubs: None,
             shader_cache_bytes: None,
             crash_dump_bytes: None,

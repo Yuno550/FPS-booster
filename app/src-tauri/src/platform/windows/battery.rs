@@ -143,38 +143,50 @@ struct Cycles {
     cycle_count: Option<u64>,
 }
 
-/// One number from root\wmi, added over every battery. None when the class
-/// doesn't answer (BatteryStaticData needs administrator on many laptops)
-/// or any battery leaves it blank.
-fn wmi_sum<T: serde::de::DeserializeOwned>(conn: &wmi::WMIConnection, wql: &str, field: fn(&T) -> Option<u64>) -> Option<u32> {
-    let rows = wmi_reads::query::<T>(conn, wql).ok()?;
-    if rows.is_empty() {
-        return None;
-    }
-    let mut total = 0u64;
-    for r in &rows {
-        total = total.checked_add(field(r).filter(|v| *v > 0)?)?;
-    }
-    u32::try_from(total).ok()
+/// How one root\wmi number is combined over several batteries.
+#[derive(Clone, Copy)]
+enum Over {
+    /// Capacities add up.
+    Sum,
+    /// Cycles don't add up: the highest count, as the driver path does.
+    Max,
 }
 
-/// Fills in what the battery driver didn't give from root\wmi.
+/// One number over every battery. None when there are no rows, any battery
+/// leaves it blank or 0, or the total doesn't fit.
+fn combine(values: &[Option<u64>], over: Over) -> Option<u32> {
+    if values.is_empty() {
+        return None;
+    }
+    let real: Vec<u64> = values.iter().map(|v| v.filter(|v| *v > 0)).collect::<Option<_>>()?;
+    let n = match over {
+        Over::Sum => real.iter().try_fold(0u64, |s, v| s.checked_add(*v))?,
+        Over::Max => *real.iter().max()?,
+    };
+    u32::try_from(n).ok()
+}
+
+/// One number from root\wmi. None when the class doesn't answer
+/// (BatteryStaticData needs administrator on many laptops).
+fn wmi_value<T: serde::de::DeserializeOwned>(conn: &wmi::WMIConnection, wql: &str, field: fn(&T) -> Option<u64>, over: Over) -> Option<u32> {
+    let rows = wmi_reads::query::<T>(conn, wql).ok()?;
+    combine(&rows.iter().map(field).collect::<Vec<_>>(), over)
+}
+
+/// Reads root\wmi only when the battery driver gave none of the three
+/// values, so the card never mixes a driver number with a WMI one (health %
+/// would compare two sources). WMI can't tell a UPS apart, so any driver
+/// answer wins.
 fn fill_from_wmi(r: &mut BatteryReading) {
-    if r.design_mwh.is_some() && r.full_mwh.is_some() && r.cycles.is_some() {
+    if r.design_mwh.is_some() || r.full_mwh.is_some() || r.cycles.is_some() {
         return;
     }
     let Ok(conn) = wmi_reads::connect(Some("root\\wmi")) else {
         return;
     };
-    if r.design_mwh.is_none() {
-        r.design_mwh = wmi_sum::<StaticData>(&conn, "SELECT DesignedCapacity FROM BatteryStaticData", |x| x.designed_capacity);
-    }
-    if r.full_mwh.is_none() {
-        r.full_mwh = wmi_sum::<FullCharged>(&conn, "SELECT FullChargedCapacity FROM BatteryFullChargedCapacity", |x| x.full_charged_capacity);
-    }
-    if r.cycles.is_none() {
-        r.cycles = wmi_sum::<Cycles>(&conn, "SELECT CycleCount FROM BatteryCycleCount", |x| x.cycle_count);
-    }
+    r.design_mwh = wmi_value::<StaticData>(&conn, "SELECT DesignedCapacity FROM BatteryStaticData", |x| x.designed_capacity, Over::Sum);
+    r.full_mwh = wmi_value::<FullCharged>(&conn, "SELECT FullChargedCapacity FROM BatteryFullChargedCapacity", |x| x.full_charged_capacity, Over::Sum);
+    r.cycles = wmi_value::<Cycles>(&conn, "SELECT CycleCount FROM BatteryCycleCount", |x| x.cycle_count, Over::Max);
 }
 
 /// Adds one value over every battery: None when any battery left it out.
@@ -188,6 +200,22 @@ fn total(values: &[u32]) -> Option<u32> {
 /// The battery as Windows gives it. `present` is false on a desktop, and on
 /// a PC whose only "battery" is a UPS.
 pub fn read() -> Result<BatteryReading, String> {
+    let mut r = from_driver()?;
+    if r.present {
+        fill_from_wmi(&mut r);
+    }
+    Ok(r)
+}
+
+/// Whether this PC runs on a battery, decided the same way as the card: a
+/// UPS doesn't count. The scan passes it to the rules, so a desktop with a
+/// UPS isn't offered "Screen off on battery". Only the driver: no WMI.
+pub fn has_system_battery() -> Result<bool, String> {
+    from_driver().map(|r| r.present)
+}
+
+/// The battery driver's answer alone, without the WMI fallback.
+fn from_driver() -> Result<BatteryReading, String> {
     let paths = battery_paths()?;
     if paths.is_empty() {
         return Ok(BatteryReading::default());
@@ -199,15 +227,13 @@ pub fn read() -> Result<BatteryReading, String> {
         return Ok(BatteryReading::default());
     }
     let pick = |f: fn(&(u32, u32, u32, u32)) -> u32| total(&system.iter().map(|a| f(a)).collect::<Vec<_>>());
-    let mut r = BatteryReading {
+    Ok(BatteryReading {
         present: true,
         design_mwh: pick(|a| a.1),
         full_mwh: pick(|a| a.2),
         // Over several batteries, cycles don't add up: the highest count.
         cycles: system.iter().map(|a| a.3).max().filter(|c| *c > 0),
-    };
-    fill_from_wmi(&mut r);
-    Ok(r)
+    })
 }
 
 /// The active plan's screen and sleep timeouts, on battery and plugged in.
@@ -239,6 +265,17 @@ mod tests {
         assert_eq!(total(&[40_000, 0]), None);
         assert_eq!(total(&[]), None);
         assert_eq!(total(&[u32::MAX, 1]), None, "never wraps around");
+    }
+
+    #[test]
+    fn wmi_capacities_add_up_but_cycles_take_the_highest() {
+        assert_eq!(combine(&[Some(300), Some(300)], Over::Max), Some(300), "two batteries at 300 cycles aren't 600");
+        assert_eq!(combine(&[Some(120), Some(300)], Over::Max), Some(300));
+        assert_eq!(combine(&[Some(40_000), Some(20_000)], Over::Sum), Some(60_000));
+        assert_eq!(combine(&[Some(40_000), None], Over::Sum), None, "one battery blank: Couldn't verify");
+        assert_eq!(combine(&[Some(5), Some(0)], Over::Max), None, "0 is not reported");
+        assert_eq!(combine(&[], Over::Max), None);
+        assert_eq!(combine(&[Some(u64::from(u32::MAX)), Some(1)], Over::Sum), None, "never wraps around");
     }
 
     /// Reads this PC's battery. Only reads, so it's safe to run, but it

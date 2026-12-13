@@ -2065,6 +2065,10 @@ function Invoke-Undo {
                 foreach ($p in $list) {
                     if ($p.Subgroup -eq $sub -and $p.Setting -eq $set -and $value -ge 0 -and $value -le $p.Max) { $allowed = $true }
                 }
+                # The on-battery id is made from the plan and setting, the
+                # same as the app. One that doesn't match was edited by
+                # something else.
+                if ($dc -and [string]$e.Id -ne "powerdc|$scheme|$set") { $allowed = $false }
                 if (-not $allowed) {
                     Write-Host "  [SKIP] $label is not a setting TweakHawk changes, so Undo left it alone. It stays in the backup for the app to check." -ForegroundColor Yellow
                     [void]$notRestored.Add($e)
