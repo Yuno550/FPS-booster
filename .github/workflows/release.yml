@@ -202,7 +202,7 @@ jobs:
         # Pinned to one commit (the v2.6.2 tag, checked against GitHub on
         # 2026-11-25), because this step can write to the repo. A moved tag
         # can't swap in different code.
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
         with:
           draft: true
           prerelease: false
