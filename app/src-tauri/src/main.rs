@@ -345,6 +345,13 @@ async fn battery_info() -> Result<frameforge_core::battery::BatteryCard, String>
     in_background(|| Ok(platform::battery_now())).await
 }
 
+/// Recent Windows Application/System crash and WER events, explained in plain
+/// words. Strictly read-only.
+#[tauri::command]
+async fn recent_crashes() -> Result<frameforge_core::crashes::CrashReport, String> {
+    in_background(|| Ok(platform::recent_crashes())).await
+}
+
 #[tauri::command]
 async fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     in_background(platform::old_installers).await
@@ -757,6 +764,7 @@ fn main() {
             top_processes,
             ssd_health,
             battery_info,
+            recent_crashes,
             old_installers,
             recycle_installers,
             open_installer,
