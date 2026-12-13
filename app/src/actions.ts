@@ -1777,7 +1777,10 @@ export const actions: Record<string, (arg: string) => void> = {
     if (!area) return;
     update((s) => { s.settingsArea = area; });
     if (area === 'history') actions.loadChanges('');
-    if (area === 'pc') actions.loadBattery('');
+    if (area === 'pc') {
+      actions.loadBattery('');
+      actions.loadStorageSense('');
+    }
   },
 
   /** This PC's Battery health card, read again each time This PC opens
@@ -1788,6 +1791,15 @@ export const actions: Record<string, (arg: string) => void> = {
       .batteryInfo()
       .then((card) => update((s) => { s.battery = card; s.batteryError = ''; }))
       .catch((e) => update((s) => { s.batteryError = errorText(e); }));
+  },
+
+  /** This PC's Storage Sense status card, read when This PC opens. Strictly read-only. */
+  loadStorageSense() {
+    if (!getState().real) return;
+    backend
+      .storageSenseInfo()
+      .then((card) => update((s) => { s.storageSense = card; s.storageSenseError = ''; }))
+      .catch((e) => update((s) => { s.storageSenseError = errorText(e); }));
   },
 
   /** A sidebar tab for a part of Settings (History, This PC): opens Settings

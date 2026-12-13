@@ -228,6 +228,13 @@ pub fn recent_crashes() -> frameforge_core::crashes::CrashReport {
     }
 }
 
+pub fn storage_sense_now() -> frameforge_core::storage_sense::StorageSenseCard {
+    frameforge_core::storage_sense::interpret(&frameforge_core::storage_sense::StorageSenseRaw {
+        read_error: Some(ONLY_WINDOWS.into()),
+        ..frameforge_core::storage_sense::StorageSenseRaw::default()
+    })
+}
+
 pub fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     Err(ONLY_WINDOWS.into())
 }

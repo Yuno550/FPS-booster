@@ -92,6 +92,7 @@ pub mod runs;
 pub mod settings_link;
 pub mod shader;
 pub mod ssd_health;
+pub mod storage_sense;
 pub mod storage_walk;
 pub mod startup;
 pub mod strip;
