@@ -504,6 +504,22 @@ pub const FOLDERID_DOCUMENTS: Guid = Guid {
     data4: [0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7],
 };
 
+/// FOLDERID_ProgramFiles, {905E63B6-C1BF-494E-B29C-65B732D3D21A}.
+pub const FOLDERID_PROGRAM_FILES: Guid = Guid {
+    data1: 0x905E_63B6,
+    data2: 0xC1BF,
+    data3: 0x494E,
+    data4: [0xB2, 0x9C, 0x65, 0xB7, 0x32, 0xD3, 0xD2, 0x1A],
+};
+
+/// FOLDERID_ProgramFilesX86, {7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}.
+pub const FOLDERID_PROGRAM_FILES_X86: Guid = Guid {
+    data1: 0x7C5A_40EF,
+    data2: 0xA0FB,
+    data3: 0x4BFC,
+    data4: [0x87, 0x4A, 0xC0, 0xF2, 0xE0, 0xB9, 0xFA, 0x8E],
+};
+
 #[cfg(windows)]
 #[link(name = "shell32")]
 extern "system" {
