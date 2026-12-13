@@ -167,14 +167,17 @@ async function go(page, route) {
   await check('a check finishes and its rows come in one after another', async () => {
     await waitUntil(page, () => window.__adds.some((x) => x.cls === 'stagger-in'), null, 90_000);
     scanned = true;
-    await page.waitForTimeout(30);
-    await page.screenshot({ path: join(out, 'scan-finished-30ms.png') });
+    // Read the animations before waiting or taking a screenshot: row 1's rise
+    // lasts 180ms with 0ms delay and fill:backwards, so screenshot latency on CI
+    // would otherwise finish it before getAnimations() runs.
     const lists = await page.evaluate(() => [...document.querySelectorAll('.stagger-in .stagger')].map((ul) =>
       [...ul.children].map((li) => {
         if (getComputedStyle(li).display === 'none' || getComputedStyle(ul).display === 'none') return 'hidden';
         const t = li.getAnimations().find((a) => a.animationName === 'rise')?.effect?.getTiming();
         return t ? { d: t.duration, delay: t.delay, fill: t.fill } : null;
       })));
+    await page.waitForTimeout(30);
+    await page.screenshot({ path: join(out, 'scan-finished-30ms.png') });
     const rows = lists.flat().filter((r) => r !== 'hidden');
     if (rows.length === 0) return 'no rows in a stagger list';
     for (const list of lists) {
