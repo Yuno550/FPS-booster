@@ -734,6 +734,9 @@ pub struct Readings {
     /// Drives that hold Steam, Epic or Xbox app games, measured. Ok(empty) =
     /// no launcher library found.
     pub game_drives: Result<Vec<crate::library::LibraryDrive>, String>,
+    /// Each SSD's heat, wear and error counters. Ok(empty) = no SSD found.
+    /// Err = why they couldn't be read (they need administrator).
+    pub ssd_health: Result<Vec<crate::ssd_health::SsdReading>, String>,
     /// Times in the last 7 days Windows logged that firmware held the CPU
     /// below its normal speed (Kernel-Processor-Power event 37). None = the
     /// event log wasn't read.
@@ -847,6 +850,7 @@ impl Readings {
             ethernet: None,
             wifi: None,
             game_drives: Ok(Vec::new()),
+            ssd_health: Ok(Vec::new()),
             cpu_limit_events: None,
             scheduled_tasks: Ok(Vec::new()),
             gpu_api_found: false,

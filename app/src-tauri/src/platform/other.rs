@@ -158,3 +158,53 @@ pub fn safe_dll_search() {}
 pub fn claim_single_instance() -> bool {
     true
 }
+
+pub fn storage_drives() -> Vec<frameforge_core::vitals::DriveSpace> {
+    Vec::new()
+}
+
+pub fn storage_scan(_drive: &str) -> Result<frameforge_core::storage_walk::ScanProgress, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn storage_status() -> frameforge_core::storage_walk::ScanProgress {
+    frameforge_core::storage_walk::ScanProgress::default()
+}
+
+pub fn storage_cancel() {}
+
+pub fn storage_view(_id: usize, _width: f64, _height: f64) -> Result<frameforge_core::treemap::View, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn storage_closer(_id: usize, _width: f64, _height: f64) -> Result<frameforge_core::treemap::View, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn storage_open(_id: usize) -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn system_vitals() -> frameforge_core::vitals::Vitals {
+    frameforge_core::vitals::Vitals::default()
+}
+
+pub fn top_processes(_sort: &str) -> Vec<frameforge_core::vitals::ProcessRow> {
+    Vec::new()
+}
+
+pub fn ssd_health_now() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn recycle_installers(_names: &[String]) -> Result<frameforge_core::installers::SweepReport, String> {
+    Err(ONLY_WINDOWS.into())
+}
+
+pub fn open_installer(_name: Option<&str>) -> Result<(), String> {
+    Err(ONLY_WINDOWS.into())
+}

@@ -15,6 +15,7 @@ mod fps_test;
 mod games;
 mod history;
 mod hub_power;
+mod installers;
 mod instance;
 mod live;
 #[cfg(test)]
@@ -31,12 +32,16 @@ mod recovery;
 mod recycle;
 mod registry;
 mod restore;
+mod reveal;
 mod scan;
 mod sched;
+mod ssd_health;
 mod startup;
+mod storage_scan;
 mod sys;
 mod temp_clean;
 mod usb;
+mod vitals;
 mod wlan;
 mod wmi_reads;
 
@@ -304,4 +309,74 @@ pub fn safe_dll_search() {
 /// True when no other TweakHawk runs. Otherwise shows that one's window.
 pub fn claim_single_instance() -> bool {
     instance::claim()
+}
+
+// --- Storage Map, System Status, SSD health and Old installers -----------
+// All of these only read, except recycle_installers, which moves the files
+// you ticked to the Recycle Bin (never a permanent delete).
+
+/// The fixed drives and their free room, for the Storage Map's picker.
+pub fn storage_drives() -> Vec<frameforge_core::vitals::DriveSpace> {
+    storage_scan::drives()
+}
+
+/// Starts the Storage Map's scan of one drive, like "C:". Only reads.
+pub fn storage_scan(drive: &str) -> Result<frameforge_core::storage_walk::ScanProgress, String> {
+    storage_scan::start(drive)
+}
+
+pub fn storage_status() -> frameforge_core::storage_walk::ScanProgress {
+    storage_scan::status()
+}
+
+pub fn storage_cancel() {
+    storage_scan::cancel()
+}
+
+pub fn storage_view(id: usize, width: f64, height: f64) -> Result<frameforge_core::treemap::View, String> {
+    storage_scan::view(id, width, height)
+}
+
+/// "Look closer" at a folder past the first scan's depth. Only reads.
+pub fn storage_closer(id: usize, width: f64, height: f64) -> Result<frameforge_core::treemap::View, String> {
+    storage_scan::closer(id, width, height)
+}
+
+/// Open in Explorer for a file or folder from the scan.
+pub fn storage_open(id: usize) -> Result<(), String> {
+    storage_scan::open(id)
+}
+
+/// Network, drives and cores for System Status. Only reads.
+pub fn system_vitals() -> frameforge_core::vitals::Vitals {
+    vitals::read()
+}
+
+/// The busiest programs for System Status. Only reads.
+pub fn top_processes(sort: &str) -> Vec<frameforge_core::vitals::ProcessRow> {
+    vitals::top_processes(sort)
+}
+
+/// Each SSD's heat, wear and errors. Only reads.
+pub fn ssd_health_now() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, String> {
+    ssd_health::health()
+}
+
+/// Old .exe, .msi and .iso files in Downloads. Only reads.
+pub fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
+    installers::list()
+}
+
+/// Moves the ticked old installers to the Recycle Bin, then writes one
+/// History line (how many and how big).
+pub fn recycle_installers(names: &[String]) -> Result<frameforge_core::installers::SweepReport, String> {
+    let _lock = files::lock_backup()?;
+    let mut report = installers::recycle(names);
+    history::after_sweep(&mut report);
+    Ok(report)
+}
+
+/// Open in Explorer for one listed old installer, or Downloads itself.
+pub fn open_installer(name: Option<&str>) -> Result<(), String> {
+    installers::open(name)
 }

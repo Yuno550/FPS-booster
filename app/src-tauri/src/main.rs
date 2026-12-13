@@ -216,6 +216,89 @@ async fn live_stats() -> Result<LiveStats, String> {
     in_background(|| Ok(platform::live())).await
 }
 
+// --- Storage Map, System Status, SSD health, Old installers --------------
+
+/// The fixed drives and their free room, for the Storage Map's picker.
+#[tauri::command]
+async fn storage_drives() -> Result<Vec<frameforge_core::vitals::DriveSpace>, String> {
+    in_background(|| Ok(platform::storage_drives())).await
+}
+
+/// Starts the Storage Map's read-only scan of one drive ("C:"). The scan
+/// runs on a thread of its own; storage_status says how it's going.
+#[tauri::command]
+async fn storage_scan(drive: String) -> Result<frameforge_core::storage_walk::ScanProgress, String> {
+    in_background(move || platform::storage_scan(&drive)).await
+}
+
+#[tauri::command]
+async fn storage_status() -> Result<frameforge_core::storage_walk::ScanProgress, String> {
+    in_background(|| Ok(platform::storage_status())).await
+}
+
+#[tauri::command]
+async fn storage_cancel() -> Result<(), String> {
+    in_background(|| {
+        platform::storage_cancel();
+        Ok(())
+    })
+    .await
+}
+
+/// One folder of the scan as the map shows it. The screen only sends an
+/// id: paths stay on this side.
+#[tauri::command]
+async fn storage_view(id: usize, width: f64, height: f64) -> Result<frameforge_core::treemap::View, String> {
+    in_background(move || platform::storage_view(id, width, height)).await
+}
+
+#[tauri::command]
+async fn storage_closer(id: usize, width: f64, height: f64) -> Result<frameforge_core::treemap::View, String> {
+    in_background(move || platform::storage_closer(id, width, height)).await
+}
+
+/// Open in Explorer for a file or folder from the scan.
+#[tauri::command]
+async fn storage_open(id: usize) -> Result<(), String> {
+    in_background(move || platform::storage_open(id)).await
+}
+
+/// Network, drives and cores for System Status, asked for every second
+/// while that tab shows (never in Gaming Mode or with the window hidden).
+#[tauri::command]
+async fn system_vitals() -> Result<frameforge_core::vitals::Vitals, String> {
+    in_background(|| Ok(platform::system_vitals())).await
+}
+
+#[tauri::command]
+async fn top_processes(sort: String) -> Result<Vec<frameforge_core::vitals::ProcessRow>, String> {
+    in_background(move || Ok(platform::top_processes(&sort))).await
+}
+
+#[tauri::command]
+async fn ssd_health() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, String> {
+    in_background(platform::ssd_health_now).await
+}
+
+#[tauri::command]
+async fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
+    in_background(platform::old_installers).await
+}
+
+/// Moves the ticked old installers to the Recycle Bin (never a permanent
+/// delete). Only names from the last list are moved.
+#[tauri::command]
+async fn recycle_installers(names: Vec<String>) -> Result<frameforge_core::installers::SweepReport, String> {
+    let _changing = CHANGING.enter();
+    let names = frameforge_core::parse::capped(names, frameforge_core::installers::MAX_LISTED, 255);
+    in_background(move || platform::recycle_installers(&names)).await
+}
+
+#[tauri::command]
+async fn open_installer(name: Option<String>) -> Result<(), String> {
+    in_background(move || platform::open_installer(name.as_deref())).await
+}
+
 /// The USB port finder. On a background thread: it asks every hub in turn.
 #[tauri::command]
 async fn usb_ports() -> Result<frameforge_core::usb::UsbReport, String> {
@@ -438,6 +521,19 @@ fn main() {
             set_game_mode,
             game_mode_is_on,
             live_stats,
+            storage_drives,
+            storage_scan,
+            storage_status,
+            storage_cancel,
+            storage_view,
+            storage_closer,
+            storage_open,
+            system_vitals,
+            top_processes,
+            ssd_health,
+            old_installers,
+            recycle_installers,
+            open_installer,
             usb_ports,
             apply_preset,
             undo_preset,

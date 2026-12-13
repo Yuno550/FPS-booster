@@ -57,7 +57,7 @@ impl<'de> Visitor<'de> for FlexU64 {
     }
 }
 
-fn flex_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+pub(super) fn flex_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
     d.deserialize_any(FlexU64)
 }
 
@@ -88,7 +88,7 @@ impl<'de> Visitor<'de> for FlexText {
     }
 }
 
-fn flex_text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+pub(super) fn flex_text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     d.deserialize_any(FlexText)
 }
 
@@ -275,7 +275,7 @@ struct DeviceEnable {
     enable: Option<bool>,
 }
 
-fn query<T: serde::de::DeserializeOwned>(conn: &WMIConnection, wql: &str) -> Result<Vec<T>, String> {
+pub(super) fn query<T: serde::de::DeserializeOwned>(conn: &WMIConnection, wql: &str) -> Result<Vec<T>, String> {
     conn.raw_query(wql).map_err(|e| e.to_string())
 }
 

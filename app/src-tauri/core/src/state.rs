@@ -552,6 +552,7 @@ pub fn source_for(area: &str) -> Option<&'static str> {
         "Wi-Fi signal" | "Wi-Fi band" => "Read from Windows' Wi-Fi list",
         "Game drives" | "Game drive space" => "Read from Steam, Epic and Xbox app libraries and your drives",
         "SSD headroom" => "Read from your drives and your Steam, Epic and Xbox app libraries",
+        "SSD health" => crate::ssd_health::SOURCE,
         "CPU slowdowns" => "Read from Windows' event log, last 7 days",
         "Scheduled updaters" => "Read from Task Scheduler",
         "Other optimizers" => "Read from your installed apps and the apps running now",
