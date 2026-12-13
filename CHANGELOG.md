@@ -4,6 +4,31 @@ All notable changes to TweakHawk are listed here, newest first. Versions follow 
 
 The app shows this file in **Settings > Updates and what's new**, so each version keeps the same four parts: `### New`, `### Quality of life`, `### Bug fixes` and `### Known limits`, with `####` groups inside them if needed. `app/scripts/changelog.mjs` checks the layout when the app builds.
 
+## [0.1.0-beta.3] - 2026-12-13
+
+The third beta. The game strip now gets out of the way by itself while a game with strict anti-cheat runs. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.
+
+### New
+
+- **The game strip hides during anti-cheat games:** while one of these games runs, the strip hides by itself and comes back when the game closes: Valorant, League of Legends, Fortnite, CS2 with FACEIT, Apex Legends, Rust, Dead by Daylight, Elden Ring, PUBG, Rainbow Six Siege, Escape from Tarkov, Destiny 2, DayZ, Arma 3 and Call of Duty. You no longer need to turn it off by hand first.
+
+### Quality of life
+
+- The game strip setting in **Settings** now says that the strip hides itself during anti-cheat games and names a few of them.
+
+### Bug fixes
+
+- The game strip now shows and hides without taking focus away from the game or app you're using.
+- If Windows fails to show or hide the game strip, TweakHawk tries again half a second later instead of leaving it in the wrong state.
+
+### Known limits
+
+- The auto-hide has been checked only with test programs that use the anti-cheat names, not with a real anti-cheat game yet.
+- Laptops with two batteries and PCs on a UPS haven't been tested with the battery card.
+- **Esc** doesn't close the **Undo everything?** banner yet.
+- The game strip doesn't show over games in exclusive fullscreen.
+- The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against `SHA256SUMS.txt` before running it.
+
 ## [0.1.0-beta.2] - 2026-12-13
 
 The second beta. It adds a game strip, a Look page and a laptop battery card, and polishes the design. Like beta.1, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.
@@ -27,7 +52,7 @@ The second beta. It adds a game strip, a Look page and a laptop battery card, an
 
 ### Known limits
 
-- The game strip doesn't show over games in exclusive fullscreen, and it doesn't hide by itself in games with anti-cheat. Turn it off in **Settings** before playing one if you'd rather be safe.
+- The game strip doesn't show over games in exclusive fullscreen.
 - The Look and battery changes have been tested on sample data and in GitHub Actions, not yet on many real PCs.
 - The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against `SHA256SUMS.txt` before running it.
 - Only English for now.

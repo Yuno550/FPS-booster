@@ -3,6 +3,131 @@ import type { ChangelogVersion } from './types.js';
 
 export const changelog: ChangelogVersion[] = [
   {
+    "version": "0.1.0-beta.3",
+    "date": "2026-12-13",
+    "summary": "The third beta. The game strip now gets out of the way by itself while a game with strict anti-cheat runs. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.",
+    "sections": [
+      {
+        "kind": "new",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "The game strip hides during anti-cheat games:",
+                  "bold": true
+                },
+                {
+                  "text": " while one of these games runs, the strip hides by itself and comes back when the game closes: Valorant, League of Legends, Fortnite, CS2 with FACEIT, Apex Legends, Rust, Dead by Daylight, Elden Ring, PUBG, Rainbow Six Siege, Escape from Tarkov, Destiny 2, DayZ, Arma 3 and Call of Duty. You no longer need to turn it off by hand first.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "qol",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "The game strip setting in ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings",
+                  "bold": true
+                },
+                {
+                  "text": " now says that the strip hides itself during anti-cheat games and names a few of them.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "fixed",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "The game strip now shows and hides without taking focus away from the game or app you're using.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "If Windows fails to show or hide the game strip, TweakHawk tries again half a second later instead of leaving it in the wrong state.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "limits",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "The auto-hide has been checked only with test programs that use the anti-cheat names, not with a real anti-cheat game yet.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Laptops with two batteries and PCs on a UPS haven't been tested with the battery card.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Esc",
+                  "bold": true
+                },
+                {
+                  "text": " doesn't close the ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo everything?",
+                  "bold": true
+                },
+                {
+                  "text": " banner yet.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The game strip doesn't show over games in exclusive fullscreen.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against SHA256SUMS.txt before running it.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.1.0-beta.2",
     "date": "2026-12-13",
     "summary": "The second beta. It adds a game strip, a Look page and a laptop battery card, and polishes the design. Like beta.1, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.",
@@ -197,15 +322,7 @@ export const changelog: ChangelogVersion[] = [
             "items": [
               [
                 {
-                  "text": "The game strip doesn't show over games in exclusive fullscreen, and it doesn't hide by itself in games with anti-cheat. Turn it off in ",
-                  "bold": false
-                },
-                {
-                  "text": "Settings",
-                  "bold": true
-                },
-                {
-                  "text": " before playing one if you'd rather be safe.",
+                  "text": "The game strip doesn't show over games in exclusive fullscreen.",
                   "bold": false
                 }
               ],
