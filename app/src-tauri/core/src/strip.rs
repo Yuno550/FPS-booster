@@ -156,6 +156,19 @@ pub fn blocked(running: Option<&[String]>, if_unknown: bool) -> bool {
     }
 }
 
+/// One look of the background check. `last` is whether the strip is hidden
+/// now; `apply(hide)` hides or shows it and says whether that worked. The
+/// answer is the new "hidden" state: it changes only when `apply` worked,
+/// so a failed hide or show is tried again on the next look.
+pub fn guard_step(last: bool, running: Option<&[String]>, apply: impl FnOnce(bool) -> bool) -> bool {
+    let now = blocked(running, last);
+    if now != last && apply(now) {
+        now
+    } else {
+        last
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +189,33 @@ mod tests {
         assert!(!blocked(Some(&none), true));
         // An empty list that Windows did give means nothing runs.
         assert!(!blocked(Some(&[]), true));
+    }
+
+    #[test]
+    fn guard_retries_a_failed_hide_and_does_nothing_without_a_change() {
+        let game = vec!["valorant.exe".to_string()];
+        let none = vec!["explorer.exe".to_string()];
+        let mut calls = Vec::new();
+        // The hide fails: still shown, so the next look tries again.
+        let state = guard_step(false, Some(&game), |hide| {
+            calls.push(hide);
+            false
+        });
+        assert!(!state);
+        let state = guard_step(state, Some(&game), |hide| {
+            calls.push(hide);
+            true
+        });
+        assert!(state);
+        assert_eq!(calls, vec![true, true]);
+        // Same answer as before: the window isn't touched.
+        assert!(guard_step(true, Some(&game), |_| panic!("no change needed")));
+        assert!(!guard_step(false, Some(&none), |_| panic!("no change needed")));
+        // Couldn't look: keep the state, touch nothing.
+        assert!(guard_step(true, None, |_| panic!("no change needed")));
+        assert!(!guard_step(false, None, |_| panic!("no change needed")));
+        // The game closed and the show worked.
+        assert!(!guard_step(true, Some(&none), |hide| !hide));
     }
 
     #[test]
