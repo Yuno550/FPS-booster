@@ -93,11 +93,10 @@ fn field_after<'a>(line: &'a str, key: &str) -> Option<&'a str> {
 /// `Wake History Count - 1` or `Wake Source Count - 0`.
 fn parse_count(line: &str, prefix: &str) -> Option<u32> {
     let trimmed = line.trim();
-    let rest = if trimmed.len() >= prefix.len() && trimmed[..prefix.len()].eq_ignore_ascii_case(prefix) {
-        trimmed[prefix.len()..].trim()
-    } else {
+    if !trimmed.get(..prefix.len()).is_some_and(|s| s.eq_ignore_ascii_case(prefix)) {
         return None;
-    };
+    }
+    let rest = trimmed.get(prefix.len()..)?.trim();
     let num_str = rest.trim_start_matches(['-', ':']).trim();
     num_str.parse::<u32>().ok()
 }
@@ -258,15 +257,17 @@ impl RawBlock {
                 let lbl = self
                     .friendly_name
                     .as_deref()
-                    .or(self.description.as_deref())
-                    .or_else(|| self.extra_lines.first().map(String::as_str))
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| self.description.as_deref().filter(|s| !s.is_empty()))
+                    .or_else(|| self.extra_lines.iter().map(String::as_str).find(|s| !s.is_empty()))
                     .or((!kind_str.is_empty()).then_some(kind_str))
                     .map(|s| clean_text(s, MAX_LABEL_CHARS))
                     .unwrap_or_else(|| "Unknown wake source".into());
                 let det = self
                     .reason
                     .as_deref()
-                    .or(self.manufacturer.as_deref())
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| self.manufacturer.as_deref().filter(|s| !s.is_empty()))
                     .map(|s| clean_text(s, MAX_DETAIL_CHARS))
                     .filter(|s| !s.is_empty() && *s != lbl);
                 (lbl, det)
@@ -301,10 +302,10 @@ pub fn parse_last_wake(raw: &str) -> Result<(WakeStatus, Vec<WakeSource>), Strin
             source_count = Some(n);
             continue;
         }
-        if trimmed.len() >= 12 && trimmed[..12].eq_ignore_ascii_case("Wake History") && trimmed.contains('[') {
+        if trimmed.get(..12).is_some_and(|s| s.eq_ignore_ascii_case("Wake History")) && trimmed.contains('[') {
             continue;
         }
-        if trimmed.len() >= 11 && trimmed[..11].eq_ignore_ascii_case("Wake Source") && trimmed.contains('[') {
+        if trimmed.get(..11).is_some_and(|s| s.eq_ignore_ascii_case("Wake Source")) && trimmed.contains('[') {
             if let Some(block) = current.take() {
                 if let Some(src) = block.into_source() {
                     if sources.len() < MAX_WAKE_SOURCES {
@@ -532,6 +533,54 @@ Wake History [0]
         let armed = parse_wake_armed(&lines).unwrap();
         assert_eq!(armed.len(), MAX_ARMED_DEVICES);
         assert_eq!(armed[0], "Device #0");
+    }
+
+    #[test]
+    fn handles_multibyte_utf8_without_panicking() {
+        // Multi-byte UTF-8 characters crossing byte indices 11, 12, 17, and 18
+        // (e.g. non-English Windows output or device names with ® / ™ / CJK).
+        let localized = "\
+Aktivierungsverlaufsanzahl - 1
+Reaktivierungsverlauf [0]
+  Reaktivierungsquellenanzahl - 1
+  日本語テスト文字の行 [0]
+  1234567890®12345™678
+";
+        assert!(parse_last_wake(localized).is_err());
+
+        let english_with_unicode = "\
+Wake History Count - 1
+Wake History [0]
+  Wake Source Count - 1
+  Wake Source [0]
+    Type: Device
+    Friendly Name: Intel® Wi-Fi™ Réseau 日本語
+    Manufacturer: Intel® Corporation™
+";
+        let (st, srcs) = parse_last_wake(english_with_unicode).unwrap();
+        assert_eq!(st, WakeStatus::Found);
+        assert_eq!(srcs.len(), 1);
+        assert_eq!(srcs[0].label, "Intel® Wi-Fi™ Réseau 日本語");
+    }
+
+    #[test]
+    fn other_kind_falls_back_when_friendly_name_is_empty() {
+        let raw = "\
+Wake History Count - 1
+Wake History [0]
+  Wake Source Count - 1
+  Wake Source [0]
+    Type: ACPI
+    Friendly Name:
+    Description: ACPI Wake Alarm
+    Manufacturer:
+";
+        let (st, srcs) = parse_last_wake(raw).unwrap();
+        assert_eq!(st, WakeStatus::Found);
+        assert_eq!(srcs.len(), 1);
+        assert_eq!(srcs[0].kind, WakeKind::Other);
+        assert_eq!(srcs[0].label, "ACPI Wake Alarm");
+        assert!(srcs[0].detail.is_none());
     }
 
     #[test]
