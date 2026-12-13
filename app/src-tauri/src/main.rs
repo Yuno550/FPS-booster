@@ -481,11 +481,16 @@ fn set_close_to_tray(on: bool) {
 ///
 /// One call at a time (`STRIP_LOCK`): a quick on-then-off must not find no
 /// window yet, skip the close, and then have the "on" call show it anyway.
+///
+/// While a game with strict anti-cheat runs (the list is
+/// `frameforge_core::strip::PROTECTED`), the strip stays hidden; see
+/// `start_strip_guard`.
 #[tauri::command]
 async fn set_game_strip(app: AppHandle, on: bool, corner: String) -> Result<(), String> {
     use frameforge_core::strip;
     let corner = strip::parse_corner(&corner).ok_or("Unknown corner")?;
     let _one_at_a_time = STRIP_LOCK.lock().await;
+    STRIP_WANTED.store(on, Ordering::SeqCst);
     if !on {
         if let Some(w) = app.get_webview_window(STRIP) {
             w.destroy().map_err(|e| e.to_string())?;
@@ -524,14 +529,63 @@ async fn set_game_strip(app: AppHandle, on: bool, corner: String) -> Result<(), 
         let (x, y) = strip::place(corner, area, m.scale_factor());
         w.set_position(tauri::PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
     }
-    w.show().map_err(|e| e.to_string())?;
+    // Look now, not at the guard's next tick, so the strip never flashes
+    // over a protected game that is already running.
+    let blocked = in_background(|| Ok(strip::protected_game(&platform::running_programs()).is_some())).await?;
+    STRIP_BLOCKED.store(blocked, Ordering::SeqCst);
+    if blocked {
+        w.hide().map_err(|e| e.to_string())?;
+    } else {
+        w.show().map_err(|e| e.to_string())?;
+    }
+    start_strip_guard(app);
     Ok(())
+}
+
+/// Hides the game strip while a game with strict anti-cheat runs, and shows
+/// it again when that game closes. One background thread for the app's
+/// life. It looks at the process list every `GUARD_EVERY_MS` only while the
+/// strip is on, and only hides or shows the strip window: it never touches
+/// the game, and `show` on the strip (made with `focusable(false)`) never
+/// takes focus from the game.
+fn start_strip_guard(app: AppHandle) {
+    use frameforge_core::strip;
+    if STRIP_GUARD_STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let started = std::thread::Builder::new().name("strip-guard".into()).spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(strip::GUARD_EVERY_MS));
+        if !STRIP_WANTED.load(Ordering::SeqCst) {
+            continue;
+        }
+        let blocked = strip::protected_game(&platform::running_programs()).is_some();
+        if STRIP_BLOCKED.swap(blocked, Ordering::SeqCst) == blocked {
+            continue;
+        }
+        // Not in the middle of an on, off or corner change.
+        let _one_at_a_time = tauri::async_runtime::block_on(STRIP_LOCK.lock());
+        if !STRIP_WANTED.load(Ordering::SeqCst) {
+            continue;
+        }
+        if let Some(w) = app.get_webview_window(STRIP) {
+            let _ = if STRIP_BLOCKED.load(Ordering::SeqCst) { w.hide() } else { w.show() };
+        }
+    });
+    if started.is_err() {
+        STRIP_GUARD_STARTED.store(false, Ordering::SeqCst);
+    }
 }
 
 /// The game strip window's label. Every other window is the main one.
 const STRIP: &str = "strip";
 /// Held for the whole of `set_game_strip`, so calls run in the order sent.
 static STRIP_LOCK: tauri::async_runtime::Mutex<()> = tauri::async_runtime::Mutex::const_new(());
+/// The Settings switch is on.
+static STRIP_WANTED: AtomicBool = AtomicBool::new(false);
+/// A protected game was running at the last look.
+static STRIP_BLOCKED: AtomicBool = AtomicBool::new(false);
+/// `start_strip_guard`'s thread is running.
+static STRIP_GUARD_STARTED: AtomicBool = AtomicBool::new(false);
 
 /// True when Windows started TweakHawk hidden in the tray, so the screens
 /// wait to run the startup scan until the window is opened.

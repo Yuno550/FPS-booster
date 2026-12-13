@@ -110,6 +110,10 @@ pub fn export_recovery() -> Result<frameforge_core::recovery::RecoveryReport, St
     Err(ONLY_WINDOWS.into())
 }
 
+pub fn running_programs() -> Vec<String> {
+    Vec::new()
+}
+
 pub fn running_games(_exes: &[String]) -> Vec<String> {
     Vec::new()
 }
