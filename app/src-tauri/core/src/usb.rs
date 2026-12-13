@@ -572,7 +572,7 @@ pub fn report(nodes: &[Node]) -> UsbReport {
             .collect();
         let controller = tree.controller_of(dev);
         let maker = controller.map(|c| Maker::from_controller_id(&c.id)).unwrap_or(Maker::Unknown);
-        let label = controller.map(&label_of);
+        let label = controller.map(label_of);
         let busy: Vec<String> = label
             .as_ref()
             .and_then(|l| controllers.iter().find(|c| &c.label == l))

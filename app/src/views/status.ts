@@ -68,7 +68,7 @@ function card(c: Card): SafeHtml {
       <div class="card-top">
         <h2 class="card-title" id="vital-${c.key}">${icon(c.icon)}${t(c.title)}</h2>
       </div>
-      <p class="card-value">${c.value}${c.unit ? html`<span class="card-unit">${c.unit}</span>` : ''}</p>
+      <p class="card-value">${c.value}${c.unit ? html`<span class="card-unit${c.unit === '%' ? ' card-unit-tight' : ''}">${c.unit}</span>` : ''}</p>
       ${c.sub ? html`<p class="card-sub">${c.sub}</p>` : ''}
       ${typeof c.bar === 'number' ? html`<span class="bar" aria-hidden="true"><span class="bar-fill" data-w="${Math.max(0, Math.min(100, Math.round(c.bar)))}"></span></span>` : ''}
       ${c.body ?? ''}

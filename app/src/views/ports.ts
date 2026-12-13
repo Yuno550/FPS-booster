@@ -192,7 +192,7 @@ export function renderPorts(s: AppState): SafeHtml {
   return html`
     ${head}
     ${error}
-    <div class="strip">${summary}<span class="meter">${r.controllers.length === 1 ? t('ports.controllerOne') : t('ports.controllerMany', { n: r.controllers.length })}</span></div>
+    <div class="strip">${summary}<span class="strip-label">${r.controllers.length === 1 ? t('ports.controllerOne') : t('ports.controllerMany', { n: r.controllers.length })}</span></div>
     ${r.devices.length > 0 ? html`<div class="port-cards">${r.devices.map((d) => deviceCard(d, r, u.before))}</div>` : ''}
     ${r.controllers.length > 0 ? html`
       <section class="group" aria-labelledby="usb-controllers">
