@@ -7,7 +7,7 @@
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
 import { t } from './i18n/index.js';
-import type { DriveSpace, MapView, OldInstaller, ProcessRow, ProcessSort, ScanProgress, SsdHealth, SweepReport, Vitals } from './types.js';
+import type { DriveSpace, MapView, OldInstaller, ProcessRow, ProcessSort, ScanProgress, SsdHealth, StripCorner, SweepReport, Vitals } from './types.js';
 import type { ApplyReport, BgAppsReport, BgAppsResult, ChangeRow, CostRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UpdateCheck, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
@@ -131,6 +131,8 @@ export const backend = {
   setStartWithWindows: (on: boolean) => call<StartupStatus>('set_start_with_windows', { on }),
   /** Closing the window hides it in the tray instead of quitting. */
   setCloseToTray: (on: boolean) => call<void>('set_close_to_tray', { on }),
+  /** Shows the game strip in `corner`, moves it there, or hides it. */
+  setGameStrip: (on: boolean, corner: StripCorner) => call<void>('set_game_strip', { on, corner }),
   /** True when Windows started TweakHawk hidden in the tray. */
   startedInTray: () => call<boolean>('started_in_tray'),
   /** Settings > History, newest first. Only reads. */

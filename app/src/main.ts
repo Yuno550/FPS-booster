@@ -644,6 +644,8 @@ void connect().then((real) => {
   actions.checkPresentMon('');
   const s = getState();
   void backend.setCloseToTray(s.settings.closeToTray).catch(() => { /* stays off */ });
+  // The game strip was on last time: open it again where it was.
+  if (s.settings.gameStrip) void backend.setGameStrip(true, s.settings.gameStripCorner).catch(() => { /* no strip this time */ });
   refreshStartup();
   // The tray menu's "Revert all now" opens the window, then runs the same
   // Undo all as Settings, with its notice on screen.
