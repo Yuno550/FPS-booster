@@ -213,6 +213,10 @@ pub fn ssd_health_now() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, S
     Err(ONLY_WINDOWS.into())
 }
 
+pub fn battery_now() -> frameforge_core::battery::BatteryCard {
+    frameforge_core::battery::card(Err(ONLY_WINDOWS.into()), frameforge_core::battery::Timeouts::default())
+}
+
 pub fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     Err(ONLY_WINDOWS.into())
 }

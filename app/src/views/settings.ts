@@ -14,6 +14,7 @@ import { looksTechnical, plainValue } from '../plainValues.js';
 import { whatsNew } from '../components/whatsNew.js';
 import { noteLines, percent } from '../updates.js';
 import { STRIP_CORNERS } from '../stripText.js';
+import { batteryGroups } from './battery.js';
 import type { AppState, ChangeRow, Settings, SettingsArea, StripCorner } from '../types.js';
 
 type BoolSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
@@ -355,7 +356,8 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
           </div>
           ${s.reportText ? html`<label class="report-box"><span class="hint">${t('settings.copyReport.fallback')}</span>
             <textarea readonly rows="10" data-key="report-text">${s.reportText}</textarea></label>` : ''}
-        </section>`;
+        </section>
+        ${batteryGroups(s)}`;
   }
 }
 

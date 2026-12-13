@@ -3,6 +3,7 @@
 mod adlx;
 mod apply_now;
 mod look;
+mod battery;
 mod bgapps;
 mod calm;
 mod cpu_heat;
@@ -411,6 +412,12 @@ pub fn top_processes(sort: &str) -> Vec<frameforge_core::vitals::ProcessRow> {
 /// Each SSD's heat, wear and errors. Only reads.
 pub fn ssd_health_now() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, String> {
     ssd_health::health()
+}
+
+/// The battery's health and the power plan's screen and sleep timeouts.
+/// Only reads.
+pub fn battery_now() -> frameforge_core::battery::BatteryCard {
+    battery::card()
 }
 
 /// Old .exe, .msi and .iso files in Downloads. Only reads.
