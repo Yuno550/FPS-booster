@@ -533,21 +533,31 @@ async fn set_game_strip(app: AppHandle, on: bool, corner: String) -> Result<(), 
     // over a protected game that is already running.
     let blocked = in_background(|| Ok(strip::protected_game(&platform::running_programs()).is_some())).await?;
     STRIP_BLOCKED.store(blocked, Ordering::SeqCst);
-    if blocked {
-        w.hide().map_err(|e| e.to_string())?;
-    } else {
-        w.show().map_err(|e| e.to_string())?;
-    }
+    show_strip(&w, !blocked).map_err(|e| e.to_string())?;
     start_strip_guard(app);
     Ok(())
+}
+
+/// Shows or hides the strip without taking focus from the game.
+fn show_strip(w: &tauri::WebviewWindow, show: bool) -> tauri::Result<()> {
+    #[cfg(windows)]
+    {
+        if platform::show_without_focus(w.hwnd()?.0, show) {
+            return Ok(());
+        }
+    }
+    if show {
+        w.show()
+    } else {
+        w.hide()
+    }
 }
 
 /// Hides the game strip while a game with strict anti-cheat runs, and shows
 /// it again when that game closes. One background thread for the app's
 /// life. It looks at the process list every `GUARD_EVERY_MS` only while the
 /// strip is on, and only hides or shows the strip window: it never touches
-/// the game, and `show` on the strip (made with `focusable(false)`) never
-/// takes focus from the game.
+/// the game, and `show_strip` never takes focus from the game.
 fn start_strip_guard(app: AppHandle) {
     use frameforge_core::strip;
     if STRIP_GUARD_STARTED.swap(true, Ordering::SeqCst) {
@@ -568,7 +578,7 @@ fn start_strip_guard(app: AppHandle) {
             continue;
         }
         if let Some(w) = app.get_webview_window(STRIP) {
-            let _ = if STRIP_BLOCKED.load(Ordering::SeqCst) { w.hide() } else { w.show() };
+            let _ = show_strip(&w, !STRIP_BLOCKED.load(Ordering::SeqCst));
         }
     });
     if started.is_err() {
