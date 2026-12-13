@@ -531,7 +531,8 @@ async fn set_game_strip(app: AppHandle, on: bool, corner: String) -> Result<(), 
     }
     // Look now, not at the guard's next tick, so the strip never flashes
     // over a protected game that is already running.
-    let blocked = in_background(|| Ok(strip::protected_game(&platform::running_programs()).is_some())).await?;
+    // Couldn't look: stay hidden until the guard gets a real answer.
+    let blocked = in_background(|| Ok(strip::blocked(platform::running_programs().as_deref(), true))).await?;
     STRIP_BLOCKED.store(blocked, Ordering::SeqCst);
     show_strip(&w, !blocked).map_err(|e| e.to_string())?;
     start_strip_guard(app);
@@ -575,7 +576,9 @@ fn start_strip_guard(app: AppHandle) {
         if !STRIP_WANTED.load(Ordering::SeqCst) {
             continue;
         }
-        let blocked = strip::protected_game(&platform::running_programs()).is_some();
+        // Couldn't look: keep the last answer.
+        let last = STRIP_BLOCKED.load(Ordering::SeqCst);
+        let blocked = strip::blocked(platform::running_programs().as_deref(), last);
         if STRIP_BLOCKED.swap(blocked, Ordering::SeqCst) == blocked {
             continue;
         }

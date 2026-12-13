@@ -145,12 +145,37 @@ pub fn protected_game(running: &[String]) -> Option<&'static Protected> {
         .find(|p| p.exes.iter().any(runs) && (p.only_with.is_empty() || p.only_with.iter().any(runs)))
 }
 
+/// Whether the strip must stay hidden. `running` is None when Windows
+/// couldn't list the running programs; then the answer is `if_unknown`
+/// (the last answer for the background check, hidden for a fresh start),
+/// never "no game", so a failed look can't show the strip over a game.
+pub fn blocked(running: Option<&[String]>, if_unknown: bool) -> bool {
+    match running {
+        Some(names) => protected_game(names).is_some(),
+        None => if_unknown,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn run(names: &[&str]) -> Option<&'static str> {
         protected_game(&names.iter().map(|s| s.to_string()).collect::<Vec<_>>()).map(|p| p.name)
+    }
+
+    #[test]
+    fn a_failed_look_never_counts_as_no_game() {
+        // Couldn't list programs: keep whatever the caller says.
+        assert!(blocked(None, true));
+        assert!(!blocked(None, false));
+        // A real list decides by itself, whatever the last answer was.
+        let game = vec!["r5apex.exe".to_string()];
+        let none = vec!["explorer.exe".to_string()];
+        assert!(blocked(Some(&game), false));
+        assert!(!blocked(Some(&none), true));
+        // An empty list that Windows did give means nothing runs.
+        assert!(!blocked(Some(&[]), true));
     }
 
     #[test]
