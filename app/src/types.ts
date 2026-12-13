@@ -973,6 +973,18 @@ export interface PowerTimeouts {
 
 /** The Battery health card on This PC (core/src/battery.rs). null: Windows
  *  didn't give the value, or gave 0, so it's shown as Couldn't verify. */
+export interface StorageSenseCard {
+  state: 'on' | 'off' | 'unknown' | string;
+  managedByPolicy: boolean;
+  summary: string;
+  schedule: string | null;
+  recycleBin: string | null;
+  downloads: string | null;
+  tempFiles: boolean | null;
+  tip: string;
+  error: string | null;
+}
+
 export interface BatteryCard {
   /** false on a desktop: no battery, no errors. */
   present: boolean;
@@ -1160,6 +1172,9 @@ export interface AppState {
   battery: BatteryCard | null;
   /** Why the card couldn't be read at all, or ''. */
   batteryError: string;
+  /** This PC's Storage Sense status card (null until read). Strictly read-only. */
+  storageSense: StorageSenseCard | null;
+  storageSenseError: string;
   /** The Advanced group on Fixes is open. Closed by default. */
   advancedOpen: boolean;
   presentMon: PresentMonStatus | null;
