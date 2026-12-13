@@ -314,6 +314,28 @@ pub fn running_programs() -> Vec<String> {
     processes::running()
 }
 
+#[link(name = "user32")]
+extern "system" {
+    fn SetWindowPos(hwnd: *mut std::ffi::c_void, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+}
+
+/// Shows a window on top of the others, or hides it, without making it the
+/// active one, so the game strip never takes the keyboard from the game.
+/// Tauri's own `show` activates the window even when it can't take focus.
+/// Use this for both showing and hiding: Tauri keeps its own note of
+/// whether the window is shown, and skips a `hide` it thinks isn't needed.
+pub fn show_without_focus(hwnd: *mut std::ffi::c_void, show: bool) -> bool {
+    const HWND_TOPMOST: isize = -1;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_SHOWWINDOW: u32 = 0x0040;
+    const SWP_HIDEWINDOW: u32 = 0x0080;
+    let shown = if show { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+    // Safety: a window handle from Tauri; this changes only how it's shown.
+    unsafe { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | shown) != 0 }
+}
+
 /// Which of the given game programs are running now (for game profiles).
 pub fn running_games(exes: &[String]) -> Vec<String> {
     frameforge_core::profiles::running_games(&processes::running(), exes)
