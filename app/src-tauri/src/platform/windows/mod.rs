@@ -7,6 +7,7 @@ mod battery;
 mod bgapps;
 mod calm;
 mod cpu_heat;
+mod crashes;
 mod devnode;
 mod display;
 mod dxgi;
@@ -446,6 +447,12 @@ pub fn ssd_health_now() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, S
 /// Only reads.
 pub fn battery_now() -> frameforge_core::battery::BatteryCard {
     battery::card()
+}
+
+/// Recent Windows Application/System crash and WER events explained in plain
+/// words. Strictly read-only.
+pub fn recent_crashes() -> frameforge_core::crashes::CrashReport {
+    crashes::recent_crashes()
 }
 
 /// Old .exe, .msi and .iso files in Downloads. Only reads.

@@ -443,7 +443,7 @@ export function initialState(): AppState {
     look: { phase: 'done', report: sampleLook(), error: '', busy: null, note: null },
     apps: { phase: 'done', report: sampleApps(), cost: sampleCost(), error: '', busy: null, confirm: null, note: null, done: [] },
     storage: { drives: sampleDrives(), drive: 'C:', progress: null, view: null, busy: false, error: '' },
-    status: { netUp: [], netDown: [], vitals: sampleVitals(0), processes: sampleProcesses(0, 'ram'), sort: 'ram', ssd: sampleSsd(), ssdError: '' },
+    status: { netUp: [], netDown: [], vitals: sampleVitals(0), processes: sampleProcesses(0, 'ram'), sort: 'ram', ssd: sampleSsd(), ssdError: '', crashes: null, crashesError: '' },
     sweep: { phase: 'done', list: sampleInstallers(), picked: [], confirm: false, busy: false, error: '', note: null },
     cleanupOpen: false,
     driver: { phase: 'done', panel: sampleDriverPanel(samplePresets.vendor, samplePresets.maxRefreshHz), error: '', busyKey: '' },

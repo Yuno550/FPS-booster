@@ -33,6 +33,7 @@ const COMMANDS: &[&str] = &[
     "top_processes",
     "ssd_health",
     "battery_info",
+    "recent_crashes",
     "old_installers",
     "recycle_installers",
     "open_installer",

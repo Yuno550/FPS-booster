@@ -61,6 +61,7 @@ pub mod busy;
 pub mod calm;
 pub mod cleanup;
 pub mod cpu_heat;
+pub mod crashes;
 pub mod device;
 pub mod drift;
 pub mod driver_panel;
