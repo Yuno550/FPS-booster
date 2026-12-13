@@ -39,7 +39,7 @@ const fresh = () => update((s) => { Object.assign(s, initialState()); s.route = 
 
 // --- 1. The tab is in the sidebar and draws ----------------------------------
 {
-  assert.ok(main.includes("'ports', 'apps', 'settings'"), 'Background apps sits after USB ports');
+  assert.ok(main.includes("'ports', 'apps', 'storage', 'status', 'settings'"), 'Background apps sits after USB ports');
   assert.ok(main.includes("apps: { label: 'nav.apps', icon: 'apps', render: renderApps }"));
   fresh();
   const out = renderApps(getState()).value;

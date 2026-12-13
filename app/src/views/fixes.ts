@@ -17,6 +17,7 @@ import { t } from '../i18n/index.js';
 import { isBusy } from '../busy.js';
 import { isOneDrive, shownFixes, shownScore, sizeWords } from '../format.js';
 import { toggle } from '../components/controls.js';
+import { icon } from '../icons.js';
 import { oneDriveTip } from '../components/oneDriveTip.js';
 import { previewButton, previewList } from '../components/preview.js';
 import { CLEANUP_FIXES, deletesFiles, FIX_FILTERS, fixShows, kindText, notOffered, notOfferedShows, resultChip, SHADER_RESET, subMatches, chipDate, tierOf } from '../fixResults.js';
@@ -240,20 +241,90 @@ export function fixesThatDoSomething(fixes: Fix[], recycleOk?: number, shaderOk?
   return fixes.filter((f) => !f.infoOnly && !(f.id === 'startup' && noStartupApps) && !(f.id === 'sched-tasks' && noTasks) && !(f.id === 'recycle-bin' && noRecycleOk) && !(f.id === SHADER_RESET && noShaderOk));
 }
 
-/** The Clean up card: a row per cleanup with its size, and what the ticked
- *  ones free in all. */
-function cleanupGroup(s: AppState, fixes: Fix[], picked: Fix[]): SafeHtml {
+/** The ring on the Clean up hero: how much of what's ready to review is ticked. */
+function cleanupRing(picked: number, all: number): SafeHtml {
+  const r = 26;
+  const c = 2 * Math.PI * r;
+  const part = all > 0 ? Math.max(0, Math.min(1, picked / all)) : 0;
+  return html`
+    <svg class="clean-ring" viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false">
+      <circle class="ring-track" cx="32" cy="32" r="${r}" fill="none" stroke-width="7"/>
+      <circle class="clean-ring-arc" cx="32" cy="32" r="${r}" fill="none" stroke-width="7" stroke-linecap="round"
+        stroke-dasharray="${c.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - part)).toFixed(1)}" transform="rotate(-90 32 32)"/>
+    </svg>`;
+}
+
+/** Old installers in Downloads: none ticked, each one can be shown in File
+ *  Explorer, and the ticked ones go to the Recycle Bin after one more OK. */
+function oldInstallers(s: AppState): SafeHtml {
+  const w = s.sweep;
+  if (w.list.length === 0 && !w.note && !w.error) return html``;
+  const ticked = w.list.filter((x) => w.picked.includes(x.name));
+  const tickedBytes = ticked.reduce((a, x) => a + x.bytes, 0);
+  return html`
+    <div class="sweep" aria-labelledby="sweep-title">
+      <p class="group-sub" id="sweep-title">${t('sweep.title')}</p>
+      <p class="group-note">${t('sweep.note')}</p>
+      ${w.error ? html`<p class="callout">${icon('warn')}<span>${t('sweep.error', { why: w.error })}</span></p>` : ''}
+      ${w.list.length > 0 ? html`
+        <ul class="list">
+          ${w.list.map((x) => html`
+            <li class="row">
+              <div class="row-text">
+                <p class="row-title">${x.name} <span class="tag tag-size">${sizeWords(x.bytes)}</span></p>
+                <p class="row-sub">${t('sweep.age', { n: x.ageDays })}</p>
+              </div>
+              <button class="icon-btn" data-action="openInstaller" data-arg="${x.name}" data-key="sweep-open-${x.name}"
+                title="${t('sweep.show')}" aria-label="${t('sweep.showNamed', { name: x.name })}">${icon('folder')}</button>
+              ${toggle({ on: w.picked.includes(x.name), label: x.name, action: 'toggleInstaller', arg: x.name, key: `sweep-${x.name}`, disabled: w.busy })}
+            </li>`)}
+        </ul>` : ''}
+      ${w.confirm ? html`
+        <div class="strip sweep-confirm" role="group" aria-label="${t('sweep.confirmLabel')}">
+          <span>${t('sweep.confirm', { n: ticked.length, size: sizeWords(tickedBytes) })}</span>
+          <button class="btn btn-small btn-primary" data-action="recycleInstallers" data-key="sweep-go">${icon('recycle')}${t('sweep.go')}</button>
+          <button class="btn btn-small" data-action="cancelRecycleInstallers" data-key="sweep-cancel">${t('sweep.cancel')}</button>
+        </div>`
+        : html`
+        <div class="row-actions">
+          <button class="btn btn-small" data-action="askRecycleInstallers" data-key="sweep-ask" ${ticked.length === 0 || w.busy ? html`aria-disabled="true"` : ''}>
+            ${icon('recycle')}${w.busy ? t('sweep.busy') : ticked.length === 0 ? t('sweep.pickFirst') : t('sweep.ask', { n: ticked.length, size: sizeWords(tickedBytes) })}</button>
+          <button class="link" data-action="openInstaller" data-arg="" data-key="sweep-open-folder">${t('sweep.openFolder')}</button>
+        </div>`}
+      ${w.note ? html`<p class="row-meta ${w.note.tone === 'bad' ? 'text-orange' : ''}" role="status">${w.note.text}</p>` : ''}
+    </div>`;
+}
+
+/** The Clean up card: a hero with what's ready to review, then the
+ *  checklist (each cleanup with its size, and old installers) when opened. */
+function cleanupGroup(s: AppState, fixes: Fix[], picked: Fix[], narrowed: boolean): SafeHtml {
   const rows = CLEANUP_FIXES.map((id) => fixes.find((f) => f.id === id)).filter((f): f is Fix => !!f && !f.infoOnly && fixShows(f, s.fixQuery, s.fixFilter));
-  if (rows.length === 0) return html``;
+  const installers = narrowed ? [] : s.sweep.list;
+  if (rows.length === 0 && installers.length === 0 && !s.sweep.note) return html``;
   const free = picked.filter(isCleanup).reduce((sum, f) => sum + (f.bytes ?? 0), 0);
+  const swept = installers.filter((x) => s.sweep.picked.includes(x.name)).reduce((a, x) => a + x.bytes, 0);
   // Everything on the card, ticked or not, so the total shows before a pick.
-  const all = rows.reduce((sum, f) => sum + (f.bytes ?? 0), 0);
+  const all = rows.reduce((sum, f) => sum + (f.bytes ?? 0), 0) + installers.reduce((a, x) => a + x.bytes, 0);
+  // A search opens it, so a match inside isn't hidden.
+  const open = s.cleanupOpen || narrowed;
   return html`
     <section class="group" aria-labelledby="g-clean">
       <h2 class="group-title" id="g-clean">${t('fixes.group.clean')}</h2>
       <p class="group-note">${t('fixes.group.cleanNote')}</p>
-      <p class="group-note"><strong>${free > 0 ? t('fixes.clean.free', { size: sizeWords(free) }) : t('fixes.clean.none')}</strong>${all > free ? html` · ${t('fixes.clean.upTo', { size: sizeWords(all) })}` : ''}</p>
-      <ul class="list stagger">${rows.map((f) => fixRow(s, f))}</ul>
+      <div class="card clean-hero">
+        ${cleanupRing(free + swept, all)}
+        <div class="clean-hero-text">
+          <p class="card-value">${all > 0 ? t('fixes.clean.ready', { size: sizeWords(all) }) : t('fixes.clean.readyNone')}</p>
+          <p class="card-sub"><strong>${free > 0 ? t('fixes.clean.free', { size: sizeWords(free) }) : t('fixes.clean.none')}</strong>${all > free ? html` · ${t('fixes.clean.upTo', { size: sizeWords(all) })}` : ''}</p>
+        </div>
+        ${narrowed ? '' : html`<button class="btn btn-small" data-action="toggleCleanup" data-key="clean-toggle" aria-expanded="${String(open)}" aria-controls="clean-list">
+          ${open ? t('fixes.clean.hide') : t('fixes.clean.show')}</button>`}
+      </div>
+      ${open ? html`
+        <div id="clean-list">
+          ${rows.length > 0 ? html`<ul class="list stagger">${rows.map((f) => fixRow(s, f))}</ul>` : ''}
+          ${narrowed ? '' : oldInstallers(s)}
+        </div>` : ''}
     </section>`;
 }
 
@@ -349,7 +420,7 @@ export function renderFixes(s: AppState): SafeHtml {
           : ''}
         ${group(s, 'g-rec', t('fixes.group.rec'), t('fixes.group.recNote'), fixes.filter((f) => tierOf(f) === 'safe' && !f.infoOnly && !isCleanup(f)))}
         ${group(s, 'g-opt', t('fixes.group.opt'), t('fixes.group.optNote'), fixes.filter((f) => tierOf(f) === 'optional' && !f.infoOnly && !isCleanup(f)))}
-        ${cleanupGroup(s, fixes, picked)}
+        ${cleanupGroup(s, fixes, picked, narrowed)}
         ${advancedGroup(s, fixes.filter((f) => tierOf(f) === 'advanced' && !f.infoOnly && !isCleanup(f)))}
         ${group(s, 'g-diy', t('fixes.group.diy'), t('fixes.group.diyNote'), fixes.filter((f) => f.infoOnly))}
         ${notOfferedGroup(s, notHere, narrowed)}

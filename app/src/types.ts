@@ -3,7 +3,7 @@
 // then removes them, so they cost nothing when the app runs.
 
 /** The six screens. Few places to look means the app is easier to learn. */
-export type Route = 'home' | 'fixes' | 'presets' | 'ports' | 'apps' | 'results' | 'settings';
+export type Route = 'home' | 'fixes' | 'presets' | 'ports' | 'apps' | 'storage' | 'status' | 'results' | 'settings';
 
 /** How risky a fix is. Risky fixes are shown as info only and never applied by the app. */
 export type Risk = 'safe' | 'moderate' | 'risky';
@@ -818,6 +818,147 @@ export interface AppsState {
   done: string[];
 }
 
+/** Storage Map (core/src/treemap.rs and storage_walk.rs). Only reads. */
+export type MapCategory = 'games' | 'caches' | 'media' | 'system';
+
+/** One box on the map, in parts of the map (0 to 1). */
+export interface MapTile {
+  index: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  share: number;
+}
+
+export interface MapEntry {
+  /** null for "Everything else". */
+  id: number | null;
+  name: string;
+  bytes: number;
+  share: number;
+  category: MapCategory;
+  isDir: boolean;
+  /** How many items "Everything else" adds up. */
+  restCount: number;
+  tile: MapTile | null;
+}
+
+export interface MapView {
+  id: number;
+  crumbs: { id: number; name: string }[];
+  bytes: number;
+  entries: MapEntry[];
+  /** Past the scan's depth: Look closer reads it. */
+  needsScan: boolean;
+}
+
+export interface DriveSpace {
+  drive: string;
+  freeBytes: number;
+  sizeBytes: number;
+  /** Windows is on it. */
+  system: boolean;
+  /** A game library is on it. */
+  games: boolean;
+}
+
+export interface ScanProgress {
+  drive: string;
+  running: boolean;
+  done: boolean;
+  cancelled: boolean;
+  /** Stopped at the time or size limit: what was read still shows. */
+  partial: boolean;
+  items: number;
+  seconds: number;
+  denied: number;
+  error: string | null;
+}
+
+export interface StorageState {
+  drives: DriveSpace[];
+  /** The drive picked in the list, like "C:". */
+  drive: string;
+  progress: ScanProgress | null;
+  view: MapView | null;
+  /** A Look closer or a map read is on its way. */
+  busy: boolean;
+  error: string;
+}
+
+/** System Status (core/src/vitals.rs). Only reads. */
+export type ProcessTag = 'windows' | 'overlay' | 'background' | 'preinstalled';
+export type ProcessSort = 'ram' | 'cpu' | 'name';
+
+export interface ProcessRow {
+  name: string;
+  /** Copies running under this name. */
+  count: number;
+  /** Percent of the whole CPU. */
+  cpu: number;
+  ramMb: number;
+  tag: ProcessTag | null;
+}
+
+export interface Vitals {
+  /** Bytes a second. null before Windows has a number. */
+  netUp: number | null;
+  netDown: number | null;
+  cores: number;
+  drives: DriveSpace[];
+}
+
+/** One SSD's health (core/src/ssd_health.rs). null: Windows didn't say. */
+export interface SsdHealth {
+  name: string;
+  drives: string[];
+  temperature: number | null;
+  wearUsed: number | null;
+  lifeLeft: number | null;
+  mediaErrors: number | null;
+  status: CheckStatus;
+  problems: string[];
+}
+
+export interface StatusState {
+  netUp: number[];
+  netDown: number[];
+  vitals: Vitals | null;
+  processes: ProcessRow[];
+  sort: ProcessSort;
+  ssd: SsdHealth[] | null;
+  /** Why SSD health couldn't be read (needs administrator, or no SSD). */
+  ssdError: string;
+}
+
+/** Old installers in Downloads (core/src/installers.rs). */
+export interface OldInstaller {
+  name: string;
+  bytes: number;
+  ageDays: number;
+  modifiedSecs: number;
+}
+
+export interface SweepReport {
+  moved: string[];
+  movedBytes: number;
+  skipped: string[];
+  note: string | null;
+}
+
+export interface SweepState {
+  phase: 'idle' | 'running' | 'done';
+  list: OldInstaller[];
+  /** Names ticked. None by default. */
+  picked: string[];
+  /** Waiting on "Move to Recycle Bin". */
+  confirm: boolean;
+  busy: boolean;
+  error: string;
+  note: { text: string; tone: 'good' | 'bad' } | null;
+}
+
 /** One choice in the driver panel, like "Prefer maximum performance". */
 export interface PanelChoice {
   id: string;
@@ -980,6 +1121,14 @@ export interface AppState {
   usb: UsbState;
   /** The Background apps tab. */
   apps: AppsState;
+  /** The Storage Map tab. */
+  storage: StorageState;
+  /** The System Status tab. */
+  status: StatusState;
+  /** Old installers in Downloads, on Clean up. */
+  sweep: SweepState;
+  /** The Clean up checklist under its hero is open. */
+  cleanupOpen: boolean;
   /** The driver panel on the Presets screen. */
   driver: DriverState;
   /** The last check said this PC looks low-end, so the panel suggests the faster choices. */

@@ -862,6 +862,11 @@ pub fn build_report(r: &Readings) -> ScanReport {
         checks.push(c);
     }
 
+    // --- SSD health: heat, wear and errors (heads-up only, no points) ------
+    if let Some(c) = crate::ssd_health::row(&r.ssd_health) {
+        checks.push(c);
+    }
+
     // --- Temp files --------------------------------------------------------
     let mut temp_bytes = 0;
     match &r.temp_bytes {
@@ -3884,6 +3889,27 @@ mod tests {
         r.launcher_caches = vec![LauncherCache { name: "Steam".into(), bytes: 900 * 1_048_576, running: true }];
         let rep = build_report(&r);
         assert!(find(&rep, "windows-temp").is_none() && find(&rep, "launcher-cache").is_none());
+    }
+
+    #[test]
+    fn ssd_health_is_a_free_heads_up() {
+        let mut r = gaming_pc();
+        assert!(build_report(&r).checks.iter().all(|c| c.area != "SSD health"), "no SSD read, no row");
+        r.ssd_health = Ok(vec![crate::ssd_health::SsdReading {
+            name: "Fast SSD".into(),
+            drives: vec!["C:".into()],
+            nvme: true,
+            temperature: Some(78),
+            wear: Some(10),
+            read_errors_uncorrected: Some(0),
+            write_errors_uncorrected: Some(0),
+        }]);
+        let hot = build_report(&r);
+        let c = check(&hot, "SSD health");
+        assert_eq!((c.status, c.penalty), (Status::Warn, 0));
+        assert_eq!(hot.score, build_report(&gaming_pc()).score, "costs no points");
+        r.ssd_health = Err("needs administrator".into());
+        assert_eq!(check(&build_report(&r), "SSD health").status, Status::Unknown);
     }
 
     #[test]

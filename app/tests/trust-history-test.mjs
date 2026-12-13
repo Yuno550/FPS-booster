@@ -81,6 +81,7 @@ const src = (f) => readFileSync(resolve(f), 'utf8').replace(/\r\n/g, '\n');
 
   const s = initialState();
   s.advancedOpen = true; // the shader cache reset is under Advanced
+  s.cleanupOpen = true; // and the cleanups under the Clean up hero
   let out = page(renderFixes(s));
   s.advancedOpen = false;
   assert.ok(out.includes('tag-tier-safe">Safe') && out.includes('tag-tier-optional">Optional'), 'every row has its tier tag');

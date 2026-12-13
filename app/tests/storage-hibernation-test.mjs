@@ -68,6 +68,10 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
   assert.ok(/is open, so its cache is skipped/.test(sampleFixes.find((x) => x.id === 'launcher-cache').why), 'an open launcher is named and skipped');
 
   const s = initialState();
+  // The cleanups alone: no old installers (their own test is
+  // storage-vitals-test.mjs), and the checklist open.
+  s.sweep.list = [];
+  s.cleanupOpen = true;
   const rows = s.fixes.filter((f) => CLEANUP_FIXES.includes(f.id));
   const all = rows.reduce((n, f) => n + (f.bytes ?? 0), 0);
   let out = page(s);

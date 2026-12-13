@@ -71,6 +71,11 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
 // --- 3. The card: its own group, sizes on each row, a Free total ----------
 {
   const s = initialState();
+  // The hero starts closed: its checklist opens on Show the checklist.
+  const closed = renderFixes(s).value;
+  assert.ok(closed.includes('ready to review') && closed.includes('aria-expanded="false"'), 'the hero shows, closed');
+  assert.ok(!closed.includes(s.fixes.find((x) => x.id === 'temp').title), 'rows wait for Show the checklist');
+  s.cleanupOpen = true;
   const out = renderFixes(s).value;
   const card = out.slice(out.indexOf('id="g-clean"'), out.indexOf('</section>', out.indexOf('id="g-clean"')));
   assert.ok(card.includes('Clean up'), 'the card shows');
@@ -94,6 +99,7 @@ const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/
 // --- 4. The Recycle Bin's second box ---------------------------------------
 {
   const s = initialState();
+  s.cleanupOpen = true;
   const bin = s.fixes.find((x) => x.id === 'recycle-bin');
   assert.ok(!renderFixes(s).value.includes('in the Recycle Bin for good'), 'no second box until the fix is on');
   bin.selected = true;

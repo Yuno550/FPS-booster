@@ -162,6 +162,17 @@ fn preset_back(id: &str, failed: bool) -> HistoryEntry {
     entry(Kind::Preset, id, &preset_name(id), &preset_name(id), after, status)
 }
 
+/// After old installers went to the Recycle Bin: one line with how many
+/// and how big, never the names. Put back is Windows' own Recycle Bin.
+pub fn after_sweep(report: &mut frameforge_core::installers::SweepReport) {
+    if report.moved.is_empty() {
+        return;
+    }
+    let after = frameforge_core::installers::history_text(report);
+    let e = entry(Kind::Fix, "old-installers", "Old installers", "In your Downloads folder", &after, Status::Applied);
+    report.note = files::append_history(vec![e]);
+}
+
 /// After a preset: which one, from which.
 pub fn after_preset(id: &str, was: Option<String>, report: &mut ApplyReport) {
     let before = was.map_or_else(|| "Your own driver settings".to_string(), |p| preset_name(&p));
