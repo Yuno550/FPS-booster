@@ -20,7 +20,7 @@ use frameforge_core::bgapps::{self, AppsBackup, BgAppsReport, BgAppsResult, Cost
 use frameforge_core::history::Status;
 use frameforge_core::preview;
 
-use super::{files, footprint, history, live, processes, registry as reg};
+use super::{files, footprint, history, live, processes, registry as reg, sys};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -410,9 +410,28 @@ fn wallpaper_program() -> Option<String> {
     found
 }
 
+/// Whether TweakHawk may start this copy of Wallpaper Engine: only from
+/// Program Files, or a Steam library when not elevated (see
+/// `bgapps::wallpaper_path_allowed`).
+fn wallpaper_trusted(program: &str) -> bool {
+    let program_files: Vec<String> = [sys::FOLDERID_PROGRAM_FILES, sys::FOLDERID_PROGRAM_FILES_X86]
+        .iter()
+        .filter_map(sys::known_folder)
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    let elevated = super::scan::is_admin();
+    let steam = if elevated { Vec::new() } else { super::games::steam_library_paths() };
+    bgapps::wallpaper_path_allowed(program, &program_files, &steam, elevated)
+}
+
+const WALLPAPER_UNTRUSTED: &str = "Wallpaper Engine wasn't stopped: TweakHawk only starts it from Program Files, or from a Steam library when TweakHawk isn't running as administrator.";
+
 /// Runs "wallpaper64.exe -control stop" (or play), waiting a few seconds at most.
 fn wallpaper_control(command: &str) -> Result<(), String> {
     let program = wallpaper_program().ok_or("Wallpaper Engine isn't running")?;
+    if !wallpaper_trusted(&program) {
+        return Err("it isn't in Program Files or a Steam library".into());
+    }
     let mut child = Command::new(&program)
         .args(["-control", command])
         .stdin(Stdio::null())
@@ -441,8 +460,11 @@ pub fn wallpaper_stop() -> String {
     if files::wallpaper_marked() {
         return bgapps::wallpaper_note(true, false).into();
     }
-    if wallpaper_program().is_none() {
+    let Some(program) = wallpaper_program() else {
         return String::new();
+    };
+    if !wallpaper_trusted(&program) {
+        return WALLPAPER_UNTRUSTED.into();
     }
     // The mark first: if TweakHawk closes right after, the next Game mode
     // off still starts it again.
