@@ -71,9 +71,138 @@ pub fn place(corner: Corner, area: Area, scale: f64) -> (i32, i32) {
     (x as i32, y as i32)
 }
 
+// --- Anti-cheat: hide the strip ---------------------------------------------
+
+/// How often the app looks at the running programs while the strip is on,
+/// in milliseconds. One process-list snapshot costs a few milliseconds.
+pub const GUARD_EVERY_MS: u64 = 500;
+
+/// A game (or anti-cheat) the strip hides for. Strict anti-cheats may treat
+/// a window drawn over their game as suspect, so while one of these runs
+/// the strip stays hidden, and it comes back when the game closes.
+///
+/// To add a game: add a row. `exes` are the program names Windows lists for
+/// it (lower case, with ".exe"). `only_with` stays empty unless the game is
+/// protected only some of the time, like CS2, which is strict only when
+/// FACEIT's anti-cheat runs next to it.
+pub struct Protected {
+    /// The game's name, for the app's own notes.
+    pub name: &'static str,
+    /// The anti-cheat it uses.
+    pub anti_cheat: &'static str,
+    /// Any of these running hides the strip...
+    pub exes: &'static [&'static str],
+    /// ...but only if one of these runs too, when the list isn't empty.
+    pub only_with: &'static [&'static str],
+}
+
+/// Every game the strip hides for, in one place.
+pub const PROTECTED: &[Protected] = &[
+    // Riot Vanguard
+    Protected { name: "Valorant", anti_cheat: "Riot Vanguard", exes: &["valorant-win64-shipping.exe", "valorant.exe"], only_with: &[] },
+    Protected { name: "League of Legends", anti_cheat: "Riot Vanguard", exes: &["league of legends.exe"], only_with: &[] },
+    // FACEIT (CS2 matches played through FACEIT)
+    Protected { name: "Counter-Strike 2 with FACEIT", anti_cheat: "FACEIT", exes: &["cs2.exe"], only_with: &["faceit.exe", "faceitservice.exe"] },
+    // Easy Anti-Cheat
+    Protected {
+        name: "Fortnite",
+        anti_cheat: "Easy Anti-Cheat / BattlEye",
+        exes: &[
+            "fortniteclient-win64-shipping.exe",
+            "fortniteclient-win64-shipping_eac.exe",
+            "fortniteclient-win64-shipping_eac_eos.exe",
+            "fortniteclient-win64-shipping_be.exe",
+        ],
+        only_with: &[],
+    },
+    Protected { name: "Apex Legends", anti_cheat: "Easy Anti-Cheat", exes: &["r5apex.exe", "r5apex_dx12.exe"], only_with: &[] },
+    Protected { name: "Rust", anti_cheat: "Easy Anti-Cheat", exes: &["rustclient.exe"], only_with: &[] },
+    Protected { name: "Dead by Daylight", anti_cheat: "Easy Anti-Cheat", exes: &["deadbydaylight-win64-shipping.exe"], only_with: &[] },
+    Protected { name: "Elden Ring", anti_cheat: "Easy Anti-Cheat", exes: &["eldenring.exe"], only_with: &[] },
+    // BattlEye
+    Protected { name: "PUBG: Battlegrounds", anti_cheat: "BattlEye", exes: &["tslgame.exe"], only_with: &[] },
+    Protected { name: "Rainbow Six Siege", anti_cheat: "BattlEye", exes: &["rainbowsix.exe", "rainbowsix_be.exe", "rainbowsix_vulkan.exe"], only_with: &[] },
+    Protected { name: "Escape from Tarkov", anti_cheat: "BattlEye", exes: &["escapefromtarkov.exe"], only_with: &[] },
+    Protected { name: "Destiny 2", anti_cheat: "BattlEye", exes: &["destiny2.exe"], only_with: &[] },
+    Protected { name: "DayZ", anti_cheat: "BattlEye", exes: &["dayz_x64.exe"], only_with: &[] },
+    Protected { name: "Arma 3", anti_cheat: "BattlEye", exes: &["arma3_x64.exe"], only_with: &[] },
+    // Call of Duty (Ricochet)
+    Protected { name: "Call of Duty", anti_cheat: "Ricochet", exes: &["cod.exe"], only_with: &[] },
+    // Any other game: these anti-cheat programs run only while their game
+    // does, so one of them running is enough. (Riot's vgc.exe isn't here:
+    // it runs all the time, game or not.)
+    Protected { name: "A game with Easy Anti-Cheat", anti_cheat: "Easy Anti-Cheat", exes: &["easyanticheat.exe", "easyanticheat_eos.exe"], only_with: &[] },
+    Protected { name: "A game with BattlEye", anti_cheat: "BattlEye", exes: &["beservice.exe", "beservice_x64.exe"], only_with: &[] },
+];
+
+/// The first protected game in `running` (program names as Windows lists
+/// them, any case), or None when the strip may show.
+pub fn protected_game(running: &[String]) -> Option<&'static Protected> {
+    let names: Vec<String> = running.iter().filter_map(|n| crate::profiles::normalize_exe(n)).collect();
+    let runs = |exe: &&str| names.iter().any(|n| n == exe);
+    PROTECTED
+        .iter()
+        .find(|p| p.exes.iter().any(runs) && (p.only_with.is_empty() || p.only_with.iter().any(runs)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run(names: &[&str]) -> Option<&'static str> {
+        protected_game(&names.iter().map(|s| s.to_string()).collect::<Vec<_>>()).map(|p| p.name)
+    }
+
+    #[test]
+    fn hides_for_valorant_fortnite_and_faceit_cs2() {
+        assert_eq!(run(&["explorer.exe", "VALORANT-Win64-Shipping.exe"]), Some("Valorant"));
+        assert_eq!(run(&["FortniteClient-Win64-Shipping.exe"]), Some("Fortnite"));
+        assert_eq!(run(&["FortniteClient-Win64-Shipping_EAC_EOS.exe"]), Some("Fortnite"));
+        assert_eq!(run(&["cs2.exe", "FACEIT.exe"]), Some("Counter-Strike 2 with FACEIT"));
+        assert_eq!(run(&["faceitservice.exe", "CS2.EXE"]), Some("Counter-Strike 2 with FACEIT"));
+    }
+
+    #[test]
+    fn cs2_without_faceit_keeps_the_strip() {
+        assert_eq!(run(&["cs2.exe", "steam.exe"]), None);
+        // FACEIT alone, no game, keeps it too.
+        assert_eq!(run(&["faceit.exe"]), None);
+    }
+
+    #[test]
+    fn any_easy_anti_cheat_or_battleye_game_hides_it() {
+        assert_eq!(run(&["SomeNewGame.exe", "EasyAntiCheat_EOS.exe"]), Some("A game with Easy Anti-Cheat"));
+        assert_eq!(run(&["BEService.exe"]), Some("A game with BattlEye"));
+    }
+
+    #[test]
+    fn vanguard_service_alone_keeps_it() {
+        // vgc.exe runs all day on a PC with Valorant, game or not.
+        assert_eq!(run(&["vgc.exe", "vgtray.exe", "RiotClientServices.exe"]), None);
+    }
+
+    #[test]
+    fn other_games_and_look_alikes_keep_it() {
+        assert_eq!(run(&[]), None);
+        assert_eq!(run(&["eldenring_launcher.exe", "minecraft.exe", "notcs2.exe", "valorant-win64-shipping.exe.bak"]), None);
+        assert_eq!(run(&["javaw.exe", "Cyberpunk2077.exe"]), None);
+    }
+
+    #[test]
+    fn full_paths_and_spaces_match_too() {
+        assert_eq!(run(&[r"C:\Riot Games\League of Legends\League of Legends.exe"]), Some("League of Legends"));
+    }
+
+    #[test]
+    fn the_list_is_well_formed() {
+        for p in PROTECTED {
+            assert!(!p.name.is_empty() && !p.anti_cheat.is_empty() && !p.exes.is_empty(), "{}", p.name);
+            for exe in p.exes.iter().chain(p.only_with) {
+                // Same form Windows' names get after normalize_exe, or a row could never match.
+                assert_eq!(crate::profiles::normalize_exe(exe).as_deref(), Some(*exe), "{} in {}", exe, p.name);
+            }
+        }
+    }
 
     const FHD: Area = Area { x: 0, y: 0, width: 1920, height: 1040 };
 

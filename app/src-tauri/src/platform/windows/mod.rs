@@ -309,6 +309,11 @@ pub fn clean_exit() {
     files::clear_running_mark();
 }
 
+/// Every program running now, by name (for the game strip's anti-cheat check).
+pub fn running_programs() -> Vec<String> {
+    processes::running()
+}
+
 /// Which of the given game programs are running now (for game profiles).
 pub fn running_games(exes: &[String]) -> Vec<String> {
     frameforge_core::profiles::running_games(&processes::running(), exes)

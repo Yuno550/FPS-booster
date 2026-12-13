@@ -124,7 +124,7 @@ export const en = {
   'settings.reduceMotion': 'Reduce motion',
   'settings.reduceMotion.sub': 'Turns off animations.',
   'settings.gameStrip.group': 'Game strip',
-  'settings.gameStrip.note': 'Shows over games in windowed or borderless fullscreen only, not exclusive fullscreen. It never touches the game: no hooks, no drivers.',
+  'settings.gameStrip.note': 'Shows over games in windowed or borderless fullscreen only, not exclusive fullscreen. It never touches the game: no hooks, no drivers. It hides itself while a game with strict anti-cheat runs, like Valorant, Fortnite or CS2 with FACEIT, and comes back when the game closes.',
   'settings.gameStrip': 'Show the game strip',
   'settings.gameStrip.sub': 'A small see-through bar with CPU, GPU and RAM use. Clicks pass through it.',
   'settings.gameStrip.corner': 'Corner',
