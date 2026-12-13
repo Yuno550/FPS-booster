@@ -40,7 +40,7 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
           if ($LASTEXITCODE -ne 0) { throw "The tag ${{ github.ref_name }} isn't on main, so no release was made." }
 
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5 (v5.0.0), checked Nov 26, 2026
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v5 (v5.0.0), checked Nov 26, 2026
         with:
           node-version: 22
 
