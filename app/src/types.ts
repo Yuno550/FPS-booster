@@ -986,6 +986,27 @@ export interface BatteryCard {
   error: string | null;
 }
 
+export type WakeStatus = 'found' | 'noHistory' | 'noSource' | 'unknown';
+export type WakeKind = 'powerButton' | 'device' | 'timer' | 'other';
+
+/** One wake source parsed from powercfg /lastwake (core/src/wake.rs). */
+export interface WakeSource {
+  kind: WakeKind;
+  label: string;
+  detail: string | null;
+  explain: string;
+}
+
+/** The Wake-cause explainer card on This PC (core/src/wake.rs). Read only. */
+export interface WakeCard {
+  status: WakeStatus;
+  sources: WakeSource[];
+  armed: string[];
+  armedError: string | null;
+  error: string | null;
+  source: string;
+}
+
 export interface StatusState {
   netUp: number[];
   netDown: number[];
@@ -1136,6 +1157,10 @@ export interface AppState {
   battery: BatteryCard | null;
   /** Why the card couldn't be read at all, or ''. */
   batteryError: string;
+  /** This PC's Wake-cause explainer card. null until This PC is opened. */
+  wake: WakeCard | null;
+  /** Why the wake card couldn't be read at all, or ''. */
+  wakeError: string;
   /** The Advanced group on Fixes is open. Closed by default. */
   advancedOpen: boolean;
   presentMon: PresentMonStatus | null;

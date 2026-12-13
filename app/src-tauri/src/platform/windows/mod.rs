@@ -45,6 +45,7 @@ mod sys;
 mod temp_clean;
 mod usb;
 mod vitals;
+mod wake;
 mod wlan;
 mod wmi_reads;
 
@@ -446,6 +447,12 @@ pub fn ssd_health_now() -> Result<Vec<frameforge_core::ssd_health::SsdHealth>, S
 /// Only reads.
 pub fn battery_now() -> frameforge_core::battery::BatteryCard {
     battery::card()
+}
+
+/// What last woke the PC from sleep and which devices are allowed to wake it.
+/// Only reads.
+pub fn wake_now() -> frameforge_core::wake::WakeCard {
+    wake::card()
 }
 
 /// Old .exe, .msi and .iso files in Downloads. Only reads.

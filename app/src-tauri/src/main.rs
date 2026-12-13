@@ -345,6 +345,12 @@ async fn battery_info() -> Result<frameforge_core::battery::BatteryCard, String>
     in_background(|| Ok(platform::battery_now())).await
 }
 
+/// The Wake-cause explainer card on This PC. Only reads.
+#[tauri::command]
+async fn wake_info() -> Result<frameforge_core::wake::WakeCard, String> {
+    in_background(|| Ok(platform::wake_now())).await
+}
+
 #[tauri::command]
 async fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     in_background(platform::old_installers).await
@@ -757,6 +763,7 @@ fn main() {
             top_processes,
             ssd_health,
             battery_info,
+            wake_info,
             old_installers,
             recycle_installers,
             open_installer,
