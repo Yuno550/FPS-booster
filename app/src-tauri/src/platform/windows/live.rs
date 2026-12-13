@@ -319,9 +319,16 @@ pub(super) fn gpu_temp() -> Option<f64> {
     hottest
 }
 
-/// CPU use = how much of the time since the last call the CPU wasn't idle.
-/// So we remember the last reading between calls.
-static LAST: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+/// CPU use = how much of the time since the last measurement the CPU wasn't
+/// idle. Home and the game strip share this meter; reads less than ~900 ms
+/// apart get the same number (see core `live::CpuMeter`).
+static CPU: Mutex<frameforge_core::live::CpuMeter> = Mutex::new(frameforge_core::live::CpuMeter::new());
+
+/// Milliseconds on a clock that only goes up, counted from first use.
+fn now_ms() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
 
 fn cpu_percent() -> f64 {
     let (mut idle, mut kernel, mut user) = (FileTime::default(), FileTime::default(), FileTime::default());
@@ -331,18 +338,8 @@ fn cpu_percent() -> f64 {
     }
     // "Kernel" time already includes idle time.
     let busy_total = kernel.get() + user.get();
-    let idle = idle.get();
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    let percent = match *last {
-        Some((last_total, last_idle)) if busy_total > last_total => {
-            let total = (busy_total - last_total) as f64;
-            let idle = idle.saturating_sub(last_idle) as f64;
-            ((total - idle) / total * 100.0).clamp(0.0, 100.0)
-        }
-        _ => 0.0,
-    };
-    *last = Some((busy_total, idle));
-    percent
+    let now = now_ms();
+    CPU.lock().unwrap_or_else(|e| e.into_inner()).read(now, busy_total, idle.get())
 }
 
 fn memory_status() -> Option<MemoryStatus> {

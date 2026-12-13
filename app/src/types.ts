@@ -313,6 +313,9 @@ export interface GameGuide {
   settings: { setting: string; value: string; why: string }[];
 }
 
+/** Game strip corners. The Rust side accepts these names only. */
+export type StripCorner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+
 export interface Settings {
   /** Browser preview only. In the app, Windows' startup list is the truth (AppState.startup). */
   startWithWindows: boolean;
@@ -329,6 +332,11 @@ export interface Settings {
   gameModeStopWallpaper: boolean;
   tempUnit: 'C' | 'F';
   reduceMotion: boolean;
+  /** The game strip: a small see-through CPU/GPU/RAM bar on top of the
+   *  screen (windowed or borderless fullscreen games only). Off until turned on. */
+  gameStrip: boolean;
+  /** Which screen corner the game strip sits in. */
+  gameStripCorner: StripCorner;
   profiles: GameProfile[];
   /** "en", "es"... */
   language: string;

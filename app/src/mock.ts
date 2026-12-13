@@ -425,6 +425,8 @@ export function initialState(): AppState {
       gameModeStopWallpaper: false,
       tempUnit: 'C',
       reduceMotion: false,
+      gameStrip: false,
+      gameStripCorner: 'topRight',
       profiles: [],
       language: 'en',
       ignoredChecks: [],

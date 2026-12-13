@@ -45,9 +45,79 @@ pub fn gpu_celsius(tenths: u32) -> Option<f64> {
     (1.0..=150.0).contains(&c).then_some(c)
 }
 
+/// A reading asked for sooner than this after the last one gets that same
+/// number again. Home and the game strip both read once a second, and two
+/// reads a few ms apart would measure almost nothing (often 0%).
+pub const CPU_REUSE_MS: u64 = 900;
+
+/// CPU use from Windows' running totals of busy and idle time: the share of
+/// the time since the last measurement the CPU wasn't idle.
+#[derive(Debug, Default, Clone)]
+pub struct CpuMeter {
+    /// (when, busy+idle total, idle) at the last measurement.
+    last: Option<(u64, u64, u64)>,
+    percent: f64,
+}
+
+impl CpuMeter {
+    pub const fn new() -> Self {
+        Self { last: None, percent: 0.0 }
+    }
+
+    /// `now_ms` is any clock that only goes up; `total` and `idle` are the
+    /// running totals. The first call has nothing to compare with: 0%.
+    pub fn read(&mut self, now_ms: u64, total: u64, idle: u64) -> f64 {
+        if let Some((at, last_total, last_idle)) = self.last {
+            // Too soon (or the clock went back): give the last number again
+            // and keep measuring from the same start.
+            if now_ms >= at && now_ms - at < CPU_REUSE_MS {
+                return self.percent;
+            }
+            self.percent = if total > last_total {
+                let span = (total - last_total) as f64;
+                let idle = idle.saturating_sub(last_idle) as f64;
+                ((span - idle) / span * 100.0).clamp(0.0, 100.0)
+            } else {
+                0.0
+            };
+        }
+        self.last = Some((now_ms, total, idle));
+        self.percent
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_first_read_is_zero_then_measures() {
+        let mut m = CpuMeter::new();
+        assert_eq!(m.read(0, 1000, 500), 0.0);
+        // 1000 more ticks, 250 of them idle: 75% busy.
+        assert_eq!(m.read(1000, 2000, 750), 75.0);
+    }
+
+    #[test]
+    fn cpu_two_readers_close_together_share_one_number() {
+        let mut m = CpuMeter::new();
+        m.read(0, 1000, 500);
+        assert_eq!(m.read(1000, 2000, 750), 75.0, "Home");
+        // The strip asks 16 ms later, with almost no new time: same 75%, not 0%.
+        assert_eq!(m.read(1016, 2001, 751), 75.0, "strip");
+        // The next real read still measures from Home's read at 1000.
+        assert_eq!(m.read(2000, 3000, 1250), 50.0);
+    }
+
+    #[test]
+    fn cpu_odd_totals_and_clocks_stay_in_range() {
+        let mut m = CpuMeter::new();
+        m.read(5000, 1000, 500);
+        assert_eq!(m.read(6000, 1000, 500), 0.0, "no new time");
+        assert_eq!(m.read(7000, 2000, 5000), 0.0, "idle above total clamps");
+        // The clock went back: measure again rather than reuse forever.
+        assert_eq!(m.read(100, 3000, 5000), 100.0);
+    }
 
     #[test]
     fn gpu_heat_in_tenths() {
