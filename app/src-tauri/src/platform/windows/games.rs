@@ -82,6 +82,25 @@ fn epic() -> Vec<Library> {
         .collect()
 }
 
+/// Fixed drives, like "D:": not a USB stick, card reader or network drive.
+/// Also the Storage Map's drive list and the check before Open in Explorer.
+pub(super) fn fixed_drive_letters() -> Vec<String> {
+    fixed_drives()
+}
+
+/// The drives a Steam, Epic or Xbox app library is on, like "D:". Only
+/// reads the launchers' own list files: no WMI, so cheap enough for the
+/// System Status tab.
+pub(super) fn game_drive_letters() -> Vec<String> {
+    let fixed = fixed_drives();
+    let mut found = steam();
+    found.extend(epic());
+    found.extend(xbox(&fixed));
+    let mut drives: Vec<String> = library::by_drive(&found).into_iter().map(|d| d.drive).filter(|d| fixed.contains(d)).collect();
+    drives.dedup();
+    drives
+}
+
 /// Fixed drives, like "D:".
 fn fixed_drives() -> Vec<String> {
     // Safety: takes nothing, returns a bit per drive letter.

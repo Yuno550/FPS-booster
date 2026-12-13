@@ -8,7 +8,7 @@ In a normal browser (`npm run preview`) there's no Rust side, so the app shows s
 
 ## Screens
 
-Seven screens, so there's never much to hunt for. The first time the app opens, a welcome card explains it in one sentence with a single **Check my PC** button.
+Nine screens, so there's never much to hunt for. The first time the app opens, a welcome card explains it in one sentence with a single **Check my PC** button.
 
 | Screen | What it shows |
 | --- | --- |
@@ -17,6 +17,8 @@ Seven screens, so there's never much to hunt for. The first time the app opens, 
 | Graphics mode (GPU presets) | Most fps, Balanced and Best looks for NVIDIA and AMD, the **driver panel** (each NVIDIA Control Panel or AMD Software setting, one by one), in-game settings (with extra advice for built-in graphics), **Game profiles**, and community **Game guides** |
 | USB ports | Every mouse and keyboard, where it's plugged in, and a badge: **Right port**, **Good** or **Move it**, with a **Refresh** button |
 | Background apps | What Chrome, Discord, Edge, Steam, Spotify and Wallpaper Engine cost right now, the browser and Discord settings TweakHawk can change for you with Undo, and the steps for the ones only the app itself can change |
+| Storage Map | A drive's folders as a ranked list and a map of tiles by games, caches, media and Windows, with drill-down, a trail back, **Look closer** and **Open in File Explorer**. Read only |
+| System Status | Live health, CPU, graphics card, memory, drives and network cards with 60 second lines, the top 15 programs, and SSD health |
 | Results | The real fps test (Intel PresentMon), your past tests, and your score over time |
 | Settings | Switches, **Undo all changes**, restore point, this PC's specs and **Copy my report** |
 
@@ -199,6 +201,13 @@ TweakHawk doesn't download anything, so the test uses [Intel PresentMon](https:/
 
 **Cool and quiet:** `src/coolCap.ts` takes the most recently tested game with something to say, finds its capped tests (the cap or vsync diagnosis, or very even frames while the card had room) and holds each against its newest uncapped test of the same game, driver and frame generation. A cap is smooth when its 1% low is within 3% and input lag isn't clearly worse. It shows the lowest smooth cap with the graphics card's peak temperature and use, or a cap to try 10% above the 1% low. With frame generation on, it suggests no cap that would take the fps the game makes itself under 60. TweakHawk sets no cap itself.
 
+### Storage Map, System Status and SSD health
+
+- **Storage Map:** `core/src/storage_walk.rs` walks a drive through a small `Lister` trait, so the walk is tested without Windows. It keeps the tree in memory, sizes each folder, and stops at a set depth; **Look closer** reads one deeper folder later and grafts it in. `core/src/treemap.rs` lays the tiles out with the squarified method (Bruls, Huizing and van Wijk), in a 0 to 1 box, written for TweakHawk. The Windows side (`platform/windows/storage_scan.rs`) runs on its own thread, can be stopped, skips reparse points (junctions and links) and counts OneDrive's online-only files as zero. The screen only gets folder numbers, never paths, and **Open in File Explorer** (`reveal.rs`) checks the path again before it opens Explorer. Nothing here deletes.
+- **System Status:** `core/src/vitals.rs` works out network speed and sorts and tags the top 15 programs; `platform/windows/vitals.rs` reads them. The screen reads network every second and programs every 2 seconds, only while it's open, and stops in Gaming Mode and while the window is hidden. Reduce motion keeps the numbers but turns off the movement.
+- **SSD health:** `core/src/ssd_health.rs` judges temperature, wear and media errors from `MSFT_StorageReliabilityCounter` through WMI. Some values need admin, and a value Windows doesn't give stays Unknown, never zero.
+- **Old installers:** `core/src/installers.rs` picks .exe, .msi and .iso files older than 14 days in the top of Downloads; `platform/windows/installers.rs` moves only the ticked ones with `SHFileOperationW` and `FOF_ALLOWUNDO`, so they go to the Recycle Bin, and Windows warns first if one is too big for it.
+
 ## How the code is laid out
 
 ```
@@ -269,6 +278,7 @@ cargo test
 2. Try game profiles and the fps test with a real game: run a Baseline, apply Most fps, run again, and check Compare two tests and the likely limit make sense.
 3. Open USB ports with a real mouse and keyboard, move one through a hub and back, and press Refresh.
 4. Open Background apps with Chrome, Edge and Discord installed, try each setting and its Undo, and check the meter against Task Manager.
-5. Open the driver panel on NVIDIA and AMD cards, change a few settings, check the vendor's own app shows the same values, then Put back. Shader Cache Size especially: check 100 GB shows as 100 GB in the NVIDIA Control Panel.
-6. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.
-7. Move the other screens to `src/i18n/` and add languages.
+5. Scan C: on Storage Map and compare a few folders with File Explorer's Properties; check System Status against Task Manager and SSD health against CrystalDiskInfo.
+6. Open the driver panel on NVIDIA and AMD cards, change a few settings, check the vendor's own app shows the same values, then Put back. Shader Cache Size especially: check 100 GB shows as 100 GB in the NVIDIA Control Panel.
+7. Check graphics card heat on real NVIDIA, AMD and Intel cards, and CPU heat with HWiNFO and LibreHardwareMonitor open.
+8. Move the other screens to `src/i18n/` and add languages.

@@ -649,6 +649,7 @@ pub fn read_all() -> Readings {
         ethernet,
         wifi,
         game_drives: Ok(games::read(&wmi)),
+        ssd_health: super::ssd_health::read(admin),
         cpu_limit_events: events::cpu_limit_events(),
         page_files: page_files(),
         commit_limit: super::live::commit_limit(),
