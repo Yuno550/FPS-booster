@@ -434,7 +434,7 @@ export function renderFixes(s: AppState): SafeHtml {
             : html`
               <p class="card-value">${picked.length === 1 ? t('fixes.plan.one') : t('fixes.plan.many', { n: picked.length })}</p>
               <p class="card-sub">${gain === 1 ? t('fixes.gainOne') : t('fixes.gain', { n: gain })}</p>
-              <ul class="plan-list">${picked.map((f) => html`<li>${f.title}${f.restart ? html` <span class="tag tag-restart">${restartBadge(f.restart)}</span>` : ''}</li>`)}</ul>
+              <ul class="plan-list">${picked.map((f) => html`<li><span>${f.title}${f.restart ? html` <span class="tag tag-restart">${restartBadge(f.restart)}</span>` : ''}</span></li>`)}</ul>
               ${s.real
                 ? html`<button class="btn btn-primary btn-block" data-action="askApply" data-arg="fixes" aria-describedby="apply-note" data-key="apply"
                     ${blocked ? html`aria-disabled="true"` : ''}>${applying ? t('fixes.applying') : picked.length === 1 ? t('fixes.applyOne') : t('fixes.applyMany')}</button>`

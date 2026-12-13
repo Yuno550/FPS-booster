@@ -246,10 +246,10 @@ button { font: inherit; color: inherit; }
   color: #ffe7a3; background: rgba(245, 197, 66, 0.1); border: 1px solid rgba(245, 197, 66, 0.3);
 }
 
-.main { overflow-y: auto; outline: none; min-height: 0; }
+.main { overflow-y: auto; outline: none; min-height: 0; scrollbar-gutter: stable; }
 .page { max-width: 1180px; margin: 0 auto; padding: var(--s-6) 28px var(--s-10); display: grid; gap: var(--s-5); align-content: start; }
 /* The charts scale with their width, so Results stays narrower to keep their labels small. */
-.page-results { max-width: 900px; }
+/* My games uses the same width as every other tab, so the title doesn't jump. */
 .page.enter { animation: page-in 150ms var(--ease-out); }
 @keyframes page-in {
   from { opacity: 0; transform: translateY(6px); }
@@ -491,6 +491,8 @@ h1 {
 }
 h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .chip .dot { width: 6px; height: 6px; }
+/* The words that lead a strip of chips. */
+.strip-label { font-size: var(--t-xs); color: var(--text-2); }
 .chip-good { color: #4ade80; background: rgba(34, 197, 94, 0.1); border-color: rgba(34, 197, 94, 0.3); }
 .chip-good .dot { background: var(--green); }
 .chip-warn { color: #fd9a7d; background: rgba(252, 115, 77, 0.1); border-color: rgba(252, 115, 77, 0.32); }
@@ -532,6 +534,8 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .card-value .delta { min-width: 0; margin-left: auto; text-align: right; }
 .card-arrow, .card-unit { color: var(--text-2); font-weight: 400; }
 .card-unit { font-size: var(--t-sm); font-family: var(--font); }
+/* A percent sign sits on its number, not a word-gap away. */
+.card-unit-tight { margin-left: -6px; }
 .card-sub { color: var(--text-2); font-size: var(--t-sm); }
 .card-actions { margin-top: auto; padding-top: var(--s-2); display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .card-foot { margin-top: auto; }
@@ -551,6 +555,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 /* A long plan scrolls inside the card, so Apply stays in view on a short window. */
 .plan-list { max-height: min(40vh, 320px); overflow-y: auto; overscroll-behavior: contain; }
 .plan-list li { display: flex; gap: var(--s-2); }
+.plan-list li > span .tag { margin-left: 2px; vertical-align: 1px; }
 .plan-list li::before { content: ""; flex: none; width: 5px; height: 5px; margin-top: 8px; border-radius: 50%; background: var(--blue); }
 .btn-block { width: 100%; height: 40px; }
 
@@ -615,7 +620,7 @@ h1 .chip { font-family: var(--font); letter-spacing: 0; }
 .callout-wrap p { flex: 1 1 280px; }
 .callout-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 /* "What will this change?" under a fix or preset. */
-.preview-toggle { margin-top: var(--s-2); }
+.preview-toggle { margin-top: var(--s-2); justify-self: start; text-align: left; }
 .preview { margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--radius-small); border: 1px solid var(--line); background: rgba(255, 255, 255, 0.02); }
 .preview-list li + li { border-top: 1px solid var(--line); }
 .preview-list li { padding: var(--s-2) 0; }
@@ -975,7 +980,8 @@ select.field option { background: var(--surface); color: var(--text); }
 .ab-worse { color: var(--pink); }
 .ab-close, .ab-none { color: var(--text-3); font-weight: 400; }
 .ab-unfair { color: var(--orange); font-weight: 400; }
-.ab-notes { margin: var(--s-3) 0 0; padding-left: var(--s-5); color: var(--text-2); display: grid; gap: var(--s-1); }
+.ab-notes { margin: var(--s-3) 0 0; padding-left: var(--s-5); color: var(--text-2); display: grid; gap: var(--s-1); list-style: disc; }
+.ab-notes li::marker { color: var(--text-3); }
 .ab-warn { color: var(--orange); }
 .run-row { align-items: flex-start; }
 .run-details { margin-top: var(--s-2); display: grid; gap: var(--s-1); }
@@ -1101,7 +1107,7 @@ select.field option { background: var(--surface); color: var(--text); }
 }
 .step.is-done { background: rgba(34, 197, 94, 0.14); }
 .step.is-done .step-n { background: var(--green); color: #03160a; box-shadow: none; }
-.step.is-next { background: rgba(245, 197, 66, 0.16); }
+.step.is-next { background: rgba(245, 197, 66, 0.09); box-shadow: inset 0 -2px 0 rgba(245, 197, 66, 0.55); }
 .step.is-next .step-n { background: var(--blue); color: var(--blue-ink); box-shadow: none; }
 .step .btn { margin-left: auto; flex: none; }
 
@@ -1208,9 +1214,11 @@ select.field option { background: var(--surface); color: var(--text); }
 
 
 /* Fixes: search, filter pills, result chips (fixResults.ts). */
-.fix-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin-bottom: var(--s-4); }
+.fix-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
 .fix-search { flex: 1 1 240px; min-width: 0; }
 .fix-tools .hint { flex-basis: 100%; margin: 0; min-height: 1.2em; }
+/* Nothing to count: the live region stays, but takes no room. */
+.fix-tools .hint:empty { min-height: 0; margin-top: calc(var(--s-2) * -1); }
 .tag-result { margin-left: 6px; vertical-align: middle; }
 .tag-neutral { color: var(--text-2); background: rgba(255, 255, 255, 0.08); }
 .tag-good { color: var(--green); background: rgba(34, 197, 94, 0.12); }
@@ -1238,6 +1246,8 @@ select.field option { background: var(--surface); color: var(--text); }
 .change-values { font-size: var(--t-sm); color: var(--text-2); display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); overflow-wrap: anywhere; }
 .change-arrow { color: var(--text-3); }
 .change-after { color: var(--blue); font-weight: 600; }
+/* A failed change kept nothing, so it isn't lit like a new value. */
+.change-after-failed { color: var(--text-2); font-weight: 500; }
 
 /* Updates and what's new (Settings > Updates, and the Home banners). */
 .callout-blue { border-left-color: var(--blue); background: linear-gradient(90deg, rgba(245, 197, 66, 0.12), rgba(255, 255, 255, 0.02) 40%); }
@@ -1353,6 +1363,8 @@ input[type="checkbox"].pop, .step-n.pop, .nav-count.pop { animation: pop var(--d
 .bar-fill { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #e6b02e, #f5c542); }
 .bar-fill.tone-orange { background: linear-gradient(90deg, #fc734d, #d83995); }
 
+.map-empty { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-6) var(--s-5); border: 1px dashed rgba(255, 255, 255, 0.14); border-radius: var(--radius); color: var(--text-2); font-size: var(--t-sm); }
+.map-empty .icon { color: var(--blue); flex: none; }
 .drives { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s-3); margin-bottom: var(--s-4); }
 .drive { width: 100%; display: grid; gap: var(--s-2); text-align: left; padding: var(--s-3) var(--s-4); border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); color: var(--text); cursor: pointer; font: inherit; }
 .drive:hover { border-color: var(--line-hover); }
