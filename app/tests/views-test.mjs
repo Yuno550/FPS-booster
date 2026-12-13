@@ -251,3 +251,19 @@ s.real = false;
 }
 
 console.log('view tests pass');
+
+// --- Plain words first: raw registry values and GUIDs wait under Technical details
+{
+  const { plainValue, looksTechnical } = await import(`${dist}/js/plainValues.js`);
+  assert.equal(plainValue('Balanced (381b4222-f694-41f0-9685-ff5bb260df2e)'), 'Balanced');
+  assert.equal(plainValue('On (1)'), 'On');
+  assert.equal(plainValue('60 Hz'), '60 Hz');
+  assert.ok(looksTechnical('AppCaptureEnabled: 0') && looksTechnical('MouseSpeed: "1"') && looksTechnical('"SwapEffectUpgradeEnable=1;"'));
+  assert.ok(!looksTechnical('Off') && !looksTechnical("Didn't work, nothing changed") && !looksTechnical('Your own driver settings'));
+  const st = initialState();
+  st.settingsArea = 'history';
+  st.changes = (await import(`${dist}/js/mock.js`)).sampleChanges;
+  const hist = renderSettings(st).value;
+  assert.ok(hist.includes('Your setting') && hist.includes('Technical details'), 'History shows plain words first');
+  assert.ok(hist.includes('AppCaptureEnabled: 0'), 'the raw value is still there, behind the toggle');
+}
