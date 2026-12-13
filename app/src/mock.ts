@@ -5,6 +5,7 @@ import { samplePresets } from './samplePresets.js';
 import { sampleDriverPanel } from './sampleDriver.js';
 import { sampleUsb } from './sampleUsb.js';
 import { sampleApps, sampleCost } from './sampleApps.js';
+import { sampleDrives, sampleInstallers, sampleProcesses, sampleSsd, sampleVitals } from './sampleStorage.js';
 import { withPreview } from './samplePreview.js';
 import { sampleFpsRuns } from './sampleRuns.js';
 import type { AppState, BackgroundNoise, ChangeRow, Check, Drift, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
@@ -313,7 +314,7 @@ export function frameTimes(result: GameResult, which: 'before' | 'after', count 
 
 // ---- Live stats (fake sensor readings that wiggle once a second) ----
 
-export const LIVE_POINTS = 40;
+export const LIVE_POINTS = 60;
 const liveRand = seededRandom(42);
 
 function walk(prev: number, min: number, max: number, step: number): number {
@@ -434,6 +435,10 @@ export function initialState(): AppState {
     live: makeLive(),
     usb: { phase: 'done', report: sampleUsb(), before: null, checkedAt: hoursAgo(0), error: '' },
     apps: { phase: 'done', report: sampleApps(), cost: sampleCost(), error: '', busy: null, confirm: null, note: null, done: [] },
+    storage: { drives: sampleDrives(), drive: 'C:', progress: null, view: null, busy: false, error: '' },
+    status: { netUp: [], netDown: [], vitals: sampleVitals(0), processes: sampleProcesses(0, 'ram'), sort: 'ram', ssd: sampleSsd(), ssdError: '' },
+    sweep: { phase: 'done', list: sampleInstallers(), picked: [], confirm: false, busy: false, error: '', note: null },
+    cleanupOpen: false,
     driver: { phase: 'done', panel: sampleDriverPanel(samplePresets.vendor, samplePresets.maxRefreshHz), error: '', busyKey: '' },
     lowEnd: false,
   };

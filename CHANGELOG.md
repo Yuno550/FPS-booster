@@ -65,6 +65,15 @@ The first public build of TweakHawk. It's a beta: it passes its tests on Windows
 - Optional start with Windows, a tray icon, and shareable game profiles.
 - **Background apps tab:** what Chrome, Edge, Discord, Steam, Spotify and Wallpaper Engine cost right now, updated every 2 seconds. Chrome's Memory Saver, Edge's sleeping tabs, and graphics acceleration off for Chrome, Edge or Discord behind a second confirm, each backed up with its own Undo. Steps for what lives inside Discord, Steam and Spotify. It never closes these apps.
 - **Stop Wallpaper Engine while you play:** an optional Game mode switch that runs Wallpaper Engine's own stop command when Game mode turns on, freeing its memory and graphics card, and starts it again when Game mode turns off, only if TweakHawk stopped it.
+- **System Status tab:** live cards for health, CPU, graphics card, memory, drives and network, with a 60 second line for each, and the top 15 programs by memory, CPU or name, marked Windows, overlay, background or preinstalled. It only reads, and it pauses in Gaming Mode and while the window is hidden.
+
+#### Storage
+
+- **Storage Map tab:** scan a drive and see what fills it as a ranked list and a map of tiles coloured by games, caches, media and Windows. Hover a tile for its size and share, click a folder to go in, and use the trail to go back.
+- The scan only reads, can be stopped, and skips links and junctions, so nothing is counted twice. **Look closer** reads a folder the first scan went past. **Open in File Explorer** shows a folder or file; the map never deletes anything.
+- **SSD health:** temperature, wear and media errors from Windows' own storage counters, with no driver. A value Windows doesn't give shows as Unknown. Check my PC gets a 0-point row that warns at 70°C or more, 85% wear or more, or any media errors, and the drives show a health badge.
+- **Clean up hero:** the Clean up card now opens on how much is ready to review, with a ring, and the full checklist folds out under it.
+- **Old installers:** setup files (.exe, .msi, .iso) in the top of your Downloads folder that are older than 14 days. None is ticked to begin with, each has **Open in File Explorer**, and ticked files go to the Recycle Bin after you say yes, so you can put them back.
 
 #### Updates
 

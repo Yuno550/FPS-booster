@@ -33,6 +33,12 @@ const paths = {
   keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9.3 10h.01M12.6 10h.01M15.9 10h.01M18.5 10h.01M6 13.5h.01M18.5 13.5h.01M9 14.5h6"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4.5h-4.5"/>',
   sparkle: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18"/>',
+  storage: '<rect x="3" y="3.5" width="18" height="17" rx="2"/><path d="M11 3.5v17M11 12h10M16 12v8.5"/>',
+  pulse: '<path d="M2.5 12.5h4l2.5-6 4 11 2.5-5h6"/>',
+  folder: '<path d="M3 6.5a2 2 0 0 1 2-2h4.2l2 2.2H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  drive: '<rect x="2.5" y="7" width="19" height="10" rx="2"/><path d="M6 12h6"/><circle cx="17" cy="12" r="1"/>',
+  network: '<path d="M7 20V8M3.5 11.5 7 8l3.5 3.5M17 4v12M13.5 12.5 17 16l3.5-3.5"/>',
+  recycle: '<path d="M8.5 7.5 11 3.5h2l2.5 4"/><path d="M17.5 10.5 20 15l-1 2h-4.5"/><path d="M9.5 17H5l-1-2 2.4-4.5"/><path d="M14 5l1.5 2.5L13 8M19.6 13.6 18.5 17l-2.8-.2M6.2 9.8l.2 2.8-2.6.8"/>',
 } as const;
 
 export type IconName = keyof typeof paths;

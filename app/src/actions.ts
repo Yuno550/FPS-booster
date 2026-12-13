@@ -9,6 +9,7 @@ import { sampleUsb } from './sampleUsb.js';
 import { sampleCard, sampleApps, sampleCost } from './sampleApps.js';
 import { ASKS_TWICE, STEP_IDS } from './views/apps.js';
 import { backend, connect, errorText } from './backend.js';
+import { loadInstallers, loadSsd, loadStorageDrives, storageActions } from './storageActions.js';
 import { initialState, SAMPLE_CALMED, sampleChanges, sampleChecks, sampleDrift, scoreFrom, withSources } from './mock.js';
 import { samplePcs } from './samplePcs.js';
 import { buildReport } from './report.js';
@@ -26,7 +27,7 @@ import { GUIDE_STEPS, guideIndex } from './components/guide.js';
 import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
 import type { AppState, BgAppsResult, BgCard, Fix, FixFilter, Notice, Route, Settings } from './types.js';
 
-const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'apps', 'results', 'settings'];
+const routes: Route[] = ['home', 'fixes', 'presets', 'ports', 'apps', 'storage', 'status', 'results', 'settings'];
 let scanTimer: number | undefined;
 /** A driver panel read asked for while one was running: it runs once that
  *  one ends, so a change made meanwhile never shows the older values. */
@@ -308,6 +309,7 @@ function sampleScan(): void {
 }
 
 export const actions: Record<string, (arg: string) => void> = {
+  ...storageActions,
   go(arg) {
     // Only accept routes we know, so a bad value can't break the page.
     if (!routes.includes(arg as Route)) return;
@@ -324,6 +326,12 @@ export const actions: Record<string, (arg: string) => void> = {
       if (getState().apps.phase === 'idle' || appsStale) actions.loadApps('');
       watchCost();
     }
+    // Storage Map reads the drives (and SSD health, for the badges) each
+    // visit, System Status reads SSD health once, and Fixes looks for old
+    // installers in Downloads. All only read.
+    if (arg === 'storage') loadStorageDrives();
+    if ((arg === 'storage' || arg === 'status') && getState().status.ssd === null) loadSsd();
+    if (arg === 'fixes' && getState().sweep.phase === 'idle') loadInstallers();
     // So does the driver panel on the Presets screen. Also only reads.
     if (arg === 'presets' && getState().driver.phase === 'idle') actions.loadDriver('');
   },

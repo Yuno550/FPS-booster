@@ -7,6 +7,7 @@
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
 import { t } from './i18n/index.js';
+import type { DriveSpace, MapView, OldInstaller, ProcessRow, ProcessSort, ScanProgress, SsdHealth, SweepReport, Vitals } from './types.js';
 import type { ApplyReport, BgAppsReport, BgAppsResult, ChangeRow, CostRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UpdateCheck, UsbReport } from './types.js';
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
@@ -76,6 +77,25 @@ export const backend = {
   bgAppsUndo: (card: string) => call<BgAppsResult>('bg_apps_undo', { card }),
   /** RAM, CPU and graphics card use per app. Only reads. */
   bgAppsCost: () => call<CostRow[]>('bg_apps_cost'),
+  /** Storage Map. Every call only reads; the map never deletes anything. */
+  storageDrives: () => call<DriveSpace[]>('storage_drives'),
+  storageScan: (drive: string) => call<ScanProgress>('storage_scan', { drive }),
+  storageStatus: () => call<ScanProgress>('storage_status'),
+  storageCancel: () => call<void>('storage_cancel'),
+  /** Only a folder's number goes over; the Rust side keeps the paths. */
+  storageView: (id: number, width: number, height: number) => call<MapView>('storage_view', { id, width, height }),
+  storageCloser: (id: number, width: number, height: number) => call<MapView>('storage_closer', { id, width, height }),
+  storageOpen: (id: number) => call<void>('storage_open', { id }),
+  /** System Status: network, cores and drive space. Only reads. */
+  systemVitals: () => call<Vitals>('system_vitals'),
+  topProcesses: (sort: ProcessSort) => call<ProcessRow[]>('top_processes', { sort }),
+  ssdHealth: () => call<SsdHealth[]>('ssd_health'),
+  /** Old installers at the top of Downloads. Only reads. */
+  oldInstallers: () => call<OldInstaller[]>('old_installers'),
+  /** Moves the ticked ones to the Recycle Bin, never deletes them. */
+  recycleInstallers: (names: string[]) => call<SweepReport>('recycle_installers', { names }),
+  /** Downloads in File Explorer, with one file picked, or the folder. */
+  openInstaller: (name: string | null) => call<void>('open_installer', { name }),
   applyPreset: (id: string) => call<ApplyReport>('apply_preset', { id }),
   undoPreset: () => call<UndoReport>('undo_preset'),
   ownUsage: () => call<OwnUsage | null>('own_usage'),

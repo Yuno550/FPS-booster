@@ -530,6 +530,91 @@ export const changelog: ChangelogVersion[] = [
                   "text": " an optional Game mode switch that runs Wallpaper Engine's own stop command when Game mode turns on, freeing its memory and graphics card, and starts it again when Game mode turns off, only if TweakHawk stopped it.",
                   "bold": false
                 }
+              ],
+              [
+                {
+                  "text": "System Status tab:",
+                  "bold": true
+                },
+                {
+                  "text": " live cards for health, CPU, graphics card, memory, drives and network, with a 60 second line for each, and the top 15 programs by memory, CPU or name, marked Windows, overlay, background or preinstalled. It only reads, and it pauses in Gaming Mode and while the window is hidden.",
+                  "bold": false
+                }
+              ]
+            ]
+          },
+          {
+            "title": "Storage",
+            "items": [
+              [
+                {
+                  "text": "Storage Map tab:",
+                  "bold": true
+                },
+                {
+                  "text": " scan a drive and see what fills it as a ranked list and a map of tiles coloured by games, caches, media and Windows. Hover a tile for its size and share, click a folder to go in, and use the trail to go back.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The scan only reads, can be stopped, and skips links and junctions, so nothing is counted twice. ",
+                  "bold": false
+                },
+                {
+                  "text": "Look closer",
+                  "bold": true
+                },
+                {
+                  "text": " reads a folder the first scan went past. ",
+                  "bold": false
+                },
+                {
+                  "text": "Open in File Explorer",
+                  "bold": true
+                },
+                {
+                  "text": " shows a folder or file; the map never deletes anything.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "SSD health:",
+                  "bold": true
+                },
+                {
+                  "text": " temperature, wear and media errors from Windows' own storage counters, with no driver. A value Windows doesn't give shows as Unknown. Check my PC gets a 0-point row that warns at 70°C or more, 85% wear or more, or any media errors, and the drives show a health badge.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Clean up hero:",
+                  "bold": true
+                },
+                {
+                  "text": " the Clean up card now opens on how much is ready to review, with a ring, and the full checklist folds out under it.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Old installers:",
+                  "bold": true
+                },
+                {
+                  "text": " setup files (.exe, .msi, .iso) in the top of your Downloads folder that are older than 14 days. None is ticked to begin with, each has ",
+                  "bold": false
+                },
+                {
+                  "text": "Open in File Explorer",
+                  "bold": true
+                },
+                {
+                  "text": ", and ticked files go to the Recycle Bin after you say yes, so you can put them back.",
+                  "bold": false
+                }
               ]
             ]
           },

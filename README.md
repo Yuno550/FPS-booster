@@ -24,6 +24,10 @@
 - **Anti-cheat ready check:** for FACEIT, Riot Vanguard, Battlefield 6 and Call of Duty, a read-only row says whether TPM 2.0, Secure Boot, VBS, Memory Integrity and IOMMU are ready. TweakHawk never changes them and never tells you to turn one off.
 - **Drift Guard** (*My saved good setup* in the app): save a check while games run well. If Windows Update or a driver install changes a setting back later, TweakHawk tells you and can restore it.
 - **Calm Windows:** a read-only list of the background apps running on your PC, plus optional, undoable fixes for Widgets and Windows tips and ads. It never closes your apps.
+- **Storage Map:** a read-only map of what fills a drive, by games, caches, media and Windows, with **Open in File Explorer**. It never deletes anything.
+- **System Status:** live CPU, graphics card, memory, drive and network cards with 60 second lines, plus the top 15 programs. Pauses while you play.
+- **SSD health:** temperature, wear and media errors from Windows' own counters, no driver needed.
+- **Old installers:** setup files over 14 days old in Downloads, none ticked to begin with, moved to the Recycle Bin only when you say yes.
 - **Game mode with zero overhead:** one switch before you play. It picks the fastest power plan and runs launchers and cloud sync in Windows' efficiency mode, then puts both back when you turn it off. While a game with a profile runs, TweakHawk stops its own once-a-second readings and animations.
 
 ## Install and verify
