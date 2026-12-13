@@ -374,7 +374,7 @@ export function renderSettings(s: AppState): SafeHtml {
       <header class="page-head">
         <div class="head-text"><h1>${t(standalone.label)}</h1></div>
       </header>
-      <div class="settings-body">${area(s, standalone.id)}</div>`;
+      <div class="settings-body is-standalone">${area(s, standalone.id)}</div>`;
   }
   const shown = areas.filter((a) => (a.id !== 'sample' || !s.real) && a.id !== 'history' && a.id !== 'pc');
   const current = shown.some((a) => a.id === s.settingsArea) ? s.settingsArea : 'general';

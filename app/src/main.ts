@@ -549,12 +549,17 @@ app.addEventListener('keydown', (event) => {
   actions[box.dataset.enter]?.('');
 });
 
-// Esc closes the welcome, the guide and "Back up before applying?", like most dialogs.
+// Esc closes the welcome, the guide and "Back up before applying?", like most dialogs,
+// and the open Menu on a narrow window (focus goes back to the Menu button).
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (getState().welcome) actions.dismissWelcome('');
   else if (getState().howToOpen) actions.closeHowTo('');
   else if (getState().applyConfirm) actions.cancelApply('');
+  else if (getState().navOpen) {
+    actions.toggleNav('');
+    document.querySelector<HTMLElement>('.menu-btn')?.focus();
+  }
 });
 
 subscribe(render);
