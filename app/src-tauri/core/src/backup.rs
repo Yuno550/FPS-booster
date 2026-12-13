@@ -852,9 +852,11 @@ mod tests {
 
     #[test]
     fn a_matching_entry_is_put_back() {
-        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, "TweakHawk"), RUN, "TweakHawk", "\"C:\\x.exe\"")], ..Default::default() };
-        match b.undo_step_for(RUN, "TweakHawk") {
-            Some(UndoStep::SetRegistry { path, name, .. }) => assert!(path == RUN && name == "TweakHawk"),
+        // TweakHawk's own start-with-Windows entry (the only Run value Undo writes).
+        let own = crate::startup::RUN_NAME;
+        let b = Backup { entries: vec![reg_entry(&registry_id(RUN, own), RUN, own, "\"C:\\x.exe\"")], ..Default::default() };
+        match b.undo_step_for(RUN, own) {
+            Some(UndoStep::SetRegistry { path, name, .. }) => assert!(path == RUN && name == own),
             other => panic!("expected a restore, got {other:?}"),
         }
         assert_eq!(b.undo_step_for(RUN, "Other"), None, "nothing saved for another value");
