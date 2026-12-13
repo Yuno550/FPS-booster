@@ -4,7 +4,7 @@ import type { ChangelogVersion } from './types.js';
 export const changelog: ChangelogVersion[] = [
   {
     "version": "0.1.0-beta.1",
-    "date": "",
+    "date": "2026-12-13",
     "summary": "The first public build of TweakHawk. It's a beta: it passes its tests on Windows in GitHub Actions, but it hasn't been run on many real gaming PCs yet.",
     "sections": [
       {
