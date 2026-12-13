@@ -115,7 +115,8 @@ pub fn read(admin: bool) -> Result<Vec<SsdReading>, String> {
 
 /// The Storage Map's and System Status' health badges. Read again at most
 /// once a minute: WMI takes a moment and the counters change slowly.
-static CACHE: Mutex<Option<(Instant, Result<Vec<SsdHealth>, String>)>> = Mutex::new(None);
+type Reading = Result<Vec<SsdHealth>, String>;
+static CACHE: Mutex<Option<(Instant, Reading)>> = Mutex::new(None);
 const EVERY: Duration = Duration::from_secs(60);
 
 pub fn health() -> Result<Vec<SsdHealth>, String> {

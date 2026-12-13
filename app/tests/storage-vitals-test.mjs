@@ -121,6 +121,8 @@ const fresh = (route) => update((s) => { Object.assign(s, initialState()); s.rou
   let out = renderStatus(getState()).value;
   for (const key of ['data-tick="status-cards"', 'data-tick="proc-body"', 'aria-sort', 'data-action="sortProcesses"']) assert.ok(out.includes(key), key);
   assert.ok(!out.includes('callout'), 'no paused note while nothing runs');
+  assert.ok(out.includes('class="vitals-grid"') && !out.includes('class="bento"'), "Status keeps off Home's bento layout class");
+  assert.equal((styles.match(/^\.bento \{/gm) ?? []).length, 1, 'only Home defines .bento');
   actions.sortProcesses('name');
   const names = getState().status.processes.map((p) => p.name.toLowerCase());
   assert.deepEqual(names, [...names].sort((a, b) => a.localeCompare(b)));
