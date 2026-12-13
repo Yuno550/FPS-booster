@@ -432,7 +432,10 @@ function render(): void {
       ?? (noticeIsNew ? noticeBox : null)
       ?? heading
       ?? app.querySelector<HTMLElement>('#content');
-    next?.focus({ preventScroll: noticeIsNew });
+    // The same button, redrawn where it was: don't scroll to it. A redraw
+    // can come from a timer (the Storage scan's progress, a meter) while
+    // the button is scrolled out of view, and the page shouldn't jump back.
+    next?.focus({ preventScroll: noticeIsNew || next === same });
     if (same && caret && (same instanceof HTMLInputElement || same instanceof HTMLTextAreaElement) && caret.start !== null) {
       try { same.setSelectionRange(caret.start, caret.end ?? caret.start); } catch { /* a box type with no caret */ }
     }
