@@ -43,6 +43,8 @@ const USB_SUBGROUP = '2a737441-1930-4402-8d77-b2bebba308a3';
 const WIFI_SUBGROUP = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1';
 const WIFI_POWER_SAVING = '12bbebe6-58d6-4636-95bb-3217ef867c1a';
 const USB_SELECTIVE_SUSPEND = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226';
+const VIDEO_SUBGROUP = '7516b95f-f776-4464-8c53-06167f40cc99';
+const VIDEO_IDLE = '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e';
 
 const NOT_SET = 'Not set (Windows default)';
 const reg = (setting: string, path: string, name: string, now: string, next: string): FixChange =>
@@ -137,6 +139,8 @@ export function sampleChanges(f: Fix, x3d = false): FixChange[] {
       return [{ setting: 'USB selective suspend (plugged in)', place: `Power plan in use > USB settings (${USB_SUBGROUP} / ${USB_SELECTIVE_SUSPEND})`, now: 'On (1)', new: 'Off (0)' }];
     case 'wifi-power':
       return [{ setting: 'Wi-Fi power saving (plugged in)', place: `Power plan in use > Wireless Adapter Settings (${WIFI_SUBGROUP} / ${WIFI_POWER_SAVING})`, now: 'Medium Power Saving (2)', new: 'Maximum Performance (0)' }];
+    case 'screen-off-battery':
+      return [{ setting: 'Turn off the screen after (on battery)', place: `Power plan in use > Display > Turn off display after, on battery (${VIDEO_SUBGROUP} / ${VIDEO_IDLE})`, now: '15 minutes (900)', new: '5 minutes (300)' }];
     case 'usb-hub-power':
       // One line per hub, by its exact name (core/src/preview.rs usb_hub_lines).
       return [

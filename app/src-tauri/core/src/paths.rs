@@ -131,3 +131,15 @@ pub const WIFI_SUBGROUP: &str = "19cbb8fa-5279-450e-9fac-8a3d5fedd0c1";
 pub const WIFI_POWER_SAVING: &str = "12bbebe6-58d6-4636-95bb-3217ef867c1a";
 /// The highest Power Saving Mode value Windows has.
 pub const WIFI_POWER_SAVING_MAX: u32 = 3;
+/// Power Options > Display (SUB_VIDEO), and "Turn off display after"
+/// (VIDEOIDLE), in seconds, 0 = never. Read on battery and plugged in; only
+/// the on-battery value is ever written (the screen-off-battery fix).
+/// https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/display-settings-display-idle-timeout
+/// https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options
+pub const VIDEO_SUBGROUP: &str = "7516b95f-f776-4464-8c53-06167f40cc99";
+pub const VIDEO_IDLE: &str = "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e";
+/// Power Options > Sleep (SUB_SLEEP), and "Sleep after" (STANDBYIDLE), in
+/// seconds, 0 = never. Only read, never written.
+/// https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/sleep-settings-sleep-idle-timeout
+pub const SLEEP_SUBGROUP: &str = "238c9fa8-0aad-41ed-83f4-97be242c8f20";
+pub const SLEEP_IDLE: &str = "29f6c1db-86da-48c5-9fdb-f2b67b1f44da";

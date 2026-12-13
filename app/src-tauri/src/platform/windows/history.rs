@@ -35,7 +35,11 @@ fn now_text(step: &UndoStep) -> String {
                 .map_or_else(|| r.active_guid.clone(), |p| p.name.clone()),
             Err(_) => "Couldn't read it back".into(),
         },
-        UndoStep::PowerSetting { scheme, subgroup, setting, label, .. } => match power::read_ac(scheme, subgroup, setting) {
+        UndoStep::PowerSetting { scheme, subgroup, setting, label, on_battery, .. } => match if *on_battery {
+            power::read_dc(scheme, subgroup, setting)
+        } else {
+            power::read_ac(scheme, subgroup, setting)
+        } {
             Some(v) => format!("{label}: {v}"),
             None => format!("{label}: couldn't read it back"),
         },

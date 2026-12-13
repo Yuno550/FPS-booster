@@ -448,6 +448,7 @@ function Get-HistoryTexts([int]$From) {
             }
             'PowerPlan' { $b += [string]$e.Label; $a += 'Changed' }
             'PowerSetting' { $b += "$([string]$e.Label): $([string]$e.Value)"; $a += 'Changed' }
+            'PowerSettingDc' { $b += "$([string]$e.Label) (on battery): $([string]$e.Value)"; $a += 'Changed' }
             'UsbHubPower' { $b += 'Ticked (Windows may turn it off)'; $a += 'Unticked' }
             default { $b += 'On'; $a += 'Off' }
         }
@@ -1626,6 +1627,13 @@ $script:UndoPowerSettings = @(
     @{ Subgroup = $script:UsbSubgroup; Setting = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; Max = 1 },
     @{ Subgroup = $script:WifiSubgroup; Setting = '12bbebe6-58d6-4636-95bb-3217ef867c1a'; Max = 3 }
 )
+# On-battery values ("PowerSettingDc" entries): only "Turn off display after"
+# (VIDEOIDLE, in seconds, 0 = never). Plugged-in display and sleep are never
+# written from this list. The app uses the same list.
+# https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/display-settings-display-idle-timeout
+$script:UndoDcPowerSettings = @(
+    @{ Subgroup = '7516b95f-f776-4464-8c53-06167f40cc99'; Setting = '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e'; Max = 2147483647 }
+)
 
 function Test-RegValuePresent([string]$Path, [string]$Name) {
     $parts = Split-RegPath $Path
@@ -2039,7 +2047,9 @@ function Invoke-Undo {
                 [void]$restoredPaths.Add($path)
                 Write-Host "  [ OK ] $where" -ForegroundColor Green
             }
-            elseif ($e.Type -eq 'PowerSetting') {
+            elseif ($e.Type -eq 'PowerSetting' -or $e.Type -eq 'PowerSettingDc') {
+                # PowerSettingDc is the on-battery value; PowerSetting plugged in.
+                $dc = ($e.Type -eq 'PowerSettingDc')
                 $label = [string]$e.Label
                 if ([string]::IsNullOrEmpty($label)) { $label = 'Power plan setting' }
                 $scheme = ([string]$e.Guid).ToLower()
@@ -2051,7 +2061,8 @@ function Invoke-Undo {
                 }
                 $value = ConvertFrom-BackupValue -Kind 'DWord' -Value $e.Value
                 $allowed = $false
-                foreach ($p in $script:UndoPowerSettings) {
+                $list = if ($dc) { $script:UndoDcPowerSettings } else { $script:UndoPowerSettings }
+                foreach ($p in $list) {
                     if ($p.Subgroup -eq $sub -and $p.Setting -eq $set -and $value -ge 0 -and $value -le $p.Max) { $allowed = $true }
                 }
                 if (-not $allowed) {
@@ -2066,17 +2077,23 @@ function Invoke-Undo {
                     Write-Host "  [NOTE] ${label}: that power plan isn't on this PC any more, so there was nothing to put back." -ForegroundColor Yellow
                     continue
                 }
-                & $script:PowerCfg /setacvalueindex $scheme $sub $set $value | Out-Null
+                # https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/powercfg-command-line-options
+                $verb = if ($dc) { '/setdcvalueindex' } else { '/setacvalueindex' }
+                & $script:PowerCfg $verb $scheme $sub $set $value | Out-Null
                 if ($LASTEXITCODE -ne 0) { throw "powercfg could not change $label" }
                 # A plan's new values are used once it's switched on again.
                 if ((Get-ActivePowerGuid) -eq $scheme) { Switch-PowerPlanChecked $scheme }
                 # Windows keeps a changed setting here, so read it back.
-                $now = Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$scheme\$sub\$set" 'ACSettingIndex'
+                $index = if ($dc) { 'DCSettingIndex' } else { 'ACSettingIndex' }
+                $now = Get-RegValue "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$scheme\$sub\$set" $index
                 if ($null -eq $now) {
                     # Not in the registry: ask powercfg. A value that can't be
-                    # read at all isn't "back", so the entry is kept.
+                    # read at all isn't "back", so the entry is kept. The
+                    # line is found by its hex value, so only the AC/DC word
+                    # is English; other languages fall to the throw below.
                     $q = (& $script:PowerCfg /query $scheme $sub $set | Out-String)
-                    $m = [regex]::Match($q, '(?im)^\s*Current AC Power Setting Index:\s*0x([0-9a-f]+)')
+                    $acdc = if ($dc) { 'DC' } else { 'AC' }
+                    $m = [regex]::Match($q, "(?im)^\s*Current $acdc Power Setting Index:\s*0x([0-9a-f]+)")
                     if ($m.Success) { $now = [Convert]::ToInt64($m.Groups[1].Value, 16) }
                 }
                 if ($null -eq $now) { throw "Windows didn't say what $label is now, so it stays in the backup" }

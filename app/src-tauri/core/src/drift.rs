@@ -200,6 +200,7 @@ pub fn fix_area(id: &str) -> Option<&'static str> {
         "usb-suspend" => "USB power saving",
         "usb-hub-power" => "USB hub power saving",
         "wifi-power" => "Wi-Fi power saving",
+        "screen-off-battery" => crate::battery::AREA,
         "fast-startup" => "Fast Startup",
         "delivery-opt" => "Delivery Optimization",
         "access-hotkeys" => "Accessibility shortcuts",
@@ -261,10 +262,12 @@ mod tests {
             assert!(!REVERTABLE_FIXES.contains(&id));
         }
         // The names match rows the scan really makes.
-        let rules = include_str!("rules.rs");
+        let rules = [include_str!("rules.rs"), include_str!("battery.rs")].concat();
         for id in REVERTABLE_FIXES {
             let area = fix_area(id).unwrap();
-            assert!(rules.contains(&format!("\"{area}\",")) || rules.contains(&format!("(\"{area}\"")), "{id}: no row called {area}");
+            // battery.rs names its one row in its AREA constant.
+            let made = rules.contains(&format!("\"{area}\",")) || rules.contains(&format!("(\"{area}\"")) || rules.contains(&format!("AREA: &str = \"{area}\";"));
+            assert!(made, "{id}: no row called {area}");
         }
     }
 
