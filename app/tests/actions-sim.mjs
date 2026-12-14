@@ -546,4 +546,45 @@ assert.equal(getState().presets.hasBackup, true, 'Undo preset shows after Apply'
   assert.equal(getState().fixes.find((f) => f.id === untickedDefault)?.selected, true, 'fresh startScan restores backend default selection');
 }
 
+// 15. A rescan after a change keeps the child ticks the person had, and a
+// child they never saw stays unticked (its fix is unticked too).
+{
+  const mk = (apps) => ({ id: 'startup', title: 'Choose startup apps', why: 'w', risk: 'moderate', undoable: true, needsAdmin: false, infoOnly: false, gain: 0, selected: true,
+    apps: apps.map(([id, selected]) => ({ id, name: id, command: 'c', needsAdmin: false, usuallySafe: true, selected })) });
+  const withStartup = (apps) => { sample.fixes = sample.fixes.filter((f) => f.id !== 'startup'); sample.fixes.push(mk(apps)); };
+  win.partly = false; win.fixed = false;
+  win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: [] };
+  withStartup([['A', true], ['B', false]]);
+  actions.startScan('');
+  await settle();
+  calls();
+  // The person keeps A ticked, B unticked; the fix stays ticked.
+  update((s) => {
+    s.busy = null; s.settings.restorePoint = false;
+    s.fixes.forEach((f) => { f.selected = f.id === 'startup' || f.id === 'dvr'; });
+    const st = s.fixes.find((f) => f.id === 'startup');
+    st.apps.find((a) => a.id === 'A').selected = true;
+    st.apps.find((a) => a.id === 'B').selected = false;
+  });
+  // Backend now pre-picks B too (default), same children as before.
+  withStartup([['A', false], ['B', true]]);
+  actions.applyFixes('');
+  await settle();
+  calls();
+  let st = getState().fixes.find((f) => f.id === 'startup');
+  assert.deepEqual(st.apps.map((a) => a.selected), [true, false], 'child ticks the person had are kept, not reset to backend defaults');
+  assert.equal(st.selected, true, 'fix with only known children keeps its tick');
+  // A new child appears: it stays unticked and the fix is unticked.
+  update((s) => { s.busy = null; s.fixes.forEach((f) => { f.selected = f.id === 'startup' || f.id === 'dvr'; }); });
+  withStartup([['A', true], ['B', true], ['C', true]]);
+  actions.applyFixes('');
+  await settle();
+  win.applyResult = null;
+  calls();
+  st = getState().fixes.find((f) => f.id === 'startup');
+  assert.equal(st.apps.find((a) => a.id === 'C').selected, false, 'a child the person never saw is not ticked');
+  assert.equal(st.selected, false, 'a fix with an unseen child is unticked');
+  sample.fixes = sample.fixes.filter((f) => f.id !== 'startup');
+}
+
 console.log('button simulation passes (scan, fixes, restore point, Undo, Game mode, report, driver panel)');
