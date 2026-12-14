@@ -102,6 +102,7 @@ const check = (state, reason = null) => ({ state, reason });
 {
   const rs = readFileSync(resolve('src-tauri/src/platform/windows/game_health.rs'), 'utf8');
   assert.ok(rs.includes('open_subkey('), 'opens keys with KEY_READ');
+  assert.ok(rs.includes('HKEY_LOCAL_MACHINE') && rs.includes('HKEY_CURRENT_USER'), 'reads all-users and this-account compatibility flags');
   for (const bad of ['create_subkey', 'set_value', 'delete_', 'open_subkey_with_flags', 'KEY_WRITE', 'KEY_ALL_ACCESS', 'SetProcessInformation', 'PROCESS_SET_INFORMATION', 'PROCESS_ALL_ACCESS', 'PROCESS_QUERY_INFORMATION,', 'Command::new', 'TerminateProcess']) {
     assert.ok(!rs.includes(bad), `the reader never uses ${bad}`);
   }

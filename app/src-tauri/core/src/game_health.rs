@@ -12,9 +12,10 @@
 //!    <https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-process_power_throttling_state>.
 //!    It is on when `ControlMask & StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED`.
 //! 3. Compatibility flags in
-//!    `HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`,
-//!    one value per program named by its full path (the same line Windows'
-//!    Properties > Compatibility tab writes).
+//!    `HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers`
+//!    (this account) and the same path under `HKLM` (Properties >
+//!    Compatibility > "Change settings for all users"), one value per
+//!    program named by its full path. Both lists are merged.
 //!
 //! Strictly read-only. None of this calls Windows: the platform reader
 //! (`platform/windows/game_health.rs`) gathers the raw values and this
@@ -162,36 +163,53 @@ pub fn flag_words(line: &str) -> Vec<String> {
     out
 }
 
-/// Compatibility flags for `exe`: every Layers line whose program file name
-/// is `exe` (case-insensitive), wherever it's installed.
+/// Compatibility flags for `exe` from one Layers key: every line whose
+/// program file name is `exe` (case-insensitive), wherever it's installed.
 pub fn compat(exe: &str, raw: &LayersRaw) -> (HealthCheck, Vec<String>) {
-    let values = match raw {
-        LayersRaw::Failed(why) => return (check("unknown", Some(why.clone())), vec![]),
-        LayersRaw::Values(v) => v,
-    };
+    compat_all(exe, std::slice::from_ref(raw))
+}
+
+/// Compatibility flags for `exe` merged from several Layers keys (this
+/// account first, then all users). Flags found in any key that answered
+/// mean `flags`. With none found, a key that couldn't be read means
+/// `unknown`, never `none`: its flags may be the ones we missed.
+pub fn compat_all(exe: &str, sources: &[LayersRaw]) -> (HealthCheck, Vec<String>) {
     let want = exe.to_lowercase();
     let mut flags: Vec<String> = Vec::new();
-    for (name, text) in values {
-        if file_name(name) != want {
-            continue;
-        }
-        for w in flag_words(text) {
-            if !flags.contains(&w) {
-                flags.push(w);
+    let mut failed: Option<&String> = None;
+    for raw in sources {
+        let values = match raw {
+            LayersRaw::Failed(why) => {
+                failed.get_or_insert(why);
+                continue;
+            }
+            LayersRaw::Values(v) => v,
+        };
+        for (name, text) in values {
+            if file_name(name) != want {
+                continue;
+            }
+            for w in flag_words(text) {
+                if !flags.contains(&w) {
+                    flags.push(w);
+                }
             }
         }
     }
-    if flags.is_empty() {
-        (check("none", None), vec![])
-    } else {
+    if !flags.is_empty() {
         flags.truncate(MAX_FLAGS);
-        (check("flags", None), flags)
+        return (check("flags", None), flags);
+    }
+    match failed {
+        Some(why) => (check("unknown", Some(why.clone())), vec![]),
+        None => (check("none", None), vec![]),
     }
 }
 
-/// The whole health line for one game.
-pub fn interpret(exe: &str, gm: &GameModeRaw, process: &ProcessRaw, layers: &LayersRaw) -> GameHealth {
-    let (compat, flags) = compat(exe, layers);
+/// The whole health line for one game. `layers` holds each Layers key read
+/// (this account, then all users).
+pub fn interpret(exe: &str, gm: &GameModeRaw, process: &ProcessRaw, layers: &[LayersRaw]) -> GameHealth {
+    let (compat, flags) = compat_all(exe, layers);
     GameHealth { exe: exe.into(), game_mode: game_mode(gm), efficiency: efficiency(process), compat, flags }
 }
 
@@ -257,7 +275,7 @@ mod tests {
         let mixed = ProcessRaw::Copies(vec![ThrottleRead::Failed, ThrottleRead::Read { control_mask: 1, state_mask: 1 }]);
         assert_eq!(efficiency(&mixed).state, "eco");
         // A blocked game doesn't hide the other two checks.
-        let h = interpret("cs2.exe", &gm(Some(1), None, 22631), &blocked, &LayersRaw::Values(vec![]));
+        let h = interpret("cs2.exe", &gm(Some(1), None, 22631), &blocked, &[LayersRaw::Values(vec![]), LayersRaw::Values(vec![])]);
         assert_eq!((h.game_mode.state.as_str(), h.efficiency.state.as_str(), h.compat.state.as_str()), ("on", "unknown", "none"));
     }
 
@@ -278,6 +296,53 @@ mod tests {
         assert_eq!(c.state, "none", "an empty line is no flags");
         let (c, flags) = compat("cs2.exe", &LayersRaw::Failed("Windows said access denied".into()));
         assert_eq!((c.state.as_str(), c.reason.as_deref(), flags.len()), ("unknown", Some("Windows said access denied"), 0));
+    }
+
+    #[test]
+    fn all_users_flags_merge_with_this_accounts() {
+        let user = LayersRaw::Values(vec![(r"C:\Games\cs2.exe".into(), "~ HIGHDPIAWARE".into())]);
+        let machine = LayersRaw::Values(vec![
+            (r"C:\Games\CS2.exe".into(), "~ RUNASADMIN HIGHDPIAWARE".into()),
+            (r"C:\Games\other.exe".into(), "~ WIN7RTM".into()),
+        ]);
+        let (c, flags) = compat_all("cs2.exe", &[user.clone(), machine.clone()]);
+        assert_eq!(c.state, "flags");
+        assert_eq!(flags, vec!["HIGHDPIAWARE", "RUNASADMIN"], "this account first, de-duplicated");
+        // Flags set only for all users are no longer a false None.
+        let (c, flags) = compat_all("other.exe", &[user.clone(), machine.clone()]);
+        assert_eq!((c.state.as_str(), flags), ("flags", vec!["WIN7RTM".to_string()]));
+        // Neither key has the game.
+        let (c, _) = compat_all("valorant.exe", &[user, machine]);
+        assert_eq!(c.state, "none");
+        // A missing all-users key reaches here as an empty list: still None.
+        let (c, _) = compat_all("valorant.exe", &[LayersRaw::Values(vec![]), LayersRaw::Values(vec![])]);
+        assert_eq!(c.state, "none");
+        // The merged list is capped too.
+        let a = (0..6).map(|i| format!("A{i}")).collect::<Vec<_>>().join(" ");
+        let b = (0..6).map(|i| format!("B{i}")).collect::<Vec<_>>().join(" ");
+        let (_, flags) = compat_all(
+            "a.exe",
+            &[LayersRaw::Values(vec![(r"C:\a.exe".into(), format!("~ {a}"))]), LayersRaw::Values(vec![(r"C:\a.exe".into(), format!("~ {b}"))])],
+        );
+        assert_eq!(flags.len(), MAX_FLAGS);
+    }
+
+    #[test]
+    fn all_users_read_error_is_unknown_not_none() {
+        let user = LayersRaw::Values(vec![(r"C:\Games\cs2.exe".into(), "~ HIGHDPIAWARE".into())]);
+        let denied = LayersRaw::Failed("Windows said access denied (all users)".into());
+        // Nothing found for this account and all users unreadable: Couldn't verify.
+        let (c, flags) = compat_all("valorant.exe", &[user.clone(), denied.clone()]);
+        assert_eq!((c.state.as_str(), c.reason.as_deref(), flags.len()), ("unknown", Some("Windows said access denied (all users)"), 0));
+        // Flags found for this account are still true: they are set.
+        let (c, flags) = compat_all("cs2.exe", &[user, denied.clone()]);
+        assert_eq!((c.state.as_str(), flags), ("flags", vec!["HIGHDPIAWARE".to_string()]));
+        // A failed account key with a readable all-users key: same rule.
+        let (c, _) = compat_all("valorant.exe", &[denied.clone(), LayersRaw::Values(vec![])]);
+        assert_eq!(c.state, "unknown");
+        // The other two pills are untouched.
+        let h = interpret("valorant.exe", &gm(Some(1), None, 22631), &ProcessRaw::Copies(vec![]), &[LayersRaw::Values(vec![]), denied]);
+        assert_eq!((h.game_mode.state.as_str(), h.efficiency.state.as_str(), h.compat.state.as_str()), ("on", "notRunning", "unknown"));
     }
 
     #[test]
@@ -305,7 +370,7 @@ mod tests {
 
     #[test]
     fn states_are_plain_codes() {
-        let h = interpret("a.exe", &gm(None, None, 22631), &ProcessRaw::Copies(vec![]), &LayersRaw::Values(vec![]));
+        let h = interpret("a.exe", &gm(None, None, 22631), &ProcessRaw::Copies(vec![]), &[LayersRaw::Values(vec![]), LayersRaw::Values(vec![])]);
         for s in [&h.game_mode.state, &h.efficiency.state, &h.compat.state] {
             assert!(!s.contains('\u{2014}') && !s.contains(' '));
         }
