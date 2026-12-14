@@ -1,7 +1,7 @@
-// Reusable little pieces: on/off switches, risk badges, status icons.
-import { riskText, statusText } from '../format.js';
+// Reusable little pieces: on/off switches and status icons.
+import { statusText } from '../format.js';
 import { html, SafeHtml } from '../ui.js';
-import type { CheckStatus, Risk } from '../types.js';
+import type { CheckStatus } from '../types.js';
 
 /**
  * An on/off switch. role="switch" and aria-checked tell screen readers what
@@ -18,10 +18,6 @@ export function toggle(opts: { on: boolean; label: string; action: string; arg?:
       ${opts.disabled ? html`disabled` : ''} ${opts.busy && !opts.disabled ? html`aria-disabled="true"` : ''}>
       <span class="switch-thumb"></span>
     </button>`;
-}
-
-export function riskBadge(risk: Risk): SafeHtml {
-  return html`<span class="badge badge-${risk}">${riskText(risk)}</span>`;
 }
 
 /**
