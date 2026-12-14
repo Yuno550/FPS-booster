@@ -16,6 +16,7 @@ mod files;
 mod fixes;
 mod footprint;
 mod fps_test;
+mod game_health;
 mod games;
 mod history;
 mod hub_power;
@@ -467,6 +468,12 @@ pub fn wake_now() -> frameforge_core::wake::WakeCard {
 /// read-only.
 pub fn storage_sense_now() -> frameforge_core::storage_sense::StorageSenseCard {
     storage_sense::card()
+}
+
+/// The per-game health line for each saved game (Game Mode, Efficiency
+/// Mode on the running game, compatibility flags). Strictly read-only.
+pub fn game_health_check(exes: &[String]) -> Vec<frameforge_core::game_health::GameHealth> {
+    game_health::check(exes)
 }
 
 /// Old .exe, .msi and .iso files in Downloads. Only reads.

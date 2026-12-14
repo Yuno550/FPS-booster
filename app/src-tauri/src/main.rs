@@ -365,6 +365,14 @@ async fn storage_sense_info() -> Result<frameforge_core::storage_sense::StorageS
     in_background(|| Ok(platform::storage_sense_now())).await
 }
 
+/// The per-game health line on Game Profiles: Game Mode, Efficiency Mode
+/// on the running game, and compatibility flags, for each saved game.
+/// Strictly read-only.
+#[tauri::command]
+async fn game_health_check(exes: Vec<String>) -> Result<Vec<frameforge_core::game_health::GameHealth>, String> {
+    in_background(move || Ok(platform::game_health_check(&exes))).await
+}
+
 #[tauri::command]
 async fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     in_background(platform::old_installers).await
@@ -780,6 +788,7 @@ fn main() {
             recent_crashes,
             wake_info,
             storage_sense_info,
+            game_health_check,
             old_installers,
             recycle_installers,
             open_installer,

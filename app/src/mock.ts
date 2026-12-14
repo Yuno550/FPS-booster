@@ -9,7 +9,7 @@ import { sampleApps, sampleCost } from './sampleApps.js';
 import { sampleDrives, sampleInstallers, sampleProcesses, sampleSsd, sampleVitals } from './sampleStorage.js';
 import { withPreview } from './samplePreview.js';
 import { sampleFpsRuns } from './sampleRuns.js';
-import type { AppState, BackgroundNoise, ChangeRow, Check, Drift, Fix, GameResult, HistoryEntry, LiveStats } from './types.js';
+import type { AppState, BackgroundNoise, ChangeRow, Check, Drift, Fix, GameHealth, GameProfile, GameResult, HistoryEntry, LiveStats } from './types.js';
 
 /**
  * A "seeded" random number generator (mulberry32). Same seed = same numbers
@@ -344,6 +344,19 @@ export function nextLive(live: LiveStats, gameMode: boolean): void {
   push(live.gpuTemp, walk(last(live.gpuTemp), 46, gameMode ? 76 : 64, 3));
 }
 
+/** Preview-only health line for a saved game: Game Mode on, Efficiency
+ *  Mode read only while the game runs, and the fullscreen flag when the
+ *  profile adds it. */
+export function sampleGameHealth(g: GameProfile, running: boolean): GameHealth {
+  return {
+    exe: g.exe,
+    gameMode: { state: 'on', reason: null },
+    efficiency: { state: running ? 'normal' : 'notRunning', reason: null },
+    compat: { state: g.fullscreenOff ? 'flags' : 'none', reason: null },
+    flags: g.fullscreenOff ? ['DISABLEDXMAXIMIZEDWINDOWEDMODE'] : [],
+  };
+}
+
 export function initialState(): AppState {
   return {
     route: 'home',
@@ -414,6 +427,8 @@ export function initialState(): AppState {
     wakeError: '',
     storageSense: null,
     storageSenseError: '',
+    gameHealth: null,
+    gameHealthError: '',
     advancedOpen: false,
     presentMon: null,
     fpsRuns: sampleFpsRuns(),

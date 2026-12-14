@@ -239,6 +239,10 @@ pub fn storage_sense_now() -> frameforge_core::storage_sense::StorageSenseCard {
     })
 }
 
+pub fn game_health_check(_exes: &[String]) -> Vec<frameforge_core::game_health::GameHealth> {
+    vec![]
+}
+
 pub fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     Err(ONLY_WINDOWS.into())
 }
