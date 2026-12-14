@@ -4,6 +4,37 @@ All notable changes to TweakHawk are listed here, newest first. Versions follow 
 
 The app shows this file in **Settings > Updates and what's new**, so each version keeps the same four parts: `### New`, `### Quality of life`, `### Bug fixes` and `### Known limits`, with `####` groups inside them if needed. `app/scripts/changelog.mjs` checks the layout when the app builds.
 
+## [0.1.0-beta.4] - 2026-12-13
+
+The fourth beta. It adds read-only explainers for crashes, wake-ups and Storage Sense, a health line for each game profile, and Medal and Xbox Game Bar in the overlay check. None of the new checks change anything on your PC. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.
+
+### New
+
+- **Recent crashes:** **System Status** lists recent app and game crashes from Windows' logs in plain words, and says so when a log couldn't be read. Read only.
+- **What woke this PC:** **Settings > This PC** shows what last woke the PC from sleep and which devices are allowed to wake it. Read only.
+- **Storage Sense:** **Settings > This PC** shows whether Windows' automatic clean-up is on, how often it runs, and what it does with the Recycle Bin and Downloads, including when a policy manages it. Read only.
+- **Game health line:** each saved game in **Game profiles** shows three checks: Windows Game Mode, whether Windows has the running game in Efficiency Mode, and any compatibility flags set for it, for your account or for all users. Read only, with no buttons. A check that Windows won't answer shows **Couldn't verify**.
+- **Medal and Xbox Game Bar** are now part of the game overlay check, next to Steam, Discord, NVIDIA, AMD, Overwolf and RTSS. Game Bar counts as on only while Game Bar itself runs. When TweakHawk can't tell, it says **Couldn't verify** instead of guessing.
+
+### Quality of life
+
+- Rescanning after **Apply** or **Undo** keeps the fixes, apps and tasks you ticked. Anything new that the scan finds stays unticked until you look at it.
+- **Screen off after 5 minutes on battery** moved to the Moderate group, so it isn't ticked by default.
+- Cleaner layout on **This PC**, the crash list, **Look**, the wake card and **Fixes**: section headings show again, long text wraps in a narrow window, and crash times show in your local time.
+
+### Bug fixes
+
+- **Esc** now closes the **Undo everything?** banner and puts the keyboard focus back.
+- The restart or sign-out reminder after **Apply** now shows only when a fix really needs it, not after changing the screen-off time.
+- The automated play-test in GitHub Actions no longer fails now and then because of animation timing.
+
+### Known limits
+
+- Medal's settings file format isn't documented, so Medal often shows **Couldn't verify**. Medal and Game Bar haven't been checked on a real install yet.
+- The game health line hasn't been checked with real games, real anti-cheat or real all-users compatibility flags yet. If one of the two flag lists can't be read but the other has flags, it shows **Flags set** without saying that one list failed.
+- The game strip doesn't show over games in exclusive fullscreen.
+- The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against `SHA256SUMS.txt` before running it.
+
 ## [0.1.0-beta.3] - 2026-12-13
 
 The third beta. The game strip now gets out of the way by itself while a game with strict anti-cheat runs. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.

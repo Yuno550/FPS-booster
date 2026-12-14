@@ -7,7 +7,7 @@
 #   cargo test            (inside this folder)
 [package]
 name = "frameforge-core"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 license = "MIT"
 edition = "2021"
 description = "Scan rules, scoring, fix list and backup logic for TweakHawk"
