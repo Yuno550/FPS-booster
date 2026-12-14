@@ -2387,7 +2387,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "screen-off-battery",
             "Turn off the screen after 5 minutes on battery".into(),
             "Makes a charge last longer: the screen turns off after 5 minutes of no use on battery. Plugged in, and when the PC sleeps, stay as they are. It doesn't change fps.",
-            Risk::Safe,
+            Risk::Moderate,
             0,
         );
         s.selected = false;
@@ -4357,6 +4357,7 @@ mod tests {
             let c = check(&rep, crate::battery::AREA);
             assert_eq!((c.status, c.penalty), (Status::Info, 0));
             let f = find(&rep, "screen-off-battery").expect("fix offered");
+            assert_eq!(f.risk, Risk::Moderate, "optional fix lives in Moderate group");
             assert!(!f.selected, "never picked for you");
             assert_eq!(f.gain, 0);
             assert!(!f.needs_admin, "a standard account can change its own plan's display timeout");

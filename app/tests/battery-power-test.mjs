@@ -122,8 +122,12 @@ const real = (battery, batteryError = '') => ({ ...initialState(), real: true, b
   assert.ok(en['name.fix.screenOffBattery']);
   const rust = readFileSync(resolve('src-tauri/core/src/rules.rs'), 'utf8');
   const fix = rust.slice(rust.indexOf('"screen-off-battery"'));
+  assert.ok(/Risk::Moderate/.test(fix.slice(0, 600)), 'optional fix is in Moderate group');
   assert.ok(/\.selected = false;/.test(fix.slice(0, 600)), 'never picked by default');
   assert.ok(!/SLEEP_IDLE/.test(fix.slice(0, 1200)), 'sleep is never changed');
+  const { samplePcs } = await import(`${dist}/js/samplePcs.js`);
+  const sampleFix = samplePcs.gaming.fixes.find((f) => f.id === 'screen-off-battery');
+  assert.equal(sampleFix?.risk, 'moderate', 'sample PC matches Rust Moderate risk');
 }
 
 // --- Microsoft sources and GUIDs, not localized text -----------------------
