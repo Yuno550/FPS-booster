@@ -10,6 +10,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use frameforge_core::model::SettingState;
+use frameforge_core::rules::join_and;
 use frameforge_core::usb::{self, HubPower, PowerRow};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -94,15 +95,6 @@ fn set_enable(instances: &[&str], enable: bool) -> Result<(), String> {
         .take(200)
         .collect::<String>();
     Err(format!("Windows didn't change the hub's power setting ({why})"))
-}
-
-/// "a", "a and b", "a, b and c".
-fn join_and(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
 }
 
 /// What WMI shows now for one instance: Some(true) is ticked.
