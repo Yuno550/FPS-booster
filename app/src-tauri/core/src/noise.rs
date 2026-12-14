@@ -113,6 +113,8 @@ pub const OVERLAYS: &[&str] = &[
     // Same names as overlays::KNOWN, so both cards agree.
     "gameoverlayui64",
     "amdow",
+    "medalencoder",
+    "gamebarpresencewriter",
 ];
 
 /// RGB and device suites. Listed only here (Game mode may calm them).

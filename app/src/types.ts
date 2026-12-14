@@ -499,7 +499,7 @@ export interface NoiseSource {
 }
 
 /** The game overlays TweakHawk knows how to spot (core/src/overlays.rs). */
-export type OverlayId = 'steam' | 'discord' | 'nvidia' | 'amd' | 'overwolf' | 'rtss';
+export type OverlayId = 'steam' | 'discord' | 'nvidia' | 'amd' | 'overwolf' | 'rtss' | 'medal' | 'gamebar';
 
 /** One game overlay, read only: on, off or unclear, and where its switch is. */
 export interface OverlayFinding {

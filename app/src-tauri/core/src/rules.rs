@@ -4914,6 +4914,7 @@ mod tests {
         r.overlay_files = crate::model::OverlayFiles {
             steam_installed: true,
             steam_configs: vec![Ok("\"UserLocalConfigStore\" { \"EnableGameOverlay\" \"1\" }".into())],
+            ..Default::default()
         };
         r.processes = Ok(vec![
             ProcessSample { name: "NVIDIA Overlay.exe".into(), cpu: 0.3, ram_mb: 120.0 },
@@ -4944,6 +4945,7 @@ mod tests {
         r.overlay_files = crate::model::OverlayFiles {
             steam_installed: true,
             steam_configs: vec![Ok("\"UserLocalConfigStore\" { \"EnableGameOverlay\" \"1\" }".into())],
+            ..Default::default()
         };
         let rep = build_report(&r);
         assert!(check(&rep, "Game overlays").detail.starts_with("One on: Steam overlay. The running apps couldn't be read"));
