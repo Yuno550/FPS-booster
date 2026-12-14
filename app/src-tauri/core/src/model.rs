@@ -344,7 +344,7 @@ pub struct BloatFinding {
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "camelCase"))]
 pub struct OverlayFinding {
-    /// "steam", "discord", "nvidia", "amd", "overwolf" or "rtss".
+    /// "steam", "discord", "nvidia", "amd", "overwolf", "rtss", "medal" or "gamebar".
     pub id: String,
     /// Its name, like "Steam overlay".
     pub name: String,
@@ -365,6 +365,15 @@ pub struct OverlayFiles {
     /// One entry per `userdata\<account>\config\localconfig.vdf`: its
     /// text, or why it wasn't read (too big, a link, not text).
     pub steam_configs: Vec<Result<String, String>>,
+    /// Medal's own settings files under your app data folders: each one's
+    /// text, or why it wasn't read. Empty when none was found.
+    pub medal_configs: Vec<Result<String, String>>,
+    /// `AppCaptureEnabled` under your account's GameDVR key. None = not saved.
+    pub gamebar_capture: Option<u32>,
+    /// `AllowGameDVR` from the machine-wide GameDVR policy key. None = no policy.
+    pub gamebar_policy: Option<u32>,
+    /// Why Windows wouldn't let either Game Bar value be read, if it didn't.
+    pub gamebar_error: Option<String>,
 }
 
 /// One program on the Background noise card.

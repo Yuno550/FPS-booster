@@ -26,7 +26,7 @@ const core = (f) => readFileSync(resolve('src-tauri', 'core', 'src', f), 'utf8')
 const overlaysRs = core('overlays.rs');
 const ps = readFileSync(resolve('..', 'fps-booster.ps1'), 'utf8').replace(/\r\n/g, '\n');
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const IDS = ['steam', 'discord', 'nvidia', 'amd', 'overwolf', 'rtss'];
+const IDS = ['steam', 'discord', 'nvidia', 'amd', 'overwolf', 'rtss', 'medal', 'gamebar'];
 
 // --- 1. Names and paths match the app's Rust list and the script -----------
 {
@@ -102,6 +102,22 @@ const IDS = ['steam', 'discord', 'nvidia', 'amd', 'overwolf', 'rtss'];
   const s = initialState();
   const n = sampleNoise(); s.noise = { ...n, sources: n.sources.map((x) => (x.id === 'rgb' ? { ...x, apps: ['iCUE'] } : x)) };
   assert.ok(!renderHome(s).value.includes(esc(t('home.noise.rgbCount', { n: 1 }))), 'no RGB count with one app');
+}
+
+// --- 4b. Medal and Xbox Game Bar use their own words -------------------------
+{
+  const ids = [...overlaysRs.matchAll(/^\s+id: "([a-z]+)",$/gm)].map((m) => m[1]);
+  assert.deepEqual(ids, IDS, 'the screen knows every overlay in overlays.rs, in order');
+  const list = [
+    { id: 'medal', name: 'Medal overlay', state: { kind: 'unknown', reason: "Couldn't verify" }, source: 'Seen running now', toggle: 'x' },
+    { id: 'gamebar', name: 'Xbox Game Bar', state: { kind: 'off' }, source: 'Read from a Windows policy', toggle: 'x' },
+  ];
+  const o = overlayList(list).value;
+  assert.ok(o.includes(esc(t('home.overlay.name.medal'))) && o.includes(esc(t('home.overlay.name.gamebar'))));
+  assert.ok(o.includes(esc(t('home.overlay.turnOff', { path: t('home.overlay.path.medal') }))), 'Medal unclear: shows its switch');
+  assert.ok(!o.includes(esc(t('home.overlay.path.gamebar'))), 'Game Bar already off: no switch path');
+  assert.ok(o.includes(esc(t('home.overlay.unclear'))) && o.includes('tag-good'));
+  assert.ok(!o.includes('<button') && !o.includes('data-action'), 'no button for Medal or Game Bar');
 }
 
 // --- 5. Anything from Windows is escaped -----------------------------------
