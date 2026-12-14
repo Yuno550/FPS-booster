@@ -143,7 +143,7 @@ const TIER_KEYS: Record<Tier, 'fixes.tier.safe' | 'fixes.tier.optional' | 'fixes
 };
 
 /** The tier tag after a fix's title. */
-export function tierTag(f: Fix): SafeHtml {
+function tierTag(f: Fix): SafeHtml {
   const tier = tierOf(f);
   return html` <span class="tag tag-tier tag-tier-${tier}">${t(TIER_KEYS[tier])}</span>`;
 }

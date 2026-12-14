@@ -295,7 +295,7 @@ export function saveAppsDone(): void {
 }
 
 /** The saved ticks, only short ids in the "app-step" form. */
-export function loadAppsDone(): string[] {
+function loadAppsDone(): string[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(APPS_DONE_KEY) ?? '[]');
     if (!Array.isArray(saved)) return [];

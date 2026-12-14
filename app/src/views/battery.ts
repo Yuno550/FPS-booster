@@ -59,7 +59,7 @@ export function sampleBattery(samplePc: string): BatteryCard {
 }
 
 /** The card on show: the real one in the app, the sample PC's in the preview. */
-export function shownBattery(s: AppState): BatteryCard | null {
+function shownBattery(s: AppState): BatteryCard | null {
   return s.real ? s.battery : sampleBattery(s.samplePc);
 }
 

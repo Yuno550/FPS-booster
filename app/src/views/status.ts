@@ -17,7 +17,7 @@ import { crashesSection } from './crashes.js';
 import { applyWidths, html, SafeHtml } from '../ui.js';
 import type { AppState, DriveSpace, ProcessRow, ProcessSort, ProcessTag } from '../types.js';
 
-export const TAG_TEXT: Record<ProcessTag, TextKey> = {
+const TAG_TEXT: Record<ProcessTag, TextKey> = {
   windows: 'status.tag.windows',
   overlay: 'status.tag.overlay',
   background: 'status.tag.background',
@@ -88,7 +88,7 @@ function driveLine(s: AppState, d: DriveSpace): SafeHtml {
 }
 
 /** The six cards. Redrawn in place each second (tickStatusPage). */
-export function statusCards(s: AppState): SafeHtml {
+function statusCards(s: AppState): SafeHtml {
   const { live, settings } = s;
   const v = s.status.vitals;
   const checked = s.scan.phase === 'done' || s.lastScan.date !== '';
@@ -166,7 +166,7 @@ export function statusCards(s: AppState): SafeHtml {
 }
 
 /** The table's rows. Redrawn in place every 2 seconds. */
-export function processRows(rows: ProcessRow[]): SafeHtml {
+function processRows(rows: ProcessRow[]): SafeHtml {
   if (rows.length === 0) return html`<tr><td colspan="4" class="row-meta">${t('status.proc.none')}</td></tr>`;
   return html`${rows.map((r) => html`
     <tr>

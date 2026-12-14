@@ -133,7 +133,7 @@ function honestLines(a: FpsRun, b: FpsRun): CompareLine[] {
 }
 
 /** Fewer points apart than this (of 100) is too close to call. */
-export const FAST_PATH_CLOSE = 5;
+const FAST_PATH_CLOSE = 5;
 
 /** The share of frames that went straight to the screen: higher is better.
  *  The change is in points, since both sides are already percents. */
@@ -154,7 +154,7 @@ function fastPathLine(a: number, b: number): CompareLine {
 /** Under this share, most frames went through Windows' compositor. */
 export const MOSTLY_COMPOSED = 0.5;
 /** At or over this share, nearly all frames went straight to the screen. */
-export const MOSTLY_FAST = 0.9;
+const MOSTLY_FAST = 0.9;
 
 /** The stutter line: fewer spikes is better. Under one spike a minute apart is noise. */
 function spikeLine(a: FpsRun, b: FpsRun): CompareLine {

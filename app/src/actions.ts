@@ -84,7 +84,7 @@ export function shaderConfirmed(s: AppState): boolean {
 /** The shader cache size the person said yes to, for apply_fixes: only
  *  while the reset is ticked and confirmed for the size it shows. Null
  *  otherwise, and the Windows side then leaves the caches alone. */
-export function shaderConfirmedBytes(s: AppState): number | null {
+function shaderConfirmedBytes(s: AppState): number | null {
   const c = s.fixes.find((f) => f.id === SHADER_RESET);
   return c?.selected && shaderConfirmed(s) ? c.bytes ?? null : null;
 }
@@ -214,7 +214,7 @@ function reloadAppsIfLoaded(): void {
 let costTimer: number | undefined;
 let costTick = 0;
 let costInFlight = false;
-export const COST_EVERY_MS = 2000;
+const COST_EVERY_MS = 2000;
 
 /** Reads the cost meter once. Only reads. */
 function readCost(): void {
@@ -234,7 +234,7 @@ function readCost(): void {
 }
 
 /** Starts the meter, and stops it once the tab closes or the window hides. */
-export function watchCost(): void {
+function watchCost(): void {
   if (costTimer !== undefined) return;
   readCost();
   costTimer = window.setInterval(() => {
