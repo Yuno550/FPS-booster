@@ -114,9 +114,6 @@ export function gameModeSwitchedByHand(): void {
   saveActive(active);
 }
 
-/** GPU settings were changed by hand while a game runs (a preset, Undo, or
- *  a preset's setting in the driver panel): that choice stays when the game
- *  closes, so the profile forgets what it changed there. */
 /** Reads which games TweakHawk set to use the graphics card, and which it
  *  added Compatibility flags to. Only reads. */
 export function refreshGpuChoices(): void {
@@ -125,6 +122,9 @@ export function refreshGpuChoices(): void {
   backend.compatChoices().then((list) => update((s) => { s.compatChoices = list; })).catch(() => { /* keep the last list */ });
 }
 
+/** GPU settings were changed by hand while a game runs (a preset, Undo, or
+ *  a preset's setting in the driver panel): that choice stays when the game
+ *  closes, so the profile forgets what it changed there. */
 export function gpuChangedByHand(): void {
   const active = loadActive();
   if (!active || (!active.gpuTouched && active.presetSet === null)) return;

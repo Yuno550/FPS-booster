@@ -60,10 +60,6 @@ let benchTimer: number | undefined;
 /** The last fps test removed, with where it was, for the notice's Undo. */
 let removedRun: { run: AppState['fpsRuns'][number]; at: number; a: boolean; b: boolean } | null = null;
 
-/**
- * Real scan. `note` and `fixesApplied` go into the score history.
- * Returns the new score, or null if the check failed.
- */
 /** The notice title after applying: what worked, and what didn't. */
 export function fixTitle(applied: number, failed: number): string {
   if (applied === 0) return t('notice.noFixesWereApplied');
@@ -71,8 +67,6 @@ export function fixTitle(applied: number, failed: number): string {
   return t(applied === 1 ? 'notice.fixesPartly1' : 'notice.fixesPartlyN', { n: applied, failed });
 }
 
-/** Fixes that should be gone after a fresh check but aren't. Startup apps
- * and temp files can come back on their own, so they're left out. */
 /** The Recycle Bin size the person said yes to, only while it's the size
  *  the fix shows. Null otherwise: the bin is then never emptied. */
 export function recycleConfirmed(s: AppState): number | null {
@@ -95,6 +89,8 @@ export function shaderConfirmedBytes(s: AppState): number | null {
   return c?.selected && shaderConfirmed(s) ? c.bytes ?? null : null;
 }
 
+/** Fixes that should be gone after a fresh check but aren't. Startup apps
+ * and temp files can come back on their own, so they're left out. */
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
   // HAGS is left out: it only reads as changed after a restart.
   return picked
@@ -102,10 +98,6 @@ export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
     .map((f) => f.title);
 }
 
-/** `keepNotice`: the check runs after a change, so a failed check adds a line
- * to the change's notice instead of hiding what the change did. Only to that
- * notice: if another one (an fps test) replaced it meanwhile, the failure
- * gets its own. */
 /** Runs what "Back up & apply" was for. */
 function runConfirmed(kind: 'fixes' | 'preset' | 'restore', arg: string): void {
   if (kind === 'fixes') actions.applyFixes('');
@@ -118,6 +110,15 @@ function withoutPreset(b: AppState['applyBanner']): AppState['applyBanner'] {
   return b && b.fixes.length > 0 ? { ...b, preset: false } : null;
 }
 
+/**
+ * Real scan. `note` and `fixesApplied` go into the score history.
+ * Returns the new score, or null if the check failed.
+ *
+ * `keepNotice`: the check runs after a change, so a failed check adds a line
+ * to the change's notice instead of hiding what the change did. Only to that
+ * notice: if another one (an fps test) replaced it meanwhile, the failure
+ * gets its own.
+ */
 async function realScan(note: string, fixesApplied = 0, keepNotice = false): Promise<number | null> {
   if (getState().scan.phase === 'running') return null;
   const previous = getState().scan;
@@ -757,8 +758,8 @@ export const actions: Record<string, (arg: string) => void> = {
     if (['maxfps', 'balanced', 'quality'].includes(arg)) update((s) => { s.drafts.profilePreset = arg; });
   },
 
-  /** Real fps test: is PresentMon in the tools folder? */
-  /** 'manual' is the Check again button: it says what it found either way,
+  /** Real fps test: is PresentMon in the tools folder?
+   *  'manual' is the Check again button: it says what it found either way,
    *  so pressing it is never silent. The quiet look at every start only
    *  remembers the answer, so most people (who don't have PresentMon) don't
    *  get a red notice each time they open the app. */

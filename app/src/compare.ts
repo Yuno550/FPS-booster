@@ -252,7 +252,6 @@ function summaryFor(a: FpsRun, b: FpsRun, avg: CompareLine, low1: CompareLine, r
   return t(low1.verdict === 'better' ? 'compare.lowHigher' : 'compare.lowLower', { first, pct: size(low1) });
 }
 
-/** Everything the "Compare two tests" panel shows. */
 /** True when this test's graphics driver differs from the newest earlier
  *  test of the same game that has one. A new driver starts the shader cache
  *  over, so the first runs on it can hitch. Words only, never a fix. */
@@ -268,6 +267,7 @@ export function newDriverSince(runs: FpsRun[], r: FpsRun): boolean {
   return false;
 }
 
+/** Everything the "Compare two tests" panel shows. */
 export function compareRuns(a: FpsRun, b: FpsRun): Comparison {
   if (a.id === b.id) return { summary: t('compare.pickTwo'), lines: [], settings: [], warnings: [] };
   const avg = fpsLine(t('compare.avg'), a.avgFps, b.avgFps);
