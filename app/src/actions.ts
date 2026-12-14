@@ -128,12 +128,29 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     const date = new Date().toISOString();
     update((s) => {
       const prevSelected = keepNotice ? new Map(s.fixes.map((f) => [f.id, f.selected])) : null;
+      // What the person had ticked under each fix (startup apps, scheduled tasks).
+      const prevChildren = keepNotice
+        ? new Map(s.fixes.map((f) => [f.id, new Map([...(f.apps ?? []), ...(f.tasks ?? [])].map((c) => [c.id, c.selected]))]))
+        : null;
       s.scan = { phase: 'done', found: report.checks };
-      s.fixes = prevSelected
-        ? report.fixes.map((f) => ({
-            ...f,
-            selected: f.id === 'recycle-bin' || f.id === SHADER_RESET ? false : (prevSelected.get(f.id) ?? false),
-          }))
+      s.fixes = prevSelected && prevChildren
+        ? report.fixes.map((f) => {
+            const known = prevChildren.get(f.id);
+            // A child the person never saw is never ticked for them, and a fix
+            // that has one is unticked, so it can't be applied unreviewed.
+            let unseen = false;
+            const keep = <T extends { id: string; selected: boolean }>(list: T[] | undefined): T[] | undefined =>
+              list?.map((c) => {
+                const was = known?.get(c.id);
+                if (was === undefined) { unseen = true; return { ...c, selected: false }; }
+                return { ...c, selected: was };
+              });
+            const apps = keep(f.apps);
+            const tasks = keep(f.tasks);
+            const fixed: Fix = { ...f, ...(apps ? { apps } : {}), ...(tasks ? { tasks } : {}) };
+            fixed.selected = f.id === 'recycle-bin' || f.id === SHADER_RESET || unseen ? false : (prevSelected.get(f.id) ?? false);
+            return fixed;
+          })
         : report.fixes;
       // A new fix list starts with both cleanups unticked, so their second
       // boxes start unticked too.
