@@ -33,6 +33,7 @@
     "allow-ssd-health",
     "allow-battery-info",
     "allow-recent-crashes",
+    "allow-wake-info",
     "allow-old-installers",
     "allow-recycle-installers",
     "allow-open-installer",

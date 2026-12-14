@@ -102,6 +102,7 @@ pub mod temp;
 pub mod update;
 pub mod usb;
 pub mod vitals;
+pub mod wake;
 pub mod winver;
 
 pub use model::*;
