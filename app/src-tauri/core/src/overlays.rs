@@ -90,7 +90,9 @@ pub const KNOWN: [Overlay; 8] = [
     Overlay {
         id: "gamebar",
         name: "Xbox Game Bar",
-        exes: &["gamebar", "gamebarpresencewriter"],
+        // Only Game Bar itself. GameBarPresenceWriter.exe is a background
+        // helper Windows starts on its own, so it never counts as the overlay.
+        exes: &["gamebar"],
         toggle: "Windows Settings > Gaming > Xbox Game Bar, and Gaming > Captures",
     },
 ];
@@ -235,23 +237,34 @@ fn medal_from_files(files: &OverlayFiles) -> Verdict {
     }
 }
 
-/// Xbox Game Bar from Windows' own switches. A policy with AllowGameDVR = 0
-/// turns it off for everyone. Otherwise AppCaptureEnabled = 0 means off;
-/// on (or not saved, Windows' default) counts only while Game Bar runs.
-/// None when there's nothing to say (not saved and not running).
-fn gamebar(files: &OverlayFiles, up: bool, processes_read: bool) -> Option<Verdict> {
+/// Xbox Game Bar from Windows' own switches and the running apps. A policy
+/// with AllowGameDVR = 0 turns it off for everyone. Otherwise On only while
+/// GameBar.exe itself runs. AppCaptureEnabled is only the capture switch,
+/// not the overlay (Win+G still opens it), so it never makes Game Bar Off;
+/// it and Game Bar's background helper only give Couldn't verify. None when
+/// there's nothing to say (not saved and nothing running).
+fn gamebar(files: &OverlayFiles, up: bool, helper_up: bool, processes_read: bool) -> Option<Verdict> {
     if files.gamebar_policy == Some(0) {
         return Some(Verdict::off(FROM_POLICY));
     }
     if let Some(e) = &files.gamebar_error {
         return Some(Verdict::unknown(format!("Couldn't verify: {e}"), FROM_GAMEBAR));
     }
+    if up {
+        return Some(Verdict::on(SEEN_RUNNING));
+    }
     match files.gamebar_capture {
-        Some(0) => Some(Verdict::off(FROM_GAMEBAR)),
-        Some(1) | None if up => Some(Verdict::on(SEEN_RUNNING)),
+        Some(0) => Some(Verdict::unknown(
+            "Couldn't verify: Game Bar capture is off, but Game Bar itself can still open with Win+G",
+            FROM_GAMEBAR,
+        )),
         Some(1) if !processes_read => {
             Some(Verdict::unknown("Couldn't verify: the list of running apps couldn't be read", FROM_GAMEBAR))
         }
+        Some(1) | None if helper_up => Some(Verdict::unknown(
+            "Couldn't verify: only Game Bar's background helper is running, not Game Bar itself",
+            FROM_GAMEBAR,
+        )),
         Some(1) => Some(Verdict::unknown("Couldn't verify: Game Bar capture is on, but Game Bar isn't running now", FROM_GAMEBAR)),
         None => None,
         Some(v) => Some(Verdict::unknown(format!("Couldn't verify: Game Bar's capture switch holds an unexpected value ({v})"), FROM_GAMEBAR)),
@@ -277,7 +290,7 @@ pub fn find(files: &OverlayFiles, running: Option<&[String]>) -> Vec<OverlayFind
             ),
             "medal" if up => medal_from_files(files),
             "medal" => continue,
-            "gamebar" => match gamebar(files, up, running.is_some()) {
+            "gamebar" => match gamebar(files, up, is_running(&["gamebarpresencewriter"]), running.is_some()) {
                 Some(v) => v,
                 None => continue,
             },
@@ -621,17 +634,26 @@ mod tests {
         assert_eq!(found[0].source, FROM_POLICY);
         // A policy that allows it says nothing on its own.
         assert!(find(&bar(None, Some(1), None), Some(&[])).is_empty());
-        // Capture saved off: Off, running or not.
-        for running in [run(&[]), run(&["GameBar.exe"])] {
-            let found = find(&bar(Some(0), None, None), Some(&running));
-            assert_eq!(state_of(&found, "gamebar"), &SettingState::Off);
-            assert_eq!(found[0].source, FROM_GAMEBAR);
+        // Capture saved off is only the capture switch, never "overlay off".
+        let found = find(&bar(Some(0), None, None), Some(&[]));
+        let reason = unknown_reason(state_of(&found, "gamebar"));
+        assert!(reason.contains("capture is off") && reason.contains("Win+G"), "{reason}");
+        assert_eq!(found[0].source, FROM_GAMEBAR);
+        // GameBar.exe itself running: On, whatever the capture switch says.
+        for capture in [Some(0), Some(1), None] {
+            let found = find(&bar(capture, None, None), Some(&run(&["GameBar.exe"])));
+            assert_eq!(state_of(&found, "gamebar"), &SettingState::On, "{capture:?}");
+            assert_eq!(found[0].source, SEEN_RUNNING);
         }
-        // On (or Windows' default) and running: On.
+        // Only the background helper running: Couldn't verify, never On.
         for capture in [Some(1), None] {
             let found = find(&bar(capture, None, None), Some(&run(&["GameBarPresenceWriter.exe"])));
-            assert_eq!(state_of(&found, "gamebar"), &SettingState::On, "{capture:?}");
+            let reason = unknown_reason(state_of(&found, "gamebar"));
+            assert!(reason.contains("background helper"), "{capture:?}: {reason}");
+            assert_eq!(stacked(&found), 0);
         }
+        // Nothing saved and the running apps unreadable: not listed.
+        assert!(find(&bar(None, None, None), None).is_empty());
         // Saved on but not running, the running apps unreadable, a value
         // Windows wouldn't give, or an odd value: Couldn't verify.
         let found = find(&bar(Some(1), None, None), Some(&[]));
@@ -656,6 +678,16 @@ mod tests {
         assert_eq!(c.detail, "3 stacked: RivaTuner (RTSS), Medal overlay, Xbox Game Bar");
         let tip = c.tip.unwrap();
         assert!(tip.contains("Medal > Settings > Overlay") && tip.contains("Gaming > Xbox Game Bar"), "{tip}");
+    }
+
+    #[test]
+    fn gamebar_helper_alone_is_not_stacked() {
+        let found = find(&bar(None, None, None), Some(&run(&["RTSS.exe", "GameBarPresenceWriter.exe"])));
+        assert_eq!(stacked(&found), 1);
+        let c = row(&found, true);
+        assert_eq!(c.status, Status::Good, "{}", c.detail);
+        assert!(!c.detail.contains("stacked"), "{}", c.detail);
+        assert!(c.detail.contains("Xbox Game Bar"), "{}", c.detail);
     }
 
     #[test]
