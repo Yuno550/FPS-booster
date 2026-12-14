@@ -15,6 +15,7 @@ const dist = process.argv[2];
 const { initialState } = await import(`${dist}/js/mock.js`);
 const { renderStatus } = await import(`${dist}/js/views/status.js`);
 const { crashesSection, formatCrashTime, sampleCrashes, shownCrashes } = await import(`${dist}/js/views/crashes.js`);
+const { dateTime } = await import(`${dist}/js/format.js`);
 const { getState, update } = await import(`${dist}/js/store.js`);
 const { actions } = await import(`${dist}/js/actions.js`);
 
@@ -30,7 +31,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
   assert.ok(html.includes('id="crashes-title"'), 'Status page renders the Recent crashes section');
   assert.ok(html.includes('data-action="refreshCrashes"'), 'has Read again button');
   assert.ok(html.includes('cs2.exe crashed in the graphics driver'), 'shows plain-word GPU crash title');
-  assert.ok(html.includes('nvwgf2umx.dll'), 'shows faulting module');
+  assert.ok(html.includes('<details class="tech"><summary>Technical details</summary><p class="mono">nvwgf2umx.dll · 0xc0000005</p></details>'), 'tucks module and code inside Technical details');
   assert.ok(html.includes('2 times'), 'shows grouped repeat count');
   assert.ok(html.includes('eldenring.exe stopped responding'), 'shows app hang sample');
 }
@@ -82,11 +83,19 @@ const { actions } = await import(`${dist}/js/actions.js`);
   assert.ok(!html.includes('<script>'), 'script tags must be escaped');
   assert.ok(!html.includes('<img src=x'), 'img tags must be escaped');
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt; crashed'));
+
+  const errState = initialState();
+  errState.real = true;
+  errState.status.crashesError = 'Event Log unavailable';
+  const errHtml = crashesSection(errState).value;
+  assert.ok(errHtml.includes('<p class="callout" role="status">'), 'error uses standardized callout with role=status');
+  assert.ok(errHtml.includes('Event Log unavailable'));
 }
 
-// 5. Timestamp formatting helper.
+// 5. Timestamp formatting helper (local time for valid ISO, slice fallback for invalid).
 {
-  assert.equal(formatCrashTime('2026-12-13T18:40:12.345Z'), '2026-12-13 18:40 UTC');
+  assert.equal(formatCrashTime('2026-12-13T18:40:12.345Z'), dateTime('2026-12-13T18:40:12.345Z'));
+  assert.equal(formatCrashTime('not-a-valid-timestamp-extra'), 'not-a-valid-timesta');
   assert.equal(formatCrashTime(''), '');
 }
 

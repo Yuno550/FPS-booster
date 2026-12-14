@@ -2,6 +2,7 @@
 // Application/System crash and WER events explained in plain words.
 // Strictly read-only: never changes drivers, overclocks, or event logs.
 import { t } from '../i18n/index.js';
+import { dateTime } from '../format.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, CrashReport, ExplainedCrash } from '../types.js';
@@ -43,27 +44,20 @@ export function sampleCrashes(): CrashReport {
   };
 }
 
-/** Short readable date/time from an ISO-8601 UTC string, or empty if invalid. */
+/** Short readable local date/time from an ISO-8601 string, or a slice if invalid. */
 export function formatCrashTime(iso: string): string {
   const s = iso.trim();
   if (!s) return '';
-  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(s);
-  return m ? `${m[1]} ${m[2]} UTC` : s.slice(0, 19);
-}
-
-function crashMeta(c: ExplainedCrash): string {
-  const parts: string[] = [];
-  const when = formatCrashTime(c.time);
-  if (when) parts.push(when);
-  if (c.module) parts.push(c.module);
-  if (c.code) parts.push(c.code);
-  return parts.join(' · ');
+  const ms = Date.parse(s);
+  if (Number.isFinite(ms)) return dateTime(s);
+  return s.slice(0, 19);
 }
 
 function crashRow(c: ExplainedCrash): SafeHtml {
   const tone = c.severity === 'warn' ? 'attention' : 'neutral';
   const countLabel = c.count > 1 ? t('status.crashes.times', { n: c.count }) : '';
-  const meta = crashMeta(c);
+  const when = formatCrashTime(c.time);
+  const tech = [c.module, c.code].filter(Boolean).join(' · ');
   return html`
     <li class="row row-top">
       <div class="row-text">
@@ -71,9 +65,10 @@ function crashRow(c: ExplainedCrash): SafeHtml {
           ${c.title}
           ${countLabel ? html` <span class="tag tag-${tone}">${countLabel}</span>` : ''}
         </p>
-        ${meta ? html`<p class="row-meta">${meta}</p>` : ''}
+        ${when ? html`<p class="row-meta">${when}</p>` : ''}
         <p class="row-sub">${c.cause}</p>
         <p class="row-sub muted">${c.tip}</p>
+        ${tech ? html`<details class="tech"><summary>${t('preview.technical')}</summary><p class="mono">${tech}</p></details>` : ''}
       </div>
     </li>`;
 }
@@ -94,7 +89,7 @@ export function crashesSection(s: AppState): SafeHtml {
         <button class="btn btn-small" data-action="refreshCrashes" data-key="crashes-refresh">${icon('refresh')}${t('status.crashes.refresh')}</button>
       </div>
       <p class="group-note">${t('status.crashes.note', { days: report?.windowDays ?? 14 })}</p>
-      ${err ? html`<p class="callout">${icon('info')}<span>${t('status.crashes.error', { why: err })}</span></p>` : ''}
+      ${err ? html`<p class="callout" role="status">${icon('warn')}<span>${t('status.crashes.error', { why: err })}</span></p>` : ''}
       ${!report && !err ? html`<p class="row-meta" role="status">${t('status.crashes.loading')}</p>` : ''}
       ${report && report.crashes.length > 0 ? html`
         <ul class="list">${report.crashes.map(crashRow)}</ul>` : ''}

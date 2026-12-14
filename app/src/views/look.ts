@@ -44,17 +44,20 @@ function cardRow(s: AppState, c: LookCard): SafeHtml {
     : '';
   const changes = c.state === 'off' && c.changes.length > 0
     ? html`<details class="look-changes"><summary>${t('look.changes')}</summary>
-        <ul class="list">${c.changes.map((x) => html`<li class="row"><div class="row-text"><p class="row-title">${x.setting}</p><p class="row-meta">${x.now} → ${x.new}</p><p class="row-meta">${x.place}</p></div></li>`)}</ul>
+        <ul class="list">${c.changes.map((x) => html`<li class="row"><div class="row-text"><p class="row-title">${x.setting}</p><p class="row-meta">${x.now} → ${x.new}</p><details class="tech"><summary>${t('preview.technical')}</summary><p class="mono preview-place">${x.place}</p></details></div></li>`)}</ul>
       </details>`
     : '';
-  const source = SOURCES[c.id] ? html`<span class="row-meta">${t('look.source')}: <span class="mono">${SOURCES[c.id]}</span></span>` : '';
+  const source = SOURCES[c.id]
+    ? html`<details class="tech"><summary>${t('preview.technical')}</summary><p class="mono">${t('look.source')}: ${SOURCES[c.id]}</p></details>`
+    : '';
   return html`
     <li class="row row-top" data-look-card="${c.id}">
       <div class="row-text">
         <p class="row-title">${title} <span class="tag ${c.ours ? 'tag-on' : 'tag-pick'}">${t(STATE_TEXT[c.state])}</span></p>
-        <p class="row-sub">${t(TEXT[c.id].why)} ${source}</p>
+        <p class="row-sub">${t(TEXT[c.id].why)}</p>
         <p class="row-meta">${c.detail}</p>
         ${changes}
+        ${source}
         ${note}
       </div>
       <div class="row-actions">
@@ -76,12 +79,12 @@ export function renderLook(s: AppState): SafeHtml {
         <p class="hint">${t('look.hint')}</p>
       </div>
       <div class="head-actions">
-        <button class="btn btn-primary" data-action="loadLook" data-key="look-refresh" ${running || l.busy ? html`aria-disabled="true"` : ''}>
+        <button class="btn btn-small" data-action="loadLook" data-key="look-refresh" ${running || l.busy ? html`aria-disabled="true"` : ''}>
           ${icon('refresh')}${running ? t('look.looking') : t('look.refresh')}
         </button>
       </div>
     </div>`;
-  const error = l.error ? html`<p class="callout">${icon('warn')}<span>${t('look.error', { error: l.error })}</span></p>` : '';
+  const error = l.error ? html`<p class="callout" role="status">${icon('warn')}<span>${t('look.error', { error: l.error })}</span></p>` : '';
   const r = l.report;
   if (!r) {
     const loading = running || (l.phase === 'idle' && !l.error);

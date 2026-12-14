@@ -4,6 +4,7 @@
 // off devices or changes Windows sleep settings.
 import { t } from '../i18n/index.js';
 import type { TextKey } from '../i18n/en.js';
+import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, WakeCard, WakeKind, WakeSource } from '../types.js';
 
@@ -79,8 +80,13 @@ export function wakeGroup(s: AppState): SafeHtml {
   if (!card) {
     return html`
       <section class="group" aria-labelledby="set-wake">
-        <h2 class="group-title" id="set-wake">${t('wake.group')}</h2>
-        <p class="group-note" role="status">${s.wakeError ? t('wake.error', { error: s.wakeError }) : t('wake.loading')}</p>
+        <div class="group-head">
+          <h2 class="group-title" id="set-wake">${t('wake.group')}</h2>
+          ${s.real && s.wakeError ? html`<button class="btn btn-small" data-action="loadWake" data-key="wake-refresh">${t('wake.refresh')}</button>` : ''}
+        </div>
+        ${s.wakeError
+          ? html`<p class="callout" role="status">${icon('warn')}<span>${t('wake.error', { error: s.wakeError })}</span></p>`
+          : html`<p class="group-note" role="status">${t('wake.loading')}</p>`}
       </section>`;
   }
 
@@ -92,15 +98,15 @@ export function wakeGroup(s: AppState): SafeHtml {
   } else if (card.status === 'noSource') {
     body = html`<p class="group-note">${t('wake.noSource')}</p>`;
   } else {
-    body = html`<p class="group-note text-orange" role="status">${t('wake.unknown', { error: card.error || t('wake.unknownFallback') })}</p>`;
+    body = html`<p class="callout" role="status">${icon('warn')}<span>${t('wake.unknown', { error: card.error || t('wake.unknownFallback') })}</span></p>`;
   }
 
   const armedBlock = card.armedError
-    ? html`<p class="group-note text-orange" role="status">${t('wake.armedError', { error: card.armedError })}</p>`
+    ? html`<p class="callout" role="status">${icon('warn')}<span>${t('wake.armedError', { error: card.armedError })}</span></p>`
     : card.armed.length > 0
       ? html`
         <ul class="list" aria-label="${t('wake.armedLabel')}">
-          ${card.armed.map((name) => html`<li class="row"><div class="row-text"><p class="row-title">${name}</p></div><p class="row-value muted">${t('wake.armedTag')}</p></li>`)}
+          ${card.armed.map((name) => html`<li class="row"><div class="row-text"><p class="row-title">${name}</p></div></li>`)}
         </ul>`
       : html`<p class="group-note">${t('wake.armedNone')}</p>`;
 
@@ -115,6 +121,6 @@ export function wakeGroup(s: AppState): SafeHtml {
       <h3 class="group-sub" id="set-wake-armed">${t('wake.armedTitle')}</h3>
       <p class="group-note">${t('wake.armedNote')}</p>
       ${armedBlock}
-      <p class="group-note">${t('wake.readOnly')}</p>
+      <p class="group-note">${t('wake.readOnly')}${card.source ? html` · ${card.source}` : ''}</p>
     </section>`;
 }

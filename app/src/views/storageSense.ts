@@ -3,6 +3,7 @@
 // Strictly read-only: never changes Windows Storage Sense or deletes files.
 import { t } from '../i18n/index.js';
 import type { TextKey } from '../i18n/en.js';
+import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, StorageSenseCard } from '../types.js';
 
@@ -51,7 +52,9 @@ export function storageSenseGroup(s: AppState): SafeHtml {
     return html`
       <section class="group" aria-labelledby="set-storage-sense">
         <h2 class="group-title" id="set-storage-sense">${t('storageSense.group')}</h2>
-        <p class="group-note" role="status">${s.storageSenseError ? t('storageSense.error', { error: s.storageSenseError }) : t('storageSense.loading')}</p>
+        ${s.storageSenseError
+          ? html`<p class="callout" role="status">${icon('warn')}<span>${t('storageSense.error', { error: s.storageSenseError })}</span></p>`
+          : html`<p class="group-note" role="status">${t('storageSense.loading')}</p>`}
       </section>`;
   }
 
@@ -70,7 +73,7 @@ export function storageSenseGroup(s: AppState): SafeHtml {
     <section class="group" aria-labelledby="set-storage-sense">
       <h2 class="group-title" id="set-storage-sense">${t('storageSense.group')}</h2>
       <p class="group-note">${t('storageSense.note')}</p>
-      ${err ? html`<p class="group-note text-orange" role="status">${t('storageSense.error', { error: err })}</p>` : ''}
+      ${err ? html`<p class="callout" role="status">${icon('warn')}<span>${t('storageSense.error', { error: err })}</span></p>` : ''}
       <ul class="list">${rows}</ul>
       <p class="hint">${card.tip}</p>
     </section>`;
