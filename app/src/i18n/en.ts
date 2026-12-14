@@ -1491,7 +1491,6 @@ export const en = {
   'wake.armedTitle': 'Devices allowed to wake this PC',
   'wake.armedNote': 'Hardware that currently has permission to wake your PC from sleep.',
   'wake.armedLabel': 'Devices allowed to wake this PC',
-  'wake.armedTag': 'Can wake',
   'wake.armedNone': 'No hardware devices are currently set to wake this PC.',
   'wake.armedError': "Couldn't verify which devices can wake this PC: {error}",
   'wake.readOnly': 'Read only. TweakHawk never turns off wake devices or changes sleep settings here.',
