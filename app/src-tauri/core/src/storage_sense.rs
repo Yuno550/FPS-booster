@@ -89,6 +89,24 @@ fn folder_threshold(enabled_flag: Option<u32>, days: Option<u32>) -> Option<Stri
 
 /// Converts raw Windows Storage Sense registry readings into a plain-word card.
 pub fn interpret(raw: &StorageSenseRaw) -> StorageSenseCard {
+    // Group Policy overrides the user key; a user-key read error must not hide
+    // a valid policy read, and user-key schedule/thresholds are not shown when
+    // policy manages Storage Sense.
+    if let Some(policy @ (0 | 1)) = raw.policy_global {
+        let on = policy == 1;
+        return StorageSenseCard {
+            state: if on { "on".into() } else { "off".into() },
+            managed_by_policy: true,
+            summary: if on { "On (managed by policy)".into() } else { "Off (managed by policy)".into() },
+            schedule: None,
+            recycle_bin: None,
+            downloads: None,
+            temp_files: None,
+            tip: TIP_POLICY.into(),
+            error: None,
+        };
+    }
+
     if let Some(err) = &raw.read_error {
         return StorageSenseCard {
             state: "unknown".into(),
@@ -103,16 +121,6 @@ pub fn interpret(raw: &StorageSenseRaw) -> StorageSenseCard {
         };
     }
 
-    let (effective, managed_by_policy) = match raw.policy_global {
-        Some(1) => (Some(true), true),
-        Some(0) => (Some(false), true),
-        _ => match raw.enabled {
-            Some(1) => (Some(true), false),
-            Some(0) => (Some(false), false),
-            _ => (None, false),
-        },
-    };
-
     let schedule = schedule_text(raw.cadence_days);
     let recycle_bin = folder_threshold(raw.clean_recycle, raw.recycle_days);
     let downloads = folder_threshold(raw.clean_downloads, raw.downloads_days);
@@ -122,36 +130,36 @@ pub fn interpret(raw: &StorageSenseRaw) -> StorageSenseCard {
         _ => None,
     };
 
-    match effective {
-        Some(true) => {
+    match raw.enabled {
+        Some(1) => {
             let summary = match &schedule {
                 Some(s) => format!("On ({})", s.to_ascii_lowercase()),
                 None => "On".into(),
             };
             StorageSenseCard {
                 state: "on".into(),
-                managed_by_policy,
+                managed_by_policy: false,
                 summary,
                 schedule,
                 recycle_bin,
                 downloads,
                 temp_files,
-                tip: if managed_by_policy { TIP_POLICY.into() } else { TIP_ON.into() },
+                tip: TIP_ON.into(),
                 error: None,
             }
         }
-        Some(false) => StorageSenseCard {
+        Some(0) => StorageSenseCard {
             state: "off".into(),
-            managed_by_policy,
-            summary: if managed_by_policy { "Off (managed by policy)".into() } else { "Off".into() },
+            managed_by_policy: false,
+            summary: "Off".into(),
             schedule: None,
             recycle_bin: None,
             downloads: None,
             temp_files: None,
-            tip: if managed_by_policy { TIP_POLICY.into() } else { TIP_OFF.into() },
+            tip: TIP_OFF.into(),
             error: None,
         },
-        None => StorageSenseCard {
+        _ => StorageSenseCard {
             state: "unknown".into(),
             managed_by_policy: false,
             summary: "Couldn't verify".into(),
@@ -239,7 +247,54 @@ mod tests {
         });
         assert_eq!(forced_on.state, "on");
         assert!(forced_on.managed_by_policy);
-        assert_eq!(forced_on.summary, "On (during low free disk space)");
+        assert_eq!(forced_on.summary, "On (managed by policy)");
+        assert_eq!(forced_on.schedule, None);
+        assert_eq!(forced_on.recycle_bin, None);
+        assert_eq!(forced_on.downloads, None);
+        assert_eq!(forced_on.temp_files, None);
+    }
+
+    #[test]
+    fn policy_on_hides_user_schedule_and_survives_user_read_error() {
+        let card = interpret(&StorageSenseRaw {
+            policy_global: Some(1),
+            enabled: Some(1),
+            cadence_days: Some(7),
+            clean_temp: Some(1),
+            clean_recycle: Some(1),
+            recycle_days: Some(30),
+            clean_downloads: Some(1),
+            downloads_days: Some(14),
+            read_error: None,
+        });
+        assert_eq!(card.state, "on");
+        assert!(card.managed_by_policy);
+        assert_eq!(card.summary, "On (managed by policy)");
+        assert_eq!(card.schedule, None);
+        assert_eq!(card.recycle_bin, None);
+        assert_eq!(card.downloads, None);
+        assert_eq!(card.temp_files, None);
+        assert_eq!(card.error, None);
+
+        let with_user_err = interpret(&StorageSenseRaw {
+            policy_global: Some(1),
+            read_error: Some("Access denied".into()),
+            ..StorageSenseRaw::default()
+        });
+        assert_eq!(with_user_err.state, "on");
+        assert!(with_user_err.managed_by_policy);
+        assert_eq!(with_user_err.summary, "On (managed by policy)");
+        assert_eq!(with_user_err.error, None);
+
+        let off_with_user_err = interpret(&StorageSenseRaw {
+            policy_global: Some(0),
+            read_error: Some("Access denied".into()),
+            ..StorageSenseRaw::default()
+        });
+        assert_eq!(off_with_user_err.state, "off");
+        assert!(off_with_user_err.managed_by_policy);
+        assert_eq!(off_with_user_err.summary, "Off (managed by policy)");
+        assert_eq!(off_with_user_err.error, None);
     }
 
     #[test]
