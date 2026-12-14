@@ -2,7 +2,9 @@
 //! two or more are stacked on top of each other.
 //!
 //! Only reads. Steam's switch comes from its own per-account settings file
-//! (`localconfig.vdf`); the others from the apps running now. TweakHawk
+//! (`localconfig.vdf`), Medal's from its own settings file, Xbox Game Bar's
+//! from Windows' GameDVR values (read only); the rest from the apps running
+//! now. Anything unclear is Unknown ("Couldn't verify"), never Off. TweakHawk
 //! never blocks, renames, locks or hooks an overlay's files, never touches a
 //! game's or launcher's program files, and never closes an app, so online
 //! anti-cheat has nothing to object to. It only says where each overlay's
@@ -42,7 +44,7 @@ pub struct Overlay {
     pub toggle: &'static str,
 }
 
-pub const KNOWN: [Overlay; 6] = [
+pub const KNOWN: [Overlay; 8] = [
     Overlay {
         id: "steam",
         name: "Steam overlay",
@@ -79,7 +81,27 @@ pub const KNOWN: [Overlay; 6] = [
         exes: &["rtss"],
         toggle: "RivaTuner Statistics Server (tray icon) > Show On-Screen Display: Off",
     },
+    Overlay {
+        id: "medal",
+        name: "Medal overlay",
+        exes: &["medal", "medalencoder"],
+        toggle: "Medal > Settings > Overlay, then turn off the in-game overlay",
+    },
+    Overlay {
+        id: "gamebar",
+        name: "Xbox Game Bar",
+        exes: &["gamebar", "gamebarpresencewriter"],
+        toggle: "Windows Settings > Gaming > Xbox Game Bar, and Gaming > Captures",
+    },
 ];
+
+/// Medal's settings keys that clearly name its in-game overlay switch. Only a
+/// plain `true` or `false` after one of these counts. Medal's settings file
+/// isn't documented, so anything else stays Unknown.
+const MEDAL_OVERLAY_KEYS: [&str; 4] = ["overlayEnabled", "enableOverlay", "inGameOverlay", "showOverlay"];
+const FROM_MEDAL: &str = "Read from Medal's own settings file";
+const FROM_GAMEBAR: &str = "Read from Windows' Game Bar settings";
+const FROM_POLICY: &str = "Read from a Windows policy";
 
 /// Steam's "EnableGameOverlay" in one localconfig.vdf: Some(true) for "1",
 /// Some(false) for "0", None when Steam hasn't saved it. Err when the file
@@ -146,6 +168,96 @@ fn steam_from_files(files: &OverlayFiles) -> Verdict {
     }
 }
 
+/// Medal's overlay switch in one settings file: Some(true) or Some(false)
+/// only for a plain boolean under one of `MEDAL_OVERLAY_KEYS` (any case),
+/// None when no such key is there. Err when the file is too big, or when
+/// the keys in one file disagree.
+pub fn medal_flag(json: &str) -> Result<Option<bool>, String> {
+    if json.len() > MAX_CONFIG_BYTES {
+        return Err("Medal's settings file is too big to read".into());
+    }
+    let lower = json.to_ascii_lowercase();
+    let mut seen: Option<bool> = None;
+    for key in MEDAL_OVERLAY_KEYS {
+        let quoted = format!("\"{}\"", key.to_ascii_lowercase());
+        let mut from = 0;
+        while let Some(at) = lower[from..].find(&quoted) {
+            let after = from + at + quoted.len();
+            from = after;
+            let rest = lower[after..].trim_start();
+            let Some(rest) = rest.strip_prefix(':') else { continue };
+            let rest = rest.trim_start();
+            let value = if rest.starts_with("true") {
+                (true, 4)
+            } else if rest.starts_with("false") {
+                (false, 5)
+            } else {
+                continue;
+            };
+            // "trueish" or "false_x" isn't a JSON boolean.
+            if rest[value.1..].chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
+                continue;
+            }
+            match seen {
+                Some(v) if v != value.0 => return Err("Medal's settings file says both on and off".into()),
+                _ => seen = Some(value.0),
+            }
+        }
+    }
+    Ok(seen)
+}
+
+/// Medal's switch from its settings files, only asked when Medal is running
+/// (its overlay can't draw otherwise). Unknown unless a file clearly says.
+fn medal_from_files(files: &OverlayFiles) -> Verdict {
+    let mut on = false;
+    let mut off = false;
+    let mut error = None;
+    for read in &files.medal_configs {
+        match read.as_ref().map_err(String::clone).and_then(|t| medal_flag(t)) {
+            Ok(Some(true)) => on = true,
+            Ok(Some(false)) => off = true,
+            Ok(None) => {}
+            Err(e) => {
+                error.get_or_insert(e);
+            }
+        }
+    }
+    match (on, off, error) {
+        (true, true, _) => Verdict::unknown("Couldn't verify: Medal's settings files disagree", FROM_MEDAL),
+        (true, false, _) => Verdict::on(FROM_MEDAL),
+        (false, true, None) => Verdict::off(FROM_MEDAL),
+        (_, _, Some(e)) => Verdict::unknown(format!("Couldn't verify: {e}"), FROM_MEDAL),
+        (false, false, None) => Verdict::unknown(
+            "Couldn't verify: Medal keeps this switch inside its own app, which TweakHawk doesn't read",
+            SEEN_RUNNING,
+        ),
+    }
+}
+
+/// Xbox Game Bar from Windows' own switches. A policy with AllowGameDVR = 0
+/// turns it off for everyone. Otherwise AppCaptureEnabled = 0 means off;
+/// on (or not saved, Windows' default) counts only while Game Bar runs.
+/// None when there's nothing to say (not saved and not running).
+fn gamebar(files: &OverlayFiles, up: bool, processes_read: bool) -> Option<Verdict> {
+    if files.gamebar_policy == Some(0) {
+        return Some(Verdict::off(FROM_POLICY));
+    }
+    if let Some(e) = &files.gamebar_error {
+        return Some(Verdict::unknown(format!("Couldn't verify: {e}"), FROM_GAMEBAR));
+    }
+    match files.gamebar_capture {
+        Some(0) => Some(Verdict::off(FROM_GAMEBAR)),
+        Some(1) | None if up => Some(Verdict::on(SEEN_RUNNING)),
+        Some(1) if !processes_read => {
+            Some(Verdict::unknown("Couldn't verify: the list of running apps couldn't be read", FROM_GAMEBAR))
+        }
+        Some(1) => Some(Verdict::unknown("Couldn't verify: Game Bar capture is on, but Game Bar isn't running now", FROM_GAMEBAR)),
+        None => None,
+        Some(v) => Some(Verdict::unknown(format!("Couldn't verify: Game Bar's capture switch holds an unexpected value ({v})"), FROM_GAMEBAR)),
+    }
+}
+
 /// Every overlay found on this PC, in `KNOWN` order. `running` is the
 /// programs running now (any case, with or without ".exe"), or None when
 /// that list couldn't be read. An overlay that isn't installed or running
@@ -163,6 +275,12 @@ pub fn find(files: &OverlayFiles, running: Option<&[String]>) -> Vec<OverlayFind
                 "Couldn't verify: Discord keeps this switch inside its own app, which TweakHawk doesn't read",
                 SEEN_RUNNING,
             ),
+            "medal" if up => medal_from_files(files),
+            "medal" => continue,
+            "gamebar" => match gamebar(files, up, running.is_some()) {
+                Some(v) => v,
+                None => continue,
+            },
             _ if up => Verdict::on(SEEN_RUNNING),
             _ => continue,
         };
@@ -253,7 +371,22 @@ mod tests {
     }
 
     fn files(configs: Vec<Result<String, String>>) -> OverlayFiles {
-        OverlayFiles { steam_installed: true, steam_configs: configs }
+        OverlayFiles { steam_installed: true, steam_configs: configs, ..Default::default() }
+    }
+
+    fn medal(configs: Vec<Result<String, String>>) -> OverlayFiles {
+        OverlayFiles { medal_configs: configs, ..Default::default() }
+    }
+
+    fn bar(capture: Option<u32>, policy: Option<u32>, error: Option<&str>) -> OverlayFiles {
+        OverlayFiles { gamebar_capture: capture, gamebar_policy: policy, gamebar_error: error.map(str::to_string), ..Default::default() }
+    }
+
+    fn unknown_reason(state: &SettingState) -> &str {
+        match state {
+            SettingState::Unknown { reason } => reason,
+            other => panic!("expected Unknown, got {other:?}"),
+        }
     }
 
     fn run(names: &[&str]) -> Vec<String> {
@@ -424,6 +557,105 @@ mod tests {
         assert_eq!((c.area.as_str(), c.status, c.penalty), (RGB_AREA, Status::Info, 0));
         assert_eq!(c.detail, "3 running at once: iCUE, lghub, SignalRGB");
         assert!(c.tip.unwrap().contains("never closes"));
+    }
+
+    #[test]
+    fn known_matches_the_noise_overlays_list() {
+        let ids: Vec<&str> = KNOWN.iter().map(|o| o.id).collect();
+        assert_eq!(ids, ["steam", "discord", "nvidia", "amd", "overwolf", "rtss", "medal", "gamebar"]);
+        for exe in ["medal", "medalencoder", "gamebar", "gamebarpresencewriter"] {
+            assert!(crate::noise::OVERLAYS.contains(&exe), "{exe}");
+        }
+    }
+
+    #[test]
+    fn medal_flag_reads_only_a_plain_boolean_under_an_overlay_key() {
+        assert_eq!(medal_flag(r#"{"overlayEnabled": true}"#), Ok(Some(true)));
+        assert_eq!(medal_flag(r#"{ "general": { "EnableOverlay" :false } }"#), Ok(Some(false)));
+        assert_eq!(medal_flag(r#"{"overlayEnabled": "true"}"#), Ok(None), "a string isn't a boolean");
+        assert_eq!(medal_flag(r#"{"myOverlayEnabled": true}"#), Ok(None), "only the whole key");
+        assert_eq!(medal_flag(r#"{"overlayEnabled": trueish}"#), Ok(None));
+        assert_eq!(medal_flag(r#"{"overlayPosition": "top"}"#), Ok(None));
+        assert_eq!(medal_flag(""), Ok(None));
+        assert_eq!(medal_flag(r#"{"overlayEnabled": true, "showOverlay": true}"#), Ok(Some(true)));
+        assert!(medal_flag(r#"{"overlayEnabled": true, "showOverlay": false}"#).is_err(), "one file, both ways");
+        let huge = " ".repeat(MAX_CONFIG_BYTES + 1);
+        assert_eq!(medal_flag(&huge), Err("Medal's settings file is too big to read".into()));
+    }
+
+    #[test]
+    fn medal_only_when_running_and_unknown_unless_its_file_says() {
+        let on = || Ok(r#"{"overlayEnabled": true}"#.to_string());
+        let off = || Ok(r#"{"overlayEnabled": false}"#.to_string());
+        // Not running: its overlay can't draw, so not listed, whatever the file says.
+        assert!(find(&medal(vec![on()]), Some(&run(&["chrome.exe"]))).is_empty());
+        let found = find(&medal(vec![on()]), Some(&run(&["Medal.exe"])));
+        assert_eq!(state_of(&found, "medal"), &SettingState::On);
+        assert_eq!(found[0].source, FROM_MEDAL);
+        let found = find(&medal(vec![off()]), Some(&run(&["MedalEncoder.exe"])));
+        assert_eq!(state_of(&found, "medal"), &SettingState::Off);
+        // Running with no file, a file without the switch, a broken file,
+        // or two files that disagree: Unknown, never Off.
+        let found = find(&OverlayFiles::default(), Some(&run(&["medal.exe"])));
+        assert!(unknown_reason(state_of(&found, "medal")).contains("inside its own app"));
+        let found = find(&medal(vec![Ok("{}".into())]), Some(&run(&["medal.exe"])));
+        assert!(matches!(state_of(&found, "medal"), SettingState::Unknown { .. }));
+        let found = find(&medal(vec![Err("it's a link, so TweakHawk didn't follow it".into())]), Some(&run(&["medal.exe"])));
+        assert!(unknown_reason(state_of(&found, "medal")).contains("it's a link"));
+        let found = find(&medal(vec![Err("too big".into()), off()]), Some(&run(&["medal.exe"])));
+        assert!(matches!(state_of(&found, "medal"), SettingState::Unknown { .. }), "off only when every file read says off");
+        let found = find(&medal(vec![on(), off()]), Some(&run(&["medal.exe"])));
+        assert!(unknown_reason(state_of(&found, "medal")).contains("disagree"));
+        // On in a readable file still counts when the other couldn't be read.
+        let found = find(&medal(vec![Err("too big".into()), on()]), Some(&run(&["medal.exe"])));
+        assert_eq!(state_of(&found, "medal"), &SettingState::On);
+    }
+
+    #[test]
+    fn gamebar_from_windows_switches_and_the_running_apps() {
+        // Nothing saved and not running: not listed.
+        assert!(find(&bar(None, None, None), Some(&[])).is_empty());
+        // A policy turning it off wins over everything.
+        let found = find(&bar(Some(1), Some(0), Some("access denied")), Some(&run(&["GameBar.exe"])));
+        assert_eq!(state_of(&found, "gamebar"), &SettingState::Off);
+        assert_eq!(found[0].source, FROM_POLICY);
+        // A policy that allows it says nothing on its own.
+        assert!(find(&bar(None, Some(1), None), Some(&[])).is_empty());
+        // Capture saved off: Off, running or not.
+        for running in [run(&[]), run(&["GameBar.exe"])] {
+            let found = find(&bar(Some(0), None, None), Some(&running));
+            assert_eq!(state_of(&found, "gamebar"), &SettingState::Off);
+            assert_eq!(found[0].source, FROM_GAMEBAR);
+        }
+        // On (or Windows' default) and running: On.
+        for capture in [Some(1), None] {
+            let found = find(&bar(capture, None, None), Some(&run(&["GameBarPresenceWriter.exe"])));
+            assert_eq!(state_of(&found, "gamebar"), &SettingState::On, "{capture:?}");
+        }
+        // Saved on but not running, the running apps unreadable, a value
+        // Windows wouldn't give, or an odd value: Couldn't verify.
+        let found = find(&bar(Some(1), None, None), Some(&[]));
+        assert!(unknown_reason(state_of(&found, "gamebar")).contains("isn't running now"));
+        let found = find(&bar(Some(1), None, None), None);
+        assert!(unknown_reason(state_of(&found, "gamebar")).contains("running apps couldn't be read"));
+        let found = find(&bar(Some(0), None, Some("Windows said access denied")), Some(&[]));
+        assert!(unknown_reason(state_of(&found, "gamebar")).contains("access denied"));
+        let found = find(&bar(Some(7), None, None), Some(&[]));
+        assert!(unknown_reason(state_of(&found, "gamebar")).contains("unexpected value (7)"));
+    }
+
+    #[test]
+    fn medal_and_gamebar_stack_with_the_others() {
+        let mut files = bar(None, None, None);
+        files.medal_configs = vec![Ok(r#"{"overlayEnabled": true}"#.into())];
+        let found = find(&files, Some(&run(&["RTSS.exe", "Medal.exe", "GameBar.exe"])));
+        let ids: Vec<&str> = found.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, ["rtss", "medal", "gamebar"]);
+        let c = row(&found, true);
+        assert_eq!((c.status, c.penalty), (Status::Warn, 0));
+        assert_eq!(c.detail, "3 stacked: RivaTuner (RTSS), Medal overlay, Xbox Game Bar");
+        let tip = c.tip.unwrap();
+        assert!(tip.contains("Medal > Settings > Overlay") && tip.contains("Gaming > Xbox Game Bar"), "{tip}");
     }
 
     #[test]

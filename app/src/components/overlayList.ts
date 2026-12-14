@@ -14,6 +14,8 @@ const NAME: Record<OverlayId, TextKey> = {
   amd: 'home.overlay.name.amd',
   overwolf: 'home.overlay.name.overwolf',
   rtss: 'home.overlay.name.rtss',
+  medal: 'home.overlay.name.medal',
+  gamebar: 'home.overlay.name.gamebar',
 };
 
 const PATH: Record<OverlayId, TextKey> = {
@@ -23,6 +25,8 @@ const PATH: Record<OverlayId, TextKey> = {
   amd: 'home.overlay.path.amd',
   overwolf: 'home.overlay.path.overwolf',
   rtss: 'home.overlay.path.rtss',
+  medal: 'home.overlay.path.medal',
+  gamebar: 'home.overlay.path.gamebar',
 };
 
 function known(id: string): id is OverlayId {

@@ -649,7 +649,9 @@ $script:OverlayKnown = @(
     @{ Id = 'nvidia'; Name = 'NVIDIA overlay'; Exes = @('nvidia overlay'); Path = 'NVIDIA App > Settings > Features > NVIDIA Overlay (GeForce Experience: Settings > General > In-Game Overlay)' },
     @{ Id = 'amd'; Name = 'AMD overlay'; Exes = @('amdow'); Path = 'AMD Software > Settings > Preferences > In-Game Overlay' },
     @{ Id = 'overwolf'; Name = 'Overwolf'; Exes = @('overwolf'); Path = "Overwolf > Settings > Overlay & Hotkeys, then turn off each game's overlay" },
-    @{ Id = 'rtss'; Name = 'RivaTuner (RTSS)'; Exes = @('rtss'); Path = 'RivaTuner Statistics Server (tray icon) > Show On-Screen Display: Off' }
+    @{ Id = 'rtss'; Name = 'RivaTuner (RTSS)'; Exes = @('rtss'); Path = 'RivaTuner Statistics Server (tray icon) > Show On-Screen Display: Off' },
+    @{ Id = 'medal'; Name = 'Medal overlay'; Exes = @('medal', 'medalencoder'); Path = 'Medal > Settings > Overlay, then turn off the in-game overlay' },
+    @{ Id = 'gamebar'; Name = 'Xbox Game Bar'; Exes = @('gamebar', 'gamebarpresencewriter'); Path = 'Windows Settings > Gaming > Xbox Game Bar, and Gaming > Captures' }
 )
 $script:OverlaySafeNote = 'This script never blocks, renames or changes overlay files and never closes apps, so online anti-cheat stays safe.'
 $script:OverlayMaxBytes = 8MB
