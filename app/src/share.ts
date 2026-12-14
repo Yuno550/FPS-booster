@@ -10,7 +10,7 @@ import { t } from './i18n/index.js';
 import type { GameProfile, SharePreview } from './types.js';
 
 export const SHARE_KIND = 'profiles';
-export const SHARE_VERSION = 1;
+const SHARE_VERSION = 1;
 /** The most profiles one paste can hold. Settings keep 30 in all. */
 export const SHARE_MAX = 50;
 /** Longer pastes aren't read at all. */

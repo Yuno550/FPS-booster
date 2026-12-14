@@ -13,7 +13,7 @@ function row(label: TextKey, value: string): SafeHtml {
 
 /** Sample cards for the preview: gaming laptop has Storage Sense on (weekly),
  *  other sample PCs show it off. */
-export function sampleStorageSense(samplePc: string): StorageSenseCard {
+function sampleStorageSense(samplePc: string): StorageSenseCard {
   if (samplePc === 'gaming') {
     return {
       state: 'on',

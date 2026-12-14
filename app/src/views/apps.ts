@@ -20,7 +20,7 @@ interface Step {
   where: TextKey;
 }
 
-export const DISCORD_STEPS: Step[] = [
+const DISCORD_STEPS: Step[] = [
   { id: 'discord-gamemode', title: 'apps.discord.gameMode', where: 'apps.discord.gameMode.where' },
   { id: 'discord-motion', title: 'apps.discord.motion', where: 'apps.discord.motion.where' },
   { id: 'discord-gifs', title: 'apps.discord.gifs', where: 'apps.discord.gifs.where' },
@@ -29,17 +29,17 @@ export const DISCORD_STEPS: Step[] = [
   { id: 'discord-stream', title: 'apps.discord.stream', where: 'apps.discord.stream.where' },
 ];
 
-export const STEAM_STEPS: Step[] = [
+const STEAM_STEPS: Step[] = [
   { id: 'steam-lowperf', title: 'apps.steam.lowPerf', where: 'apps.steam.lowPerf.where' },
   { id: 'steam-lowband', title: 'apps.steam.lowBand', where: 'apps.steam.lowBand.where' },
   { id: 'steam-overlay', title: 'apps.steam.overlay', where: 'apps.steam.overlay.where' },
 ];
 
-export const SPOTIFY_STEPS: Step[] = [
+const SPOTIFY_STEPS: Step[] = [
   { id: 'spotify-hwaccel', title: 'apps.spotify.hwAccel', where: 'apps.spotify.hwAccel.where' },
 ];
 
-export const WALLPAPER_STEPS: Step[] = [
+const WALLPAPER_STEPS: Step[] = [
   { id: 'wallpaper-fullscreen', title: 'apps.wallpaper.fullscreen', where: 'apps.wallpaper.fullscreen.where' },
 ];
 

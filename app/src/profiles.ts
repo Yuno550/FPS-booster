@@ -78,7 +78,7 @@ function readStored(): ActiveProfile | null {
 }
 
 /** A copy, so changing it does nothing until saveActive. */
-export function loadActive(): ActiveProfile | null {
+function loadActive(): ActiveProfile | null {
   if (current === undefined) current = readStored();
   return current ? { ...current } : null;
 }
@@ -100,7 +100,7 @@ let checking = false;
  * when every driver setting took (see presets.rs). When some didn't, it says
  * so in a note and leaves no preset marked, so TweakHawk mustn't show one.
  */
-export function presetMarkedOn(r: ApplyReport): boolean {
+function presetMarkedOn(r: ApplyReport): boolean {
   if (r.markedOn !== undefined) return r.markedOn;
   return r.applied.length > 0 && !r.notes.some((n) => n.includes("isn't marked as on"));
 }
@@ -233,7 +233,7 @@ async function stop(active: ActiveProfile): Promise<void> {
 }
 
 /** Whether closing the game should put the GPU settings back. */
-export function shouldPutBackGpu(active: ActiveProfile, now: string | null): boolean {
+function shouldPutBackGpu(active: ActiveProfile, now: string | null): boolean {
   // Only when it's still the preset this profile turned on. If you picked
   // another one while playing, that choice stays.
   if (active.presetSet !== null) return now === active.presetSet;
