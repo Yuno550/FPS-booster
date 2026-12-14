@@ -15,9 +15,9 @@ import { flatten, MAP_H, MAP_W, SampleNode, sampleView } from './treemap.js';
 import type { ProcessSort } from './types.js';
 
 /** How often a running scan is asked how far it got. */
-export const SCAN_POLL_MS = 600;
+const SCAN_POLL_MS = 600;
 /** The program list reads every this many live ticks (seconds). */
-export const PROCESS_EVERY = 2;
+const PROCESS_EVERY = 2;
 
 /** The preview's drive, kept so Look closer can add to it. */
 let previewTree: SampleNode | null = null;

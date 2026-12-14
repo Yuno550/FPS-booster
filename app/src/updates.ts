@@ -4,7 +4,7 @@ import { APP_VERSION } from './version.js';
 import type { Settings, UpdateCheck, UpdateOffer, UpdateProgress } from './types.js';
 
 /** The automatic check runs at most once in this long. */
-export const AUTO_CHECK_EVERY_MS = 20 * 60 * 60 * 1000;
+const AUTO_CHECK_EVERY_MS = 20 * 60 * 60 * 1000;
 /** How long after start the automatic check waits, so starting stays quick. */
 export const AUTO_CHECK_DELAY_MS = 15_000;
 

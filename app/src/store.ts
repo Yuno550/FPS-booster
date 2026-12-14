@@ -259,12 +259,12 @@ export function saveFixResults(): void {
   }
 }
 
-/** Keeps only entries with a short fix id, a known result and a real time,
- *  in case the file was edited. */
 /** The latest time a JavaScript date can hold. A saved time past it would
  *  make the date text throw and break the Fixes screen. */
 const MAX_DATE_MS = 8.64e15;
 
+/** Keeps only entries with a short fix id, a known result and a real time,
+ *  in case the file was edited. */
 export function loadFixResults(): Record<string, FixResult> {
   const out: Record<string, FixResult> = {};
   try {
@@ -295,7 +295,7 @@ export function saveAppsDone(): void {
 }
 
 /** The saved ticks, only short ids in the "app-step" form. */
-export function loadAppsDone(): string[] {
+function loadAppsDone(): string[] {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(APPS_DONE_KEY) ?? '[]');
     if (!Array.isArray(saved)) return [];

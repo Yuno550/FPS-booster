@@ -11,7 +11,7 @@ import { MAP_H, MAP_W } from '../treemap.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, DriveSpace, MapCategory, MapEntry, MapView, SsdHealth } from '../types.js';
 
-export const CATEGORY_TEXT: Record<MapCategory, TextKey> = {
+const CATEGORY_TEXT: Record<MapCategory, TextKey> = {
   games: 'storage.cat.games',
   caches: 'storage.cat.caches',
   media: 'storage.cat.media',
@@ -30,7 +30,7 @@ const SSD_TEXT: Record<SsdHealth['status'], TextKey> = {
 };
 
 /** The SSD that holds `drive` ("C:"), if Windows said. */
-export function ssdFor(list: SsdHealth[] | null, drive: string): SsdHealth | undefined {
+function ssdFor(list: SsdHealth[] | null, drive: string): SsdHealth | undefined {
   return list?.find((d) => d.drives.some((x) => x.toUpperCase() === drive.toUpperCase()));
 }
 

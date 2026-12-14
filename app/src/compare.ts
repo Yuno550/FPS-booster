@@ -133,7 +133,7 @@ function honestLines(a: FpsRun, b: FpsRun): CompareLine[] {
 }
 
 /** Fewer points apart than this (of 100) is too close to call. */
-export const FAST_PATH_CLOSE = 5;
+const FAST_PATH_CLOSE = 5;
 
 /** The share of frames that went straight to the screen: higher is better.
  *  The change is in points, since both sides are already percents. */
@@ -154,7 +154,7 @@ function fastPathLine(a: number, b: number): CompareLine {
 /** Under this share, most frames went through Windows' compositor. */
 export const MOSTLY_COMPOSED = 0.5;
 /** At or over this share, nearly all frames went straight to the screen. */
-export const MOSTLY_FAST = 0.9;
+const MOSTLY_FAST = 0.9;
 
 /** The stutter line: fewer spikes is better. Under one spike a minute apart is noise. */
 function spikeLine(a: FpsRun, b: FpsRun): CompareLine {
@@ -252,7 +252,6 @@ function summaryFor(a: FpsRun, b: FpsRun, avg: CompareLine, low1: CompareLine, r
   return t(low1.verdict === 'better' ? 'compare.lowHigher' : 'compare.lowLower', { first, pct: size(low1) });
 }
 
-/** Everything the "Compare two tests" panel shows. */
 /** True when this test's graphics driver differs from the newest earlier
  *  test of the same game that has one. A new driver starts the shader cache
  *  over, so the first runs on it can hitch. Words only, never a fix. */
@@ -268,6 +267,7 @@ export function newDriverSince(runs: FpsRun[], r: FpsRun): boolean {
   return false;
 }
 
+/** Everything the "Compare two tests" panel shows. */
 export function compareRuns(a: FpsRun, b: FpsRun): Comparison {
   if (a.id === b.id) return { summary: t('compare.pickTwo'), lines: [], settings: [], warnings: [] };
   const avg = fpsLine(t('compare.avg'), a.avgFps, b.avgFps);
