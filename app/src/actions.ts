@@ -28,7 +28,7 @@ import { getState, saveAppsDone, saveFixResults, saveFpsRuns, saveHistory, saveS
 import { FIX_FILTERS, recordResults, tierOf, SETTLES_AT_ONCE, SHADER_RESET } from './fixResults.js';
 import { GUIDE_STEPS, guideIndex } from './components/guide.js';
 import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
-import type { AppState, BgAppsResult, BgCard, Fix, FixFilter, Notice, Route, Settings } from './types.js';
+import type { AppState, BgAppsResult, BgCard, Fix, FixFilter, Notice, Route, Settings, UndoReport } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'look', 'ports', 'apps', 'storage', 'status', 'results', 'settings'];
 let scanTimer: number | undefined;
@@ -60,10 +60,6 @@ let benchTimer: number | undefined;
 /** The last fps test removed, with where it was, for the notice's Undo. */
 let removedRun: { run: AppState['fpsRuns'][number]; at: number; a: boolean; b: boolean } | null = null;
 
-/**
- * Real scan. `note` and `fixesApplied` go into the score history.
- * Returns the new score, or null if the check failed.
- */
 /** The notice title after applying: what worked, and what didn't. */
 export function fixTitle(applied: number, failed: number): string {
   if (applied === 0) return t('notice.noFixesWereApplied');
@@ -71,8 +67,6 @@ export function fixTitle(applied: number, failed: number): string {
   return t(applied === 1 ? 'notice.fixesPartly1' : 'notice.fixesPartlyN', { n: applied, failed });
 }
 
-/** Fixes that should be gone after a fresh check but aren't. Startup apps
- * and temp files can come back on their own, so they're left out. */
 /** The Recycle Bin size the person said yes to, only while it's the size
  *  the fix shows. Null otherwise: the bin is then never emptied. */
 export function recycleConfirmed(s: AppState): number | null {
@@ -90,11 +84,13 @@ export function shaderConfirmed(s: AppState): boolean {
 /** The shader cache size the person said yes to, for apply_fixes: only
  *  while the reset is ticked and confirmed for the size it shows. Null
  *  otherwise, and the Windows side then leaves the caches alone. */
-export function shaderConfirmedBytes(s: AppState): number | null {
+function shaderConfirmedBytes(s: AppState): number | null {
   const c = s.fixes.find((f) => f.id === SHADER_RESET);
   return c?.selected && shaderConfirmed(s) ? c.bytes ?? null : null;
 }
 
+/** Fixes that should be gone after a fresh check but aren't. Startup apps
+ * and temp files can come back on their own, so they're left out. */
 export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
   // HAGS is left out: it only reads as changed after a restart.
   return picked
@@ -102,10 +98,34 @@ export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
     .map((f) => f.title);
 }
 
-/** `keepNotice`: the check runs after a change, so a failed check adds a line
- * to the change's notice instead of hiding what the change did. Only to that
- * notice: if another one (an fps test) replaced it meanwhile, the failure
- * gets its own. */
+/** A red notice: what didn't work, with the error under it. */
+function errorNotice(title: string, e: unknown): Notice {
+  return { tone: 'bad', title, lines: [errorText(e)] };
+}
+
+/** Undo or Revert put back only part: how many went back, and what's left. */
+function undoLeftNotice(r: UndoReport, notes: string[]): Notice {
+  return {
+    tone: 'bad',
+    title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })),
+    lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes],
+  };
+}
+
+/** Revert found nothing of TweakHawk's left to put back. */
+function revertNothingNotice(notes: string[]): Notice {
+  return { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+}
+
+/** The Windows restore point, when Settings asks for one, before any change.
+ *  If it fails, nothing changes, so the person decides whether to go on
+ *  without one. */
+function restorePointFirst(wanted: boolean): Promise<string[]> {
+  return wanted
+    ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(t('notice.noFixesBecause', { error: errorText(e) }))))
+    : Promise.resolve([]);
+}
+
 /** Runs what "Back up & apply" was for. */
 function runConfirmed(kind: 'fixes' | 'preset' | 'restore', arg: string): void {
   if (kind === 'fixes') actions.applyFixes('');
@@ -118,6 +138,15 @@ function withoutPreset(b: AppState['applyBanner']): AppState['applyBanner'] {
   return b && b.fixes.length > 0 ? { ...b, preset: false } : null;
 }
 
+/**
+ * Real scan. `note` and `fixesApplied` go into the score history.
+ * Returns the new score, or null if the check failed.
+ *
+ * `keepNotice`: the check runs after a change, so a failed check adds a line
+ * to the change's notice instead of hiding what the change did. Only to that
+ * notice: if another one (an fps test) replaced it meanwhile, the failure
+ * gets its own.
+ */
 async function realScan(note: string, fixesApplied = 0, keepNotice = false): Promise<number | null> {
   if (getState().scan.phase === 'running') return null;
   const previous = getState().scan;
@@ -181,7 +210,7 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     update((s) => {
       s.scan = previous.phase === 'running' ? { phase: 'idle', found: [] } : previous;
       if (changeNotice && s.notice === changeNotice) s.notice.lines.push(t('notice.checkAfterFailed', { error: errorText(e) }));
-      else s.notice = { tone: 'bad', title: t('notice.theCheckDidntFinish'), lines: [errorText(e)] };
+      else s.notice = errorNotice(t('notice.theCheckDidntFinish'), e);
     });
     return null;
   } finally {
@@ -213,7 +242,7 @@ function reloadAppsIfLoaded(): void {
 let costTimer: number | undefined;
 let costTick = 0;
 let costInFlight = false;
-export const COST_EVERY_MS = 2000;
+const COST_EVERY_MS = 2000;
 
 /** Reads the cost meter once. Only reads. */
 function readCost(): void {
@@ -233,7 +262,7 @@ function readCost(): void {
 }
 
 /** Starts the meter, and stops it once the tab closes or the window hides. */
-export function watchCost(): void {
+function watchCost(): void {
   if (costTimer !== undefined) return;
   readCost();
   costTimer = window.setInterval(() => {
@@ -362,6 +391,15 @@ function sampleScan(): void {
       }
     });
   }, 300);
+}
+
+/** Flips one on/off choice on a saved game profile. */
+function flipProfile(exe: string, key: 'graphicsCard' | 'fullscreenOff' | 'dpiOverride' | 'gameMode'): void {
+  update((s) => {
+    const p = s.settings.profiles.find((x) => x.exe === exe);
+    if (p) p[key] = !p[key];
+  });
+  saveSettings();
 }
 
 /** Counts game strip calls, so only the newest one's failure rolls back. */
@@ -720,45 +758,29 @@ export const actions: Record<string, (arg: string) => void> = {
   },
 
   toggleProfileGpu(exe) {
-    update((s) => {
-      const p = s.settings.profiles.find((x) => x.exe === exe);
-      if (p) p.graphicsCard = !p.graphicsCard;
-    });
-    saveSettings();
+    flipProfile(exe, 'graphicsCard');
   },
 
   /** Compatibility tab: fullscreen optimizations off, from the next start. */
   toggleProfileFullscreen(exe) {
-    update((s) => {
-      const p = s.settings.profiles.find((x) => x.exe === exe);
-      if (p) p.fullscreenOff = !p.fullscreenOff;
-    });
-    saveSettings();
+    flipProfile(exe, 'fullscreenOff');
   },
 
   /** Compatibility tab: high DPI override "Application", from the next start. */
   toggleProfileDpi(exe) {
-    update((s) => {
-      const p = s.settings.profiles.find((x) => x.exe === exe);
-      if (p) p.dpiOverride = !p.dpiOverride;
-    });
-    saveSettings();
+    flipProfile(exe, 'dpiOverride');
   },
 
   toggleProfileGameMode(exe) {
-    update((s) => {
-      const p = s.settings.profiles.find((x) => x.exe === exe);
-      if (p) p.gameMode = !p.gameMode;
-    });
-    saveSettings();
+    flipProfile(exe, 'gameMode');
   },
 
   setProfilePreset(arg) {
     if (['maxfps', 'balanced', 'quality'].includes(arg)) update((s) => { s.drafts.profilePreset = arg; });
   },
 
-  /** Real fps test: is PresentMon in the tools folder? */
-  /** 'manual' is the Check again button: it says what it found either way,
+  /** Real fps test: is PresentMon in the tools folder?
+   *  'manual' is the Check again button: it says what it found either way,
    *  so pressing it is never silent. The quiet look at every start only
    *  remembers the answer, so most people (who don't have PresentMon) don't
    *  get a red notice each time they open the app. */
@@ -775,7 +797,7 @@ export const actions: Record<string, (arg: string) => void> = {
           : { tone: 'bad', title: t('notice.presentMonMissing'), lines: [t('results.setup.step2')] };
       }))
       .catch((e) => {
-        if (manual) update((s) => { s.notice = { tone: 'bad', title: t('notice.couldntLookForPresentmon'), lines: [errorText(e)] }; });
+        if (manual) update((s) => { s.notice = errorNotice(t('notice.couldntLookForPresentmon'), e); });
       });
   },
 
@@ -786,12 +808,12 @@ export const actions: Record<string, (arg: string) => void> = {
       update((s) => { s.notice = { tone: 'good', title: t('notice.installedAppsPreview'), lines: [t('notice.inThisPreviewNothing')] }; });
       return;
     }
-    backend.openInstalledApps().catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.settingsDidntOpen'), lines: [errorText(e)] }; }));
+    backend.openInstalledApps().catch((e) => update((s) => { s.notice = errorNotice(t('notice.settingsDidntOpen'), e); }));
   },
 
   openToolsFolder() {
     if (!getState().real) return;
-    backend.openToolsFolder().catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.theFolderDidntOpen'), lines: [errorText(e)] }; }));
+    backend.openToolsFolder().catch((e) => update((s) => { s.notice = errorNotice(t('notice.theFolderDidntOpen'), e); }));
   },
 
   setFpsSeconds(arg) {
@@ -828,7 +850,7 @@ export const actions: Record<string, (arg: string) => void> = {
         });
         saveFpsRuns();
       })
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.theFpsTestDidnt'), lines: [errorText(e)] }; }))
+      .catch((e) => update((s) => { s.notice = errorNotice(t('notice.theFpsTestDidnt'), e); }))
       .finally(() => update((s) => { s.fpsTest = 'idle'; }));
   },
 
@@ -986,7 +1008,7 @@ export const actions: Record<string, (arg: string) => void> = {
         if (r.on !== s0.gameMode) gameModeSwitchedByHand();
         update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; s.gameModeCounts = gameModeCounts(r); });
       })
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.gameModeDidntSwitch'), lines: [errorText(e)] }; }))
+      .catch((e) => update((s) => { s.notice = errorNotice(t('notice.gameModeDidntSwitch'), e); }))
       .finally(() => update((s) => { s.busy = null; }));
   },
 
@@ -1164,11 +1186,11 @@ export const actions: Record<string, (arg: string) => void> = {
           }
           if (b.preset && s.presets && !r.nothingToUndo) delete s.presets.applied;
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+            s.notice = revertNothingNotice(notes);
           } else if (r.left.length === 0) {
             s.notice = { tone: 'good', title: t('banner.undone'), lines: [t('notice.revertDoneLine', { list: what }), ...notes] };
           } else {
-            s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
+            s.notice = undoLeftNotice(r, notes);
           }
         });
         saveFixResults();
@@ -1183,7 +1205,7 @@ export const actions: Record<string, (arg: string) => void> = {
       // The banner stays, so Undo can be tried again.
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.revertDidntRun'), e);
       }));
   },
 
@@ -1204,12 +1226,7 @@ export const actions: Record<string, (arg: string) => void> = {
     const before = shownScore(s0);
 
     update((s) => { s.busy = 'apply'; s.notice = null; });
-    // The restore point comes first. If it fails, nothing changes, so the
-    // person decides whether to go on without one.
-    const restore: Promise<string[]> = s0.settings.restorePoint
-      ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(t('notice.noFixesBecause', { error: errorText(e) }))))
-      : Promise.resolve([]);
-    restore
+    restorePointFirst(s0.settings.restorePoint)
       .then(async (restoreNotes) => {
         const r = await backend.apply(
           picked.map((f) => f.id),
@@ -1261,7 +1278,7 @@ export const actions: Record<string, (arg: string) => void> = {
       })
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.fixesWerentApplied'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.fixesWerentApplied'), e);
       }));
   },
 
@@ -1284,11 +1301,7 @@ export const actions: Record<string, (arg: string) => void> = {
           } else if (r.left.length === 0) {
             s.notice = { tone: 'good', title: t('notice.everythingIsBackHow'), lines: [(r.restored === 1 ? t('notice.undoRestored1') : t('notice.undoRestored', { n: r.restored })), ...notes] };
           } else {
-            s.notice = {
-              tone: 'bad',
-              title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })),
-              lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes],
-            };
+            s.notice = undoLeftNotice(r, notes);
           }
         });
         if (!r.nothingToUndo) {
@@ -1320,7 +1333,7 @@ export const actions: Record<string, (arg: string) => void> = {
       })
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.undoDidntRun'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.undoDidntRun'), e);
       }));
   },
 
@@ -1362,11 +1375,11 @@ export const actions: Record<string, (arg: string) => void> = {
           // doesn't call them "changed back since".
           if (!r.nothingToUndo) for (const id of p.fixes) delete s.fixResults[id];
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+            s.notice = revertNothingNotice(notes);
           } else if (r.left.length === 0) {
             s.notice = { tone: 'good', title: t('notice.revertDone'), lines: [t('notice.revertDoneLine', { list: what }), ...movedLine, ...notes] };
           } else {
-            s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
+            s.notice = undoLeftNotice(r, notes);
           }
         });
         saveFixResults();
@@ -1383,7 +1396,7 @@ export const actions: Record<string, (arg: string) => void> = {
       })
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.revertDidntRun'), e);
       }));
   },
 
@@ -1413,7 +1426,7 @@ export const actions: Record<string, (arg: string) => void> = {
       }))
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.knownGoodNotSaved'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.knownGoodNotSaved'), e);
       }));
   },
 
@@ -1438,7 +1451,7 @@ export const actions: Record<string, (arg: string) => void> = {
       .then(done)
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.knownGoodNotForgotten'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.knownGoodNotForgotten'), e);
       }));
   },
 
@@ -1467,9 +1480,7 @@ export const actions: Record<string, (arg: string) => void> = {
       return;
     }
     update((s) => { s.busy = 'restore'; s.notice = null; });
-    const restore: Promise<string[]> = s0.settings.restorePoint
-      ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(t('notice.noFixesBecause', { error: errorText(e) }))))
-      : Promise.resolve([]);
+    const restore = restorePointFirst(s0.settings.restorePoint);
     // Set once the fixes ran: if the preset fails after that, the notice
     // says the setup may be partly restored and keeps the fixes' lines.
     let ranFixes: string[] | null = null;
@@ -1524,7 +1535,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           s.notice = partly
             ? { tone: 'bad', title: t('notice.restoreMaybePartly'), lines: [...partly, errorText(e)] }
-            : { tone: 'bad', title: t('notice.restoreDidntRun'), lines: [errorText(e)] };
+            : errorNotice(t('notice.restoreDidntRun'), e);
         });
         // Part of it may have run, so check what Windows has now.
         await realScan(t('notice.restoreHistory'), 0, true);
@@ -1563,7 +1574,7 @@ export const actions: Record<string, (arg: string) => void> = {
             : { tone: 'good', title: t('notice.everythingGameModeChanged'), lines: [r.note].filter(Boolean) };
         });
       })
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.gameModeDidntTurn'), lines: [errorText(e)] }; }))
+      .catch((e) => update((s) => { s.notice = errorNotice(t('notice.gameModeDidntTurn'), e); }))
       .finally(() => update((s) => { s.busy = null; }));
   },
 
@@ -1721,7 +1732,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           // The error can come after some settings went back, so the check
           // below shows what the PC has now.
-          s.notice = { tone: 'bad', title: t('notice.undoMayHavePut'), lines: [errorText(e)] };
+          s.notice = errorNotice(t('notice.undoMayHavePut'), e);
         });
         await realScan(t('notice.undoPreset'), 0, true);
       });
@@ -1791,7 +1802,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.busy = null;
         s.update.phase = 'available';
         s.update.progress = null;
-        s.notice = { tone: 'bad', title: t('updates.failed'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('updates.failed'), e);
       }));
   },
 
@@ -1948,11 +1959,11 @@ export const actions: Record<string, (arg: string) => void> = {
             s.applyBanner = fixes.length > 0 || s.applyBanner.preset ? { ...s.applyBanner, fixes } : null;
           }
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+            s.notice = revertNothingNotice(notes);
           } else if (r.left.length === 0) {
             s.notice = { tone: 'good', title: t('notice.putBackDone', { name: row.name }), lines: [t('notice.revertDoneLine', { list: row.name }), ...notes] };
           } else {
-            s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
+            s.notice = undoLeftNotice(r, notes);
           }
         });
         saveFixResults();
@@ -1964,7 +1975,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           // Some settings may have gone back before the error, so the check
           // below shows what the PC has now.
-          s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
+          s.notice = errorNotice(t('notice.revertDidntRun'), e);
         });
         await realScan(t('history.scanNote', { name: row.name }), 0, true);
       });
@@ -1992,7 +2003,7 @@ export const actions: Record<string, (arg: string) => void> = {
       }))
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.recoveryFailed'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.recoveryFailed'), e);
       }));
   },
 
@@ -2079,7 +2090,7 @@ export const actions: Record<string, (arg: string) => void> = {
       void backend.setCloseToTray(want).catch((e) => {
         update((s) => {
           s.settings.closeToTray = !want;
-          s.notice = { tone: 'bad', title: t('notice.closeToTrayFailed'), lines: [errorText(e)] };
+          s.notice = errorNotice(t('notice.closeToTrayFailed'), e);
         });
         saveSettings();
       });
@@ -2094,7 +2105,7 @@ export const actions: Record<string, (arg: string) => void> = {
         if (call !== stripCalls) return;
         update((s) => {
           s.settings.gameStrip = !want;
-          s.notice = { tone: 'bad', title: t('notice.gameStripFailed'), lines: [errorText(e)] };
+          s.notice = errorNotice(t('notice.gameStripFailed'), e);
         });
         saveSettings();
       });
@@ -2114,7 +2125,7 @@ export const actions: Record<string, (arg: string) => void> = {
       if (call !== stripCalls) return;
       update((s) => {
         s.settings.gameStripCorner = before;
-        s.notice = { tone: 'bad', title: t('notice.gameStripFailed'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.gameStripFailed'), e);
       });
       saveSettings();
     });

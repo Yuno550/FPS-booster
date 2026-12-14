@@ -15,7 +15,7 @@ import type { AppState, BackgroundNoise, ChangeRow, Check, Drift, Fix, GameHealt
  * A "seeded" random number generator (mulberry32). Same seed = same numbers
  * every time, so charts don't jump around between page loads.
  */
-export function seededRandom(seed: number): () => number {
+function seededRandom(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -279,7 +279,7 @@ export function sampleNoise(): BackgroundNoise {
   };
 }
 
-export const sampleGames: GameResult[] = [
+const sampleGames: GameResult[] = [
   { game: 'Fortnite', before: { avg: 112, low1: 64 }, after: { avg: 131, low1: 88 } },
   { game: 'Valorant', before: { avg: 248, low1: 141 }, after: { avg: 281, low1: 176 } },
   { game: 'Counter-Strike 2', before: { avg: 164, low1: 87 }, after: { avg: 189, low1: 112 } },
@@ -323,7 +323,7 @@ function walk(prev: number, min: number, max: number, step: number): number {
   return Math.max(min, Math.min(max, next));
 }
 
-export function makeLive(): LiveStats {
+function makeLive(): LiveStats {
   const live: LiveStats = { cpu: [24], gpu: [38], ramUsed: [7.4], ramTotal: 16, cpuTemp: [52], gpuTemp: [57] };
   for (let i = 1; i < LIVE_POINTS; i++) nextLive(live, false);
   return live;

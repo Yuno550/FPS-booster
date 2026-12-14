@@ -10,11 +10,11 @@ import type { FpsRun } from './types.js';
 
 /** Frame times this even (spread under STEADY) look like a cap. Same as
  *  runs::STEADY in core/src/runs.rs. */
-export const STEADY = 0.1;
+const STEADY = 0.1;
 
 /** The fps a game should make itself under frame generation: the line the
  *  fps test's frame generation tip draws for DLSS and AFMF (runs.rs). */
-export const FG_REAL_MIN = 60;
+const FG_REAL_MIN = 60;
 
 /** A test that ran held at an fps limit: the cap diagnosis, vsync at the
  *  refresh rate, or very even frames while the graphics card had room. */
@@ -31,7 +31,7 @@ export function isCapped(r: FpsRun): boolean {
 }
 
 /** The fps the cap held: what reached the screen when frame generation ran. */
-export const capFps = (r: FpsRun) => Math.round(frameGenSeen(r) && r.shownFps !== undefined ? r.shownFps : r.avgFps);
+const capFps = (r: FpsRun) => Math.round(frameGenSeen(r) && r.shownFps !== undefined ? r.shownFps : r.avgFps);
 
 /** The 1% low that counts for smoothness: on screen with frame generation. */
 export const smoothLow = (r: FpsRun) => (frameGenSeen(r) && r.shownLow1Fps !== undefined ? r.shownLow1Fps : r.low1Fps);
@@ -93,7 +93,7 @@ const tenPctUp = (fps: number) => Math.ceil(Math.round(fps * 11 * 1000) / 50_000
 
 /** A cap a little above the 1% low (10%, up to the next 5), so the cap
  *  rarely holds the game below where it already dips. */
-export function suggestedCap(base: FpsRun): number {
+function suggestedCap(base: FpsRun): number {
   return tenPctUp(smoothLow(base));
 }
 

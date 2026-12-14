@@ -78,7 +78,7 @@ function readStored(): ActiveProfile | null {
 }
 
 /** A copy, so changing it does nothing until saveActive. */
-export function loadActive(): ActiveProfile | null {
+function loadActive(): ActiveProfile | null {
   if (current === undefined) current = readStored();
   return current ? { ...current } : null;
 }
@@ -100,7 +100,7 @@ let checking = false;
  * when every driver setting took (see presets.rs). When some didn't, it says
  * so in a note and leaves no preset marked, so TweakHawk mustn't show one.
  */
-export function presetMarkedOn(r: ApplyReport): boolean {
+function presetMarkedOn(r: ApplyReport): boolean {
   if (r.markedOn !== undefined) return r.markedOn;
   return r.applied.length > 0 && !r.notes.some((n) => n.includes("isn't marked as on"));
 }
@@ -114,9 +114,6 @@ export function gameModeSwitchedByHand(): void {
   saveActive(active);
 }
 
-/** GPU settings were changed by hand while a game runs (a preset, Undo, or
- *  a preset's setting in the driver panel): that choice stays when the game
- *  closes, so the profile forgets what it changed there. */
 /** Reads which games TweakHawk set to use the graphics card, and which it
  *  added Compatibility flags to. Only reads. */
 export function refreshGpuChoices(): void {
@@ -125,6 +122,9 @@ export function refreshGpuChoices(): void {
   backend.compatChoices().then((list) => update((s) => { s.compatChoices = list; })).catch(() => { /* keep the last list */ });
 }
 
+/** GPU settings were changed by hand while a game runs (a preset, Undo, or
+ *  a preset's setting in the driver panel): that choice stays when the game
+ *  closes, so the profile forgets what it changed there. */
 export function gpuChangedByHand(): void {
   const active = loadActive();
   if (!active || (!active.gpuTouched && active.presetSet === null)) return;
@@ -233,7 +233,7 @@ async function stop(active: ActiveProfile): Promise<void> {
 }
 
 /** Whether closing the game should put the GPU settings back. */
-export function shouldPutBackGpu(active: ActiveProfile, now: string | null): boolean {
+function shouldPutBackGpu(active: ActiveProfile, now: string | null): boolean {
   // Only when it's still the preset this profile turned on. If you picked
   // another one while playing, that choice stays.
   if (active.presetSet !== null) return now === active.presetSet;

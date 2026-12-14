@@ -70,7 +70,7 @@ export function sampleWake(samplePc: string): WakeCard {
 }
 
 /** The card on show: the real one in the app, the sample PC's in the preview. */
-export function shownWake(s: AppState): WakeCard | null {
+function shownWake(s: AppState): WakeCard | null {
   return s.real ? s.wake : sampleWake(s.samplePc);
 }
 

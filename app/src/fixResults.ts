@@ -79,8 +79,8 @@ export function chipDate(ms: number): string {
   return shortDate(new Date(ms).toISOString());
 }
 
-/** The chip on a fix that's still offered, from its last Apply. */
-/** `checkedAt` (ms) is when the check that offered this fix finished. Only
+/** The chip on a fix that's still offered, from its last Apply.
+ *  `checkedAt` (ms) is when the check that offered this fix finished. Only
  *  a check that finished after the Apply can say a fix was changed back:
  *  while that check runs, the list on screen is still the one from before. */
 export function resultChip(f: Fix, r: FixResult | undefined, cleanup: boolean, checkedAt = Number.POSITIVE_INFINITY): { text: string; tone: 'neutral' | 'attention' | 'bad' } | null {
@@ -110,8 +110,6 @@ export function subMatches(f: Fix, q: string): string[] {
   return names.filter((n) => lower(n).includes(needle));
 }
 
-/** Whether a fix shows with this search and filter. Only what's shown
- *  changes: what's picked stays as it is. */
 /** A fix's tier: the Rust side's, or worked out the same way as
  *  model::tier_for when it's missing (older data, the samples). A trial or a
  *  risky change is Advanced; a moderate one, or one that can't be undone,
@@ -123,6 +121,8 @@ export function tierOf(f: Fix): Tier {
   return 'safe';
 }
 
+/** Whether a fix shows with this search and filter. Only what's shown
+ *  changes: what's picked stays as it is. */
 export function fixShows(f: Fix, q: string, filter: FixFilter): boolean {
   if (filter === 'picked' && !(f.selected && !f.infoOnly)) return false;
   if (filter === 'safe' && !(tierOf(f) === 'safe' && !f.infoOnly)) return false;

@@ -16,7 +16,7 @@ import type { TextKey } from '../i18n/en.js';
 import type { AppState, DriverPanel, FixChange, GameHealth, GameProfile, HealthCheck, PanelRow, PlanItem, PresetCard, PresetsInfo } from '../types.js';
 
 /** The card that's open: the one you clicked, else the one that's on, else our pick. */
-export function shownPreset(p: PresetsInfo, open: string): PresetCard | undefined {
+function shownPreset(p: PresetsInfo, open: string): PresetCard | undefined {
   return p.presets.find((c) => c.id === open)
     ?? p.presets.find((c) => c.id === p.applied)
     ?? p.presets.find((c) => c.id === p.recommended)
@@ -230,7 +230,6 @@ function guidesGroup(s: AppState): SafeHtml {
     </section>`;
 }
 
-/** Game profiles: a preset that turns on by itself while a game runs. */
 /** The program's file name from its full path, for a short row title. */
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
@@ -322,6 +321,7 @@ export function gameHealthLine(s: AppState, g: GameProfile): SafeHtml {
   </p>`;
 }
 
+/** Game profiles: a preset that turns on by itself while a game runs. */
 function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
   const name = (id: string): string => p.presets.find((c) => c.id === id)?.name ?? id;
   // Driver presets can't be set on every card (Intel Arc, or no driver API),
