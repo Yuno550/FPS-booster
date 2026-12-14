@@ -5,6 +5,7 @@
 // and a desktop says "No battery" instead of showing errors.
 import { LOCALE, t } from '../i18n/index.js';
 import type { TextKey } from '../i18n/en.js';
+import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, BatteryCard } from '../types.js';
 
@@ -69,14 +70,16 @@ export function batteryGroups(s: AppState): SafeHtml {
     return html`
       <section class="group" aria-labelledby="set-battery">
         <h2 class="group-title" id="set-battery">${t('battery.group')}</h2>
-        <p class="group-note" role="status">${s.batteryError ? t('battery.error', { error: s.batteryError }) : t('battery.loading')}</p>
+        ${s.batteryError
+          ? html`<p class="callout" role="status">${icon('warn')}<span>${t('battery.error', { error: s.batteryError })}</span></p>`
+          : html`<p class="group-note" role="status">${t('battery.loading')}</p>`}
       </section>`;
   }
   const to = card.timeouts;
   const health = card.present
     ? html`
       <p class="group-note">${t('battery.note')}</p>
-      ${card.error ? html`<p class="group-note text-orange" role="status">${t('battery.error', { error: card.error })}</p>` : ''}
+      ${card.error ? html`<p class="callout" role="status">${icon('warn')}<span>${t('battery.error', { error: card.error })}</span></p>` : ''}
       <ul class="list">
         ${line('battery.health', card.healthPercent === null ? t('battery.unknown') : t('battery.percent', { n: card.healthPercent }))}
         ${line('battery.full', mwh(card.fullMwh))}

@@ -71,6 +71,12 @@ const { storageSenseGroup, shownStorageSense } = await import(`${dist}/js/views/
   assert.ok(!html.includes('<script>'), 'script tags must be escaped');
   assert.ok(!html.includes('<img src=x'), 'img tags must be escaped');
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(html.includes('<p class="callout" role="status">'), 'error uses standardized callout');
+
+  const topErr = initialState();
+  topErr.real = true;
+  topErr.storageSenseError = 'registry read failed';
+  assert.ok(storageSenseGroup(topErr).value.includes('<p class="callout" role="status">'), '!card error uses standardized callout');
 }
 
 // 5. Read-only contract check on Rust platform reader.

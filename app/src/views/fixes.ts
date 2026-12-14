@@ -28,7 +28,7 @@ import type { AppState, Fix, FixFilter, Tier } from '../types.js';
 export { CLEANUP_FIXES, SHADER_RESET };
 const isCleanup = (f: Fix): boolean => CLEANUP_FIXES.includes(f.id);
 
-function meta(f: Fix): SafeHtml {
+function meta(s: AppState, f: Fix): SafeHtml {
   const bits: string[] = [];
   // Points only where a check took them off; disk cleanups free space; the
   // rest don't move the score, and we don't promise they will.
@@ -41,7 +41,7 @@ function meta(f: Fix): SafeHtml {
   }
   return html`<p class="row-meta">${bits.join(' · ')}${f.risk === 'risky' ? html` · <span class="text-orange">${t('fixes.risky')}</span>` : ''}${f.restart
     ? html` · <span class="tag tag-restart">${restartBadge(f.restart)}</span>`
-    : ''}</p>`;
+    : ''}${chip(s, f)}</p>`;
 }
 
 /** The short badge for what a fix needs before it shows. The fix's restart
@@ -148,12 +148,12 @@ export function tierTag(f: Fix): SafeHtml {
   return html` <span class="tag tag-tier tag-tier-${tier}">${t(TIER_KEYS[tier])}</span>`;
 }
 
-/** The chip from a fix's last Apply, after its title. */
+/** The chip from a fix's last Apply, in its metadata line. */
 function chip(s: AppState, f: Fix): SafeHtml {
   const checked = Date.parse(s.lastScan.date);
   // The shader reset deletes files too, so it gets the cleanup words.
   const c = resultChip(f, s.fixResults[f.id], deletesFiles(f.id), s.scan.phase === 'done' && Number.isFinite(checked) ? checked : 0);
-  return c ? html` <span class="tag tag-result tag-${c.tone}">${c.text}</span>` : html``;
+  return c ? html` · <span class="tag tag-result tag-${c.tone}">${c.text}</span>` : html``;
 }
 
 function fixRow(s: AppState, f: Fix): SafeHtml {
@@ -162,11 +162,11 @@ function fixRow(s: AppState, f: Fix): SafeHtml {
   return html`
     <li class="row row-top" data-fixrow="${f.id}">
       <div class="row-text">
-        <p class="row-title">${f.title}${tierTag(f)}${f.bytes ? html` <span class="tag tag-size">${sizeWords(f.bytes)}</span>` : ''}${chip(s, f)}</p>
+        <p class="row-title">${f.title}${tierTag(f)}${f.bytes ? html` <span class="tag tag-size">${sizeWords(f.bytes)}</span>` : ''}</p>
         <p class="row-sub">${f.why}</p>
         ${inside.length ? html`<p class="row-meta">${t('fixes.search.inside', { list: inside.join(', ') })}</p>` : ''}
         ${f.howTo ? html`<p class="row-how"><strong>${t('fixes.how')}</strong> ${f.howTo}</p>` : ''}
-        ${meta(f)}
+        ${meta(s, f)}
         ${f.trial ? html`<p class="row-how">${trialNote(f)}</p>` : ''}
         ${appList(s, f)}
         ${taskList(s, f)}

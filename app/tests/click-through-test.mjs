@@ -43,8 +43,9 @@ for (const area of ['history', 'pc']) {
 for (const area of ['general', 'display']) {
   assert.ok(!html(area).includes('is-standalone'), `${area} stays inside Settings`);
 }
-const rule = css.indexOf('.settings-body.is-standalone > .group > .group-title:first-child {');
-assert.ok(rule > 0, 'the repeated title is hidden visually');
+const rule = css.indexOf('.settings-body.is-standalone > .group:first-child > .group-title:first-child {');
+assert.ok(rule > 0, 'only the first standalone group title is hidden visually');
+assert.ok(!css.includes('.settings-body.is-standalone > .group > .group-title:first-child'), 'later This PC section headings stay visible');
 assert.match(css.slice(rule, rule + 260), /clip: rect\(0 0 0 0\)/);
 // Kept for screen readers: it is clipped, never display:none.
 assert.doesNotMatch(css.slice(rule, rule + 260), /display:\s*none/);

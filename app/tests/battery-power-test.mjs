@@ -58,6 +58,7 @@ const real = (battery, batteryError = '') => ({ ...initialState(), real: true, b
   assert.ok(!/NaN|Infinity|undefined|null/.test(p), 'no broken numbers');
   const err = pcPage(real(card({ designMwh: null, fullMwh: null, healthPercent: null, cycles: null, error: 'Windows wouldn\'t list its batteries' })));
   assert.ok(err.includes("Couldn't read the battery: Windows wouldn't list its batteries"));
+  assert.ok(err.includes('<p class="callout" role="status">'), 'battery error uses standardized callout');
   // Over 100%: shown as it is (decision b).
   assert.ok(pcPage(real(card({ healthPercent: 104, fullMwh: 52000 }))).includes('104%'));
 }
@@ -79,7 +80,9 @@ const real = (battery, batteryError = '') => ({ ...initialState(), real: true, b
 // --- Not read yet / couldn't read at all ------------------------------------
 {
   assert.ok(pcPage(real(null)).includes('Reading the battery'));
-  assert.ok(pcPage(real(null, 'The check stopped unexpectedly')).includes("Couldn't read the battery: The check stopped unexpectedly"));
+  const topErr = pcPage(real(null, 'The check stopped unexpectedly'));
+  assert.ok(topErr.includes("Couldn't read the battery: The check stopped unexpectedly"));
+  assert.ok(topErr.includes('<p class="callout" role="status">'), '!card battery error uses standardized callout');
 }
 
 // --- 2a. Four timeouts, 0 = Never -------------------------------------------
