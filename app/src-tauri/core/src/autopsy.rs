@@ -340,20 +340,12 @@ pub fn autopsy(frames: &[Frame], snapshots: &[Snapshot]) -> Option<Autopsy> {
                 continue;
             }
             for o in things {
-                let key = (o.kind, o.name.clone());
-                if seen.contains(&key) {
-                    match found.iter_mut().find(|f| f.0 == o.kind && f.1 == o.name) {
-                        Some(f) if o.value > f.3 => {
-                            f.3 = o.value;
-                            f.4 = o.total;
-                        }
-                        _ => {}
-                    }
-                    continue;
-                }
+                let first_here = !seen.iter().any(|(kind, name)| *kind == o.kind && *name == o.name);
                 match found.iter_mut().find(|f| f.0 == o.kind && f.1 == o.name) {
                     Some(f) => {
-                        f.2 += 1;
+                        if first_here {
+                            f.2 += 1;
+                        }
                         if o.value > f.3 {
                             f.3 = o.value;
                             f.4 = o.total;
@@ -361,7 +353,9 @@ pub fn autopsy(frames: &[Frame], snapshots: &[Snapshot]) -> Option<Autopsy> {
                     }
                     None => found.push((o.kind, o.name.clone(), 1, o.value, o.total)),
                 }
-                seen.push(key);
+                if first_here {
+                    seen.push((o.kind, o.name.clone()));
+                }
             }
         }
         if !seen.is_empty() {
