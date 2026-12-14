@@ -42,6 +42,7 @@ mod sched;
 mod ssd_health;
 mod startup;
 mod storage_scan;
+mod storage_sense;
 mod sys;
 mod temp_clean;
 mod usb;
@@ -460,6 +461,12 @@ pub fn recent_crashes() -> frameforge_core::crashes::CrashReport {
 /// Only reads.
 pub fn wake_now() -> frameforge_core::wake::WakeCard {
     wake::card()
+}
+
+/// Windows Storage Sense state, schedule, and cleanup thresholds. Strictly
+/// read-only.
+pub fn storage_sense_now() -> frameforge_core::storage_sense::StorageSenseCard {
+    storage_sense::card()
 }
 
 /// Old .exe, .msi and .iso files in Downloads. Only reads.

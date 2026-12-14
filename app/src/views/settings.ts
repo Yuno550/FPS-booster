@@ -16,6 +16,7 @@ import { noteLines, percent } from '../updates.js';
 import { STRIP_CORNERS } from '../stripText.js';
 import { batteryGroups } from './battery.js';
 import { wakeGroup } from './wake.js';
+import { storageSenseGroup } from './storageSense.js';
 import type { AppState, ChangeRow, Settings, SettingsArea, StripCorner } from '../types.js';
 
 type BoolSetting = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
@@ -359,6 +360,7 @@ function area(s: AppState, id: SettingsArea): SafeHtml {
             <textarea readonly rows="10" data-key="report-text">${s.reportText}</textarea></label>` : ''}
         </section>
         ${batteryGroups(s)}
+        ${storageSenseGroup(s)}
         ${wakeGroup(s)}`;
   }
 }
