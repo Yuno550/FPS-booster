@@ -986,6 +986,19 @@ export interface BatteryCard {
   error: string | null;
 }
 
+/** Windows Storage Sense status card on This PC (core/src/storage_sense.rs). Strictly read-only. */
+export interface StorageSenseCard {
+  state: 'on' | 'off' | 'unknown' | string;
+  managedByPolicy: boolean;
+  summary: string;
+  schedule: string | null;
+  recycleBin: string | null;
+  downloads: string | null;
+  tempFiles: boolean | null;
+  tip: string;
+  error: string | null;
+}
+
 export interface ExplainedCrash {
   id: string;
   time: string;
@@ -1185,6 +1198,9 @@ export interface AppState {
   wake: WakeCard | null;
   /** Why the wake card couldn't be read at all, or ''. */
   wakeError: string;
+  /** This PC's Storage Sense status card (null until read). Strictly read-only. */
+  storageSense: StorageSenseCard | null;
+  storageSenseError: string;
   /** The Advanced group on Fixes is open. Closed by default. */
   advancedOpen: boolean;
   presentMon: PresentMonStatus | null;

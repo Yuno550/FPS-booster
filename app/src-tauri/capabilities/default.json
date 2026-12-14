@@ -34,6 +34,7 @@
     "allow-battery-info",
     "allow-recent-crashes",
     "allow-wake-info",
+    "allow-storage-sense-info",
     "allow-old-installers",
     "allow-recycle-installers",
     "allow-open-installer",

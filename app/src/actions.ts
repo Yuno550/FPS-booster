@@ -1780,6 +1780,7 @@ export const actions: Record<string, (arg: string) => void> = {
     if (area === 'pc') {
       actions.loadBattery('');
       actions.loadWake('');
+      actions.loadStorageSense('');
     }
   },
 
@@ -1801,6 +1802,15 @@ export const actions: Record<string, (arg: string) => void> = {
       .wakeInfo()
       .then((card) => update((s) => { s.wake = card; s.wakeError = ''; }))
       .catch((e) => update((s) => { s.wakeError = errorText(e); }));
+  },
+
+  /** This PC's Storage Sense status card, read when This PC opens. Strictly read-only. */
+  loadStorageSense() {
+    if (!getState().real) return;
+    backend
+      .storageSenseInfo()
+      .then((card) => update((s) => { s.storageSense = card; s.storageSenseError = ''; }))
+      .catch((e) => update((s) => { s.storageSenseError = errorText(e); }));
   },
 
   /** A sidebar tab for a part of Settings (History, This PC): opens Settings

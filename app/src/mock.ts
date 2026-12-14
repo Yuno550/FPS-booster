@@ -412,6 +412,8 @@ export function initialState(): AppState {
     batteryError: '',
     wake: null,
     wakeError: '',
+    storageSense: null,
+    storageSenseError: '',
     advancedOpen: false,
     presentMon: null,
     fpsRuns: sampleFpsRuns(),

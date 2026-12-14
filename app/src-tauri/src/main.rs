@@ -358,6 +358,13 @@ async fn wake_info() -> Result<frameforge_core::wake::WakeCard, String> {
     in_background(|| Ok(platform::wake_now())).await
 }
 
+/// Windows Storage Sense state, schedule, and cleanup thresholds on This PC.
+/// Strictly read-only.
+#[tauri::command]
+async fn storage_sense_info() -> Result<frameforge_core::storage_sense::StorageSenseCard, String> {
+    in_background(|| Ok(platform::storage_sense_now())).await
+}
+
 #[tauri::command]
 async fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     in_background(platform::old_installers).await
@@ -772,6 +779,7 @@ fn main() {
             battery_info,
             recent_crashes,
             wake_info,
+            storage_sense_info,
             old_installers,
             recycle_installers,
             open_installer,
