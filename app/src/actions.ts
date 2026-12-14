@@ -125,8 +125,14 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     const report = await backend.scan();
     const date = new Date().toISOString();
     update((s) => {
+      const prevSelected = keepNotice ? new Map(s.fixes.map((f) => [f.id, f.selected])) : null;
       s.scan = { phase: 'done', found: report.checks };
-      s.fixes = report.fixes;
+      s.fixes = prevSelected
+        ? report.fixes.map((f) => ({
+            ...f,
+            selected: f.id === 'recycle-bin' || f.id === SHADER_RESET ? false : (prevSelected.get(f.id) ?? false),
+          }))
+        : report.fixes;
       // A new fix list starts with both cleanups unticked, so their second
       // boxes start unticked too.
       s.recycleOk = undefined;

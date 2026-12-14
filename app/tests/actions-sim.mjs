@@ -513,4 +513,37 @@ win.failScan = null;
 calls();
 assert.equal(getState().presets.hasBackup, true, 'Undo preset shows after Apply');
 
+// 14. Post-change rescan (keepNotice = true) preserves prior fix selection
+// instead of resetting checkboxes to backend defaults; fresh startScan resets.
+{
+  win.partly = false;
+  win.fixed = false;
+  win.applyResult = { applied: ['Game Bar recording'], problems: [], notes: [] };
+  actions.startScan('');
+  await settle();
+  calls();
+  const defaultSelected = getState().fixes.filter((f) => f.selected && !f.infoOnly).map((f) => f.id);
+  assert.ok(defaultSelected.length >= 2, 'sample has multiple default-selected fixes');
+  const keepId = 'dvr';
+  const untickedDefault = defaultSelected.find((id) => id !== keepId);
+  assert.ok(untickedDefault, 'found a default-selected fix to untick');
+  update((s) => {
+    s.busy = null;
+    s.settings.restorePoint = false;
+    s.fixes.forEach((f) => { f.selected = f.id === keepId; });
+  });
+  actions.applyFixes('');
+  await settle();
+  win.applyResult = null;
+  calls();
+  const afterApply = getState().fixes;
+  assert.equal(afterApply.find((f) => f.id === untickedDefault)?.selected, false, 'unticked default fix stays unticked after post-Apply rescan');
+  assert.equal(afterApply.find((f) => f.id === keepId)?.selected, true, 'previously selected fix keeps its selection if still present');
+  // A fresh user scan (keepNotice = false) restores backend defaults.
+  actions.startScan('');
+  await settle();
+  calls();
+  assert.equal(getState().fixes.find((f) => f.id === untickedDefault)?.selected, true, 'fresh startScan restores backend default selection');
+}
+
 console.log('button simulation passes (scan, fixes, restore point, Undo, Game mode, report, driver panel)');
