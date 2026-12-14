@@ -1,4 +1,4 @@
-//! The two small files TweakHawk keeps, both in %LOCALAPPDATA%\FpsBooster:
+//! The small files TweakHawk keeps, all in %LOCALAPPDATA%\FpsBooster:
 //! - backup.json   : every original value, for Undo. Same file the script uses.
 //! - gamemode.json : which power plan to go back to when Game mode turns off.
 //! - gpu-backup.json : old GPU driver settings and refresh rate, for Undo.
@@ -74,8 +74,22 @@ pub fn backup_path() -> Result<PathBuf, String> {
     Ok(folder()?.join("backup.json"))
 }
 
-fn now_secs() -> u64 {
+/// Seconds since 1970.
+pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Makes the folder `path` goes in. TweakHawk's paths are always inside `folder()`.
+fn make_parent(path: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(path.parent().expect("has a folder"))
+}
+
+/// Deletes the file; one that's already gone is fine.
+fn remove_if_there(path: &Path) -> std::io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
 }
 
 /// Writes a new file next to `path` (name.json.tmp), makes sure it's really
@@ -192,9 +206,9 @@ pub fn load_backup() -> Result<Backup, String> {
 /// so a crash halfway can't leave a half-written backup.
 pub fn save_backup(backup: &mut Backup) -> Result<(), String> {
     let path = backup_path()?;
-    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    make_parent(&path).map_err(|e| format!("Could not make the backup folder: {e}"))?;
     backup.tool = "FpsBooster".into();
-    backup.saved = parse::iso_utc(now_secs());
+    backup.saved = parse::iso_utc(now());
     let json = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
     write_safely(&path, &json).map_err(|e| format!("Could not save the backup: {e}"))
 }
@@ -204,7 +218,7 @@ pub fn save_backup(backup: &mut Backup) -> Result<(), String> {
 /// used up and never puts older values over what you changed since.
 pub fn retire_backup() -> Result<(), String> {
     let path = backup_path()?;
-    let done = path.with_file_name(format!("backup.json.restored-{}", parse::file_stamp(now_secs())));
+    let done = path.with_file_name(format!("backup.json.restored-{}", parse::file_stamp(now())));
     fs::rename(&path, done).map_err(|e| format!("Everything was restored, but the backup file couldn't be renamed: {e}"))?;
     // Best effort: everything is already back, and a missing note only
     // means an old kit copy isn't recognised as used up.
@@ -217,7 +231,7 @@ pub fn retire_backup() -> Result<(), String> {
 /// frameforge_core::recovery::kit_used_up).
 fn mark_undone() -> Result<(), String> {
     let path = folder()?.join(frameforge_core::recovery::UNDONE_FILE);
-    let json = frameforge_core::recovery::undone_json(&parse::iso_utc(now_secs()));
+    let json = frameforge_core::recovery::undone_json(&parse::iso_utc(now()));
     write_safely(&path, &json).map_err(|e| e.to_string())
 }
 
@@ -232,7 +246,7 @@ pub fn save_game_mode_plan(plan: &PowerPlan) -> Result<(), String> {
     if path.exists() {
         return Ok(());
     }
-    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| e.to_string())?;
+    make_parent(&path).map_err(|e| e.to_string())?;
     write_safely(&path, &serde_json::to_string(plan).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
@@ -259,11 +273,7 @@ pub fn read_game_mode_plan() -> Result<Option<PowerPlan>, String> {
 /// Forgets the saved plan, once Game mode has switched back.
 pub fn clear_game_mode_plan() -> Result<(), String> {
     let path = game_mode_path()?;
-    match fs::remove_file(&path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+    remove_if_there(&path).map_err(|e| e.to_string())
 }
 
 pub fn game_mode_saved() -> bool {
@@ -282,7 +292,7 @@ pub fn running_mark() -> Option<u32> {
 /// Leaves the mark for this run.
 pub fn set_running_mark() -> Result<(), String> {
     let path = running_path()?;
-    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| e.to_string())?;
+    make_parent(&path).map_err(|e| e.to_string())?;
     write_safely(&path, &std::process::id().to_string()).map_err(|e| e.to_string())
 }
 
@@ -324,9 +334,9 @@ pub fn save_gpu_backup(backup: &mut GpuBackup) -> Result<(), String> {
         }
         return Ok(());
     }
-    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    make_parent(&path).map_err(|e| format!("Could not make the backup folder: {e}"))?;
     backup.tool = "TweakHawk".into();
-    backup.saved = parse::iso_utc(now_secs());
+    backup.saved = parse::iso_utc(now());
     let json = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
     write_safely(&path, &json).map_err(|e| format!("Could not save the GPU backup: {e}"))
 }
@@ -355,17 +365,13 @@ pub fn load_calm() -> Result<CalmState, String> {
 /// Saved the same safe way as backup.json.
 pub fn save_calm(state: &CalmState) -> Result<(), String> {
     let path = calm_path()?;
-    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    make_parent(&path).map_err(|e| format!("Could not make the backup folder: {e}"))?;
     let json = serde_json::to_string_pretty(state).map_err(|e| e.to_string())?;
     write_safely(&path, &json).map_err(|e| format!("Could not save the background apps file: {e}"))
 }
 
 pub fn clear_calm() -> Result<(), String> {
-    match fs::remove_file(calm_path()?) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+    remove_if_there(&calm_path()?).map_err(|e| e.to_string())
 }
 
 fn apps_backup_path() -> Result<PathBuf, String> {
@@ -397,7 +403,7 @@ pub fn save_apps_backup(backup: &mut AppsBackup) -> Result<(), String> {
         }
         return Ok(());
     }
-    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    make_parent(&path).map_err(|e| format!("Could not make the backup folder: {e}"))?;
     backup.tool = "TweakHawk".into();
     let json = serde_json::to_string_pretty(backup).map_err(|e| e.to_string())?;
     write_safely(&path, &json).map_err(|e| format!("Could not save the apps backup: {e}"))
@@ -414,16 +420,12 @@ pub fn wallpaper_marked() -> bool {
 
 pub fn set_wallpaper_mark() -> Result<(), String> {
     let path = wallpaper_mark_path()?;
-    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| e.to_string())?;
+    make_parent(&path).map_err(|e| e.to_string())?;
     write_safely(&path, "{\"stopped\": true}").map_err(|e| e.to_string())
 }
 
 pub fn clear_wallpaper_mark() -> Result<(), String> {
-    match fs::remove_file(wallpaper_mark_path()?) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+    remove_if_there(&wallpaper_mark_path()?).map_err(|e| e.to_string())
 }
 
 pub fn calm_saved() -> bool {
@@ -446,22 +448,13 @@ pub fn load_known_good() -> Option<KnownGood> {
 /// Saved the same safe way as backup.json.
 pub fn save_known_good(k: &KnownGood) -> Result<(), String> {
     let path = known_good_path()?;
-    fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| format!("Could not make the backup folder: {e}"))?;
+    make_parent(&path).map_err(|e| format!("Could not make the backup folder: {e}"))?;
     let json = serde_json::to_string_pretty(k).map_err(|e| e.to_string())?;
     write_safely(&path, &json).map_err(|e| format!("Could not save your known-good setup: {e}"))
 }
 
 pub fn clear_known_good() -> Result<(), String> {
-    match fs::remove_file(known_good_path()?) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("Could not remove your known-good setup: {e}")),
-    }
-}
-
-/// Seconds since 1970, for the known-good copy's date.
-pub fn now() -> u64 {
-    now_secs()
+    remove_if_there(&known_good_path()?).map_err(|e| format!("Could not remove your known-good setup: {e}"))
 }
 
 fn history_path() -> Result<PathBuf, String> {
@@ -480,7 +473,7 @@ pub fn load_history() -> History {
     match serde_json::from_str::<History>(text.trim_start_matches('\u{feff}')) {
         Ok(h) => h.checked(),
         Err(_) => {
-            let aside = path.with_file_name(format!("history.json.damaged-{}", parse::file_stamp(now_secs())));
+            let aside = path.with_file_name(format!("history.json.damaged-{}", parse::file_stamp(now())));
             let _ = fs::rename(&path, aside);
             History::new()
         }
@@ -499,7 +492,7 @@ pub fn append_history(entries: Vec<HistoryEntry>) -> Option<String> {
         if is_link(&path) {
             return Err("history.json is a link to somewhere else, so it was left alone".into());
         }
-        fs::create_dir_all(path.parent().expect("has a folder")).map_err(|e| e.to_string())?;
+        make_parent(&path).map_err(|e| e.to_string())?;
         let mut history = load_history();
         history.push(entries);
         let json = serde_json::to_string_pretty(&history).map_err(|e| e.to_string())?;
