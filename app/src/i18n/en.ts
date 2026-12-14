@@ -1455,6 +1455,32 @@ export const en = {
   'sweep.skipped': 'Left alone because they changed or are in use: {list}.',
   'sweep.error': "Downloads couldn't be read: {why}",
 
+  // Wake-cause explainer on This PC (views/wake.ts)
+  'wake.group': 'What last woke this PC',
+  'wake.note': 'Shows what Windows says last woke your PC from sleep, in plain words.',
+  'wake.loading': 'Reading wake history…',
+  'wake.refresh': 'Read again',
+  'wake.sourcesLabel': 'Last wake causes',
+  'wake.noHistory': "No wake recorded since this PC started. Put it to sleep and wake it up to see what woke it.",
+  'wake.noSource': "Windows logged a wake from sleep, but didn't record which device caused it. This is common on Modern Standby laptops.",
+  'wake.unknown': "Couldn't verify: {error}",
+  'wake.unknownFallback': "Windows didn't share wake history",
+  'wake.error': "Couldn't read wake history: {error}",
+  'wake.kind.powerButton': 'Power button',
+  'wake.kind.device': 'Device',
+  'wake.kind.timer': 'Wake timer',
+  'wake.kind.other': 'Other',
+  'wake.armedTitle': 'Devices allowed to wake this PC',
+  'wake.armedNote': 'Hardware that currently has permission to wake your PC from sleep.',
+  'wake.armedLabel': 'Devices allowed to wake this PC',
+  'wake.armedTag': 'Can wake',
+  'wake.armedNone': 'No hardware devices are currently set to wake this PC.',
+  'wake.armedError': "Couldn't verify which devices can wake this PC: {error}",
+  'wake.readOnly': 'Read only. TweakHawk never turns off wake devices or changes sleep settings here.',
+  'wake.sample.wifiExplain': "A network adapter woke your PC (often Wake-on-LAN or network activity). If you didn't expect it, turn off 'Allow this device to wake the computer' under its Power Management tab in Device Manager.",
+  'wake.sample.powerExplain': 'Pressing the power button woke your PC from sleep.',
+  'wake.sample.source': 'Read from Windows (powercfg /lastwake and wake_armed)',
+
   // Top bar
   'nav.label': 'Main',
 };

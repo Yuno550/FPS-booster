@@ -228,6 +228,10 @@ pub fn recent_crashes() -> frameforge_core::crashes::CrashReport {
     }
 }
 
+pub fn wake_now() -> frameforge_core::wake::WakeCard {
+    frameforge_core::wake::card(Err(ONLY_WINDOWS.into()), Err(ONLY_WINDOWS.into()))
+}
+
 pub fn old_installers() -> Result<Vec<frameforge_core::installers::OldInstaller>, String> {
     Err(ONLY_WINDOWS.into())
 }

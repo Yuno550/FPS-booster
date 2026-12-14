@@ -34,6 +34,7 @@ const COMMANDS: &[&str] = &[
     "ssd_health",
     "battery_info",
     "recent_crashes",
+    "wake_info",
     "old_installers",
     "recycle_installers",
     "open_installer",

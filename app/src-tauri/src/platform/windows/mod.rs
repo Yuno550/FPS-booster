@@ -46,6 +46,7 @@ mod sys;
 mod temp_clean;
 mod usb;
 mod vitals;
+mod wake;
 mod wlan;
 mod wmi_reads;
 
@@ -453,6 +454,12 @@ pub fn battery_now() -> frameforge_core::battery::BatteryCard {
 /// words. Strictly read-only.
 pub fn recent_crashes() -> frameforge_core::crashes::CrashReport {
     crashes::recent_crashes()
+}
+
+/// What last woke the PC from sleep and which devices are allowed to wake it.
+/// Only reads.
+pub fn wake_now() -> frameforge_core::wake::WakeCard {
+    wake::card()
 }
 
 /// Old .exe, .msi and .iso files in Downloads. Only reads.
