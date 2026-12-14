@@ -42,6 +42,10 @@ let page = String(renderLook(getState()));
 for (const id of LOOK_IDS) assert.ok(page.includes(`data-look-card="${id}"`), `${id} is drawn`);
 assert.ok(!page.includes('data-action="lookUndo"'), 'nothing to undo yet');
 assert.equal((page.match(/data-action="lookSet"/g) ?? []).length, 6);
+assert.ok(page.includes('class="btn btn-small" data-action="loadLook"'), 'Refresh uses .btn-small, not .btn-primary');
+assert.ok(!page.includes('class="btn btn-primary" data-action="loadLook"'), 'Refresh is not a primary CTA');
+assert.ok(page.includes('<details class="tech"><summary>Technical details</summary><p class="mono">Source: https://'), 'source URL is tucked inside Technical details');
+assert.ok(page.includes('<details class="tech"><summary>Technical details</summary><p class="mono preview-place">HKCU:\\'), 'registry path is tucked inside Technical details');
 
 // 3. In the preview a switch changes only the sample, and Undo puts it back.
 actions.lookSet('look-dark');

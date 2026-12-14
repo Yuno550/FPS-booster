@@ -149,7 +149,7 @@ button { font: inherit; color: inherit; }
 }
 /* History and This PC open as their own page: the page's h1 already says the
    name, so the section's own title stays for screen readers only. */
-.settings-body.is-standalone > .group > .group-title:first-child {
+.settings-body.is-standalone > .group:first-child > .group-title:first-child {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
@@ -936,7 +936,8 @@ h1 .tag-safety { font-family: var(--font); font-size: var(--t-xs); letter-spacin
   .page-head { flex-direction: column; gap: var(--s-3); }
   .cards, .cards.cards-3, .cards.cards-2 { grid-template-columns: 1fr; }
   .compare-row { grid-template-columns: 1fr; }
-  .row-top { flex-wrap: wrap; }
+  .row, .row-top { flex-wrap: wrap; }
+  .row-value { white-space: normal; }
   .issue-list > li { flex-wrap: wrap; }
   .presets { grid-template-columns: 1fr; }
   .list-cols { grid-template-columns: 1fr; }

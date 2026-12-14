@@ -30,7 +30,9 @@ const real = (wake, wakeError = '') => ({ ...initialState(), real: true, wake, w
   assert.ok(laptop.includes(t('wake.group')), 'Wake card renders on This PC');
   assert.ok(laptop.includes('Intel(R) Wi-Fi 6E AX211 160MHz'), 'gaming laptop sample shows Wi-Fi wake');
   assert.ok(laptop.includes('HID-compliant mouse'), 'gaming laptop sample shows armed mouse');
+  assert.ok(!laptop.includes('Can wake'), 'no redundant Can wake label on armed rows');
   assert.ok(laptop.includes(t('wake.readOnly')), 'read-only note shown');
+  assert.ok(laptop.includes(t('wake.sample.source')), 'card.source shown in footer');
 
   const desktop = pcPage({ ...initialState(), samplePc: 'desktop' });
   assert.ok(desktop.includes(t('wake.kind.powerButton')), 'desktop sample shows Power button wake');
@@ -72,12 +74,15 @@ const real = (wake, wakeError = '') => ({ ...initialState(), real: true, wake, w
   const unk = decode(wakeGroup(real({ ...foundCard, status: 'unknown', sources: [], error: 'powercfg failed', armedError: 'denied' })));
   assert.ok(unk.includes("Couldn't verify: powercfg failed"), 'unknown error shown');
   assert.ok(unk.includes("Couldn't verify which devices can wake this PC: denied"), 'armedError shown');
+  assert.equal((unk.match(/<p class="callout" role="status">/g) ?? []).length, 2, 'unknown and armedError use standardized callout');
 
   const loading = decode(wakeGroup(real(null, '')));
   assert.ok(loading.includes(t('wake.loading')), 'loading message before first read');
 
   const errOnly = decode(wakeGroup(real(null, 'backend timeout')));
   assert.ok(errOnly.includes('backend timeout'), 'top-level error shown');
+  assert.ok(errOnly.includes('<p class="callout" role="status">'), 'top-level error uses standardized callout');
+  assert.ok(errOnly.includes('data-action="loadWake"'), 'Read again stays visible in !card error state');
 }
 
 // --- 3. Anything from Windows is escaped (XSS protection) ------------------

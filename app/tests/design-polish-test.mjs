@@ -56,4 +56,16 @@ assert.ok(renderSettings({ ...s, settingsArea: 'general' }).value.includes('clas
 // 6. A space between the arrow and what follows.
 const pv = previewList('x', [{ setting: 'A', place: 'p', now: '1', new: '2' }], false).value;
 assert.match(pv, /→<\/span> <span class="sr-only">/);
+
+// 7. Standalone This PC keeps subsequent group titles visible, and narrow rows wrap.
+assert.match(css, /\.settings-body\.is-standalone > \.group:first-child > \.group-title:first-child \{/);
+assert.match(css, /@media \(max-width: 600px\)[\s\S]*\.row,\s*\.row-top \{ flex-wrap: wrap; \}[\s\S]*\.row-value \{ white-space: normal; \}/);
+
+// 8. Result chip sits in .row-meta, not .row-title.
+const fixesHtml = renderFixes(s).value;
+const dvrRow = fixesHtml.slice(fixesHtml.indexOf('data-fixrow="dvr"'), fixesHtml.indexOf('</li>', fixesHtml.indexOf('data-fixrow="dvr"')));
+const dvrTitle = dvrRow.slice(dvrRow.indexOf('<p class="row-title">'), dvrRow.indexOf('</p>', dvrRow.indexOf('<p class="row-title">')));
+const dvrMeta = dvrRow.slice(dvrRow.indexOf('<p class="row-meta">'), dvrRow.indexOf('</p>', dvrRow.indexOf('<p class="row-meta">')));
+assert.ok(!dvrTitle.includes('tag-result'), 'result chip is not in .row-title');
+assert.ok(dvrMeta.includes('tag-result'), 'result chip renders in .row-meta');
 console.log('design polish: all passed');
