@@ -18,6 +18,8 @@ use frameforge_core::profiles::normalize_exe;
 use frameforge_core::runs::{self, RunTags, TestRun, Throttle};
 use serde::Serialize;
 
+use super::sys::SecurityAttributes;
+
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Serialize)]
@@ -140,16 +142,6 @@ pub(super) fn signature(exe: &Path) -> Result<String, String> {
         ));
     }
     Ok(text)
-}
-
-/// SECURITY_ATTRIBUTES, for making a folder with its own permissions.
-// Mirrors a Windows structure: Windows reads the fields, Rust never does.
-#[allow(dead_code)]
-#[repr(C)]
-struct SecurityAttributes {
-    length: u32,
-    descriptor: *mut c_void,
-    inherit: i32,
 }
 
 #[link(name = "advapi32")]
