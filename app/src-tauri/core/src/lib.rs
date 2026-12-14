@@ -68,6 +68,7 @@ pub mod driver_panel;
 pub mod edid;
 pub mod footprint;
 pub mod fps;
+pub mod game_health;
 pub mod gpu;
 pub mod gpu_backup;
 pub mod history;

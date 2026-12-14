@@ -35,6 +35,8 @@ let scanTimer: number | undefined;
 /** A driver panel read asked for while one was running: it runs once that
  *  one ends, so a change made meanwhile never shows the older values. */
 let driverReadAgain = false;
+/** Counts health-line reads, so only the newest answer is shown. */
+let gameHealthAsk = 0;
 
 /** Reads "Start with Windows" from Windows again. Only reads. Real app only. */
 export function refreshStartup(): void {
@@ -398,6 +400,8 @@ export const actions: Record<string, (arg: string) => void> = {
     if (arg === 'fixes' && getState().sweep.phase === 'idle') loadInstallers();
     // So does the driver panel on the Presets screen. Also only reads.
     if (arg === 'presets' && getState().driver.phase === 'idle') actions.loadDriver('');
+    // And each saved game's health line, every visit. Only reads.
+    if (arg === 'presets') actions.loadGameHealth('');
   },
 
   /** Reads each NVIDIA or AMD driver setting as it is now. Only reads. */
@@ -662,6 +666,7 @@ export const actions: Record<string, (arg: string) => void> = {
       s.drafts.profileExe = '';
     });
     saveSettings();
+    actions.loadGameHealth('');
   },
 
   openGuide(exe) {
@@ -671,6 +676,24 @@ export const actions: Record<string, (arg: string) => void> = {
   removeProfile(exe) {
     update((s) => { s.settings.profiles = s.settings.profiles.filter((p) => p.exe !== exe); });
     saveSettings();
+  },
+
+  /** Game Profiles' health line: Game Mode, Efficiency Mode on the running
+   *  game, and compatibility flags, for each saved game. Strictly read-only.
+   *  Preview mode shows sample lines instead. */
+  loadGameHealth() {
+    const s0 = getState();
+    if (!s0.real) return;
+    const exes = s0.settings.profiles.map((p) => p.exe);
+    const ask = ++gameHealthAsk;
+    if (exes.length === 0) {
+      update((s) => { s.gameHealth = []; s.gameHealthError = ''; });
+      return;
+    }
+    backend
+      .gameHealthCheck(exes)
+      .then((lines) => { if (ask === gameHealthAsk) update((s) => { s.gameHealth = lines; s.gameHealthError = ''; }); })
+      .catch((e) => { if (ask === gameHealthAsk) update((s) => { s.gameHealthError = errorText(e); }); });
   },
 
   toggleProfileGpu(exe) {
