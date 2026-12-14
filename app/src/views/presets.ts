@@ -11,7 +11,9 @@ import { previewButton, previewList } from '../components/preview.js';
 import { communityGuides } from '../communityGuides.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
-import type { AppState, DriverPanel, FixChange, GameProfile, PanelRow, PlanItem, PresetCard, PresetsInfo } from '../types.js';
+import { sampleGameHealth } from '../mock.js';
+import type { TextKey } from '../i18n/en.js';
+import type { AppState, DriverPanel, FixChange, GameHealth, GameProfile, HealthCheck, PanelRow, PlanItem, PresetCard, PresetsInfo } from '../types.js';
 
 /** The card that's open: the one you clicked, else the one that's on, else our pick. */
 export function shownPreset(p: PresetsInfo, open: string): PresetCard | undefined {
@@ -282,6 +284,44 @@ function compatChoiceList(s: AppState): SafeHtml {
     </ul>`;
 }
 
+/** The health line shown for a saved game: the backend's in the app, a
+ *  sample in preview. null while the app is still reading. */
+export function shownGameHealth(s: AppState, g: GameProfile): GameHealth | null {
+  if (!s.real) return sampleGameHealth(g, s.activeProfile === g.exe);
+  return s.gameHealth?.find((h) => h.exe === g.exe) ?? null;
+}
+
+type Tone = 'good' | 'attention' | 'neutral';
+const HEALTH: Record<'gameMode' | 'efficiency' | 'compat', Record<string, [TextKey, Tone]>> = {
+  gameMode: { on: ['health.on', 'good'], off: ['health.off', 'attention'] },
+  efficiency: { normal: ['health.normal', 'good'], eco: ['health.eco', 'attention'], notRunning: ['health.notRunning', 'neutral'] },
+  compat: { none: ['health.none', 'good'], flags: ['health.flags', 'attention'] },
+};
+
+function healthTag(kind: keyof typeof HEALTH, c: HealthCheck): SafeHtml {
+  // Own keys only, so a state like "constructor" can't reach the prototype.
+  const [key, tone]: [TextKey, Tone] = Object.hasOwn(HEALTH[kind], c.state) ? HEALTH[kind][c.state] : ['health.unknown', 'neutral'];
+  return html`<span class="tag tag-result tag-${tone}" ${c.reason ? html`title="${c.reason}"` : ''}>${t(key)}</span>`;
+}
+
+/** Game Mode, Efficiency Mode and compatibility flags for one saved game.
+ *  Only shows what Windows says; it has no buttons. */
+export function gameHealthLine(s: AppState, g: GameProfile): SafeHtml {
+  const h = shownGameHealth(s, g);
+  if (!h) {
+    const note = s.gameHealthError ? t('health.error', { error: s.gameHealthError }) : t('health.loading');
+    return html`<p class="row-note game-health" role="status">${note}</p>`;
+  }
+  return html`<p class="row-note game-health" aria-label="${t('health.label', { exe: g.exe })}">
+    <span>${t('health.gameMode')}</span>${healthTag('gameMode', h.gameMode)}
+    <span aria-hidden="true">·</span>
+    <span title="${t('health.ecoHint')}">${t('health.efficiency')}</span>${healthTag('efficiency', h.efficiency)}
+    <span aria-hidden="true">·</span>
+    <span>${t('health.compat')}</span>${healthTag('compat', h.compat)}
+    ${h.flags.length > 0 ? html`<span class="mono game-health-flags">${h.flags.join(', ')}</span>` : ''}
+  </p>`;
+}
+
 function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
   const name = (id: string): string => p.presets.find((c) => c.id === id)?.name ?? id;
   // Driver presets can't be set on every card (Intel Arc, or no driver API),
@@ -307,11 +347,12 @@ function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
       <p class="group-note">${t('presets.compatNote')}</p>
       ${s.settings.profiles.length > 0 ? html`
         <ul class="list">${s.settings.profiles.map((g) => html`
-          <li class="row">
+          <li class="row row-top">
             ${icon('play', 'row-icon')}
             <div class="row-text">
               <p class="row-title">${g.exe}${s.activeProfile === g.exe ? html` <span class="tag tag-on">${t('presets.running')}</span>` : ''}</p>
               <p class="row-sub">${what(g)}</p>
+              ${gameHealthLine(s, g)}
             </div>
             <span class="switch-cap"><span aria-hidden="true">${t('presets.capGameMode')}</span>${toggle({ on: g.gameMode, label: t('presets.profileGm', { exe: g.exe }), action: 'toggleProfileGameMode', arg: g.exe, key: `profile-gm-${g.exe}` })}</span>
             ${s.twoGpus ? html`<span class="switch-cap"><span aria-hidden="true">${t('presets.capGpu')}</span>${toggle({ on: g.graphicsCard === true, label: t('presets.profileGpu', { exe: g.exe }), action: 'toggleProfileGpu', arg: g.exe, key: `profile-gpu-${g.exe}` })}</span>` : ''}

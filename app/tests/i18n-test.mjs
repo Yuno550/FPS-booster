@@ -150,4 +150,12 @@ for (const f of screens) {
   });
 }
 
+// 5. The per-game health line has a word for every state the backend sends
+//    (core/src/game_health.rs), and none uses an em dash.
+for (const k of ['on', 'off', 'normal', 'eco', 'notRunning', 'none', 'flags', 'unknown', 'gameMode', 'efficiency', 'compat', 'label', 'loading', 'error', 'ecoHint']) {
+  const key = `health.${k}`;
+  assert.ok(key in en, `en.ts has ${key}`);
+  assert.ok(!en[key].includes('—'), `${key} has no em dash`);
+}
+
 console.log(`i18n checks: ok (${keys.length} keys, ${checked} calls)`);
