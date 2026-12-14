@@ -8,9 +8,11 @@
 //! Keys read:
 //! - `HKCU\Software\Microsoft\GameBar` (`AutoGameModeEnabled`, `AllowAutoGameMode`)
 //! - `HKCU\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers` (every value)
+//! - `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers` (every value;
+//!   flags set "for all users")
 
 use frameforge_core::game_health::{self, GameHealth, GameModeRaw, LayersRaw, ProcessRaw, ThrottleRead};
-use winreg::enums::HKEY_CURRENT_USER;
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 use winreg::types::FromRegValue;
 use winreg::RegKey;
 
@@ -47,8 +49,10 @@ fn game_mode_raw() -> GameModeRaw {
     raw
 }
 
-fn layers_raw() -> LayersRaw {
-    match RegKey::predef(HKEY_CURRENT_USER).open_subkey(LAYERS_SUBKEY) {
+/// One Layers key. `whose` names it in a failure reason, so the screen can
+/// say which list couldn't be read.
+fn layers_raw(root: &RegKey, whose: &str) -> LayersRaw {
+    match root.open_subkey(LAYERS_SUBKEY) {
         Ok(key) => LayersRaw::Values(
             key.enum_values()
                 .flatten()
@@ -59,8 +63,13 @@ fn layers_raw() -> LayersRaw {
         ),
         // No key: no program has compatibility flags.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => LayersRaw::Values(vec![]),
-        Err(e) => LayersRaw::Failed(describe(&e)),
+        Err(e) => LayersRaw::Failed(format!("{} ({whose})", describe(&e))),
     }
+}
+
+/// This account's flags, then the all-users flags.
+fn all_layers() -> [LayersRaw; 2] {
+    [layers_raw(&RegKey::predef(HKEY_CURRENT_USER), "this account"), layers_raw(&RegKey::predef(HKEY_LOCAL_MACHINE), "all users")]
 }
 
 /// Asks Windows whether one running program is in Efficiency Mode.
@@ -104,7 +113,7 @@ pub fn check(exes: &[String]) -> Vec<GameHealth> {
         return vec![];
     }
     let gm = game_mode_raw();
-    let layers = layers_raw();
+    let layers = all_layers();
     let procs = running();
     games
         .iter()
