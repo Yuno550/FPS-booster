@@ -18,6 +18,8 @@ use std::sync::Mutex;
 
 use frameforge_core::model::LiveStats;
 
+use super::sys::wide;
+
 /// Windows' FILETIME: one 64-bit number split into two halves.
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
@@ -86,10 +88,6 @@ struct GpuQuery {
 }
 
 static GPU: Mutex<Option<Option<GpuQuery>>> = Mutex::new(None);
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
-}
 
 fn open_gpu_query() -> Option<GpuQuery> {
     let (mut query, mut counter) = (0isize, 0isize);

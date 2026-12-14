@@ -18,6 +18,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use frameforge_core::cpu_heat::{self, Source};
 use serde::Deserialize;
 
+use super::sys::wide;
 use super::wmi_reads;
 
 /// The name HWiNFO gives its shared memory block.
@@ -47,10 +48,6 @@ extern "system" {
     fn UnmapViewOfFile(view: *const c_void) -> i32;
     fn VirtualQuery(at: *const c_void, info: *mut MemoryInfo, size: usize) -> usize;
     fn CloseHandle(handle: *mut c_void) -> i32;
-}
-
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 fn now_unix() -> i64 {

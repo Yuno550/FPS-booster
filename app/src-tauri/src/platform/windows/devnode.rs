@@ -4,6 +4,8 @@
 
 use std::ffi::c_void;
 
+pub use super::sys::wide;
+
 pub type DevInst = u32;
 
 #[repr(C)]
@@ -43,10 +45,6 @@ extern "system" {
     fn CM_Get_Device_ID_List_SizeW(len: *mut u32, filter: *const u16, flags: u32) -> u32;
     fn CM_Get_Device_ID_ListW(filter: *const u16, buffer: *mut u16, len: u32, flags: u32) -> u32;
     fn CM_Get_DevNode_PropertyW(inst: DevInst, key: *const DevPropKey, kind: *mut u32, buffer: *mut u8, len: *mut u32, flags: u32) -> u32;
-}
-
-pub fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 pub fn locate(id: &str) -> Option<DevInst> {
