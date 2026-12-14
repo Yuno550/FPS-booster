@@ -1,7 +1,7 @@
 // Turning numbers and dates into friendly text.
 import { LOCALE, t } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
-import type { AppState, Check, CheckStatus, Fix, GameModeCounts, Risk, Settings } from './types.js';
+import type { AppState, Check, CheckStatus, Fix, GameModeCounts, Settings } from './types.js';
 
 /** One plain sentence about the score, the way a person would say it. */
 export function scoreLabel(score: number): string {
@@ -49,7 +49,6 @@ export function dateTime(iso: string): string {
   });
 }
 
-const riskKeys: Record<Risk, TextKey> = { safe: 'risk.safe', moderate: 'risk.moderate', risky: 'risk.risky' };
 const statusKeys: Record<CheckStatus, TextKey> = { good: 'status.good', warn: 'status.warn', bad: 'status.bad', info: 'status.info', unknown: 'status.unknown' };
 
 /** True when the person chose to ignore this check. */
@@ -147,11 +146,6 @@ export function shownScore(s: AppState): number {
   if (!s.scan.found.some((c) => isIgnored(s, c))) return s.lastScan.score;
   const lost = s.scan.found.filter((c) => !isIgnored(s, c)).reduce((sum, c) => sum + c.penalty, 0);
   return Math.max(0, Math.min(100, 100 - lost));
-}
-
-/** A fix's risk in words, like "Safe". */
-export function riskText(risk: Risk): string {
-  return t(riskKeys[risk]);
 }
 
 /** A check's result in words, like "Could be better". */
