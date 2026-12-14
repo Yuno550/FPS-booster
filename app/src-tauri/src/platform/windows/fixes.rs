@@ -17,6 +17,7 @@
 use frameforge_core::backup::{Backup, RegData, UndoStep};
 use frameforge_core::model::{ApplyReport, GameModeReport, CompatChoice, GpuChoice, PowerPlan, PowerReading, UndoReport};
 use frameforge_core::parse;
+use frameforge_core::rules::join_and;
 use frameforge_core::{preview, rules, temp};
 
 use super::scan::*;
@@ -843,15 +844,6 @@ fn fix_recall(backup: &mut Backup, admin: bool) -> FixResult {
     }
     set_targets(backup, "recall-off")?;
     Ok(Some("Recall stops saving snapshots after you sign out and back in, and Windows deletes the ones it saved. Undo puts the setting back, not the deleted snapshots.".into()))
-}
-
-/// "A", "A and B", "A, B and C".
-fn join_and(items: &[&str]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => (*one).to_string(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
 }
 
 /// Optional: adds the noisy preinstalled Store apps installed here to the
