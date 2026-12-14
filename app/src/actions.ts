@@ -28,7 +28,7 @@ import { getState, saveAppsDone, saveFixResults, saveFpsRuns, saveHistory, saveS
 import { FIX_FILTERS, recordResults, tierOf, SETTLES_AT_ONCE, SHADER_RESET } from './fixResults.js';
 import { GUIDE_STEPS, guideIndex } from './components/guide.js';
 import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
-import type { AppState, BgAppsResult, BgCard, Fix, FixFilter, Notice, Route, Settings } from './types.js';
+import type { AppState, BgAppsResult, BgCard, Fix, FixFilter, Notice, Route, Settings, UndoReport } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'look', 'ports', 'apps', 'storage', 'status', 'results', 'settings'];
 let scanTimer: number | undefined;
@@ -101,6 +101,29 @@ export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
 /** A red notice: what didn't work, with the error under it. */
 function errorNotice(title: string, e: unknown): Notice {
   return { tone: 'bad', title, lines: [errorText(e)] };
+}
+
+/** Undo or Revert put back only part: how many went back, and what's left. */
+function undoLeftNotice(r: UndoReport, notes: string[]): Notice {
+  return {
+    tone: 'bad',
+    title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })),
+    lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes],
+  };
+}
+
+/** Revert found nothing of TweakHawk's left to put back. */
+function revertNothingNotice(notes: string[]): Notice {
+  return { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+}
+
+/** The Windows restore point, when Settings asks for one, before any change.
+ *  If it fails, nothing changes, so the person decides whether to go on
+ *  without one. */
+function restorePointFirst(wanted: boolean): Promise<string[]> {
+  return wanted
+    ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(t('notice.noFixesBecause', { error: errorText(e) }))))
+    : Promise.resolve([]);
 }
 
 /** Runs what "Back up & apply" was for. */
@@ -1163,11 +1186,11 @@ export const actions: Record<string, (arg: string) => void> = {
           }
           if (b.preset && s.presets && !r.nothingToUndo) delete s.presets.applied;
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+            s.notice = revertNothingNotice(notes);
           } else if (r.left.length === 0) {
             s.notice = { tone: 'good', title: t('banner.undone'), lines: [t('notice.revertDoneLine', { list: what }), ...notes] };
           } else {
-            s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
+            s.notice = undoLeftNotice(r, notes);
           }
         });
         saveFixResults();
@@ -1203,12 +1226,7 @@ export const actions: Record<string, (arg: string) => void> = {
     const before = shownScore(s0);
 
     update((s) => { s.busy = 'apply'; s.notice = null; });
-    // The restore point comes first. If it fails, nothing changes, so the
-    // person decides whether to go on without one.
-    const restore: Promise<string[]> = s0.settings.restorePoint
-      ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(t('notice.noFixesBecause', { error: errorText(e) }))))
-      : Promise.resolve([]);
-    restore
+    restorePointFirst(s0.settings.restorePoint)
       .then(async (restoreNotes) => {
         const r = await backend.apply(
           picked.map((f) => f.id),
@@ -1283,11 +1301,7 @@ export const actions: Record<string, (arg: string) => void> = {
           } else if (r.left.length === 0) {
             s.notice = { tone: 'good', title: t('notice.everythingIsBackHow'), lines: [(r.restored === 1 ? t('notice.undoRestored1') : t('notice.undoRestored', { n: r.restored })), ...notes] };
           } else {
-            s.notice = {
-              tone: 'bad',
-              title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })),
-              lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes],
-            };
+            s.notice = undoLeftNotice(r, notes);
           }
         });
         if (!r.nothingToUndo) {
@@ -1361,11 +1375,11 @@ export const actions: Record<string, (arg: string) => void> = {
           // doesn't call them "changed back since".
           if (!r.nothingToUndo) for (const id of p.fixes) delete s.fixResults[id];
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+            s.notice = revertNothingNotice(notes);
           } else if (r.left.length === 0) {
             s.notice = { tone: 'good', title: t('notice.revertDone'), lines: [t('notice.revertDoneLine', { list: what }), ...movedLine, ...notes] };
           } else {
-            s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
+            s.notice = undoLeftNotice(r, notes);
           }
         });
         saveFixResults();
@@ -1466,9 +1480,7 @@ export const actions: Record<string, (arg: string) => void> = {
       return;
     }
     update((s) => { s.busy = 'restore'; s.notice = null; });
-    const restore: Promise<string[]> = s0.settings.restorePoint
-      ? backend.restorePoint().then((note) => [note], (e) => Promise.reject(new Error(t('notice.noFixesBecause', { error: errorText(e) }))))
-      : Promise.resolve([]);
+    const restore = restorePointFirst(s0.settings.restorePoint);
     // Set once the fixes ran: if the preset fails after that, the notice
     // says the setup may be partly restored and keeps the fixes' lines.
     let ranFixes: string[] | null = null;
@@ -1947,11 +1959,11 @@ export const actions: Record<string, (arg: string) => void> = {
             s.applyBanner = fixes.length > 0 || s.applyBanner.preset ? { ...s.applyBanner, fixes } : null;
           }
           if (r.nothingToUndo) {
-            s.notice = { tone: 'good', title: t('notice.revertNothing'), lines: notes.length ? notes : [t('notice.revertNothingLine')] };
+            s.notice = revertNothingNotice(notes);
           } else if (r.left.length === 0) {
             s.notice = { tone: 'good', title: t('notice.putBackDone', { name: row.name }), lines: [t('notice.revertDoneLine', { list: row.name }), ...notes] };
           } else {
-            s.notice = { tone: 'bad', title: (r.left.length === 1 ? t('notice.undoLeftTitle1') : t('notice.undoLeftTitle', { n: r.left.length })), lines: [(r.restored === 1 ? t('notice.undoLeft1') : t('notice.undoLeft', { n: r.restored })), ...r.left, ...notes] };
+            s.notice = undoLeftNotice(r, notes);
           }
         });
         saveFixResults();
