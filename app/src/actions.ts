@@ -98,6 +98,11 @@ export function stillNeeded(picked: Fix[], fresh: Fix[]): string[] {
     .map((f) => f.title);
 }
 
+/** A red notice: what didn't work, with the error under it. */
+function errorNotice(title: string, e: unknown): Notice {
+  return { tone: 'bad', title, lines: [errorText(e)] };
+}
+
 /** Runs what "Back up & apply" was for. */
 function runConfirmed(kind: 'fixes' | 'preset' | 'restore', arg: string): void {
   if (kind === 'fixes') actions.applyFixes('');
@@ -182,7 +187,7 @@ async function realScan(note: string, fixesApplied = 0, keepNotice = false): Pro
     update((s) => {
       s.scan = previous.phase === 'running' ? { phase: 'idle', found: [] } : previous;
       if (changeNotice && s.notice === changeNotice) s.notice.lines.push(t('notice.checkAfterFailed', { error: errorText(e) }));
-      else s.notice = { tone: 'bad', title: t('notice.theCheckDidntFinish'), lines: [errorText(e)] };
+      else s.notice = errorNotice(t('notice.theCheckDidntFinish'), e);
     });
     return null;
   } finally {
@@ -363,6 +368,15 @@ function sampleScan(): void {
       }
     });
   }, 300);
+}
+
+/** Flips one on/off choice on a saved game profile. */
+function flipProfile(exe: string, key: 'graphicsCard' | 'fullscreenOff' | 'dpiOverride' | 'gameMode'): void {
+  update((s) => {
+    const p = s.settings.profiles.find((x) => x.exe === exe);
+    if (p) p[key] = !p[key];
+  });
+  saveSettings();
 }
 
 /** Counts game strip calls, so only the newest one's failure rolls back. */
@@ -721,37 +735,21 @@ export const actions: Record<string, (arg: string) => void> = {
   },
 
   toggleProfileGpu(exe) {
-    update((s) => {
-      const p = s.settings.profiles.find((x) => x.exe === exe);
-      if (p) p.graphicsCard = !p.graphicsCard;
-    });
-    saveSettings();
+    flipProfile(exe, 'graphicsCard');
   },
 
   /** Compatibility tab: fullscreen optimizations off, from the next start. */
   toggleProfileFullscreen(exe) {
-    update((s) => {
-      const p = s.settings.profiles.find((x) => x.exe === exe);
-      if (p) p.fullscreenOff = !p.fullscreenOff;
-    });
-    saveSettings();
+    flipProfile(exe, 'fullscreenOff');
   },
 
   /** Compatibility tab: high DPI override "Application", from the next start. */
   toggleProfileDpi(exe) {
-    update((s) => {
-      const p = s.settings.profiles.find((x) => x.exe === exe);
-      if (p) p.dpiOverride = !p.dpiOverride;
-    });
-    saveSettings();
+    flipProfile(exe, 'dpiOverride');
   },
 
   toggleProfileGameMode(exe) {
-    update((s) => {
-      const p = s.settings.profiles.find((x) => x.exe === exe);
-      if (p) p.gameMode = !p.gameMode;
-    });
-    saveSettings();
+    flipProfile(exe, 'gameMode');
   },
 
   setProfilePreset(arg) {
@@ -776,7 +774,7 @@ export const actions: Record<string, (arg: string) => void> = {
           : { tone: 'bad', title: t('notice.presentMonMissing'), lines: [t('results.setup.step2')] };
       }))
       .catch((e) => {
-        if (manual) update((s) => { s.notice = { tone: 'bad', title: t('notice.couldntLookForPresentmon'), lines: [errorText(e)] }; });
+        if (manual) update((s) => { s.notice = errorNotice(t('notice.couldntLookForPresentmon'), e); });
       });
   },
 
@@ -787,12 +785,12 @@ export const actions: Record<string, (arg: string) => void> = {
       update((s) => { s.notice = { tone: 'good', title: t('notice.installedAppsPreview'), lines: [t('notice.inThisPreviewNothing')] }; });
       return;
     }
-    backend.openInstalledApps().catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.settingsDidntOpen'), lines: [errorText(e)] }; }));
+    backend.openInstalledApps().catch((e) => update((s) => { s.notice = errorNotice(t('notice.settingsDidntOpen'), e); }));
   },
 
   openToolsFolder() {
     if (!getState().real) return;
-    backend.openToolsFolder().catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.theFolderDidntOpen'), lines: [errorText(e)] }; }));
+    backend.openToolsFolder().catch((e) => update((s) => { s.notice = errorNotice(t('notice.theFolderDidntOpen'), e); }));
   },
 
   setFpsSeconds(arg) {
@@ -829,7 +827,7 @@ export const actions: Record<string, (arg: string) => void> = {
         });
         saveFpsRuns();
       })
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.theFpsTestDidnt'), lines: [errorText(e)] }; }))
+      .catch((e) => update((s) => { s.notice = errorNotice(t('notice.theFpsTestDidnt'), e); }))
       .finally(() => update((s) => { s.fpsTest = 'idle'; }));
   },
 
@@ -987,7 +985,7 @@ export const actions: Record<string, (arg: string) => void> = {
         if (r.on !== s0.gameMode) gameModeSwitchedByHand();
         update((s) => { s.gameMode = r.on; s.gameModeNote = r.note; s.gameModeCounts = gameModeCounts(r); });
       })
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.gameModeDidntSwitch'), lines: [errorText(e)] }; }))
+      .catch((e) => update((s) => { s.notice = errorNotice(t('notice.gameModeDidntSwitch'), e); }))
       .finally(() => update((s) => { s.busy = null; }));
   },
 
@@ -1184,7 +1182,7 @@ export const actions: Record<string, (arg: string) => void> = {
       // The banner stays, so Undo can be tried again.
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.revertDidntRun'), e);
       }));
   },
 
@@ -1262,7 +1260,7 @@ export const actions: Record<string, (arg: string) => void> = {
       })
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.fixesWerentApplied'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.fixesWerentApplied'), e);
       }));
   },
 
@@ -1321,7 +1319,7 @@ export const actions: Record<string, (arg: string) => void> = {
       })
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.undoDidntRun'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.undoDidntRun'), e);
       }));
   },
 
@@ -1384,7 +1382,7 @@ export const actions: Record<string, (arg: string) => void> = {
       })
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.revertDidntRun'), e);
       }));
   },
 
@@ -1414,7 +1412,7 @@ export const actions: Record<string, (arg: string) => void> = {
       }))
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.knownGoodNotSaved'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.knownGoodNotSaved'), e);
       }));
   },
 
@@ -1439,7 +1437,7 @@ export const actions: Record<string, (arg: string) => void> = {
       .then(done)
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.knownGoodNotForgotten'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.knownGoodNotForgotten'), e);
       }));
   },
 
@@ -1525,7 +1523,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           s.notice = partly
             ? { tone: 'bad', title: t('notice.restoreMaybePartly'), lines: [...partly, errorText(e)] }
-            : { tone: 'bad', title: t('notice.restoreDidntRun'), lines: [errorText(e)] };
+            : errorNotice(t('notice.restoreDidntRun'), e);
         });
         // Part of it may have run, so check what Windows has now.
         await realScan(t('notice.restoreHistory'), 0, true);
@@ -1564,7 +1562,7 @@ export const actions: Record<string, (arg: string) => void> = {
             : { tone: 'good', title: t('notice.everythingGameModeChanged'), lines: [r.note].filter(Boolean) };
         });
       })
-      .catch((e) => update((s) => { s.notice = { tone: 'bad', title: t('notice.gameModeDidntTurn'), lines: [errorText(e)] }; }))
+      .catch((e) => update((s) => { s.notice = errorNotice(t('notice.gameModeDidntTurn'), e); }))
       .finally(() => update((s) => { s.busy = null; }));
   },
 
@@ -1722,7 +1720,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           // The error can come after some settings went back, so the check
           // below shows what the PC has now.
-          s.notice = { tone: 'bad', title: t('notice.undoMayHavePut'), lines: [errorText(e)] };
+          s.notice = errorNotice(t('notice.undoMayHavePut'), e);
         });
         await realScan(t('notice.undoPreset'), 0, true);
       });
@@ -1792,7 +1790,7 @@ export const actions: Record<string, (arg: string) => void> = {
         s.busy = null;
         s.update.phase = 'available';
         s.update.progress = null;
-        s.notice = { tone: 'bad', title: t('updates.failed'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('updates.failed'), e);
       }));
   },
 
@@ -1965,7 +1963,7 @@ export const actions: Record<string, (arg: string) => void> = {
           s.busy = null;
           // Some settings may have gone back before the error, so the check
           // below shows what the PC has now.
-          s.notice = { tone: 'bad', title: t('notice.revertDidntRun'), lines: [errorText(e)] };
+          s.notice = errorNotice(t('notice.revertDidntRun'), e);
         });
         await realScan(t('history.scanNote', { name: row.name }), 0, true);
       });
@@ -1993,7 +1991,7 @@ export const actions: Record<string, (arg: string) => void> = {
       }))
       .catch((e) => update((s) => {
         s.busy = null;
-        s.notice = { tone: 'bad', title: t('notice.recoveryFailed'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.recoveryFailed'), e);
       }));
   },
 
@@ -2080,7 +2078,7 @@ export const actions: Record<string, (arg: string) => void> = {
       void backend.setCloseToTray(want).catch((e) => {
         update((s) => {
           s.settings.closeToTray = !want;
-          s.notice = { tone: 'bad', title: t('notice.closeToTrayFailed'), lines: [errorText(e)] };
+          s.notice = errorNotice(t('notice.closeToTrayFailed'), e);
         });
         saveSettings();
       });
@@ -2095,7 +2093,7 @@ export const actions: Record<string, (arg: string) => void> = {
         if (call !== stripCalls) return;
         update((s) => {
           s.settings.gameStrip = !want;
-          s.notice = { tone: 'bad', title: t('notice.gameStripFailed'), lines: [errorText(e)] };
+          s.notice = errorNotice(t('notice.gameStripFailed'), e);
         });
         saveSettings();
       });
@@ -2115,7 +2113,7 @@ export const actions: Record<string, (arg: string) => void> = {
       if (call !== stripCalls) return;
       update((s) => {
         s.settings.gameStripCorner = before;
-        s.notice = { tone: 'bad', title: t('notice.gameStripFailed'), lines: [errorText(e)] };
+        s.notice = errorNotice(t('notice.gameStripFailed'), e);
       });
       saveSettings();
     });
