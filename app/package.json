@@ -2,7 +2,7 @@
   "name": "frameforge",
   "private": true,
   "license": "MIT",
-  "version": "0.1.0-beta.3",
+  "version": "0.1.0-beta.4",
   "description": "Desktop app UI for the FPS booster (preview build with sample data).",
   "type": "module",
   "scripts": {

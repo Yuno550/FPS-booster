@@ -3,6 +3,291 @@ import type { ChangelogVersion } from './types.js';
 
 export const changelog: ChangelogVersion[] = [
   {
+    "version": "0.1.0-beta.4",
+    "date": "2026-12-13",
+    "summary": "The fourth beta. It adds read-only explainers for crashes, wake-ups and Storage Sense, a health line for each game profile, and Medal and Xbox Game Bar in the overlay check. None of the new checks change anything on your PC. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.",
+    "sections": [
+      {
+        "kind": "new",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Recent crashes:",
+                  "bold": true
+                },
+                {
+                  "text": " ",
+                  "bold": false
+                },
+                {
+                  "text": "System Status",
+                  "bold": true
+                },
+                {
+                  "text": " lists recent app and game crashes from Windows' logs in plain words, and says so when a log couldn't be read. Read only.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "What woke this PC:",
+                  "bold": true
+                },
+                {
+                  "text": " ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > This PC",
+                  "bold": true
+                },
+                {
+                  "text": " shows what last woke the PC from sleep and which devices are allowed to wake it. Read only.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Storage Sense:",
+                  "bold": true
+                },
+                {
+                  "text": " ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > This PC",
+                  "bold": true
+                },
+                {
+                  "text": " shows whether Windows' automatic clean-up is on, how often it runs, and what it does with the Recycle Bin and Downloads, including when a policy manages it. Read only.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Game health line:",
+                  "bold": true
+                },
+                {
+                  "text": " each saved game in ",
+                  "bold": false
+                },
+                {
+                  "text": "Game profiles",
+                  "bold": true
+                },
+                {
+                  "text": " shows three checks: Windows Game Mode, whether Windows has the running game in Efficiency Mode, and any compatibility flags set for it, for your account or for all users. Read only, with no buttons. A check that Windows won't answer shows ",
+                  "bold": false
+                },
+                {
+                  "text": "Couldn't verify",
+                  "bold": true
+                },
+                {
+                  "text": ".",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Medal and Xbox Game Bar",
+                  "bold": true
+                },
+                {
+                  "text": " are now part of the game overlay check, next to Steam, Discord, NVIDIA, AMD, Overwolf and RTSS. Game Bar counts as on only while Game Bar itself runs. When TweakHawk can't tell, it says ",
+                  "bold": false
+                },
+                {
+                  "text": "Couldn't verify",
+                  "bold": true
+                },
+                {
+                  "text": " instead of guessing.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "qol",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Rescanning after ",
+                  "bold": false
+                },
+                {
+                  "text": "Apply",
+                  "bold": true
+                },
+                {
+                  "text": " or ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo",
+                  "bold": true
+                },
+                {
+                  "text": " keeps the fixes, apps and tasks you ticked. Anything new that the scan finds stays unticked until you look at it.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Screen off after 5 minutes on battery",
+                  "bold": true
+                },
+                {
+                  "text": " moved to the Moderate group, so it isn't ticked by default.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Cleaner layout on ",
+                  "bold": false
+                },
+                {
+                  "text": "This PC",
+                  "bold": true
+                },
+                {
+                  "text": ", the crash list, ",
+                  "bold": false
+                },
+                {
+                  "text": "Look",
+                  "bold": true
+                },
+                {
+                  "text": ", the wake card and ",
+                  "bold": false
+                },
+                {
+                  "text": "Fixes",
+                  "bold": true
+                },
+                {
+                  "text": ": section headings show again, long text wraps in a narrow window, and crash times show in your local time.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "fixed",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Esc",
+                  "bold": true
+                },
+                {
+                  "text": " now closes the ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo everything?",
+                  "bold": true
+                },
+                {
+                  "text": " banner and puts the keyboard focus back.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The restart or sign-out reminder after ",
+                  "bold": false
+                },
+                {
+                  "text": "Apply",
+                  "bold": true
+                },
+                {
+                  "text": " now shows only when a fix really needs it, not after changing the screen-off time.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The automated play-test in GitHub Actions no longer fails now and then because of animation timing.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "limits",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Medal's settings file format isn't documented, so Medal often shows ",
+                  "bold": false
+                },
+                {
+                  "text": "Couldn't verify",
+                  "bold": true
+                },
+                {
+                  "text": ". Medal and Game Bar haven't been checked on a real install yet.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The game health line hasn't been checked with real games, real anti-cheat or real all-users compatibility flags yet. If one of the two flag lists can't be read but the other has flags, it shows ",
+                  "bold": false
+                },
+                {
+                  "text": "Flags set",
+                  "bold": true
+                },
+                {
+                  "text": " without saying that one list failed.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The game strip doesn't show over games in exclusive fullscreen.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against SHA256SUMS.txt before running it.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.1.0-beta.3",
     "date": "2026-12-13",
     "summary": "The third beta. The game strip now gets out of the way by itself while a game with strict anti-cheat runs. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.",

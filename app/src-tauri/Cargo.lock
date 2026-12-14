@@ -849,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "frameforge"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 dependencies = [
  "frameforge-core",
  "serde",
@@ -863,7 +863,7 @@ dependencies = [
 
 [[package]]
 name = "frameforge-core"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 dependencies = [
  "serde",
 ]
