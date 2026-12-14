@@ -248,7 +248,6 @@ function steps(s: AppState): SafeHtml {
     </ol>`;
 }
 
-/** One line of live numbers, under More details. */
 /** Live CPU, memory and, where Windows reports them, graphics card use and
  *  heat, in a small card on the right of the hero. Only real readings show. */
 function liveCard(s: AppState): SafeHtml {
@@ -473,8 +472,6 @@ function noiseSources(s: AppState): SafeHtml {
     </section>`;
 }
 
-/** After a crash or power cut with Game mode on, its changes are still in
- *  place. This offers to put them back. */
 /** A newer TweakHawk was found (by the once-a-day check or Check now). */
 function updateBanner(s: AppState): SafeHtml {
   const u = s.update;
@@ -504,6 +501,8 @@ function updatedBanner(s: AppState): SafeHtml {
     </div>`;
 }
 
+/** After a crash or power cut with Game mode on, its changes are still in
+ *  place. This offers to put them back. */
 function recoveryBanner(s: AppState): SafeHtml {
   if (!s.needsRecovery) return html``;
   const busy = isBusy(s);

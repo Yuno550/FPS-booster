@@ -6,8 +6,7 @@ import type { CheckStatus, Risk } from '../types.js';
 /**
  * An on/off switch. role="switch" and aria-checked tell screen readers what
  * it is and whether it's on, which a plain <div> could never do.
- */
-/**
+ *
  * `disabled` is for a switch that can never be used here. `busy` is for one
  * that's only waiting: it keeps keyboard focus (a real disabled would drop it)
  * and main.ts ignores its clicks, like the other aria-disabled buttons.

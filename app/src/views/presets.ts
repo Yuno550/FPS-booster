@@ -230,7 +230,6 @@ function guidesGroup(s: AppState): SafeHtml {
     </section>`;
 }
 
-/** Game profiles: a preset that turns on by itself while a game runs. */
 /** The program's file name from its full path, for a short row title. */
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path;
@@ -322,6 +321,7 @@ export function gameHealthLine(s: AppState, g: GameProfile): SafeHtml {
   </p>`;
 }
 
+/** Game profiles: a preset that turns on by itself while a game runs. */
 function profilesGroup(s: AppState, p: PresetsInfo): SafeHtml {
   const name = (id: string): string => p.presets.find((c) => c.id === id)?.name ?? id;
   // Driver presets can't be set on every card (Intel Arc, or no driver API),

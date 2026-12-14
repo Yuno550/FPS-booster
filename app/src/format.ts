@@ -119,7 +119,6 @@ export const FIX_AREAS: Record<string, string> = {
   'laptop-gpu': 'PC type', 'laptop-mode': 'PC type', 'laptop-cool': 'PC type', 'built-in-games': 'PC type',
 };
 
-/** The fixes to show and apply: none for a check the person ignored. */
 /** 840 MB, 2.4 GB: the same words as the Rust side's cleanup::size_words. */
 export function sizeWords(bytes: number): string {
   const MB = 1_048_576;
@@ -131,6 +130,7 @@ export function sizeWords(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / MB)).toLocaleString('en-US')} MB`;
 }
 
+/** The fixes to show and apply: none for a check the person ignored. */
 export function shownFixes(s: AppState): Fix[] {
   const ignored = s.settings.ignoredChecks;
   if (ignored.length === 0) return s.fixes;
