@@ -24,8 +24,15 @@ const mainCmds = main.permissions.filter((p) => p.startsWith('allow-'));
 assert.deepEqual([...mainCmds].sort(), handler.map(allow).sort(), 'the main window may call every command');
 assert.deepEqual(main.permissions.filter((p) => !p.startsWith('allow-')).sort(), ['core:app:default', 'core:event:default']);
 
+// Read-only commands added later, named so a missing wire shows up here.
+for (const cmd of ['storage_sense_info', 'game_health_check']) {
+  assert.ok(handler.includes(cmd), `main.rs registers ${cmd}`);
+  assert.ok(mainCmds.includes(allow(cmd)), `the main window may call ${cmd}`);
+}
+
 const strip = JSON.parse(read('capabilities', 'strip.json'));
 assert.deepEqual(strip.windows, ['strip']);
+assert.ok(!strip.permissions.includes(allow('game_health_check')), 'the strip window may not read game health');
 assert.deepEqual(strip.permissions, ['allow-live-stats'], 'the strip window may only read live stats');
 // And that is all the strip page asks for.
 const page = readFileSync(resolve('src', 'strip.ts'), 'utf8');

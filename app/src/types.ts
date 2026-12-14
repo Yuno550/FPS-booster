@@ -986,6 +986,25 @@ export interface BatteryCard {
   error: string | null;
 }
 
+/** One check on the per-game health line (core/src/game_health.rs). */
+export interface HealthCheck {
+  /** Game Mode: on / off / unknown. Efficiency Mode: normal / eco /
+   *  notRunning / unknown. Compatibility flags: none / flags / unknown. */
+  state: string;
+  /** Why it's unknown, in Windows' words, or null. */
+  reason: string | null;
+}
+
+/** The per-game health line on Game Profiles. Strictly read-only. */
+export interface GameHealth {
+  exe: string;
+  gameMode: HealthCheck;
+  efficiency: HealthCheck;
+  compat: HealthCheck;
+  /** Compatibility flag words found for this game. Untrusted text. */
+  flags: string[];
+}
+
 /** Windows Storage Sense status card on This PC (core/src/storage_sense.rs). Strictly read-only. */
 export interface StorageSenseCard {
   state: 'on' | 'off' | 'unknown' | string;
@@ -1201,6 +1220,11 @@ export interface AppState {
   /** This PC's Storage Sense status card (null until read). Strictly read-only. */
   storageSense: StorageSenseCard | null;
   storageSenseError: string;
+  /** Game Profiles' health line, one per saved game (null until read).
+   *  Strictly read-only. */
+  gameHealth: GameHealth[] | null;
+  /** Why the health line couldn't be read, or ''. */
+  gameHealthError: string;
   /** The Advanced group on Fixes is open. Closed by default. */
   advancedOpen: boolean;
   presentMon: PresentMonStatus | null;
