@@ -2479,7 +2479,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         let mut tr = fix(
             "ssd-trim",
             "Turn on SSD TRIM".into(),
-            "Lets Windows tell your SSD which blocks are free so writes stay fast as the drive fills. Runs as administrator; Undo puts the original value back.",
+            "Lets Windows tell your SSD which blocks are free so writes stay fast as the drive fills. Runs as administrator; Undo puts the original value back, and that may only take effect after a restart.",
             Risk::Moderate,
             f.penalty("SSD TRIM"),
         );
@@ -5397,6 +5397,7 @@ mod tests {
         let t = find(&rep, "ssd-trim").expect("ssd-trim fix offered");
         assert!(!t.selected && t.needs_admin && t.undoable && !t.info_only);
         assert!(t.changes[0].place.contains("NtfsDisableDeleteNotify"));
+        assert!(t.why.contains("after a restart"), "Undo may need a restart to take effect");
         r.trim_on = Some(true);
         assert!(find(&build_report(&r), "ssd-trim").is_none());
         r.trim_on = Some(false);
