@@ -1610,112 +1610,90 @@ th[aria-sort="ascending"] .th-sort.is-active::after { content: " ↑"; }
   position: fixed; inset: 0; z-index: 50;
   display: grid; place-items: center;
   background:
-    radial-gradient(680px 460px at 50% 45%, rgba(245, 166, 35, 0.09), transparent 68%),
+    radial-gradient(620px 420px at 50% 45%, rgba(245, 166, 35, 0.08), transparent 68%),
     var(--sidebar);
   opacity: 1;
-  transition: opacity 480ms cubic-bezier(0.16, 1, 0.3, 1), transform 480ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 340ms var(--ease-out), transform 340ms var(--ease-out);
 }
-.splash-overlay.is-leaving { opacity: 0; transform: scale(1.045); pointer-events: none; }
-.splash-inner { display: flex; flex-direction: column; align-items: center; gap: 20px; }
-.splash-logo-wrap { position: relative; width: 184px; height: 184px; display: grid; place-items: center; overflow: visible; }
+.splash-overlay.is-leaving { opacity: 0; transform: scale(1.03); pointer-events: none; }
+.splash-inner { display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.splash-logo-wrap { position: relative; width: 168px; height: 168px; display: grid; place-items: center; }
 .splash-glow {
-  position: absolute; width: 176px; height: 176px; border-radius: 50%;
-  background: radial-gradient(circle, rgba(245, 166, 35, 0.3) 0%, rgba(245, 166, 35, 0.1) 46%, transparent 72%);
-  opacity: 0; transform: scale(0.6); pointer-events: none;
+  position: absolute; width: 148px; height: 148px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(245, 166, 35, 0.28) 0%, rgba(245, 166, 35, 0.08) 46%, transparent 72%);
+  opacity: 0; transform: scale(0.65); pointer-events: none;
 }
 .splash-ring {
-  position: absolute; width: 124px; height: 124px; border-radius: 50%;
-  border: 1.5px solid rgba(255, 196, 82, 0.58);
-  opacity: 0; transform: scale(0.64); pointer-events: none;
-}
-.splash-ring-2 {
-  width: 138px; height: 138px;
-  border-color: rgba(245, 166, 35, 0.32);
-}
-.splash-sheen {
-  position: absolute; inset: 14px; border-radius: 50%; pointer-events: none; z-index: 2;
-  background: linear-gradient(115deg, transparent 32%, rgba(255, 240, 195, 0.22) 50%, transparent 68%);
-  opacity: 0; transform: translateX(-64px) scale(0.95);
+  position: absolute; width: 118px; height: 118px; border-radius: 50%;
+  border: 1.5px solid rgba(255, 190, 71, 0.55);
+  opacity: 0; transform: scale(0.68); pointer-events: none;
 }
 .splash-svg {
-  position: relative; z-index: 1; width: 152px; height: 152px; overflow: visible;
+  position: relative; z-index: 1; width: 148px; height: 148px; overflow: visible;
 }
 .splash-head {
   transform-box: fill-box; transform-origin: center;
-  opacity: 0; transform: translateX(-34px) scale(0.92);
+  opacity: 0; transform: translateX(-28px) scale(0.94);
 }
 .splash-eye-flash {
   transform-box: fill-box; transform-origin: center;
-  opacity: 0; transform: scale(0.65);
+  opacity: 0; transform: scale(0.6);
 }
 .splash-bolt {
   transform-box: fill-box; transform-origin: center;
-  opacity: 0; transform: translate(44px, -58px) scale(0.86);
+  opacity: 0; transform: translate(36px, -48px) scale(0.88);
 }
-.splash-wordmark-wrap { display: flex; flex-direction: column; align-items: center; gap: 11px; }
+.splash-wordmark-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .splash-wordmark {
-  font: 800 33px/1.1 var(--font-display); letter-spacing: -0.025em; color: var(--text);
-  opacity: 0; transform: translateY(14px) scale(0.98);
+  font: 800 32px/1.1 var(--font-display); letter-spacing: -0.025em; color: var(--text);
+  opacity: 0; transform: translateY(10px);
 }
 .splash-bar {
-  width: 62px; height: 2.5px; border-radius: 999px;
-  background: linear-gradient(90deg, #e2e8f0 0%, #ffbe47 60%, #f5a623 100%);
+  width: 54px; height: 2.5px; border-radius: 999px;
+  background: linear-gradient(90deg, #e2e8f0 0%, #ffbe47 65%, #f5a623 100%);
   opacity: 0; transform: scaleX(0);
 }
-.splash-overlay.is-playing .splash-head { animation: splash-head 540ms cubic-bezier(0.16, 1, 0.3, 1) 80ms forwards; }
-.splash-overlay.is-playing .splash-bolt { animation: splash-bolt 480ms cubic-bezier(0.22, 1.18, 0.36, 1) 420ms forwards; }
-.splash-overlay.is-playing .splash-glow { animation: splash-glow 860ms cubic-bezier(0.16, 1, 0.3, 1) 460ms forwards; }
-.splash-overlay.is-playing .splash-ring { animation: splash-pulse 900ms cubic-bezier(0.16, 1, 0.3, 1) 480ms forwards; }
-.splash-overlay.is-playing .splash-ring-2 { animation: splash-pulse-2 1040ms cubic-bezier(0.16, 1, 0.3, 1) 600ms forwards; }
-.splash-overlay.is-playing .splash-eye-flash { animation: splash-eye 800ms cubic-bezier(0.16, 1, 0.3, 1) 680ms forwards; }
-.splash-overlay.is-playing .splash-wordmark { animation: splash-word 600ms cubic-bezier(0.16, 1, 0.3, 1) 820ms forwards; }
-.splash-overlay.is-playing .splash-bar { animation: splash-bar 560ms cubic-bezier(0.16, 1, 0.3, 1) 1020ms forwards; }
-.splash-overlay.is-playing .splash-sheen { animation: splash-sheen 620ms cubic-bezier(0.16, 1, 0.3, 1) 1100ms forwards; }
+.splash-overlay.is-playing .splash-head { animation: splash-head 420ms var(--ease-out) 60ms forwards; }
+.splash-overlay.is-playing .splash-bolt { animation: splash-bolt 340ms var(--ease-spring) 280ms forwards; }
+.splash-overlay.is-playing .splash-glow { animation: splash-glow 560ms var(--ease-out) 300ms forwards; }
+.splash-overlay.is-playing .splash-ring { animation: splash-pulse 620ms var(--ease-out) 320ms forwards; }
+.splash-overlay.is-playing .splash-eye-flash { animation: splash-eye 660ms var(--ease-out) 430ms forwards; }
+.splash-overlay.is-playing .splash-wordmark { animation: splash-word 420ms var(--ease-out) 540ms forwards; }
+.splash-overlay.is-playing .splash-bar { animation: splash-bar 390ms var(--ease-out) 660ms forwards; }
 .splash-overlay.is-reduced.is-playing .splash-head,
 .splash-overlay.is-reduced.is-playing .splash-bolt,
 .splash-overlay.is-reduced.is-playing .splash-wordmark,
 .splash-overlay.is-reduced.is-playing .splash-bar,
 .splash-overlay.is-reduced.is-playing .splash-glow { animation: fade-in 160ms ease-out forwards; transform: none; }
 .splash-overlay.is-reduced.is-playing .splash-ring,
-.splash-overlay.is-reduced.is-playing .splash-eye-flash,
-.splash-overlay.is-reduced.is-playing .splash-sheen { animation: none; opacity: 0; }
+.splash-overlay.is-reduced.is-playing .splash-eye-flash { animation: none; opacity: 0; }
 @keyframes splash-head {
-  0% { opacity: 0; transform: translateX(-34px) scale(0.92); }
+  0% { opacity: 0; transform: translateX(-28px) scale(0.94); }
   100% { opacity: 1; transform: none; }
 }
 @keyframes splash-bolt {
-  0% { opacity: 0; transform: translate(44px, -58px) scale(0.86); }
+  0% { opacity: 0; transform: translate(36px, -48px) scale(0.88); }
   100% { opacity: 1; transform: none; }
 }
 @keyframes splash-eye {
-  0% { opacity: 0; transform: scale(0.65); }
-  32% { opacity: 1; transform: scale(1.18); }
-  55% { opacity: 0.92; transform: scale(1.08); }
+  0% { opacity: 0; transform: scale(0.6); }
+  28% { opacity: 1; transform: scale(1.18); }
   100% { opacity: 0; transform: scale(1); }
 }
 @keyframes splash-glow {
-  0% { opacity: 0; transform: scale(0.6); }
-  45% { opacity: 1; transform: scale(1.08); }
-  100% { opacity: 0.8; transform: scale(1); }
+  0% { opacity: 0; transform: scale(0.65); }
+  45% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 0.78; transform: scale(1); }
 }
 @keyframes splash-pulse {
-  0% { opacity: 0.72; transform: scale(0.64); }
-  100% { opacity: 0; transform: scale(1.56); }
-}
-@keyframes splash-pulse-2 {
-  0% { opacity: 0.45; transform: scale(0.72); }
-  100% { opacity: 0; transform: scale(1.82); }
+  0% { opacity: 0.72; transform: scale(0.68); }
+  100% { opacity: 0; transform: scale(1.42); }
 }
 @keyframes splash-word {
-  0% { opacity: 0; transform: translateY(14px) scale(0.98); }
+  0% { opacity: 0; transform: translateY(10px); }
   100% { opacity: 1; transform: none; }
 }
 @keyframes splash-bar {
   0% { opacity: 0; transform: scaleX(0); }
   100% { opacity: 1; transform: scaleX(1); }
-}
-@keyframes splash-sheen {
-  0% { opacity: 0; transform: translateX(-64px) scale(0.95); }
-  40% { opacity: 1; }
-  100% { opacity: 0; transform: translateX(64px) scale(1); }
 }
