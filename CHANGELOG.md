@@ -4,6 +4,29 @@ All notable changes to TweakHawk are listed here, newest first. Versions follow 
 
 The app shows this file in **Settings > Updates and what's new**, so each version keeps the same four parts: `### New`, `### Quality of life`, `### Bug fixes` and `### Known limits`, with `####` groups inside them if needed. `app/scripts/changelog.mjs` checks the layout when the app builds.
 
+## [0.1.0-beta.5.2] - 2026-12-15
+
+A small housekeeping patch for beta 5. Updates no longer leave their downloaded installer behind on your PC.
+
+### New
+
+- No new features in this patch; this release focuses on the update clean-up below.
+
+### Quality of life
+
+- **Tidier updates:** when TweakHawk starts, it deletes the installers that earlier in-app updates left in the Windows temp folder (about 4.5 MB each). It only removes TweakHawk's own update installers, and a file still in use is left for the next start.
+
+### Bug fixes
+
+- **Update leftovers:** each in-app update used to leave its downloaded installer in the temp folder, so the space slowly added up over many updates.
+
+### Known limits
+
+- Installers left by updates before this version are removed once you're on this version, on its next start.
+- The 20 translations haven't been checked by native speakers yet. If a line reads oddly in your language, please report it.
+- The game strip doesn't show over games in exclusive fullscreen.
+- The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against `SHA256SUMS.txt` before running it.
+
 ## [0.1.0-beta.5.1] - 2026-12-15
 
 A small UI polish patch for beta 5. It stops the app window from sliding sideways while scrolling and hides the bright grey Windows scrollbar across the app.

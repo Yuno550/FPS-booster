@@ -3,6 +3,103 @@ import type { ChangelogVersion } from './types.js';
 
 export const changelog: ChangelogVersion[] = [
   {
+    "version": "0.1.0-beta.5.2",
+    "date": "2026-12-15",
+    "summary": "A small housekeeping patch for beta 5. Updates no longer leave their downloaded installer behind on your PC.",
+    "sections": [
+      {
+        "kind": "new",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "No new features in this patch; this release focuses on the update clean-up below.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "qol",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Tidier updates:",
+                  "bold": true
+                },
+                {
+                  "text": " when TweakHawk starts, it deletes the installers that earlier in-app updates left in the Windows temp folder (about 4.5 MB each). It only removes TweakHawk's own update installers, and a file still in use is left for the next start.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "fixed",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Update leftovers:",
+                  "bold": true
+                },
+                {
+                  "text": " each in-app update used to leave its downloaded installer in the temp folder, so the space slowly added up over many updates.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "limits",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Installers left by updates before this version are removed once you're on this version, on its next start.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The 20 translations haven't been checked by native speakers yet. If a line reads oddly in your language, please report it.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The game strip doesn't show over games in exclusive fullscreen.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against SHA256SUMS.txt before running it.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.1.0-beta.5.1",
     "date": "2026-12-15",
     "summary": "A small UI polish patch for beta 5. It stops the app window from sliding sideways while scrolling and hides the bright grey Windows scrollbar across the app.",
