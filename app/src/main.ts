@@ -726,8 +726,9 @@ void connect().then((real) => {
   });
 });
 
-/** Short one-time launch splash using the real TweakHawk logo asset.
- *  Respects reduced motion and removes itself cleanly so it never blocks input. */
+/** Short one-time launch splash using the real TweakHawk logo.svg paths
+ *  animated in two beats (hawk head slides in, gold bolt strikes, eye flashes),
+ *  then fades cleanly into the app. Respects reduced motion and skips in tray. */
 function showLaunchSplash(): void {
   if (typeof document === 'undefined' || !document.body) return;
   const reduced = reducedMotion();
@@ -745,14 +746,49 @@ function showLaunchSplash(): void {
   glow.className = 'splash-glow';
   const ring = document.createElement('div');
   ring.className = 'splash-ring';
-  const logo = document.createElement('img');
-  logo.src = 'assets/logo.svg';
-  logo.alt = '';
-  logo.width = 136;
-  logo.height = 136;
-  logo.className = 'splash-logo';
 
-  wrap.append(glow, ring, logo);
+  // Exact vector paths from public/assets/logo.svg split into animated layers.
+  const NS = 'http://www.w3.org/2000/svg';
+  const el = (tag: string, attrs: Record<string, string>) => {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    return node;
+  };
+  const svg = el('svg', { viewBox: '40 20 530 530', width: '148', height: '148', class: 'splash-svg' });
+  const defs = el('defs', {});
+  const headGrad = el('linearGradient', { id: 'sp-head', x1: '0.1', y1: '0', x2: '0.45', y2: '1' });
+  headGrad.append(
+    el('stop', { offset: '0', 'stop-color': '#F1F4F8' }),
+    el('stop', { offset: '0.5', 'stop-color': '#C5CCD6' }),
+    el('stop', { offset: '1', 'stop-color': '#7C8696' }),
+  );
+  const boltGrad = el('linearGradient', { id: 'sp-bolt', x1: '0.35', y1: '0', x2: '0.65', y2: '1' });
+  boltGrad.append(
+    el('stop', { offset: '0', 'stop-color': '#FFE7A3' }),
+    el('stop', { offset: '0.45', 'stop-color': '#F5C542' }),
+    el('stop', { offset: '1', 'stop-color': '#C9951C' }),
+  );
+  defs.append(headGrad, boltGrad);
+
+  const headGroup = el('g', { class: 'splash-head' });
+  headGroup.append(
+    el('path', {
+      fill: 'url(#sp-head)',
+      d: 'M112 203 L136 186 C190 160 270 135 330 124 L410 108 L300 268 L372 300 L318 485 C292 425 250 365 196 342 C160 330 124 333 102 347 C93 354 85 365 79 380 C62 352 55 318 62 287 C72 250 92 222 112 203 Z',
+    }),
+    el('path', { fill: '#090B0F', d: 'M147 252 L215 212 L202 249 Z' }),
+    el('path', { class: 'splash-eye-flash', fill: '#FDE047', d: 'M147 252 L215 212 L202 249 Z' }),
+  );
+
+  const boltGroup = el('g', { class: 'splash-bolt' });
+  const boltPath = 'M507 40 L262 300 L368 314 L305 524 L557 244 L446 259 Z';
+  boltGroup.append(
+    el('path', { fill: 'none', stroke: '#090B0F', 'stroke-width': '22', 'stroke-linejoin': 'miter', d: boltPath }),
+    el('path', { fill: 'url(#sp-bolt)', d: boltPath }),
+  );
+
+  svg.append(defs, headGroup, boltGroup);
+  wrap.append(glow, ring, svg);
 
   const wordWrap = document.createElement('div');
   wordWrap.className = 'splash-wordmark-wrap';
@@ -769,7 +805,7 @@ function showLaunchSplash(): void {
 
   // Trigger animation on next frame, then fade out and remove.
   requestAnimationFrame(() => overlay.classList.add('is-playing'));
-  const holdMs = reduced ? 320 : 1180;
+  const holdMs = reduced ? 320 : 1220;
   const fadeMs = reduced ? 120 : 280;
   window.setTimeout(() => {
     overlay.classList.add('is-leaving');
