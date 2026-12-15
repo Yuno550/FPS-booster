@@ -3,6 +3,293 @@ import type { ChangelogVersion } from './types.js';
 
 export const changelog: ChangelogVersion[] = [
   {
+    "version": "0.1.0-beta.5",
+    "date": "2026-12-15",
+    "summary": "The fifth beta. TweakHawk now speaks 21 languages and has a new look: a darker carbon-graphite design with amber accents, a grouped sidebar and a short launch animation. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.",
+    "sections": [
+      {
+        "kind": "new",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "21 languages:",
+                  "bold": true
+                },
+                {
+                  "text": " pick one in ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > General > Language",
+                  "bold": true
+                },
+                {
+                  "text": ". Each language shows its name in its own script, from English, Español and Deutsch to العربية, हिन्दी, 日本語 and 中文. Your choice is kept after a restart, and numbers and dates follow it.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Right to left:",
+                  "bold": true
+                },
+                {
+                  "text": " Arabic and Urdu mirror the whole app. Any line that isn't translated yet shows in English.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "New look:",
+                  "bold": true
+                },
+                {
+                  "text": " a darker carbon-graphite design with Hawk Amber accents, with text contrast that meets WCAG AA.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Grouped sidebar:",
+                  "bold": true
+                },
+                {
+                  "text": " the 12 tabs are grouped into ",
+                  "bold": false
+                },
+                {
+                  "text": "Optimize",
+                  "bold": true
+                },
+                {
+                  "text": ", ",
+                  "bold": false
+                },
+                {
+                  "text": "Inspect",
+                  "bold": true
+                },
+                {
+                  "text": " and ",
+                  "bold": false
+                },
+                {
+                  "text": "System",
+                  "bold": true
+                },
+                {
+                  "text": ", with the tools you need often kept at the bottom.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Launch animation:",
+                  "bold": true
+                },
+                {
+                  "text": " a short TweakHawk logo animation with a Welcome line when the app opens. It's shorter and calmer with ",
+                  "bold": false
+                },
+                {
+                  "text": "Reduce motion",
+                  "bold": true
+                },
+                {
+                  "text": " on.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Apply plan score:",
+                  "bold": true
+                },
+                {
+                  "text": " ",
+                  "bold": false
+                },
+                {
+                  "text": "Fixes",
+                  "bold": true
+                },
+                {
+                  "text": " shows the PC score you'd get after applying your picks, and a note about the backup it makes first.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Safety cards:",
+                  "bold": true
+                },
+                {
+                  "text": " ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > History",
+                  "bold": true
+                },
+                {
+                  "text": " shows three cards, ",
+                  "bold": false
+                },
+                {
+                  "text": "Full rollback",
+                  "bold": true
+                },
+                {
+                  "text": ", ",
+                  "bold": false
+                },
+                {
+                  "text": "System protection",
+                  "bold": true
+                },
+                {
+                  "text": " and ",
+                  "bold": false
+                },
+                {
+                  "text": "Offline failsafe",
+                  "bold": true
+                },
+                {
+                  "text": ", that explain how Undo, restore points and the recovery kit keep your PC safe.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Game strip corner preview:",
+                  "bold": true
+                },
+                {
+                  "text": " ",
+                  "bold": false
+                },
+                {
+                  "text": "Settings > Display",
+                  "bold": true
+                },
+                {
+                  "text": " shows where the game strip will sit as you pick a corner.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "qol",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Home and the status bar now say ",
+                  "bold": false
+                },
+                {
+                  "text": "Windows Game Mode",
+                  "bold": true
+                },
+                {
+                  "text": " for Windows' own setting and ",
+                  "bold": false
+                },
+                {
+                  "text": "Game mode",
+                  "bold": true
+                },
+                {
+                  "text": " for TweakHawk's, so the two aren't mixed up. The Windows fix is called ",
+                  "bold": false
+                },
+                {
+                  "text": "Turn on Windows Game Mode",
+                  "bold": true
+                },
+                {
+                  "text": ".",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "Long labels wrap instead of being cut off in narrow windows, and ",
+                  "bold": false
+                },
+                {
+                  "text": "Undo everything",
+                  "bold": true
+                },
+                {
+                  "text": " stays in view in short windows.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "fixed",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Fixes",
+                  "bold": true
+                },
+                {
+                  "text": " no longer promises more points than the room left to 100.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "limits",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "The 20 new translations haven't been checked by native speakers yet. If a line reads oddly in your language, please report it.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The game strip doesn't show over games in exclusive fullscreen.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against SHA256SUMS.txt before running it.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.1.0-beta.4",
     "date": "2026-12-13",
     "summary": "The fourth beta. It adds read-only explainers for crashes, wake-ups and Storage Sense, a health line for each game profile, and Medal and Xbox Game Bar in the overlay check. None of the new checks change anything on your PC. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.",

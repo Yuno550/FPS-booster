@@ -2,7 +2,7 @@
 
 **A free, open-source FPS booster and PC check-up for Windows.** TweakHawk finds the Windows and driver settings that cost games performance, explains each one in plain words, and changes them only with your OK. MIT licensed, built with Rust and Tauri 2.
 
-> **Beta.** `v0.1.0-beta.4` is the latest public build. It passes its tests on Windows in GitHub Actions, but it hasn't been run on many real gaming PCs yet. Start with **Check my PC**, read the results, and apply one or two fixes at a time. Bug reports are very welcome (see [the 10-minute beta test](#10-minute-beta-test)).
+> **Beta.** `v0.1.0-beta.5` is the latest public build. It passes its tests on Windows in GitHub Actions, but it hasn't been run on many real gaming PCs yet. Start with **Check my PC**, read the results, and apply one or two fixes at a time. Bug reports are very welcome (see [the 10-minute beta test](#10-minute-beta-test)).
 
 ## What makes it different
 
@@ -32,11 +32,11 @@
 
 ## Install and verify
 
-1. Open [Releases](../../releases) and download `TweakHawk_0.1.0-beta.4_x64-setup.exe` and `SHA256SUMS.txt`.
+1. Open [Releases](../../releases) and download `TweakHawk_0.1.0-beta.5_x64-setup.exe` and `SHA256SUMS.txt`.
 2. **Check the download.** In PowerShell, in the folder with the installer:
 
    ```powershell
-   Get-FileHash .\TweakHawk_0.1.0-beta.4_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\TweakHawk_0.1.0-beta.5_x64-setup.exe -Algorithm SHA256
    ```
 
    The hash must match the line for that file in `SHA256SUMS.txt`. If it doesn't, delete the file and don't run it.

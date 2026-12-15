@@ -201,7 +201,7 @@ Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText
 actions.copyReport('');
 await settle();
 assert.equal(getState().notice.title, 'Report copied');
-assert.ok(copied.startsWith('TweakHawk 0.1.0-beta.4\n'), copied.split('\n')[0]);
+assert.ok(copied.startsWith('TweakHawk 0.1.0-beta.5\n'), copied.split('\n')[0]);
 assert.ok(!copied.includes('MYPC'), 'PC name hidden');
 assert.ok(copied.includes('Score: 60/100'));
 Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
