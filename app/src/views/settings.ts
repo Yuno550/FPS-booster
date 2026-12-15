@@ -84,6 +84,14 @@ function stripGroup(s: AppState): SafeHtml {
                 data-action="setStripCorner" data-arg="${c}" data-key="strip-${c}">${t(CORNER_TEXT[c])}</button>`)}
           </div>
         </li>
+        <li class="row strip-preview-row">
+          <div class="strip-preview" aria-hidden="true">
+            <div class="strip-preview-bar pos-${s.settings.gameStripCorner}">
+              <span>CPU <b>24%</b></span><span>GPU <b>61%</b></span><span>RAM <b>8.4G</b></span>
+            </div>
+            <span class="strip-preview-label">${t('settings.gameStrip.preview')}</span>
+          </div>
+        </li>
       </ul>
     </section>`;
 }
@@ -149,6 +157,47 @@ function changeRow(s: AppState, c: ChangeRow): SafeHtml {
     </li>`;
 }
 
+function historySafetyCards(s: AppState): SafeHtml {
+  const undoBusy = s.busy === 'undo';
+  const recBusy = s.busy === 'recovery';
+  return html`
+    <section class="safety-grid" aria-label="${t('settings.safety')}">
+      <article class="card safety-tile safety-tile-undo">
+        <div class="safety-tile-head">
+          <span class="safety-kicker">${t('history.safety.fullRollback')}</span>
+        </div>
+        <h3 class="safety-tile-title">${t('settings.undo')}</h3>
+        <p class="card-sub">${s.real ? t('settings.undo.sub') : t('settings.undo.preview')}</p>
+        <div class="card-actions">
+          <button class="btn btn-small btn-danger" data-action="undoAll" data-key="history-undo"
+            ${!s.real || isBusy(s) ? html`aria-disabled="true"` : ''}>${undoBusy ? t('settings.undo.busy') : t('settings.undo.button')}</button>
+        </div>
+      </article>
+      <article class="card safety-tile">
+        <div class="safety-tile-head">
+          <span class="safety-kicker">${t('history.safety.systemProtection')}</span>
+          <span class="tag tag-safety">${t('guide.safetyTag')}</span>
+        </div>
+        <h3 class="safety-tile-title">${t('settings.restorePoint')}</h3>
+        <p class="card-sub">${t('settings.restorePoint.sub')}</p>
+        <div class="card-actions">
+          ${toggle({ on: s.settings.restorePoint, label: t('settings.restorePoint'), action: 'toggleSetting', arg: 'restorePoint', key: 'history-restorePoint' })}
+        </div>
+      </article>
+      <article class="card safety-tile">
+        <div class="safety-tile-head">
+          <span class="safety-kicker">${t('history.safety.offlineFailsafe')}</span>
+        </div>
+        <h3 class="safety-tile-title">${t('settings.recovery')}</h3>
+        <p class="card-sub">${s.real ? t('settings.recovery.sub') : t('settings.recovery.preview')}</p>
+        <div class="card-actions">
+          <button class="btn btn-small" data-action="exportRecovery" data-key="history-recovery"
+            ${s.real && isBusy(s) ? html`aria-disabled="true"` : ''}>${recBusy ? t('settings.recovery.busy') : t('settings.recovery.button')}</button>
+        </div>
+      </article>
+    </section>`;
+}
+
 /** Settings > History: every change TweakHawk (or the script) made or put
  *  back, newest first. Put back runs the same checked Undo as the rest of
  *  the app. */
@@ -157,6 +206,7 @@ function historyArea(s: AppState): SafeHtml {
   return html`
     <section class="group" aria-labelledby="set-history">
       <h2 class="group-title" id="set-history">${t('settings.history')}</h2>
+      ${historySafetyCards(s)}
       <p class="group-note">${s.real ? t('settings.history.note') : t('settings.history.preview')}</p>
       ${s.changesError ? html`<p class="group-note text-orange" role="status">${t('settings.history.error', { error: s.changesError })}</p>` : ''}
       ${rows === null

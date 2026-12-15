@@ -52,10 +52,10 @@ for (const fill of ['blue', 'blue-strong', 'blue-hover']) {
   assert.ok(r >= 4.5, `button text on --${fill} is ${r.toFixed(2)}:1, needs 4.5:1`);
 }
 
-// The canvas is midnight navy, and the accent is gold. The eye keeps its amber iris.
-assert.equal(token('bg').toLowerCase(), '#070c1a', 'midnight navy canvas');
-assert.equal(token('blue').toLowerCase(), '#f5c542', 'gold accent');
-assert.ok(tauri.includes('"backgroundColor": "#070C1A"'), 'the window opens on the same canvas, with no flash of another color');
+// The canvas is carbon graphite, and the accent is Hawk Amber. The eye keeps its amber iris.
+assert.equal(token('bg').toLowerCase(), '#0d1016', 'carbon graphite canvas');
+assert.equal(token('blue').toLowerCase(), '#f5a623', 'Hawk Amber accent');
+assert.ok(tauri.includes('"backgroundColor": "#090B0F"'), 'the window opens on the same obsidian canvas, with no flash of another color');
 
 // No old cyan or old blue-black left anywhere the user sees.
 const oldColors = /#38bdf8|#0ea5e9|#7dd3fc|#0284c7|#bae6fd|#e0f2fe|#070b10|#0b1118|56,\s*189,\s*248/i;

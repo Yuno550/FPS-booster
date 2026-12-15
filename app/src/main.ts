@@ -113,25 +113,39 @@ function sidebar(s: AppState): SafeHtml {
                 ${icon(a.icon)}<span class="tab-label">${t(a.label)}</span>
               </button>
             </li>`;
+  const optimizeRoutes = NAV.slice(0, 5);
+  const inspectRoutes = NAV.slice(5, 9);
   return html`
     <header class="sidebar ${s.navOpen ? 'is-open' : ''}">
       <div class="brand">
-        <img src="assets/logo.svg" alt="" width="36" height="36"/>
+        <img src="assets/logo.svg" alt="" width="32" height="32"/>
         <span>${APP_NAME}</span>
       </div>
       <button class="menu-btn" data-action="toggleNav" data-key="nav-menu" aria-expanded="${String(s.navOpen)}" aria-controls="sidenav"
         aria-label="${t('nav.menuLabel')}">${icon('menu')}<span>${t('nav.menu')}</span></button>
       <nav class="sidenav" id="sidenav" aria-label="${t('nav.label')}">
-        <ul>
-          ${NAV.filter((r) => r !== 'settings').map(navTab)}
-          ${SIDE_AREAS.map(areaTab)}
-          ${navTab('settings')}
-        </ul>
+        <div class="nav-group">
+          <p class="nav-group-label" aria-hidden="true">${t('nav.group.optimize')}</p>
+          <ul>${optimizeRoutes.map(navTab)}</ul>
+        </div>
+        <div class="nav-group">
+          <p class="nav-group-label" aria-hidden="true">${t('nav.group.inspect')}</p>
+          <ul>${inspectRoutes.map(navTab)}</ul>
+        </div>
+        <div class="nav-group">
+          <p class="nav-group-label" aria-hidden="true">${t('nav.group.system')}</p>
+          <ul>
+            ${SIDE_AREAS.map(areaTab)}
+            ${navTab('settings')}
+          </ul>
+        </div>
       </nav>
       <div class="side-tools">
-        <button class="side-tool" data-action="openHowTo" data-key="top-howto" title="${t('shell.guideTitle')}">${icon('info')}<span>${t('shell.guide')}</span></button>
-        <button class="side-tool" data-action="startScan" data-key="top-scan" title="${t('shell.checkAgain')}"
-          ${checking ? html`aria-disabled="true"` : ''}>${icon('scan')}<span>${t('shell.checkAgain')}</span></button>
+        <div class="side-tools-pair">
+          <button class="side-tool" data-action="openHowTo" data-key="top-howto" title="${t('shell.guideTitle')}">${icon('info')}<span>${t('shell.guide')}</span></button>
+          <button class="side-tool" data-action="startScan" data-key="top-scan" title="${t('shell.checkAgain')}"
+            ${checking ? html`aria-disabled="true"` : ''}>${icon('scan')}<span>${t('shell.checkAgain')}</span></button>
+        </div>
         <button class="btn side-undo" data-action="askUndoAll" data-key="top-undo" title="${t('shell.undoAllTitle')}"
           ${checking ? html`aria-disabled="true"` : ''}>${icon('undo')}<span>${t('shell.undoAll')}</span></button>
       </div>
@@ -707,6 +721,60 @@ void connect().then((real) => {
     if (s.settings.profiles.length > 0) window.setTimeout(start, TRAY_SCAN_DELAY_MS);
   });
 });
+
+/** Short one-time launch splash using the real TweakHawk logo asset.
+ *  Respects reduced motion and removes itself cleanly so it never blocks input. */
+function showLaunchSplash(): void {
+  if (typeof document === 'undefined' || !document.body) return;
+  const reduced = reducedMotion();
+  const overlay = document.createElement('div');
+  overlay.className = `splash-overlay${reduced ? ' is-reduced' : ''}`;
+  overlay.setAttribute('role', 'presentation');
+  overlay.setAttribute('aria-label', t('splash.label'));
+
+  const inner = document.createElement('div');
+  inner.className = 'splash-inner';
+
+  const wrap = document.createElement('div');
+  wrap.className = 'splash-logo-wrap';
+
+  const glow = document.createElement('div');
+  glow.className = 'splash-glow';
+  const ring = document.createElement('div');
+  ring.className = 'splash-ring';
+  const logo = document.createElement('img');
+  logo.src = 'assets/logo.svg';
+  logo.alt = '';
+  logo.width = 136;
+  logo.height = 136;
+  logo.className = 'splash-logo';
+
+  wrap.append(glow, ring, logo);
+
+  const wordWrap = document.createElement('div');
+  wordWrap.className = 'splash-wordmark-wrap';
+  const word = document.createElement('div');
+  word.className = 'splash-wordmark';
+  word.textContent = APP_NAME;
+  const bar = document.createElement('div');
+  bar.className = 'splash-bar';
+  wordWrap.append(word, bar);
+
+  inner.append(wrap, wordWrap);
+  overlay.append(inner);
+  document.body.appendChild(overlay);
+
+  // Trigger animation on next frame, then fade out and remove.
+  requestAnimationFrame(() => overlay.classList.add('is-playing'));
+  const holdMs = reduced ? 320 : 1180;
+  const fadeMs = reduced ? 120 : 280;
+  window.setTimeout(() => {
+    overlay.classList.add('is-leaving');
+    window.setTimeout(() => overlay.remove(), fadeMs);
+  }, holdMs);
+}
+
+showLaunchSplash();
 
 /** With game profiles, how long after starting in the tray the first check runs. */
 const TRAY_SCAN_DELAY_MS = 60_000;
