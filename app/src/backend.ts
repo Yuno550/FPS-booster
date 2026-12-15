@@ -7,6 +7,7 @@
 // In a normal browser (the preview page) there's no Tauri, so `real` stays
 // false and the app keeps using sample data. Same screens, both ways.
 import { t } from './i18n/index.js';
+import type { SettingsPage } from './doItForMe.js';
 import type { BatteryCard, CrashReport, DriveSpace, GameHealth, MapView, OldInstaller, ProcessRow, ProcessSort, ScanProgress, SsdHealth, StorageSenseCard, StripCorner, SweepReport, Vitals, WakeCard } from './types.js';
 import type { ApplyReport, LookReport, LookResult, BgAppsReport, BgAppsResult, ChangeRow, CostRow, DriverPanel, FpsTestResult, GameModeOptions, GameModeReport, GpuChoice, CompatChoice, KnownGoodInfo, LiveReading, OwnUsage, PresentMonStatus, RecoveryReport, ScanReport, StartupStatus, UndoReport, UpdateCheck, UsbReport } from './types.js';
 
@@ -127,6 +128,8 @@ export const backend = {
   openToolsFolder: () => call<void>('open_tools_folder'),
   /** Only a page name goes over; the Rust side keeps the list of addresses. */
   openInstalledApps: () => call<void>('open_settings_page', { page: 'installedApps' }),
+  /** One of the pages in SETTINGS_PAGES, by name. */
+  openSettingsPage: (page: SettingsPage) => call<void>('open_settings_page', { page }),
   fpsTest: (game: string, seconds: number) => call<FpsTestResult>('fps_test', { game, seconds }),
   /** Games TweakHawk set to use the graphics card (program paths). Only reads. */
   gpuChoices: () => call<string[]>('gpu_choices'),

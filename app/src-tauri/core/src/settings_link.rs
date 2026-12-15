@@ -8,6 +8,14 @@
 pub const PAGES: &[(&str, &str)] = &[
     // Settings > Apps > Installed apps (Apps & features on Windows 10).
     ("installedApps", "ms-settings:appsfeatures"),
+    // Settings > System > Power & battery: power mode, screen and sleep times.
+    ("powerSleep", "ms-settings:powersleep"),
+    // Settings > System > Power & battery > Battery saver (Energy saver).
+    ("batterySaver", "ms-settings:batterysaver"),
+    // Settings > System > Display > Graphics: which graphics chip each game uses.
+    ("graphics", "ms-settings:display-advancedgraphics"),
+    // Settings > System > Storage > Storage Sense.
+    ("storageSense", "ms-settings:storagesense"),
 ];
 
 /// The address for a page name, only when the name is on the list, exactly.
@@ -23,9 +31,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn installed_apps_is_the_only_page() {
+    fn the_listed_pages_and_no_others() {
         assert_eq!(settings_uri("installedApps"), Some("ms-settings:appsfeatures"));
-        assert_eq!(PAGES.len(), 1, "a new page is a deliberate change, with its own test");
+        assert_eq!(settings_uri("powerSleep"), Some("ms-settings:powersleep"));
+        assert_eq!(settings_uri("batterySaver"), Some("ms-settings:batterysaver"));
+        assert_eq!(settings_uri("graphics"), Some("ms-settings:display-advancedgraphics"));
+        assert_eq!(settings_uri("storageSense"), Some("ms-settings:storagesense"));
+        assert_eq!(PAGES.len(), 5, "a new page is a deliberate change, with its own test");
+    }
+
+    #[test]
+    fn no_page_changes_anything_by_itself() {
+        // Each one only shows a page. Pages that act when they open (like
+        // Windows Update's check, or a reset) never belong on the list.
+        for (_, uri) in PAGES {
+            for word in ["update", "reset", "recovery", "uninstall", "delete"] {
+                assert!(!uri.contains(word), "{uri}");
+            }
+        }
+        let names: Vec<&str> = PAGES.iter().map(|(n, _)| *n).collect();
+        let mut unique = names.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(names.len(), unique.len());
     }
 
     #[test]
@@ -46,6 +74,11 @@ mod tests {
             "installedApps ",
             "installedApps\0",
             "ms-settings:appsfeatures",
+            "ms-settings:powersleep",
+            "powersleep",
+            "PowerSleep",
+            "graphics ",
+            "storageSense\0",
             "ms-settings:windowsupdate",
             "ms-settings:",
             "https://example.com",

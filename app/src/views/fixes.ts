@@ -8,6 +8,8 @@
 //                    and closed until you open it, with a warning and a
 //                    restore point reminder.
 //   Do it yourself = the app explains, you make the change (BIOS, drivers).
+//                    Each step offers Show me how and Skip, and the few safe
+//                    ones Do it for me too (see doItForMe.ts).
 // Risky changes are never applied by the app.
 //
 // Search and the filter pills only change which rows show, never what's
@@ -24,6 +26,7 @@ import { CLEANUP_FIXES, deletesFiles, FIX_FILTERS, fixShows, kindText, notOffere
 import type { NotOffered } from '../fixResults.js';
 import { html, SafeHtml } from '../ui.js';
 import type { AppState, Fix, FixFilter, Tier } from '../types.js';
+import { canDoItForMe, doItNote, PAGE_LABELS, skippedSteps, STEP_PAGES } from '../doItForMe.js';
 
 export { CLEANUP_FIXES, SHADER_RESET };
 const isCleanup = (f: Fix): boolean => CLEANUP_FIXES.includes(f.id);
@@ -167,8 +170,9 @@ function fixRow(s: AppState, f: Fix): SafeHtml {
         <p class="row-title">${f.title}${tierTag(f)}${f.bytes ? html` <span class="tag tag-size">${sizeWords(f.bytes)}</span>` : ''}</p>
         <p class="row-sub">${f.why}</p>
         ${inside.length ? html`<p class="row-meta">${t('fixes.search.inside', { list: inside.join(', ') })}</p>` : ''}
-        ${f.howTo ? html`<p class="row-how"><strong>${t('fixes.how')}</strong> ${f.howTo}</p>` : ''}
+        ${f.infoOnly ? '' : f.howTo ? html`<p class="row-how"><strong>${t('fixes.how')}</strong> ${f.howTo}</p>` : ''}
         ${meta(s, f)}
+        ${f.infoOnly ? choices(s, f) : ''}
         ${f.trial ? html`<p class="row-how">${trialNote(f)}</p>` : ''}
         ${appList(s, f)}
         ${taskList(s, f)}
@@ -178,6 +182,50 @@ function fixRow(s: AppState, f: Fix): SafeHtml {
       </div>
       ${f.infoOnly ? '' : toggle({ on: f.selected, label: f.title, action: 'toggleFix', arg: f.id, key: `fix-${f.id}` })}
     </li>`;
+}
+
+/** The three choices on a manual step: Do it for me (only the safe steps
+ *  in doItForMe.ts), Show me how (the steps, and a Settings button where
+ *  Windows has a page for it) and Skip. */
+function choices(s: AppState, f: Fix): SafeHtml {
+  const can = canDoItForMe(s, f);
+  const howId = `fix-how-${f.id}`;
+  const open = s.openPreview.includes(howId);
+  const page = STEP_PAGES[f.id];
+  const busy = isBusy(s);
+  return html`
+    <div class="assist" role="group" aria-label="${t('assist.label', { title: f.title })}">
+      <p class="assist-lead">${can ? t('assist.leadCan') : t('assist.leadYours')}</p>
+      ${can ? html`<p class="assist-does" id="does-${f.id}">${doItNote(f.id)}</p>` : ''}
+      <div class="assist-choices">
+        ${can ? html`<button class="btn btn-small btn-primary" data-action="doItForMe" data-arg="${f.id}" data-key="doit-${f.id}"
+          aria-describedby="does-${f.id}" ${busy ? html`aria-disabled="true"` : ''}>${t('assist.doIt')}</button>` : ''}
+        ${f.howTo ? html`<button class="btn btn-small" data-action="togglePreview" data-arg="${howId}" data-key="how-${f.id}"
+          aria-expanded="${String(open)}" aria-controls="how-${f.id}-steps">${open ? t('assist.hideHow') : t('assist.showHow')}</button>` : ''}
+        <button class="btn btn-small btn-quiet" data-action="skipStep" data-arg="${f.id}" data-key="skip-${f.id}">${t('assist.skip')}</button>
+      </div>
+      ${open && f.howTo ? html`
+        <div class="assist-how" id="how-${f.id}-steps">
+          <p class="row-how"><strong>${t('fixes.how')}</strong> ${f.howTo}</p>
+          ${page ? html`<button class="btn btn-small" data-action="openSettings" data-arg="${page}" data-key="settings-${f.id}">${t(PAGE_LABELS[page])}</button>` : ''}
+        </div>` : ''}
+    </div>`;
+}
+
+/** Manual steps you skipped: one line each, with Bring back. */
+function skippedGroup(s: AppState, fixes: Fix[]): SafeHtml {
+  const rows = skippedSteps(s, fixes).filter((f) => fixShows(f, s.fixQuery, s.fixFilter));
+  if (rows.length === 0) return html``;
+  return html`
+    <section class="group" aria-labelledby="g-skipped">
+      <h2 class="group-title" id="g-skipped">${t('assist.skippedTitle')}</h2>
+      <p class="group-note">${t('assist.skippedNote')}</p>
+      <ul class="list">${rows.map((f) => html`
+        <li class="row">
+          <div class="row-text"><p class="row-title">${f.title}</p></div>
+          <button class="btn btn-small" data-action="unskipStep" data-arg="${f.id}" data-key="unskip-${f.id}">${t('assist.bringBack')}</button>
+        </li>`)}</ul>
+    </section>`;
 }
 
 /** Why a trial is under Advanced, and what to do about it. */
@@ -428,7 +476,8 @@ export function renderFixes(s: AppState): SafeHtml {
         ${group(s, 'g-opt', t('fixes.group.opt'), t('fixes.group.optNote'), fixes.filter((f) => tierOf(f) === 'optional' && !f.infoOnly && !isCleanup(f)))}
         ${cleanupGroup(s, fixes, picked, narrowed)}
         ${advancedGroup(s, fixes.filter((f) => tierOf(f) === 'advanced' && !f.infoOnly && !isCleanup(f)))}
-        ${group(s, 'g-diy', t('fixes.group.diy'), t('fixes.group.diyNote'), fixes.filter((f) => f.infoOnly))}
+        ${group(s, 'g-diy', t('fixes.group.diy'), t('fixes.group.diyNote'), fixes.filter((f) => f.infoOnly && !s.settings.skippedSteps.includes(f.id)))}
+        ${skippedGroup(s, fixes)}
         ${notOfferedGroup(s, notHere, narrowed)}
       </div>
 

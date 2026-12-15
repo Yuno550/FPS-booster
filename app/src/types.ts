@@ -343,6 +343,9 @@ export interface Settings {
   /** Check areas the person chose to ignore. They don't count toward the
    *  score and sit in their own list until "Stop ignoring". */
   ignoredChecks: string[];
+  /** Manual steps in Fixes the person chose to skip, by fix id. They sit
+   *  in a short list until "Bring back". */
+  skippedSteps: string[];
   /** Asks GitHub for a newer version once a day when TweakHawk starts. */
   checkUpdates: boolean;
   /** When the last automatic update check ran (ISO time), or ''. */

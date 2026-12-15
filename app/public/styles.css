@@ -448,6 +448,20 @@ h1 {
 .row-how { color: var(--text-2); font-size: var(--t-sm); margin-top: var(--s-1); }
 .row-how strong { color: var(--text); font-weight: 600; }
 .row-meta { color: var(--text-2); font-size: var(--t-xs); margin-top: var(--s-1); }
+/* A manual step's three choices: Do it for me (safe steps only), Show me
+   how and Skip. A quiet panel under the step, so the step stays the focus. */
+.assist {
+  margin-top: var(--s-2); padding: var(--s-2) var(--s-3);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-small); background: var(--inset);
+}
+.assist-lead { color: var(--text); font-size: var(--t-sm); font-weight: 600; }
+.assist-does { color: var(--text-2); font-size: var(--t-xs); margin-top: 2px; }
+.assist-choices { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-2); }
+.assist-how { margin-top: var(--s-2); }
+.assist-how .btn { margin-top: var(--s-2); }
+.settings-link { margin-top: var(--s-2); }
+.btn-quiet { background: transparent; border-color: transparent; color: var(--text-2); }
+.btn-quiet:hover { background: var(--surface-hover); border-color: var(--line-strong); color: var(--text); }
 .row-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row-link { cursor: pointer; transition: background 0.15s var(--ease); }
 .row-link:hover { background: rgba(255, 255, 255, 0.03); }

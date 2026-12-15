@@ -29,6 +29,7 @@ use super::{apply_now, calm, files, power, presets, processes, registry as reg, 
 const ORDER: &[&str] = &[
     "power",
     "ultimate-plan",
+    "x3d-balanced",
     "refresh",
     "gamemode",
     "dvr",
@@ -91,6 +92,7 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
         let result = match *id {
             "power" => fix_power(&mut backup),
             "ultimate-plan" => fix_ultimate_plan(&mut backup),
+            "x3d-balanced" => fix_x3d_balanced(&mut backup),
             "refresh" => presets::fix_refresh(),
             "gamemode" => fix_game_mode(&mut backup),
             "dvr" => fix_dvr(&mut backup),
@@ -154,6 +156,7 @@ pub(super) fn title(id: &str) -> &'static str {
     match id {
         "power" => "Power plan",
         "ultimate-plan" => "Ultimate Performance plan",
+        "x3d-balanced" => "Balanced power plan",
         "refresh" => "Refresh rate",
         "gamemode" => "Game Mode",
         "dvr" => "Game Bar capture",
@@ -254,6 +257,40 @@ fn fix_power(backup: &mut Backup) -> FixResult {
     }
     power::set_active(&target)?;
     Ok(None)
+}
+
+/// Ryzen X3D only, and only when the person asks for it ("Do it for me" on
+/// the manual step): switches to Windows' own Balanced plan, the one AMD's
+/// 3D V-Cache driver needs to put games on the cache cores. The plan from
+/// before is saved in the backup first, so Undo puts it back. Windows is
+/// read back after the switch.
+fn fix_x3d_balanced(backup: &mut Backup) -> FixResult {
+    if !is_x3d() {
+        return Err("this PC doesn't have a Ryzen X3D chip, so the power plan was left alone".into());
+    }
+    let now = power::read()?;
+    let Some(balanced) = rules::balanced_plan(&now) else {
+        return Err("Windows doesn't list its Balanced plan on this PC, so nothing was changed".into());
+    };
+    // While Game mode is on, the plan it goes back to is the one to change,
+    // or turning Game mode off would undo this.
+    if let Some(saved) = files::read_game_mode_plan()? {
+        if !saved.guid.eq_ignore_ascii_case(parse::BALANCED_GUID) {
+            if backup.record_power(&saved.guid, &saved.name) {
+                files::save_backup(backup)?;
+            }
+            files::replace_game_mode_plan(&balanced)?;
+        }
+    }
+    if now.active_guid.eq_ignore_ascii_case(parse::BALANCED_GUID) {
+        return unchanged("Balanced was already in use.");
+    }
+    let active = rules::active_plan(&now);
+    if backup.record_power(&active.guid, &active.name) {
+        files::save_backup(backup)?;
+    }
+    power::set_active(&balanced)?;
+    Ok(Some(format!("{} is in use now. Undo puts {} back.", balanced.name, active.name)))
 }
 
 /// Optional, desktop only: adds a copy of Windows' hidden Ultimate

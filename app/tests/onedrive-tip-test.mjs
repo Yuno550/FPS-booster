@@ -124,7 +124,13 @@ assert.ok(!isOneDrive('Dropbox') && !isOneDrive('Drive'));
 {
   const core = readFileSync(resolve('src-tauri', 'core', 'src', 'settings_link.rs'), 'utf8');
   const listed = [...core.matchAll(/\("([A-Za-z]+)", "(ms-settings:[a-z-]+)"\)/g)].map((m) => `${m[1]}=${m[2]}`);
-  assert.deepEqual(listed, ['installedApps=ms-settings:appsfeatures'], 'one hardcoded page');
+  assert.deepEqual(listed, [
+    'installedApps=ms-settings:appsfeatures',
+    'powerSleep=ms-settings:powersleep',
+    'batterySaver=ms-settings:batterysaver',
+    'graphics=ms-settings:display-advancedgraphics',
+    'storageSense=ms-settings:storagesense',
+  ], 'only these hardcoded pages (see do-it-for-me-test for the UI side)');
   const main = readFileSync(resolve('src-tauri', 'src', 'main.rs'), 'utf8');
   assert.match(main, /fn open_settings_page\(page: String\) -> Result<\(\), String> \{\s*platform::open_settings_page\(&page\)\s*\}/);
   const winMod = readFileSync(resolve('src-tauri', 'src', 'platform', 'windows', 'mod.rs'), 'utf8');
@@ -132,7 +138,7 @@ assert.ok(!isOneDrive('Dropbox') && !isOneDrive('Drive'));
   assert.ok(fn.includes('settings_link::settings_uri(page)') && fn.includes('.ok_or('), 'looked up, or refused');
   assert.ok(fn.includes('windows_folder().join("explorer.exe")') && fn.includes('.arg(uri)'), 'only the listed address goes to explorer.exe');
   assert.ok(!/cmd\.exe|powershell|ShellExecute|\.arg\(page\)/i.test(fn), 'no shell, and the page name itself never runs');
-  const ui = ['backend.ts', 'actions.ts', 'components/oneDriveTip.ts'].map((f) => readFileSync(resolve('src', f), 'utf8')).join('\n');
+  const ui = ['backend.ts', 'actions.ts', 'doItForMe.ts', 'components/oneDriveTip.ts'].map((f) => readFileSync(resolve('src', f), 'utf8')).join('\n');
   assert.ok(!ui.includes('ms-settings'), 'the UI never holds a Settings address');
 }
 

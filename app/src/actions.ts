@@ -28,6 +28,7 @@ import { getState, saveAppsDone, saveFixResults, saveFpsRuns, saveHistory, saveS
 import { FIX_FILTERS, recordResults, tierOf, SETTLES_AT_ONCE, SHADER_RESET } from './fixResults.js';
 import { GUIDE_STEPS, guideIndex } from './components/guide.js';
 import { bannerAfterFixes, bannerAfterPreset, bannerCanUndo, keepOrRevertShows, readConfirmArg } from './applySafety.js';
+import { canDoItForMe, DO_IT_FOR_ME, isSettingsPage, profilesWithoutCard } from './doItForMe.js';
 import type { AppState, BgAppsResult, BgCard, Fix, FixFilter, Notice, Route, Settings, UndoReport } from './types.js';
 
 const routes: Route[] = ['home', 'fixes', 'presets', 'look', 'ports', 'apps', 'storage', 'status', 'results', 'settings'];
@@ -809,6 +810,83 @@ export const actions: Record<string, (arg: string) => void> = {
       return;
     }
     backend.openInstalledApps().catch((e) => update((s) => { s.notice = errorNotice(t('notice.settingsDidntOpen'), e); }));
+  },
+
+  /** A "Open ... in Settings" button. Only a name from SETTINGS_PAGES goes
+   *  to Rust, which keeps the addresses. Opening a page changes nothing. */
+  openSettings(page) {
+    if (!isSettingsPage(page)) return;
+    if (!getState().real) {
+      update((s) => { s.notice = { tone: 'good', title: t('notice.settingsPreview'), lines: [t('notice.inThisPreviewNothing')] }; });
+      return;
+    }
+    backend.openSettingsPage(page).catch((e) => update((s) => { s.notice = errorNotice(t('notice.settingsDidntOpen'), e); }));
+  },
+
+  /** "Do it for me" on a manual step. Only the steps in DO_IT_FOR_ME, and
+   *  only when the step is on the list from the last check. */
+  doItForMe(id) {
+    const s0 = getState();
+    const step = s0.fixes.find((f) => f.id === id);
+    if (!step || !canDoItForMe(s0, step) || isBusy(s0)) return;
+    if (DO_IT_FOR_ME[id] === 'gameProfiles') {
+      const exes = profilesWithoutCard(s0);
+      if (s0.settings.profiles.length === 0) {
+        update((s) => {
+          s.route = 'presets';
+          s.notice = { tone: 'good', title: t('notice.gpuAddGames'), lines: [t('notice.gpuAddGamesLine')] };
+        });
+        return;
+      }
+      update((s) => {
+        for (const p of s.settings.profiles) p.graphicsCard = true;
+        s.notice = { tone: 'good', title: t('notice.gpuProfilesOn'), lines: [t('notice.gpuProfilesLine', { list: (exes.length ? exes : s.settings.profiles.map((p) => p.exe)).join(', ') })] };
+      });
+      saveSettings();
+      return;
+    }
+    if (!s0.real) {
+      update((s) => { s.notice = { tone: 'good', title: t('notice.doItPreview'), lines: [t('notice.inThisPreviewNothing')] }; });
+      return;
+    }
+    update((s) => { s.busy = 'apply'; s.notice = null; });
+    restorePointFirst(s0.settings.restorePoint)
+      .then(async (restoreNotes) => {
+        const r = await backend.apply([id], [], [], null, null);
+        const done = (r.appliedIds ?? []).includes(id) || (r.unchangedIds ?? []).includes(id);
+        const notice: Notice = {
+          tone: done ? 'good' : 'bad',
+          title: done ? t('notice.doItDone', { name: step.title }) : t('notice.doItFailed', { name: step.title }),
+          lines: [...restoreNotes, ...r.problems, ...r.notes, ...(done ? [t('notice.doItUndo')] : [])],
+        };
+        update((s) => {
+          s.busy = null;
+          s.notice = notice;
+          recordResults(s.fixResults, { applied: r.appliedIds, unchanged: r.unchangedIds, failed: r.failedIds }, Date.now());
+        });
+        saveFixResults();
+        if (done) await realScan(step.title, r.applied.length, true);
+      })
+      .catch((e) => update((s) => {
+        s.busy = null;
+        s.notice = errorNotice(t('notice.doItFailed', { name: step.title }), e);
+      }));
+  },
+
+  /** "Skip" on a manual step: it moves to the skipped list. Changes nothing on the PC. */
+  skipStep(id) {
+    if (!/^[a-z0-9-]{1,40}$/.test(id)) return;
+    update((s) => {
+      const list = s.settings.skippedSteps;
+      if (!list.includes(id)) s.settings.skippedSteps = [...list, id].slice(-60);
+    });
+    saveSettings();
+  },
+
+  /** "Bring back" on a skipped step. */
+  unskipStep(id) {
+    update((s) => { s.settings.skippedSteps = s.settings.skippedSteps.filter((x) => x !== id); });
+    saveSettings();
   },
 
   openToolsFolder() {

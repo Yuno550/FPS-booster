@@ -105,6 +105,7 @@ export function batteryGroups(s: AppState): SafeHtml {
       <h2 class="group-title" id="set-timeouts">${t('battery.timeouts')}</h2>
       <p class="group-note">${t('battery.timeouts.note')}</p>
       <ul class="list">${rows}</ul>
+      <p class="settings-link"><button class="btn btn-small" data-action="openSettings" data-arg="powerSleep" data-key="settings-power">${t('settingsLink.powerSleep')}</button></p>
       ${card.screenOff === 'offer' ? html`<div class="report-row">
         <p class="hint">${t('battery.offer')}</p>
         ${s.fixes.some((f) => f.id === 'screen-off-battery')

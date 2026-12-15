@@ -58,6 +58,12 @@ pub fn plan_target(power: &PowerReading, cpu_name: &str) -> Option<PowerPlan> {
     power_target(power)
 }
 
+/// Windows' own Balanced plan, when Windows lists it. Found by its fixed
+/// id only, never by name, so a vendor plan called "Balanced" isn't picked.
+pub fn balanced_plan(power: &PowerReading) -> Option<PowerPlan> {
+    power.plans.iter().find(|p| p.guid.eq_ignore_ascii_case(BALANCED_GUID)).cloned()
+}
+
 pub fn active_plan(power: &PowerReading) -> PowerPlan {
     power
         .plans
@@ -2776,6 +2782,18 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn balanced_plan_is_found_by_its_id_only() {
+        let plan = |guid: &str, name: &str| PowerPlan { guid: guid.into(), name: name.into() };
+        let with = PowerReading {
+            plans: vec![plan("aaaaaaaa-1111-2222-3333-444444444444", "Balanced"), plan(&BALANCED_GUID.to_uppercase(), "Ausbalanciert")],
+            active_guid: "aaaaaaaa-1111-2222-3333-444444444444".into(),
+        };
+        assert_eq!(balanced_plan(&with).map(|p| p.name), Some("Ausbalanciert".to_string()));
+        let without = PowerReading { plans: vec![plan("aaaaaaaa-1111-2222-3333-444444444444", "Balanced")], active_guid: String::new() };
+        assert!(balanced_plan(&without).is_none(), "a vendor plan named Balanced isn't Windows' own");
+    }
 
     /// A typical mid-range gaming PC with a few problems, like the sample data.
     fn gaming_pc() -> Readings {

@@ -49,7 +49,7 @@ function loadSettings(): void {
     const from = saved as Record<string, unknown>;
     const into = state.settings as unknown as Record<string, unknown>;
     for (const key of Object.keys(state.settings) as (keyof Settings)[]) {
-      if (key === 'profiles' || key === 'ignoredChecks' || !Object.prototype.hasOwnProperty.call(from, key)) continue;
+      if (key === 'profiles' || key === 'ignoredChecks' || key === 'skippedSteps' || !Object.prototype.hasOwnProperty.call(from, key)) continue;
       const value = from[key];
       if (typeof value !== typeof into[key]) continue;
       if (key === 'tempUnit' && value !== 'C' && value !== 'F') continue;
@@ -58,6 +58,7 @@ function loadSettings(): void {
     }
     state.settings.profiles = loadProfiles(from.profiles);
     state.settings.ignoredChecks = loadIgnored(from.ignoredChecks);
+    state.settings.skippedSteps = loadIgnored(from.skippedSteps);
   } catch {
     /* keep the defaults */
   }

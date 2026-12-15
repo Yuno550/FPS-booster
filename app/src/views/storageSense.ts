@@ -76,5 +76,6 @@ export function storageSenseGroup(s: AppState): SafeHtml {
       ${err ? html`<p class="callout" role="status">${icon('warn')}<span>${t('storageSense.error', { error: err })}</span></p>` : ''}
       <ul class="list">${rows}</ul>
       <p class="hint">${card.tip}</p>
+      <p class="settings-link"><button class="btn btn-small" data-action="openSettings" data-arg="storageSense" data-key="settings-storage">${t('settingsLink.storageSense')}</button></p>
     </section>`;
 }

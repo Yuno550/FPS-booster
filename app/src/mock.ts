@@ -453,6 +453,7 @@ export function initialState(): AppState {
       profiles: [],
       language: 'en',
       ignoredChecks: [],
+      skippedSteps: [],
       checkUpdates: true,
       lastUpdateCheck: '',
       seenVersion: '',
