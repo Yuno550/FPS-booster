@@ -93,7 +93,7 @@ assert.ok(!/contains\("ARC"\)/.test(hw), 'no bare "ARC" match left');
   const conf = JSON.parse(read('src-tauri', 'tauri.conf.json'));
   const pkg = JSON.parse(read('package.json'));
   const cargo = (p) => /^version = "([^"]+)"/m.exec(read(...p))[1];
-  assert.equal(conf.version, '0.1.0-beta.4');
+  assert.equal(conf.version, '0.1.0-beta.5');
   for (const v of [APP_VERSION, pkg.version, cargo(['src-tauri', 'Cargo.toml']), cargo(['src-tauri', 'core', 'Cargo.toml'])]) assert.equal(v, conf.version);
   // Both lock files must match too, or `cargo --locked` stops the Windows build.
   const locked = (p, name) => new RegExp(`name = "${name}"\\r?\\nversion = "([^"]+)"`).exec(read(...p))[1];

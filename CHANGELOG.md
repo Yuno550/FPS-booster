@@ -4,6 +4,36 @@ All notable changes to TweakHawk are listed here, newest first. Versions follow 
 
 The app shows this file in **Settings > Updates and what's new**, so each version keeps the same four parts: `### New`, `### Quality of life`, `### Bug fixes` and `### Known limits`, with `####` groups inside them if needed. `app/scripts/changelog.mjs` checks the layout when the app builds.
 
+## [0.1.0-beta.5] - 2026-12-15
+
+The fifth beta. TweakHawk now speaks 21 languages and has a new look: a darker carbon-graphite design with amber accents, a grouped sidebar and a short launch animation. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.
+
+### New
+
+- **21 languages:** pick one in **Settings > General > Language**. Each language shows its name in its own script, from English, Español and Deutsch to العربية, हिन्दी, 日本語 and 中文. Your choice is kept after a restart, and numbers and dates follow it.
+- **Right to left:** Arabic and Urdu mirror the whole app. Any line that isn't translated yet shows in English.
+- **New look:** a darker carbon-graphite design with Hawk Amber accents, with text contrast that meets WCAG AA.
+- **Grouped sidebar:** the 12 tabs are grouped into **Optimize**, **Inspect** and **System**, with the tools you need often kept at the bottom.
+- **Launch animation:** a short TweakHawk logo animation with a Welcome line when the app opens. It's shorter and calmer with **Reduce motion** on.
+- **Apply plan score:** **Fixes** shows the PC score you'd get after applying your picks, and a note about the backup it makes first.
+- **Safety cards:** **Settings > History** shows three cards, **Full rollback**, **System protection** and **Offline failsafe**, that explain how Undo, restore points and the recovery kit keep your PC safe.
+- **Game strip corner preview:** **Settings > Display** shows where the game strip will sit as you pick a corner.
+
+### Quality of life
+
+- Home and the status bar now say **Windows Game Mode** for Windows' own setting and **Game mode** for TweakHawk's, so the two aren't mixed up. The Windows fix is called **Turn on Windows Game Mode**.
+- Long labels wrap instead of being cut off in narrow windows, and **Undo everything** stays in view in short windows.
+
+### Bug fixes
+
+- **Fixes** no longer promises more points than the room left to 100.
+
+### Known limits
+
+- The 20 new translations haven't been checked by native speakers yet. If a line reads oddly in your language, please report it.
+- The game strip doesn't show over games in exclusive fullscreen.
+- The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against `SHA256SUMS.txt` before running it.
+
 ## [0.1.0-beta.4] - 2026-12-13
 
 The fourth beta. It adds read-only explainers for crashes, wake-ups and Storage Sense, a health line for each game profile, and Medal and Xbox Game Bar in the overlay check. None of the new checks change anything on your PC. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.
