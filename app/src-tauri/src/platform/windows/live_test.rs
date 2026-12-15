@@ -254,10 +254,12 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     let power_applied = report.applied.iter().any(|a| a == "Power plan");
     assert_eq!(power_applied, fast.is_some(), "Power plan is applied only when a faster plan exists");
     // A runner's temp folder may hold no file older than a day: then nothing
-    // is deleted and it says so, instead of "Deleted 0".
+    // is deleted and it says so, instead of "Deleted 0". On a PC in use, old
+    // files an open app holds can't go, and the report says so.
     assert!(
-        report.applied.iter().chain(&report.unchanged).any(|a| a == "Temp files"),
-        "Temp files should be applied or have had nothing to delete"
+        report.applied.iter().chain(&report.unchanged).any(|a| a == "Temp files")
+            || report.problems.iter().any(|p| p.starts_with("Temp files:") && p.contains("couldn't be deleted")),
+        "Temp files should be applied, have had nothing to delete, or name the files in use"
     );
     assert!(!report.notes.iter().any(|n| n.starts_with("Deleted 0 ")), "a clean-up that deleted nothing isn't reported as a delete");
     if has_windowed {
