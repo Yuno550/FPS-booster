@@ -15,7 +15,7 @@ pub const PAGES: &[(&str, &str)] = &[
     // Settings > System > Display > Graphics: which graphics chip each game uses.
     ("graphics", "ms-settings:display-advancedgraphics"),
     // Settings > System > Storage > Storage Sense.
-    ("storageSense", "ms-settings:storagesense"),
+    ("storageSense", "ms-settings:storagepolicies"),
 ];
 
 /// The address for a page name, only when the name is on the list, exactly.
@@ -36,7 +36,7 @@ mod tests {
         assert_eq!(settings_uri("powerSleep"), Some("ms-settings:powersleep"));
         assert_eq!(settings_uri("batterySaver"), Some("ms-settings:batterysaver"));
         assert_eq!(settings_uri("graphics"), Some("ms-settings:display-advancedgraphics"));
-        assert_eq!(settings_uri("storageSense"), Some("ms-settings:storagesense"));
+        assert_eq!(settings_uri("storageSense"), Some("ms-settings:storagepolicies"));
         assert_eq!(PAGES.len(), 5, "a new page is a deliberate change, with its own test");
     }
 

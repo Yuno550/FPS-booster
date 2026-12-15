@@ -273,24 +273,31 @@ fn fix_x3d_balanced(backup: &mut Backup) -> FixResult {
         return Err("Windows doesn't list its Balanced plan on this PC, so nothing was changed".into());
     };
     // While Game mode is on, the plan it goes back to is the one to change,
-    // or turning Game mode off would undo this.
+    // or turning Game mode off would undo this. That plan is the one the
+    // backup holds, so it's the one Undo puts back.
+    let mut game_mode_plan = None;
     if let Some(saved) = files::read_game_mode_plan()? {
         if !saved.guid.eq_ignore_ascii_case(parse::BALANCED_GUID) {
             if backup.record_power(&saved.guid, &saved.name) {
                 files::save_backup(backup)?;
             }
             files::replace_game_mode_plan(&balanced)?;
+            game_mode_plan = Some(saved.name);
         }
     }
     if now.active_guid.eq_ignore_ascii_case(parse::BALANCED_GUID) {
-        return unchanged("Balanced was already in use.");
+        return match game_mode_plan {
+            Some(old) => Ok(Some(format!("Game mode is on, so {} stays on after you turn Game mode off. Undo puts {old} back.", balanced.name))),
+            None => unchanged("Balanced was already in use."),
+        };
     }
     let active = rules::active_plan(&now);
     if backup.record_power(&active.guid, &active.name) {
         files::save_backup(backup)?;
     }
     power::set_active(&balanced)?;
-    Ok(Some(format!("{} is in use now. Undo puts {} back.", balanced.name, active.name)))
+    let old = game_mode_plan.unwrap_or(active.name);
+    Ok(Some(format!("{} is in use now. Undo puts {old} back.", balanced.name)))
 }
 
 /// Optional, desktop only: adds a copy of Windows' hidden Ultimate

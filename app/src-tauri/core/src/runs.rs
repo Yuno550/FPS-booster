@@ -462,10 +462,10 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 25] = [
+pub const REVERTABLE_FIXES: [&str; 26] = [
     "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend", "wifi-power",
     "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan", "usb-hub-power",
-    "store-bg-deny", "browser-bg", "restart-apps", "screen-off-battery",
+    "store-bg-deny", "browser-bg", "restart-apps", "screen-off-battery", "x3d-balanced",
 ];
 
 /// Each fix TweakHawk has applied and not undone, with the backup entries
@@ -569,7 +569,8 @@ pub fn entries_to_revert(backup: &Backup, fixes: &[String]) -> Vec<String> {
     let all = fix_entries(backup);
     let mut out: Vec<String> = Vec::new();
     for (id, entries) in &all {
-        if !fixes.iter().any(|f| f == id) {
+        // x3d-balanced saves the same power plan entry as power.
+        if !fixes.iter().any(|f| f == id || (id == "power" && f == "x3d-balanced")) {
             continue;
         }
         for e in entries {
@@ -913,6 +914,7 @@ mod tests {
         assert!(entries_to_revert(&b, &["gamemode".into()]).iter().all(|i| i.contains("AutoGameModeEnabled")));
         assert!(entries_to_revert(&b, &["vfx".into()]).is_empty(), "not applied: nothing to put back");
         assert!(entries_to_revert(&b, &[]).is_empty());
+        assert_eq!(entries_to_revert(&b, &["x3d-balanced".into()]), [POWER_ID.to_string()], "x3d-balanced shares the power plan entry");
         let fixes: Vec<String> = fix_entries(&b).into_iter().map(|(id, _)| id).collect();
         assert_eq!(fixes, applied_fixes(&b));
         assert!(fixes.iter().all(|f| REVERTABLE_FIXES.contains(&f.as_str())), "every fix in effect can be reverted");

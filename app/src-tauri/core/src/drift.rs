@@ -186,7 +186,7 @@ pub fn diff(known: &KnownGood, report: &ScanReport) -> Option<Drift> {
 /// The scan row each fix that Drift Guard can restore belongs to.
 pub fn fix_area(id: &str) -> Option<&'static str> {
     Some(match id {
-        "power" => "Power plan",
+        "power" | "x3d-balanced" => "Power plan",
         "gamemode" => "Game Mode",
         "dvr" => "Game Bar capture",
         "vfx" => "Visual effects",
