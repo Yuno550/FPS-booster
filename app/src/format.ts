@@ -105,7 +105,7 @@ export const FIX_AREAS: Record<string, string> = {
   vfx: 'Visual effects', transparency: 'Transparency', bgapps: 'Background apps', widgets: 'Widgets',
   tips: 'Tips and ads', hags: 'GPU scheduling', refresh: 'Refresh rate', windowed: 'Windowed games',
   temp: 'Temp files', 'shader-cache': 'Shader caches', mouse: 'Mouse', 'usb-suspend': 'USB power saving',
-  'wifi-power': 'Wi-Fi power saving', 'usb-hub-power': 'USB hub power saving', 'screen-off-battery': 'Screen off on battery',
+  'wifi-power': 'Wi-Fi power saving', 'pcie-aspm': 'PCIe power saving', 'ssd-trim': 'SSD TRIM', 'usb-hub-power': 'USB hub power saving', 'screen-off-battery': 'Screen off on battery',
   'fast-startup': 'Fast Startup', 'delivery-opt': 'Delivery Optimization', 'access-hotkeys': 'Accessibility shortcuts',
   'copilot-off': 'Copilot', 'recall-off': 'Recall', 'windows-temp': 'Temp files', 'hibernate-off': 'Hibernation', 'ultimate-plan': 'Power plan',
   'store-bg-deny': 'Store apps in background', 'browser-bg': 'Browsers in background', 'restart-apps': 'Restart apps',
@@ -114,7 +114,7 @@ export const FIX_AREAS: Record<string, string> = {
   'sched-tasks': 'Scheduled updaters',
   // Do it yourself.
   driver: 'GPU driver', rebar: 'Resizable BAR', xmp: 'RAM speed', 'screen-cable': 'Screen cable', charger: 'Charger',
-  'battery-saver': 'Battery saver', 'pcie-slot': 'PCIe lanes', 'x3d-balanced': 'Power plan', 'power-mode': 'Power plan', 'x3d-driver': 'X3D driver',
+  'battery-saver': 'Battery saver', 'pcie-slot': 'PCIe lanes', 'x3d-balanced': 'Power plan', 'power-mode': 'Power plan', 'vrr-check': 'Variable refresh', 'x3d-driver': 'X3D driver',
   'laptop-gpu': 'PC type', 'laptop-mode': 'PC type', 'laptop-cool': 'PC type', 'built-in-games': 'PC type',
 };
 

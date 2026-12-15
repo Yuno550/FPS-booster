@@ -130,6 +130,7 @@ assert.ok(!isOneDrive('Dropbox') && !isOneDrive('Drive'));
     'batterySaver=ms-settings:batterysaver',
     'graphics=ms-settings:display-advancedgraphics',
     'storageSense=ms-settings:storagesense',
+    'displayAdvanced=ms-settings:display-advanced',
   ], 'only these hardcoded pages (see do-it-for-me-test for the UI side)');
   const main = readFileSync(resolve('src-tauri', 'src', 'main.rs'), 'utf8');
   assert.match(main, /fn open_settings_page\(page: String\) -> Result<\(\), String> \{\s*platform::open_settings_page\(&page\)\s*\}/);

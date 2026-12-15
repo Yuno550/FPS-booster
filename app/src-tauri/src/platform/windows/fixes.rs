@@ -42,10 +42,12 @@ const ORDER: &[&str] = &[
     "mouse",
     "usb-suspend",
     "wifi-power",
+    "pcie-aspm",
     "screen-off-battery",
     "usb-hub-power",
     "hags",
     "fast-startup",
+    "ssd-trim",
     "hibernate-off",
     "delivery-opt",
     "access-hotkeys",
@@ -105,10 +107,12 @@ pub fn apply(ids: &[String], startup_ids: &[String], task_ids: &[String], recycl
             "mouse" => fix_mouse(&mut backup),
             "usb-suspend" => fix_usb_suspend(&mut backup),
             "wifi-power" => fix_wifi_power(&mut backup),
+            "pcie-aspm" => fix_pcie_aspm(&mut backup),
             "screen-off-battery" => fix_screen_off_battery(&mut backup),
             "usb-hub-power" => fix_usb_hub_power(&mut backup, admin),
             "hags" => fix_hags(&mut backup, admin),
             "fast-startup" => fix_fast_startup(&mut backup, admin),
+            "ssd-trim" => fix_ssd_trim(&mut backup, admin),
             "hibernate-off" => fix_hibernate_off(&mut backup, admin),
             "delivery-opt" => fix_delivery_sharing(&mut backup, admin),
             "access-hotkeys" => fix_access_hotkeys(&mut backup),
@@ -169,10 +173,12 @@ pub(super) fn title(id: &str) -> &'static str {
         "mouse" => "Enhance pointer precision",
         "usb-suspend" => "USB selective suspend",
         "wifi-power" => "Wi-Fi power saving",
+        "pcie-aspm" => "PCIe power saving",
         "screen-off-battery" => "Screen off on battery",
         "usb-hub-power" => "USB hub power saving",
         "hags" => "GPU scheduling",
         "fast-startup" => "Fast Startup",
+        "ssd-trim" => "SSD TRIM",
         "hibernate-off" => "Hibernation",
         "delivery-opt" => "Delivery Optimization sharing",
         "access-hotkeys" => "Accessibility shortcuts",
@@ -566,6 +572,52 @@ fn fix_wifi_power(backup: &mut Backup) -> FixResult {
     let unreadable = "Windows wouldn't say how Wi-Fi power saving is set on this power plan";
     if !set_ac_off(backup, WIFI_SUBGROUP, WIFI_POWER_SAVING, "Wi-Fi power saving", WIFI_POWER_SAVING_MAX, unreadable)? {
         return unchanged("Wi-Fi was already set to Maximum Performance when plugged in.");
+    }
+    Ok(None)
+}
+
+/// PCIe Link State Power Management off, plugged in (AC) only, on the power
+/// plan in use (and the one Game mode goes back to). Battery (DC) is never
+/// touched. `write_ac` reads it back, and Undo puts the old mode back.
+fn fix_pcie_aspm(backup: &mut Backup) -> FixResult {
+    let unreadable = "Windows wouldn't say how PCIe power saving is set on this power plan";
+    if !set_ac_off(backup, PCIE_SUBGROUP, PCIE_ASPM, "PCIe Link State Power Management", PCIE_ASPM_MAX, unreadable)? {
+        return unchanged("PCIe Link State Power Management was already off when plugged in.");
+    }
+    Ok(None)
+}
+
+/// Turns NTFS TRIM on (`fsutil behavior set DisableDeleteNotify 0`). Needs
+/// administrator. Saves the current `NtfsDisableDeleteNotify` registry value
+/// first so Undo puts it back, then reads `fsutil` back to confirm.
+fn fix_ssd_trim(backup: &mut Backup, admin: bool) -> FixResult {
+    if !admin {
+        return Err("Run TweakHawk as administrator to turn on SSD TRIM.".into());
+    }
+    match trim_on() {
+        Some(true) => return unchanged("SSD TRIM was already on."),
+        None => return Err("Windows wouldn't say whether SSD TRIM is on or off.".into()),
+        Some(false) => {}
+    }
+    let old = reg::read(FILE_SYSTEM, "NtfsDisableDeleteNotify");
+    if backup.record_registry(FILE_SYSTEM, "NtfsDisableDeleteNotify", old.as_ref()) {
+        files::save_backup(backup)?;
+    }
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = super::sys::output_within(
+        std::process::Command::new(super::sys::system32().join("fsutil.exe"))
+            .args(["behavior", "set", "DisableDeleteNotify", "0"])
+            .creation_flags(CREATE_NO_WINDOW),
+        std::time::Duration::from_secs(15),
+    )
+    .map_err(|e| format!("Couldn't start fsutil to turn on SSD TRIM: {e}"))?
+    .ok_or("fsutil didn't answer when turning on SSD TRIM")?;
+    if !out.status.success() {
+        return Err("Windows refused to turn on SSD TRIM.".into());
+    }
+    if trim_on() != Some(true) {
+        return Err("SSD TRIM still read as off after running fsutil.".into());
     }
     Ok(None)
 }

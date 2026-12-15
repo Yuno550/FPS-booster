@@ -1507,6 +1507,7 @@ export const texts: Texts = {
   'settingsLink.batterySaver': "Ouvrir Économiseur de batterie",
   'settingsLink.graphics': "Ouvrir Graphiques",
   'settingsLink.storageSense': "Ouvrir Assistant de stockage",
+  'settingsLink.displayAdvanced': 'Ouvrir les paramètres d’affichage',
   'notice.settingsPreview': "Dans l'app, ceci ouvre les Paramètres Windows (aperçu)",
   'notice.doItPreview': "Dans l'app, TweakHawk le fait pour vous (aperçu)",
   'notice.doItDone': "Fait : {name}",

@@ -459,6 +459,11 @@ pub fn read_all() -> Readings {
         .as_ref()
         .ok()
         .and_then(|p| power::read_ac(&p.active_guid, WIFI_SUBGROUP, WIFI_POWER_SAVING));
+    // Read only, plugged in (AC) only. Battery (DC) is never read or changed.
+    let pcie_aspm_ac = power_now
+        .as_ref()
+        .ok()
+        .and_then(|p| power::read_ac(&p.active_guid, PCIE_SUBGROUP, PCIE_ASPM));
     // Read only. The rules show it only on a PC with a battery.
     let screen_off_battery = power_now
         .as_ref()
@@ -637,6 +642,7 @@ pub fn read_all() -> Readings {
         unreadable,
         usb_suspend_ac,
         wifi_power_ac,
+        pcie_aspm_ac,
         screen_off_battery,
         system_battery,
         usb_hubs: super::usb::scan_hubs(),

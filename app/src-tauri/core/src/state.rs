@@ -506,6 +506,20 @@ pub fn wifi_power_saving(ac: Option<u32>, failed: Option<&str>) -> Verdict {
     }
 }
 
+/// PCIe Link State Power Management while plugged in, from the plan in use.
+/// 0 = Off, 1 = Moderate power savings, 2 = Maximum power savings.
+/// Battery (DC) is never read or changed.
+pub fn pcie_aspm(ac: Option<u32>, failed: Option<&str>) -> Verdict {
+    const SOURCE: &str = "Read from your active power plan: PCI Express > Link State Power Management, plugged in";
+    match (ac, failed) {
+        (Some(0), _) => Verdict::off(SOURCE),
+        (Some(v), _) if v <= crate::paths::PCIE_ASPM_MAX => Verdict::on(SOURCE),
+        (Some(_), _) => Verdict::unknown("Couldn't verify: the power plan gave a value Windows doesn't list", SOURCE),
+        (None, Some(why)) => blocked(why),
+        (None, None) => Verdict::unknown("Couldn't verify: the power plan didn't answer", SOURCE),
+    }
+}
+
 /// Animations and shadows. "Let Windows choose" (not set) means on.
 pub fn animations(vfx: Option<u32>, min_animate: Option<&str>, taskbar: Option<u32>, failed: Option<&str>) -> Verdict {
     if let Some(why) = failed {
@@ -544,6 +558,7 @@ pub fn source_for(area: &str) -> Option<&'static str> {
         "Game overlays" => crate::overlays::SOURCE,
         "Disk space" | "Drive type" | "Temp files" | "Shader caches" => "Read from your drives",
         "SSD TRIM" => "Read with fsutil",
+        "PCIe power saving" => "Read from your active power plan: PCI Express > Link State Power Management, plugged in",
         "Refresh rate" | "Variable refresh" | "Screen cable" | "Other screens" => "Read from Windows' display settings",
         "Screen max" => "Read from your screen's own list of modes and Windows' display settings",
         "PCIe lanes" | "Resizable BAR" => "Read from the graphics card's driver",

@@ -118,6 +118,10 @@ pub const WINDOWS_VERSION: &str = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentV
 /// Hibernation's own switches (HibernateEnabled, HibernateEnabledDefault).
 /// Read only, never written.
 pub const POWER_CONTROL: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Power";
+/// NTFS file-system switches (NtfsDisableDeleteNotify: 0 = TRIM on, 1 = off).
+/// Backed up before `ssd-trim` runs `fsutil behavior set DisableDeleteNotify 0`,
+/// so Undo can restore the original value.
+pub const FILE_SYSTEM: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem";
 /// Memory Integrity's on/off switch. Only read, never written.
 pub const MEMORY_INTEGRITY: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity";
 
@@ -125,6 +129,12 @@ pub const MEMORY_INTEGRITY: &str = r"HKLM:\SYSTEM\CurrentControlSet\Control\Devi
 pub const USB_SUBGROUP: &str = "2a737441-1930-4402-8d77-b2bebba308a3";
 /// USB selective suspend: 0 = disabled, 1 = enabled.
 pub const USB_SELECTIVE_SUSPEND: &str = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";
+/// Power Options > PCI Express > Link State Power Management (ASPM):
+/// 0 = Off, 1 = Moderate power savings, 2 = Maximum power savings.
+/// Plugged in (AC) only; battery (DC) is never changed.
+pub const PCIE_SUBGROUP: &str = "501a4d13-42af-4429-9fd1-a8218c268e20";
+pub const PCIE_ASPM: &str = "ee12f906-d277-404b-b6da-e5fa1a576df5";
+pub const PCIE_ASPM_MAX: u32 = 2;
 /// Power Options > Wireless Adapter Settings, and its Power Saving Mode:
 /// 0 Maximum Performance, 1 Low, 2 Medium, 3 Maximum Power Saving.
 pub const WIFI_SUBGROUP: &str = "19cbb8fa-5279-450e-9fac-8a3d5fedd0c1";

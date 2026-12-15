@@ -1507,6 +1507,7 @@ export const texts: Texts = {
   'settingsLink.batterySaver': "Buka Penghemat baterai",
   'settingsLink.graphics': "Buka Grafis",
   'settingsLink.storageSense': "Buka Storage Sense",
+  'settingsLink.displayAdvanced': 'Buka pengaturan Tampilan',
   'notice.settingsPreview': "Di aplikasi ini membuka Pengaturan Windows (pratinjau)",
   'notice.doItPreview': "Di aplikasi TweakHawk melakukannya untukmu (pratinjau)",
   'notice.doItDone': "Selesai: {name}",

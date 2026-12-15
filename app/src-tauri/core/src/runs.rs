@@ -9,7 +9,7 @@
 use crate::autopsy::Autopsy;
 use crate::backup::{Backup, POWER_ID};
 use crate::fps::FpsResult;
-use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, WIFI_POWER_SAVING};
+use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, PCIE_ASPM, USB_SELECTIVE_SUSPEND, WIFI_POWER_SAVING};
 use crate::preview::{HAGS_OFF, HAGS_ON};
 
 /// NVAPI_GPU_PERF_DECREASE bits, from NVIDIA's nvapi.h (R620 SDK).
@@ -462,10 +462,10 @@ pub fn proof(a: &ProofInput, b: &ProofInput) -> &'static str {
 }
 
 /// The fixes Keep or Revert may put back, by id.
-pub const REVERTABLE_FIXES: [&str; 25] = [
+pub const REVERTABLE_FIXES: [&str; 27] = [
     "gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "hags", "windowed", "power", "usb-suspend", "wifi-power",
-    "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan", "usb-hub-power",
-    "store-bg-deny", "browser-bg", "restart-apps", "screen-off-battery",
+    "pcie-aspm", "ssd-trim", "fast-startup", "delivery-opt", "access-hotkeys", "copilot-off", "recall-off", "hibernate-off", "ultimate-plan",
+    "usb-hub-power", "store-bg-deny", "browser-bg", "restart-apps", "screen-off-battery",
 ];
 
 /// Each fix TweakHawk has applied and not undone, with the backup entries
@@ -478,7 +478,7 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         crate::preview::targets_for(id, false, now, true).iter().map(|t| crate::backup::registry_id(t.path, t.name)).collect()
     };
     let mut wanted: Vec<(&str, Vec<String>)> = Vec::new();
-    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup", "delivery-opt", "copilot-off", "recall-off", "restart-apps"] {
+    for id in ["gamemode", "dvr", "vfx", "transparency", "bgapps", "widgets", "tips", "mouse", "fast-startup", "ssd-trim", "delivery-opt", "copilot-off", "recall-off", "restart-apps"] {
         let mut ids = reg_ids(id, None);
         // A backup from before Dec 5 may hold Settings' copy at its old place.
         if id == "delivery-opt" {
@@ -534,6 +534,15 @@ pub fn fix_entries(backup: &Backup) -> Vec<(String, Vec<String>)> {
         .collect();
     if !wifi.is_empty() {
         out.push(("wifi-power".into(), wifi));
+    }
+    let pcie: Vec<String> = backup
+        .entries
+        .iter()
+        .filter(|e| e.kind_of_entry == "PowerSetting" && e.setting.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(PCIE_ASPM)))
+        .map(|e| e.id.clone())
+        .collect();
+    if !pcie.is_empty() {
+        out.push(("pcie-aspm".into(), pcie));
     }
     let screen: Vec<String> = backup
         .entries

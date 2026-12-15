@@ -1507,6 +1507,7 @@ export const texts: Texts = {
   'settingsLink.batterySaver': "เปิดการตั้งค่าโหมดประหยัดแบตเตอรี่",
   'settingsLink.graphics': "เปิดการตั้งค่ากราฟิก",
   'settingsLink.storageSense': "เปิดการตั้งค่า Storage Sense",
+  'settingsLink.displayAdvanced': 'เปิดการตั้งค่าจอแสดงผล',
   'notice.settingsPreview': "ในแอป ปุ่มนี้จะเปิดการตั้งค่า Windows (ตัวอย่าง)",
   'notice.doItPreview': "ในแอป TweakHawk จะทำให้คุณ (ตัวอย่าง)",
   'notice.doItDone': "เสร็จแล้ว: {name}",

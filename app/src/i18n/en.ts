@@ -1025,6 +1025,7 @@ export const en = {
   'settingsLink.batterySaver': 'Open Battery saver settings',
   'settingsLink.graphics': 'Open Graphics settings',
   'settingsLink.storageSense': 'Open Storage Sense settings',
+  'settingsLink.displayAdvanced': 'Open Display settings',
   'notice.settingsPreview': 'In the app this opens Windows Settings (preview)',
   'notice.doItPreview': 'In the app TweakHawk does this for you (preview)',
   'notice.doItDone': 'Done: {name}',

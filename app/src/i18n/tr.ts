@@ -1507,6 +1507,7 @@ export const texts: Texts = {
   'settingsLink.batterySaver': "Pil tasarrufu ayarlarını aç",
   'settingsLink.graphics': "Grafik ayarlarını aç",
   'settingsLink.storageSense': "Depolama Algısı ayarlarını aç",
+  'settingsLink.displayAdvanced': 'Ekran ayarlarını aç',
   'notice.settingsPreview': "Uygulamada bu, Windows Ayarlarını açar (önizleme)",
   'notice.doItPreview': "Uygulamada bunu TweakHawk senin yerine yapar (önizleme)",
   'notice.doItDone': "Tamam: {name}",

@@ -42,6 +42,10 @@ pub const HAGS_OFF: u32 = 1;
 pub const FAST_STARTUP_ON: u32 = 1;
 pub const FAST_STARTUP_OFF: u32 = 0;
 
+/// NtfsDisableDeleteNotify: 0 = SSD TRIM on, 1 = off.
+pub const TRIM_ON: u32 = 0;
+pub const TRIM_OFF: u32 = 1;
+
 /// Delivery Optimization download mode 0: HTTP only, no sharing with other
 /// PCs. Windows Update keeps downloading from Microsoft.
 pub const DO_HTTP_ONLY: u32 = 0;
@@ -117,6 +121,8 @@ pub fn registry_targets(id: &str, x3d: bool, hags_now: Option<u32>) -> Vec<RegTa
         ],
         // Only ever 1 -> 0. Hibernation itself is left as it is.
         "fast-startup" => vec![t("Fast Startup", SESSION_POWER, "HiberbootEnabled", Dword(FAST_STARTUP_OFF))],
+        // Only ever 1 -> 0 (turns NTFS TRIM on).
+        "ssd-trim" => vec![t("SSD TRIM (NTFS)", FILE_SYSTEM, "NtfsDisableDeleteNotify", Dword(TRIM_ON))],
         // Sharing off only: download mode 0, HTTP only. Never the policy,
         // never a service, and Windows Update keeps working. Settings' copy
         // is kept in step only where Windows already keeps one.

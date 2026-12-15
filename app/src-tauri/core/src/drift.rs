@@ -200,6 +200,8 @@ pub fn fix_area(id: &str) -> Option<&'static str> {
         "usb-suspend" => "USB power saving",
         "usb-hub-power" => "USB hub power saving",
         "wifi-power" => "Wi-Fi power saving",
+        "pcie-aspm" => "PCIe power saving",
+        "ssd-trim" => "SSD TRIM",
         "screen-off-battery" => crate::battery::AREA,
         "fast-startup" => "Fast Startup",
         "delivery-opt" => "Delivery Optimization",

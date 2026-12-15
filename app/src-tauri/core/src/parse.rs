@@ -375,9 +375,11 @@ fn user_policy_key(rest: &str) -> bool {
 /// Startup: 0 = off, 1 = on. Delivery Optimization: Microsoft's download
 /// modes only (0, 1, 2, 3, 99, 100), never its policy.
 const DO_MODES: &[u32] = &[0, 1, 2, 3, 99, 100];
-const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 14] = [
+const UNDO_MACHINE_VALUES: [(&str, &str, &[u32]); 15] = [
     (r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", &[1, 2]),
     (r"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", &[0, 1]),
+    // NTFS TRIM: 0 = TRIM on, 1 = TRIM off.
+    (r"SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableDeleteNotify", &[0, 1]),
     (r"SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config", "DODownloadMode", DO_MODES),
     // Older backups only: TweakHawk read the Settings app's copy here
     // before Dec 5. It's never written now, but Undo may still put back a

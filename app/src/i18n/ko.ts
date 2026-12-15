@@ -1507,6 +1507,7 @@ export const texts: Texts = {
   'settingsLink.batterySaver': "배터리 절약 모드 설정 열기",
   'settingsLink.graphics': "그래픽 설정 열기",
   'settingsLink.storageSense': "저장소 센스 설정 열기",
+  'settingsLink.displayAdvanced': '디스플레이 설정 열기',
   'notice.settingsPreview': "앱에서는 Windows 설정이 열립니다(미리 보기)",
   'notice.doItPreview': "앱에서는 TweakHawk가 대신 합니다(미리 보기)",
   'notice.doItDone': "완료: {name}",

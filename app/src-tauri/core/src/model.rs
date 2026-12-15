@@ -676,6 +676,10 @@ pub struct Readings {
     /// Wi-Fi Power Saving Mode on the active power plan, plugged in:
     /// 0 = Maximum Performance up to 3 = Maximum Power Saving.
     pub wifi_power_ac: Option<u32>,
+    /// PCIe Link State Power Management on the active power plan, plugged in:
+    /// 0 = Off, 1 = Moderate power savings, 2 = Maximum power savings.
+    /// Battery (DC) is never read or changed.
+    pub pcie_aspm_ac: Option<u32>,
     /// "Turn off display after" on battery for the active power plan, in
     /// seconds, 0 = never. None = no battery or Windows wouldn't say.
     pub screen_off_battery: Option<u32>,
@@ -845,6 +849,7 @@ impl Readings {
             mouse_speed: None,
             usb_suspend_ac: None,
             wifi_power_ac: None,
+            pcie_aspm_ac: None,
             screen_off_battery: None,
             system_battery: None,
             usb_hubs: None,

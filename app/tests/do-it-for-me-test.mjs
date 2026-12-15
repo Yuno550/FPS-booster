@@ -196,9 +196,11 @@ const row = (html, id) => {
   const rust = [...core.matchAll(/\("([A-Za-z]+)", "ms-settings:[a-z-]+"\)/g)].map((m) => m[1]);
   assert.deepEqual([...SETTINGS_PAGES], rust, 'SETTINGS_PAGES matches settings_link.rs');
   for (const p of Object.values(STEP_PAGES)) assert.ok(SETTINGS_PAGES.includes(p));
-  // Power mode is a step with a shortcut, never set by TweakHawk.
+  // Power mode and VRR/DRR check are steps with Settings shortcuts, never set by TweakHawk.
   assert.equal(STEP_PAGES['power-mode'], 'powerSleep');
   assert.ok(!('power-mode' in DO_IT_FOR_ME));
+  assert.equal(STEP_PAGES['vrr-check'], 'displayAdvanced');
+  assert.ok(!('vrr-check' in DO_IT_FOR_ME));
   // Battery and Storage Sense have their own buttons.
   const battery = readFileSync(resolve('src', 'views', 'battery.ts'), 'utf8');
   const sense = readFileSync(resolve('src', 'views', 'storageSense.ts'), 'utf8');
@@ -213,8 +215,11 @@ const row = (html, id) => {
   for (const [id, how] of Object.entries(DO_IT_FOR_ME)) {
     if (how === 'apply') assert.ok(order.includes(`"${id}"`), `${id} can be applied`);
   }
-  for (const id of ['x3d-driver', 'driver', 'xmp', 'rebar', 'vbs', 'pcie-slot', 'screen-cable', 'laptop-gpu', 'power-mode']) {
+  for (const id of ['x3d-driver', 'driver', 'xmp', 'rebar', 'vbs', 'pcie-slot', 'screen-cable', 'laptop-gpu', 'power-mode', 'vrr-check']) {
     assert.ok(!order.includes(`"${id}"`), `${id} is never applied by TweakHawk`);
+  }
+  for (const id of ['pcie-aspm', 'ssd-trim']) {
+    assert.ok(order.includes(`"${id}"`), `${id} is on the apply list`);
   }
   const fn = fixes.slice(fixes.indexOf('fn fix_x3d_balanced'), fixes.indexOf('fn fix_ultimate_plan'));
   assert.ok(fn.includes('if !is_x3d()'), 'only on Ryzen X3D');

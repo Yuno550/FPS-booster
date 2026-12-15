@@ -1507,6 +1507,7 @@ export const texts: Texts = {
   'settingsLink.batterySaver': "打开“节电模式”设置",
   'settingsLink.graphics': "打开“图形”设置",
   'settingsLink.storageSense': "打开“存储感知”设置",
+  'settingsLink.displayAdvanced': '打开显示设置',
   'notice.settingsPreview': "在应用中，这会打开 Windows 设置（预览）",
   'notice.doItPreview': "在应用中，TweakHawk 会替你完成（预览）",
   'notice.doItDone': "已完成：{name}",

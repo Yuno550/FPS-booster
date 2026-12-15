@@ -1507,6 +1507,7 @@ export const texts: Texts = {
   'settingsLink.batterySaver': "Mở Tiết kiệm pin",
   'settingsLink.graphics': "Mở Đồ họa",
   'settingsLink.storageSense': "Mở Storage Sense",
+  'settingsLink.displayAdvanced': 'Mở cài đặt Màn hình',
   'notice.settingsPreview': "Trong ứng dụng, mục này mở Cài đặt Windows (xem trước)",
   'notice.doItPreview': "Trong ứng dụng, TweakHawk làm việc này giúp bạn (xem trước)",
   'notice.doItDone': "Xong: {name}",

@@ -15,7 +15,7 @@ import type { AppState, Fix } from './types.js';
 
 /** The Settings pages TweakHawk may open, by name only. The addresses live
  *  in core/src/settings_link.rs (a test keeps the two lists the same). */
-export const SETTINGS_PAGES = ['installedApps', 'powerSleep', 'batterySaver', 'graphics', 'storageSense'] as const;
+export const SETTINGS_PAGES = ['installedApps', 'powerSleep', 'batterySaver', 'graphics', 'storageSense', 'displayAdvanced'] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const isSettingsPage = (x: string): x is SettingsPage => (SETTINGS_PAGES as readonly string[]).includes(x);
 
@@ -25,6 +25,7 @@ export const PAGE_LABELS: Record<Exclude<SettingsPage, 'installedApps'>, TextKey
   batterySaver: 'settingsLink.batterySaver',
   graphics: 'settingsLink.graphics',
   storageSense: 'settingsLink.storageSense',
+  displayAdvanced: 'settingsLink.displayAdvanced',
 };
 
 /** The manual steps TweakHawk may do for you, and how. Nothing else. */
@@ -44,6 +45,7 @@ export const STEP_PAGES: Record<string, Exclude<SettingsPage, 'installedApps'>> 
   'battery-saver': 'batterySaver',
   'laptop-gpu': 'graphics',
   'power-mode': 'powerSleep',
+  'vrr-check': 'displayAdvanced',
 };
 
 /** Whether "Do it for me" shows on this step. The graphics card choice

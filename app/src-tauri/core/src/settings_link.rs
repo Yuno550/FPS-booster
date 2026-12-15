@@ -16,6 +16,9 @@ pub const PAGES: &[(&str, &str)] = &[
     ("graphics", "ms-settings:display-advancedgraphics"),
     // Settings > System > Storage > Storage Sense.
     ("storageSense", "ms-settings:storagesense"),
+    // Settings > System > Display (click Advanced display on Windows 11 for
+    // refresh rate and optional Dynamic refresh rate).
+    ("displayAdvanced", "ms-settings:display-advanced"),
 ];
 
 /// The address for a page name, only when the name is on the list, exactly.
@@ -37,7 +40,8 @@ mod tests {
         assert_eq!(settings_uri("batterySaver"), Some("ms-settings:batterysaver"));
         assert_eq!(settings_uri("graphics"), Some("ms-settings:display-advancedgraphics"));
         assert_eq!(settings_uri("storageSense"), Some("ms-settings:storagesense"));
-        assert_eq!(PAGES.len(), 5, "a new page is a deliberate change, with its own test");
+        assert_eq!(settings_uri("displayAdvanced"), Some("ms-settings:display-advanced"));
+        assert_eq!(PAGES.len(), 6, "a new page is a deliberate change, with its own test");
     }
 
     #[test]

@@ -1507,6 +1507,7 @@ export const texts: Texts = {
   'settingsLink.batterySaver': "Otwórz Oszczędzanie baterii",
   'settingsLink.graphics': "Otwórz Grafika",
   'settingsLink.storageSense': "Otwórz Czujnik pamięci",
+  'settingsLink.displayAdvanced': 'Otwórz ustawienia wyświetlania',
   'notice.settingsPreview': "W aplikacji to otwiera Ustawienia Windows (podgląd)",
   'notice.doItPreview': "W aplikacji TweakHawk zrobi to za ciebie (podgląd)",
   'notice.doItDone': "Gotowe: {name}",

@@ -13,7 +13,10 @@ use crate::device::{self, DeviceKind};
 use crate::model::*;
 use crate::hw;
 use crate::noise;
-use crate::paths::{DIRECTX_GLOBAL, DIRECTX_USER, USB_SELECTIVE_SUSPEND, USB_SUBGROUP, VIDEO_IDLE, VIDEO_SUBGROUP, WIFI_POWER_SAVING, WIFI_SUBGROUP};
+use crate::paths::{
+    DIRECTX_GLOBAL, DIRECTX_USER, FILE_SYSTEM, PCIE_ASPM, PCIE_SUBGROUP, USB_SELECTIVE_SUSPEND, USB_SUBGROUP, VIDEO_IDLE, VIDEO_SUBGROUP,
+    WIFI_POWER_SAVING, WIFI_SUBGROUP,
+};
 use crate::backup::RegData;
 use crate::preview;
 use crate::state;
@@ -218,6 +221,14 @@ struct Facts {
     /// Wi-Fi Power Saving Mode, plugged in, when it isn't Maximum
     /// Performance and the PC is online over Wi-Fi.
     wifi_power_now: Option<u32>,
+    /// PCIe Link State Power Management, plugged in, when power saving is on
+    /// (1 = Moderate, 2 = Maximum). Battery (DC) is never changed.
+    pcie_aspm_now: Option<u32>,
+    /// NTFS TRIM is off on an SSD (fsutil DisableDeleteNotify = 1).
+    trim_off: bool,
+    /// Main screen supports VRR and Windows' VRR switch is off (optional
+    /// Settings shortcut; Dynamic refresh rate is never auto-toggled).
+    vrr_step: bool,
     /// "Turn off display after" on battery, when it's never or over 5
     /// minutes on a PC with a battery.
     screen_off_now: Option<u32>,
@@ -292,6 +303,15 @@ fn wifi_power_label(v: u32) -> &'static str {
         1 => "Low Power Saving",
         2 => "Medium Power Saving",
         3 => "Maximum Power Saving",
+        _ => "an unknown mode",
+    }
+}
+
+fn pcie_aspm_label(v: u32) -> &'static str {
+    match v {
+        0 => "Off",
+        1 => "Moderate power savings",
+        2 => "Maximum power savings",
         _ => "an unknown mode",
     }
 }
@@ -845,15 +865,14 @@ pub fn build_report(r: &Readings) -> ScanReport {
                 MediaType::Ssd => {
                     checks.push(Check::new("Drive type", Status::Good, "Windows is on an SSD", 0, ""));
                     // TRIM tells the SSD which blocks are free, so writes stay
-                    // fast as it fills. Windows has it on by default. Shown,
-                    // never changed: some drives are set this way on purpose.
+                    // fast as it fills. Windows has it on by default.
                     match r.trim_on {
                         Some(false) => checks.push(Check::new(
                             "SSD TRIM",
                             Status::Warn,
                             "TRIM is off, so the SSD slows down as it fills",
                             3,
-                            "Unless you turned it off on purpose, run this in an admin terminal: fsutil behavior set DisableDeleteNotify 0",
+                            "Unless you turned it off on purpose, turn TRIM back on (fix available), or run this in an admin terminal: fsutil behavior set DisableDeleteNotify 0",
                         )),
                         Some(true) => checks.push(Check::new("SSD TRIM", Status::Good, "TRIM is on", 0, "")),
                         None => {}
@@ -1486,6 +1505,28 @@ pub fn build_report(r: &Readings) -> ScanReport {
         }
     }
 
+    // --- PCIe Link State Power Management (plugged in only) ----------------
+    // Only the plugged-in (AC) value is read or changed; battery (DC) is
+    // left untouched so laptops keep their battery life.
+    let mut pcie_aspm_now = None;
+    if r.power.is_ok() && (r.pcie_aspm_ac.is_some() || state::failed(&r.unreadable, "pcieAspm").is_some()) {
+        let pcie = state::pcie_aspm(r.pcie_aspm_ac, state::failed(&r.unreadable, "pcieAspm"));
+        if pcie.is_on() {
+            pcie_aspm_now = r.pcie_aspm_ac;
+            checks.push(Check::new(
+                "PCIe power saving",
+                Status::Info,
+                format!("PCIe Link State Power Management is on while plugged in ({})", pcie_aspm_label(r.pcie_aspm_ac.unwrap_or(0))),
+                0,
+                "Windows can lower PCIe link power while plugged in. Turning it off on AC is optional and leaves battery power saving alone (fix available).",
+            ).with(&pcie));
+        } else if pcie.is_off() {
+            checks.push(Check::new("PCIe power saving", Status::Good, "Off while plugged in", 0, "").with(&pcie));
+        } else {
+            checks.push(Check::unknown("PCIe power saving", &pcie));
+        }
+    }
+
     // --- Screen off on battery, only on a PC with a battery -----------------
     // A lit screen drains a laptop battery fastest. Only the on-battery
     // value is read for the row; plugged in and sleep are left alone.
@@ -1954,6 +1995,9 @@ pub fn build_report(r: &Readings) -> ScanReport {
         usb_suspend_on,
         usb_hub_offer,
         wifi_power_now,
+        pcie_aspm_now,
+        trim_off: r.drive_media == MediaType::Ssd && r.trim_on == Some(false),
+        vrr_step: main_screen.is_some_and(|d| d.vrr_capable == Some(true)) && vrr_windows == Some(false),
         screen_off_now,
         hags_now: r.gpu_scheduling.filter(|v| *v == preview::HAGS_ON || *v == preview::HAGS_OFF),
         fast_startup_on: fast_startup_on && !fast_required,
@@ -2415,6 +2459,40 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
         ));
         fixes.push(w);
     }
+    if let Some(now) = f.pcie_aspm_now {
+        let why = if f.is_laptop {
+            "Turns off PCIe Link State Power Management while plugged in only. Battery power saving is left untouched. Optional; no guaranteed fps gain."
+        } else {
+            "Turns off PCIe Link State Power Management while plugged in. Uses a little more idle power. Optional; no guaranteed fps gain."
+        };
+        let mut p = fix("pcie-aspm", "Turn off PCIe power saving when plugged in".into(), why, Risk::Moderate, 0);
+        p.selected = false;
+        p.changes.push(preview::line(
+            "PCIe Link State Power Management (plugged in)",
+            format!("Power plan in use > PCI Express ({PCIE_SUBGROUP} / {PCIE_ASPM})"),
+            format!("{} ({now})", pcie_aspm_label(now)),
+            "Off (0)",
+        ));
+        fixes.push(p);
+    }
+    if f.trim_off {
+        let mut tr = fix(
+            "ssd-trim",
+            "Turn on SSD TRIM".into(),
+            "Lets Windows tell your SSD which blocks are free so writes stay fast as the drive fills. Runs as administrator; Undo puts the original value back.",
+            Risk::Moderate,
+            f.penalty("SSD TRIM"),
+        );
+        tr.selected = false;
+        tr.needs_admin = true;
+        tr.changes.push(preview::line(
+            "SSD TRIM (NTFS)",
+            format!(r"{FILE_SYSTEM}\NtfsDisableDeleteNotify"),
+            "Off (1)",
+            "On (0)",
+        ));
+        fixes.push(tr);
+    }
     if let Some(now) = f.screen_off_now {
         let mut s = fix(
             "screen-off-battery",
@@ -2720,6 +2798,15 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "Windows 11's Power mode is on a setting that saves energy over speed when plugged in.".into(),
             0,
             "Open Settings > System > Power & battery (Power on a desktop), find Power mode, and pick Best performance. It only changes how Windows uses power when plugged in, and you can pick Balanced again any time.",
+        ));
+    }
+    if f.vrr_step {
+        fixes.push(diy(
+            "vrr-check",
+            "Check variable and dynamic refresh rate".into(),
+            "Your screen supports variable refresh rate, and Windows' switch for games is off. Dynamic refresh rate (DRR) stays optional because it can cap fps in some non-VRR games.".into(),
+            0,
+            "Open Settings > System > Display, click Advanced display to check your refresh rate (leave Dynamic refresh rate off unless you want it), and check Settings > System > Display > Graphics > Change default graphics settings > Variable refresh rate.",
         ));
     }
     if f.x3d_plan_wrong {
@@ -3413,10 +3500,12 @@ mod tests {
         let off = find(&build_report(&r)).unwrap();
         assert_eq!((off.status, off.penalty), (Status::Warn, 3));
         assert!(off.tip.unwrap().contains("fsutil behavior set DisableDeleteNotify 0"));
-        // No fix: it's shown, never changed.
-        assert!(!build_report(&r).fixes.iter().any(|f| f.id.contains("trim")));
+        // Optional, admin-required, undoable fix offered when TRIM is off on an SSD.
+        let trim_fix = build_report(&r).fixes.into_iter().find(|f| f.id == "ssd-trim").expect("ssd-trim fix");
+        assert!(!trim_fix.selected && trim_fix.needs_admin && trim_fix.undoable);
         r.drive_media = MediaType::Hdd;
         assert!(find(&build_report(&r)).is_none(), "hard drives have no TRIM");
+        assert!(!build_report(&r).fixes.iter().any(|f| f.id == "ssd-trim"), "no TRIM fix on HDD");
     }
 
     #[test]
@@ -5277,5 +5366,54 @@ mod tests {
             r.usb_hubs = hubs;
             assert!(build_report(&r).checks.iter().all(|c| c.area != "USB hub power saving"));
         }
+    }
+
+    #[test]
+    fn pcie_aspm_ssd_trim_and_vrr_step() {
+        // 1. PCIe Link State Power Management (AC only, optional, never pre-selected).
+        let mut r = gaming_pc();
+        r.pcie_aspm_ac = Some(2);
+        let rep = build_report(&r);
+        let c = check(&rep, "PCIe power saving");
+        assert_eq!((c.status, c.penalty), (Status::Info, 0));
+        assert!(c.detail.contains("Maximum power savings"));
+        let p = find(&rep, "pcie-aspm").expect("pcie-aspm fix offered");
+        assert!(!p.selected && p.undoable && !p.info_only);
+        assert!(p.changes[0].place.contains(PCIE_ASPM) && p.changes[0].now.contains("(2)") && p.changes[0].new.contains("(0)"));
+        r.pcie_aspm_ac = Some(0);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "PCIe power saving").status, Status::Good);
+        assert!(find(&rep, "pcie-aspm").is_none());
+        r.pcie_aspm_ac = Some(9);
+        let rep = build_report(&r);
+        assert_eq!(check(&rep, "PCIe power saving").status, Status::Unknown);
+        assert!(find(&rep, "pcie-aspm").is_none(), "no fix over an unknown value");
+
+        // 2. SSD TRIM: fix offered only on SSD when trim_on == Some(false), needs admin, optional.
+        let mut r = gaming_pc();
+        r.drive_media = MediaType::Ssd;
+        r.trim_on = Some(false);
+        let rep = build_report(&r);
+        let t = find(&rep, "ssd-trim").expect("ssd-trim fix offered");
+        assert!(!t.selected && t.needs_admin && t.undoable && !t.info_only);
+        assert!(t.changes[0].place.contains("NtfsDisableDeleteNotify"));
+        r.trim_on = Some(true);
+        assert!(find(&build_report(&r), "ssd-trim").is_none());
+        r.trim_on = Some(false);
+        r.drive_media = MediaType::Hdd;
+        assert!(find(&build_report(&r), "ssd-trim").is_none(), "never offered on HDD");
+
+        // 3. Variable / Dynamic refresh rate: info-only step only when VRR-capable and Windows VRR is off.
+        let mut r = gaming_pc();
+        let mut d = screen("D1", true, "NVIDIA GeForce RTX 3060");
+        d.vrr_capable = Some(true);
+        r.displays = Ok(vec![d]);
+        r.directx_settings = Some("VRROptimizeEnable=0;".into());
+        let rep = build_report(&r);
+        let v = find(&rep, "vrr-check").expect("vrr-check step offered");
+        assert!(v.info_only && !v.selected);
+        assert!(v.why.contains("Dynamic refresh rate"));
+        r.directx_settings = Some("VRROptimizeEnable=1;".into());
+        assert!(find(&build_report(&r), "vrr-check").is_none());
     }
 }

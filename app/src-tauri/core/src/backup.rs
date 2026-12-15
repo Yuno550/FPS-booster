@@ -386,9 +386,10 @@ pub fn power_setting_dc_id(scheme: &str, setting: &str) -> String {
 /// The power plan settings Undo may put back, with the highest value each
 /// takes. backup.json can be edited by any program you run, so a planted
 /// entry can't change any other setting.
-const UNDO_POWER_SETTINGS: [(&str, &str, u32); 2] = [
+const UNDO_POWER_SETTINGS: [(&str, &str, u32); 3] = [
     (crate::paths::USB_SUBGROUP, crate::paths::USB_SELECTIVE_SUSPEND, 1),
     (crate::paths::WIFI_SUBGROUP, crate::paths::WIFI_POWER_SAVING, crate::paths::WIFI_POWER_SAVING_MAX),
+    (crate::paths::PCIE_SUBGROUP, crate::paths::PCIE_ASPM, crate::paths::PCIE_ASPM_MAX),
 ];
 
 /// The on-battery power plan settings Undo may put back. Only "Turn off
@@ -1339,5 +1340,30 @@ mod tests {
         let mut m = Backup::new("PC");
         assert!(m.record_usb_hub(mouse, "mouse"));
         assert!(matches!(m.undo_steps()[0], UndoStep::UsbHubPower { .. }));
+    }
+
+    #[test]
+    fn pcie_aspm_is_ac_only_and_ssd_trim_round_trips() {
+        use crate::paths::{FILE_SYSTEM, PCIE_ASPM, PCIE_SUBGROUP};
+        let plan = "381b4222-f694-41f0-9685-ff5bb260df2e";
+        let mut b = Backup::new("PC");
+        assert!(b.record_power_setting(plan, PCIE_SUBGROUP, PCIE_ASPM, "PCIe Link State Power Management", 2));
+        assert!(matches!(
+            b.undo_steps()[0],
+            UndoStep::PowerSetting { value: 2, on_battery: false, .. }
+        ));
+        // Battery (DC) PCIe ASPM is never in UNDO_DC_POWER_SETTINGS.
+        let mut dc = Backup::new("PC");
+        dc.record_power_setting_dc(plan, PCIE_SUBGROUP, PCIE_ASPM, "PCIe DC", 1);
+        assert!(matches!(dc.undo_steps()[0], UndoStep::Broken { .. }), "DC PCIe power setting is refused");
+
+        // SSD TRIM registry backup round-trips cleanly and rejects out-of-range values.
+        let mut t = Backup::new("PC");
+        assert!(t.record_registry(FILE_SYSTEM, "NtfsDisableDeleteNotify", Some(&RegData::Dword(1))));
+        assert!(matches!(
+            t.undo_step_for(FILE_SYSTEM, "NtfsDisableDeleteNotify"),
+            Some(UndoStep::SetRegistry { data: RegData::Dword(1), .. })
+        ));
+        assert!(!crate::parse::undo_may_write_value(FILE_SYSTEM, "NtfsDisableDeleteNotify", Some(&RegData::Dword(9))));
     }
 }

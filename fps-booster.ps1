@@ -1525,6 +1525,7 @@ function Test-UndoMayWrite([string]$Path) {
 $script:UndoMachineValues = @(
     @{ Key = 'SYSTEM\CurrentControlSet\Control\GraphicsDrivers'; Name = 'HwSchMode'; Allowed = @(1, 2) },
     @{ Key = 'SYSTEM\CurrentControlSet\Control\Session Manager\Power'; Name = 'HiberbootEnabled'; Allowed = @(0, 1) },
+    @{ Key = 'SYSTEM\CurrentControlSet\Control\FileSystem'; Name = 'NtfsDisableDeleteNotify'; Allowed = @(0, 1) },
     @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Config'; Name = 'DODownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) },
     # Older backups only: Settings' copy was looked for here before Dec 5.
     @{ Key = 'SOFTWARE\Microsoft\Windows\CurrentVersion\DeliveryOptimization\Settings'; Name = 'DownloadMode'; Allowed = @(0, 1, 2, 3, 99, 100) },
@@ -1627,7 +1628,8 @@ $script:UsbSubgroup = '2a737441-1930-4402-8d77-b2bebba308a3'
 $script:WifiSubgroup = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1'
 $script:UndoPowerSettings = @(
     @{ Subgroup = $script:UsbSubgroup; Setting = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'; Max = 1 },
-    @{ Subgroup = $script:WifiSubgroup; Setting = '12bbebe6-58d6-4636-95bb-3217ef867c1a'; Max = 3 }
+    @{ Subgroup = $script:WifiSubgroup; Setting = '12bbebe6-58d6-4636-95bb-3217ef867c1a'; Max = 3 },
+    @{ Subgroup = '501a4d13-42af-4429-9fd1-a8218c268e20'; Setting = 'ee12f906-d277-404b-b6da-e5fa1a576df5'; Max = 2 }
 )
 # On-battery values ("PowerSettingDc" entries): only "Turn off display after"
 # (VIDEOIDLE, in seconds, 0 = never). Plugged-in display and sleep are never
