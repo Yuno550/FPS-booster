@@ -1516,4 +1516,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "Windows اگلی بار شروع ہونے سے ان میں سے ہر ایک کو گرافکس کارڈ پر چلائے گا: {list}۔",
   'notice.gpuAddGames': "پہلے اپنے گیمز شامل کریں",
   'notice.gpuAddGamesLine': "اس اسکرین پر «گیم پروفائلز» میں گیم شامل کریں، اور TweakHawk ہر بار شروع ہونے پر اسے گرافکس کارڈ پر سیٹ کرے گا۔",
+  'notice.gpuAllChosen': "ہر گیم کا اپنا گرافکس کارڈ انتخاب پہلے سے ہے، اس لیے کچھ نہیں بدلا",
 };

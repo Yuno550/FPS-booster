@@ -1516,4 +1516,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "Windows bunları bir sonraki açılışlarından itibaren ekran kartında çalıştırır: {list}.",
   'notice.gpuAddGames': "Önce oyunlarını ekle",
   'notice.gpuAddGamesLine': "Bu ekrandaki \"Oyun profilleri\" altına bir oyun ekle, TweakHawk onu her açılışta ekran kartına ayarlasın.",
+  'notice.gpuAllChosen': "Her oyunun zaten kendi ekran kartı seçimi var, bu yüzden hiçbir şey değişmedi",
 };

@@ -1516,4 +1516,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "Windows avvierà ognuno sulla scheda video dal prossimo avvio: {list}.",
   'notice.gpuAddGames': "Prima aggiungi i tuoi giochi",
   'notice.gpuAddGamesLine': "Aggiungi un gioco in «Profili di gioco» in questa schermata e TweakHawk lo imposta sulla scheda video a ogni avvio.",
+  'notice.gpuAllChosen': "Ogni gioco ha già la sua scelta di scheda video, quindi non è cambiato nulla",
 };

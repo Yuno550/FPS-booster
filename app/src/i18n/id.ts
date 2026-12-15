@@ -1516,4 +1516,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "Windows akan menjalankan masing-masing di kartu grafis mulai saat dibuka berikutnya: {list}.",
   'notice.gpuAddGames': "Tambahkan game-mu dulu",
   'notice.gpuAddGamesLine': "Tambahkan game di \"Profil game\" pada layar ini, dan TweakHawk mengaturnya ke kartu grafis setiap kali dibuka.",
+  'notice.gpuAllChosen': "Setiap game sudah punya pilihan kartu grafisnya sendiri, jadi tidak ada yang diubah",
 };

@@ -1516,4 +1516,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "سيشغّل Windows كلًّا منها على بطاقة الرسومات من تشغيلها التالي: {list}.",
   'notice.gpuAddGames': "أضف ألعابك أولًا",
   'notice.gpuAddGamesLine': "أضف لعبة ضمن «ملفات تعريف الألعاب» في هذه الشاشة، وسيضبطها TweakHawk على بطاقة الرسومات في كل مرة تبدأ.",
+  'notice.gpuAllChosen': "كل لعبة لها اختيار بطاقة رسومات خاص بها بالفعل، لذا لم يتغير شيء",
 };
