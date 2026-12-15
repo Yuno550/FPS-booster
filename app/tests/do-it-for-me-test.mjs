@@ -108,7 +108,9 @@ const row = (html, id) => {
   assert.deepEqual(JSON.parse(kept.get('frameforge.settings')).skippedSteps, ['battery-saver'], 'saved');
   assert.ok(!win.calls.length, 'skipping calls nothing on the PC');
   actions.skipStep('bad id; rm');
-  assert.deepEqual(getState().settings.skippedSteps, ['battery-saver'], 'a bad id is refused');
+  actions.skipStep('not-a-step');
+  actions.skipStep(getState().fixes.find((f) => !f.infoOnly).id);
+  assert.deepEqual(getState().settings.skippedSteps, ['battery-saver'], 'a bad id, an unknown step or a fix is refused');
   actions.unskipStep('battery-saver');
   out = page(renderFixes(getState()));
   assert.ok(row(out, 'battery-saver') && !out.includes(t('assist.skippedTitle')));

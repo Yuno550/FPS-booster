@@ -875,7 +875,8 @@ export const actions: Record<string, (arg: string) => void> = {
 
   /** "Skip" on a manual step: it moves to the skipped list. Changes nothing on the PC. */
   skipStep(id) {
-    if (!/^[a-z0-9-]{1,40}$/.test(id)) return;
+    // Only a manual step that is on the list from this check.
+    if (!/^[a-z0-9-]{1,40}$/.test(id) || !getState().fixes.some((f) => f.id === id && f.infoOnly)) return;
     update((s) => {
       const list = s.settings.skippedSteps;
       if (!list.includes(id)) s.settings.skippedSteps = [...list, id].slice(-60);
