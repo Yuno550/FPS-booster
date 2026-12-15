@@ -31,8 +31,10 @@ const isCleanup = (f: Fix): boolean => CLEANUP_FIXES.includes(f.id);
 function meta(s: AppState, f: Fix): SafeHtml {
   const bits: string[] = [];
   // Points only where a check took them off; disk cleanups free space; the
-  // rest don't move the score, and we don't promise they will.
-  bits.push(f.gain === 1 ? t('fixes.gainOne') : f.gain > 0 ? t('fixes.gain', { n: f.gain }) : isCleanup(f) ? t('fixes.freesSpace') : t('fixes.noPoints'));
+  // rest don't move the score, and we don't promise they will. Like the plan
+  // card, never promise more than the room left to 100.
+  const gain = Math.min(f.gain, Math.max(0, 100 - shownScore(s)));
+  bits.push(gain === 1 ? t('fixes.gainOne') : gain > 0 ? t('fixes.gain', { n: gain }) : isCleanup(f) ? t('fixes.freesSpace') : t('fixes.noPoints'));
   // Do it yourself: the app changes nothing, so Undo and admin don't apply.
   if (f.infoOnly) bits.push(t('fixes.manualStep'), t('fixes.doneOutside'));
   else {
@@ -386,7 +388,7 @@ export function renderFixes(s: AppState): SafeHtml {
   const fixes = shownFixes(s);
   const picked = fixesThatDoSomething(fixes, s.recycleOk, s.shaderOk).filter((f) => f.selected);
   // Capped the same way as Home, from the score the ring shows.
-  const gain = Math.min(100 - shownScore(s), picked.reduce((sum, f) => sum + f.gain, 0));
+  const gain = Math.min(Math.max(0, 100 - shownScore(s)), picked.reduce((sum, f) => sum + f.gain, 0));
   const applying = s.busy === 'apply';
   const blocked = isBusy(s);
 
