@@ -797,7 +797,10 @@ function showLaunchSplash(): void {
   word.textContent = APP_NAME;
   const bar = document.createElement('div');
   bar.className = 'splash-bar';
-  wordWrap.append(word, bar);
+  const welcomeLine = document.createElement('div');
+  welcomeLine.className = 'splash-welcome';
+  welcomeLine.textContent = t('splash.welcome');
+  wordWrap.append(word, bar, welcomeLine);
 
   inner.append(wrap, wordWrap);
   overlay.append(inner);
