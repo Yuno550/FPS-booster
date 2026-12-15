@@ -114,6 +114,13 @@ jobs:
         continue-on-error: true
         run: node scripts/playtest.mjs playtest
 
+      # The update splash (scripts/splash-check.mjs): normal and Reduce
+      # motion, once per version, and all 21 languages at the smallest window.
+      - name: Update splash check (preview build, in Edge)
+        id: splashcheck
+        continue-on-error: true
+        run: node scripts/splash-check.mjs playtest/splash
+
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5 (v5.0.0), checked Nov 26, 2026
         if: always()
         with:
@@ -240,4 +247,10 @@ jobs:
         if: always() && steps.playtest.outcome == 'failure'
         run: |
           echo "The play test found a problem. Its notes on this run say which."
+          exit 1
+
+      - name: Update splash check result
+        if: always() && steps.splashcheck.outcome == 'failure'
+        run: |
+          echo "The update splash check found a problem. The playtest download's splash folder says which."
           exit 1

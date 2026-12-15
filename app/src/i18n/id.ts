@@ -17,6 +17,8 @@ export const texts: Texts = {
   'nav.group.system': "Sistem",
   'nav.selected': " dipilih",
   'splash.welcome': "Selamat datang",
+  'splash.updated': "Diperbarui ke {version}",
+  'splash.continue': "Lanjutkan",
   'shell.skip': "Lewati ke konten",
   'shell.own': "TweakHawk",
   'shell.ownTitle': "RAM dan CPU yang dipakai TweakHawk sendiri, termasuk jendelanya",

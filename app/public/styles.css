@@ -1720,6 +1720,75 @@ th[aria-sort="ascending"] .th-sort.is-active::after { content: " ↑"; }
   100% { opacity: 1; transform: scaleX(1); }
 }
 
+/* After an update: a boosted strike, then the logo moves up for the new
+   version and the top lines of its changelog (see playUpdateSplash). */
+.splash-overlay:focus { outline: none; }
+.splash-overlay.is-updated { cursor: pointer; }
+.splash-overlay.is-updated .splash-inner {
+  width: min(440px, calc(100vw - 48px));
+  transform: translateY(var(--beat-shift, 0px));
+}
+/* Only the move up is animated, not the first placing in the middle. */
+.splash-overlay.is-updated.is-beat .splash-inner,
+.splash-overlay.is-updated.is-beat .splash-logo-wrap,
+.splash-overlay.is-updated.is-beat .splash-wordmark-wrap {
+  transition: transform 460ms var(--ease-out);
+}
+.splash-overlay.is-updated.is-beat .splash-inner { transform: none; }
+.splash-overlay.is-updated.is-beat .splash-logo-wrap { transform: scale(0.78); }
+.splash-overlay.is-updated.is-beat .splash-wordmark-wrap { transform: translateY(-14px); }
+.splash-ring-2 { width: 96px; height: 96px; border-color: rgba(255, 231, 163, 0.7); }
+.splash-overlay.is-updated.is-playing .splash-ring-2 { animation: splash-pulse 720ms var(--ease-out) 420ms forwards; }
+.splash-overlay.is-updated.is-playing .splash-bar {
+  animation: splash-bar 390ms var(--ease-out) 660ms forwards, splash-shimmer 700ms ease-in-out 1060ms 1;
+}
+.splash-card {
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  width: 100%; margin-top: -14px; cursor: default;
+  opacity: 0; transform: translateY(12px); pointer-events: none;
+  transition: opacity 340ms var(--ease-out) 80ms, transform 420ms var(--ease-out) 80ms;
+}
+.splash-overlay.is-beat .splash-card { opacity: 1; transform: none; pointer-events: auto; }
+.splash-badge {
+  max-width: 100%; padding: 4px 12px; border-radius: 999px;
+  border: 1px solid rgba(255, 190, 71, 0.45); background: rgba(245, 166, 35, 0.12);
+  font: 600 13px/1.35 var(--font); color: #ffd170; text-align: center;
+  overflow-wrap: anywhere;
+}
+.splash-news-label {
+  font: 600 11px/1.3 var(--font); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text-3, var(--text-2)); text-align: center;
+}
+.splash-news {
+  list-style: none; margin: 0; padding: 0; width: 100%;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.splash-news li {
+  font: 400 13px/1.45 var(--font); color: var(--text-2); text-align: center;
+  overflow-wrap: anywhere;
+}
+.splash-continue { margin-top: 4px; max-width: 100%; }
+@keyframes splash-shimmer {
+  0%, 100% { opacity: 1; transform: scaleX(1); }
+  50% { opacity: 0.6; transform: scaleX(1.6); }
+}
+/* Reduce motion: one calm cross-fade in and out, nothing slides or scales. */
+.splash-overlay.is-updated.is-reduced { animation: fade-in 450ms ease-out; transition: opacity 450ms ease-out; }
+/* The Reduce motion rules above stop every animation; this one fade (opacity
+   only, no movement) is kept on purpose, so the splash doesn't blink in and out. */
+.splash-overlay.is-updated.is-reduced { animation-duration: 450ms !important; transition-duration: 450ms !important; }
+.splash-overlay.is-updated.is-reduced.is-leaving { transform: none; }
+.splash-overlay.is-updated.is-reduced .splash-inner,
+.splash-overlay.is-updated.is-reduced .splash-wordmark-wrap,
+.splash-overlay.is-updated.is-reduced .splash-card { transition: none; transform: none; }
+.splash-overlay.is-updated.is-reduced .splash-logo-wrap { transition: none; transform: scale(0.78); }
+.splash-overlay.is-updated.is-reduced.is-playing .splash-head,
+.splash-overlay.is-updated.is-reduced.is-playing .splash-bolt,
+.splash-overlay.is-updated.is-reduced.is-playing .splash-wordmark,
+.splash-overlay.is-updated.is-reduced.is-playing .splash-bar { animation: none; opacity: 1; transform: none; }
+.splash-overlay.is-updated.is-reduced.is-playing .splash-glow { animation: none; opacity: 0.78; transform: none; }
+.splash-overlay.is-updated.is-reduced .splash-ring-2 { animation: none; opacity: 0; }
+
 /* Right-to-left languages (Arabic). The layout above uses start and end
    instead of left and right, so it mirrors by itself. These are the few
    moves that point a fixed way. */

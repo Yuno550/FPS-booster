@@ -17,6 +17,8 @@ export const texts: Texts = {
   'nav.group.system': "系统",
   'nav.selected': " 已选",
   'splash.welcome': "欢迎",
+  'splash.updated': "已更新到 {version}",
+  'splash.continue': "继续",
   'shell.skip': "跳到内容",
   'shell.own': "TweakHawk",
   'shell.ownTitle': "TweakHawk 自身（含窗口）占用的内存和 CPU",

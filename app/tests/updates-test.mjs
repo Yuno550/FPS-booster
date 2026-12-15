@@ -37,7 +37,7 @@ const { whatsNew } = await import(`${dist}/js/components/whatsNew.js`);
 const { changelog } = await import(`${dist}/js/changelog.js`);
 const up = await import(`${dist}/js/updates.js`);
 const { APP_VERSION } = await import(`${dist}/js/version.js`);
-const { getState, update } = await import(`${dist}/js/store.js`);
+const { getState, saveSettings, update } = await import(`${dist}/js/store.js`);
 const { actions } = await import(`${dist}/js/actions.js`);
 const { connect } = await import(`${dist}/js/backend.js`);
 
@@ -234,6 +234,56 @@ const settingsPage = (s) => page(renderSettings({ ...s, route: 'settings', setti
   assert.ok(release.includes('latest.json'), 'the release makes latest.json');
   assert.ok(release.includes('tauri signer sign'), 'and signs the installer');
   assert.ok(release.includes('Put the release date there'), 'a release needs its CHANGELOG date, or What\'s new says not released yet');
+}
+
+// --- 8. The update splash plays once per version ---------------------------------------
+{
+  const due = (seenVersion, splashVersion, current = '0.2.0') => up.updateSplashDue({ seenVersion, splashVersion }, current);
+  assert.equal(due('0.1.0', '', '0.2.0'), true, 'updated since the last start: it plays');
+  assert.equal(due('0.1.0', '0.2.0', '0.2.0'), false, 'a restart after it played: it does not play again');
+  assert.equal(due('0.1.0', '0.1.0', '0.2.0'), true, "the last version's splash doesn't count");
+  assert.equal(due('', '', '0.2.0'), false, 'a first run is no update');
+  assert.equal(due('0.2.0', '', '0.2.0'), false, 'the same version is no update');
+  assert.equal(due('0.3.0', '', '0.2.0'), false, 'going back is no update');
+  assert.equal(due('not a version', '', '0.2.0'), false);
+  assert.equal(due('0.1.0-beta.5.1', '', '0.1.0-beta.5.2'), true, 'beta patches count');
+  assert.equal(due(APP_VERSION, '', APP_VERSION), false);
+
+  // The guard is a saved setting: it starts empty and is kept with the rest.
+  assert.equal(mockState().settings.splashVersion, '');
+  update((s) => { s.settings.splashVersion = '0.2.0'; });
+  saveSettings();
+  assert.equal(JSON.parse(kept.get('frameforge.settings')).splashVersion, '0.2.0');
+  update((s) => { s.settings.splashVersion = ''; });
+  saveSettings();
+
+  // The splash's lines: New, then Quality of life, then Bug fixes; labelled
+  // items before plain ones; Known limits never; long lines cut at a word.
+  const p = (bold, text) => ({ bold, text });
+  const entry = {
+    version: '0.2.0', date: '2026-12-20', summary: '',
+    sections: [
+      { kind: 'limits', groups: [{ title: '', items: [[p(true, 'Limit:'), p(false, ' never shown')]] }] },
+      { kind: 'fixed', groups: [{ title: '', items: [[p(true, 'Fix:'), p(false, ' a fix')]] }] },
+      { kind: 'new', groups: [{ title: '', items: [[p(false, 'No new features in this patch.')]] }] },
+      { kind: 'qol', groups: [{ title: '', items: [[p(true, 'Tidier:'), p(false, ' ' + 'word '.repeat(60))]] }] },
+    ],
+  };
+  const lines = up.splashHighlights(entry);
+  assert.equal(lines.length, 2, 'two labelled lines: no plain filler');
+  assert.ok(lines[0].startsWith('Tidier: word'), 'a labelled line first');
+  assert.ok(lines[0].length <= 110 && lines[0].endsWith('word…'), 'cut at a word');
+  assert.equal(lines[1], 'Fix: a fix');
+  assert.ok(!lines.some((l) => l.includes('never shown')), 'never a known limit');
+  assert.deepEqual(up.splashHighlights(entry, 1), lines.slice(0, 1));
+  // One labelled line: a plain one fills in after it.
+  const one = { ...entry, sections: entry.sections.filter((s) => s.kind !== 'fixed') };
+  assert.deepEqual(up.splashHighlights(one).slice(1), ['No new features in this patch.']);
+  assert.deepEqual(up.splashHighlights(undefined), []);
+  // This version has lines to show, each short enough for the card.
+  const mine = up.splashHighlights(changelog.find((v) => v.version === APP_VERSION));
+  assert.ok(mine.length >= 1 && mine.length <= 3, `this version's splash has lines: ${mine.length}`);
+  assert.ok(mine.every((l) => l.length <= 110));
 }
 
 console.log('updates-test: ok');

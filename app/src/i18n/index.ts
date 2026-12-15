@@ -72,7 +72,7 @@ export function setLanguage(code: string, ready: () => void = () => {}): void {
   current = en;
   LOCALE = 'en-US';
   if (!lang.load) return;
-  lang.load().then((t) => {
+  loading = lang.load().then((t) => {
     loaded.set(lang.code, t);
     if (wanted !== lang.code) return;
     current = t;
@@ -82,6 +82,15 @@ export function setLanguage(code: string, ready: () => void = () => {}): void {
     // The file didn't load: stay in English, and try again next time.
     if (wanted === lang.code) wanted = 'en';
   });
+}
+
+/** The language file that is loading, if one is. */
+let loading: Promise<void> = Promise.resolve();
+
+/** Resolves once the picked language's file is in (or failed, or after
+ *  `maxMs`), for text that is drawn once and not redrawn, like the splash. */
+export function languageReady(maxMs = 300): Promise<void> {
+  return Promise.race([loading, new Promise<void>((r) => { setTimeout(r, maxMs); })]);
 }
 
 /** Fills {name}-style blanks in `text` from `vars`. A blank with no value

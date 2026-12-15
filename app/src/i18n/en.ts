@@ -17,6 +17,8 @@ export const en = {
   'nav.group.system': 'System',
   'nav.selected': ' selected',
   'splash.welcome': 'Welcome',
+  'splash.updated': 'Updated to {version}',
+  'splash.continue': 'Continue',
   'shell.skip': 'Skip to content',
   'shell.own': 'TweakHawk',
   'shell.ownTitle': 'RAM and CPU that TweakHawk itself uses, with its window',

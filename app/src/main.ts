@@ -2,7 +2,7 @@
 // the screen for the current route, and listens for clicks.
 import { actions, refreshStartup } from './actions.js';
 import { backend, connect, onEvent, onEventData } from './backend.js';
-import { direction, languageFor, t, setLanguage } from './i18n/index.js';
+import { direction, languageFor, languageReady, t, setLanguage } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
 import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
@@ -16,7 +16,8 @@ import { isQuiet, OWN_EVERY, ownText } from './quiet.js';
 import { applyScales, holdLift, once, popSteps, popToggles, readBefore, revealOpened, slideTab } from './motion.js';
 import { SHARE_MAX_CHARS } from './share.js';
 import { getState, loadFixResults, loadFpsRuns, loadHistory, saveSettings, subscribe, update } from './store.js';
-import { AUTO_CHECK_DELAY_MS, dueForCheck, readProgress, updatedSince } from './updates.js';
+import { AUTO_CHECK_DELAY_MS, dueForCheck, readProgress, splashHighlights, updateSplashDue, updatedSince } from './updates.js';
+import { changelog } from './changelog.js';
 import { applyWidths, html, SafeHtml } from './ui.js';
 import { fixesThatDoSomething, renderFixes } from './views/fixes.js';
 import { renderHome, tickHome } from './views/home.js';
@@ -800,13 +801,26 @@ function showLaunchSplash(): void {
   word.textContent = APP_NAME;
   const bar = document.createElement('div');
   bar.className = 'splash-bar';
-  const welcomeLine = document.createElement('div');
-  welcomeLine.className = 'splash-welcome';
-  welcomeLine.textContent = t('splash.welcome');
-  wordWrap.append(word, bar, welcomeLine);
+  wordWrap.append(word, bar);
 
   inner.append(wrap, wordWrap);
   overlay.append(inner);
+
+  // Just updated, and this version's splash hasn't played: the boosted
+  // strike, then a short "what's new" beat. Saved first, so a restart
+  // never plays it again.
+  if (updateSplashDue(getState().settings)) {
+    update((x) => { x.settings.splashVersion = APP_VERSION; });
+    saveSettings();
+    // Its text is drawn once, so it waits (briefly) for the language file.
+    void languageReady().then(() => playUpdateSplash(overlay, inner, reduced));
+    return;
+  }
+
+  const welcomeLine = document.createElement('div');
+  welcomeLine.className = 'splash-welcome';
+  welcomeLine.textContent = t('splash.welcome');
+  wordWrap.append(welcomeLine);
   document.body.appendChild(overlay);
 
   // Trigger animation on next frame, then fade out and remove.
@@ -817,6 +831,124 @@ function showLaunchSplash(): void {
     overlay.classList.add('is-leaving');
     window.setTimeout(() => overlay.remove(), fadeMs);
   }, holdMs);
+}
+
+/** Update splash timing (ms): the strike, then the "what's new" beat, then out. */
+const UPDATE_BEAT_AT = 1250;
+const UPDATE_LEAVE_AT = 2800;
+const UPDATE_FADE = 340;
+const UPDATE_FADE_REDUCED = 450;
+/** After the pointer leaves the card, how long it stays before it goes. */
+const UPDATE_LINGER = 1200;
+
+/**
+ * The splash after an update: the boosted strike, then the logo moves up
+ * for the new version and the top lines of its changelog, with Continue.
+ * A click anywhere, Esc or Continue skips it. With Reduce motion it is one
+ * calm cross-fade in and out, nothing slides.
+ */
+function playUpdateSplash(overlay: HTMLElement, inner: HTMLElement, reduced: boolean): void {
+  overlay.classList.add('is-updated');
+  // Unlike the plain splash, this one has something to read and a button.
+  overlay.removeAttribute('aria-hidden');
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'splash-updated-title');
+  overlay.setAttribute('aria-describedby', 'splash-updated-lines');
+  // A second ring for the boosted strike (hidden with Reduce motion).
+  const ring2 = document.createElement('div');
+  ring2.className = 'splash-ring splash-ring-2';
+  inner.querySelector('.splash-logo-wrap')?.append(ring2);
+
+  const card = document.createElement('div');
+  card.className = 'splash-card';
+  const badge = document.createElement('div');
+  badge.className = 'splash-badge';
+  badge.id = 'splash-updated-title';
+  // The version is isolated, so it reads the right way round in Arabic and Urdu.
+  badge.textContent = t('splash.updated', { version: `⁨${APP_VERSION}⁩` });
+  const label = document.createElement('div');
+  label.className = 'splash-news-label';
+  label.textContent = t('whatsNew.title');
+  const list = document.createElement('ul');
+  list.className = 'splash-news';
+  list.id = 'splash-updated-lines';
+  // The changelog is written in English only.
+  list.lang = 'en';
+  const lines = splashHighlights(changelog.find((v) => v.version === APP_VERSION));
+  for (const line of lines) {
+    const li = document.createElement('li');
+    li.dir = 'auto';
+    li.textContent = line;
+    list.append(li);
+  }
+  const go = document.createElement('button');
+  go.type = 'button';
+  go.className = 'btn btn-primary splash-continue';
+  go.textContent = t('splash.continue');
+  if (lines.length > 0) card.append(badge, label, list, go);
+  else card.append(badge, go);
+  inner.append(card);
+
+  const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const timers: number[] = [];
+  let leaveTimer = 0;
+  let closed = false;
+  const fadeMs = reduced ? UPDATE_FADE_REDUCED : UPDATE_FADE;
+  const close = (): void => {
+    if (closed) return;
+    closed = true;
+    for (const id of timers) window.clearTimeout(id);
+    window.clearTimeout(leaveTimer);
+    document.removeEventListener('keydown', onKey, true);
+    overlay.classList.add('is-leaving');
+    window.setTimeout(() => {
+      overlay.remove();
+      if (before && before.isConnected) before.focus({ preventScroll: true });
+    }, fadeMs);
+  };
+  const leaveIn = (ms: number): void => {
+    window.clearTimeout(leaveTimer);
+    leaveTimer = window.setTimeout(close, ms);
+  };
+  // Esc skips; Tab stays on Continue while the splash is up.
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      go.focus({ preventScroll: true });
+    }
+  };
+  document.addEventListener('keydown', onKey, true);
+  overlay.addEventListener('click', close);
+  // Reading the lines: the splash waits while the pointer is on the card.
+  card.addEventListener('pointerenter', () => window.clearTimeout(leaveTimer));
+  card.addEventListener('pointerleave', () => { if (!closed) leaveIn(UPDATE_LINGER); });
+
+  document.body.appendChild(overlay);
+  // Keys go to the splash from the start, never to a button behind it.
+  overlay.tabIndex = -1;
+  overlay.focus({ preventScroll: true });
+  // The logo starts in the middle: the card's height (and the gap) is
+  // taken back, then given up when the beat comes, so the logo moves up.
+  const gap = parseFloat(getComputedStyle(inner).rowGap) || 0;
+  overlay.style.setProperty('--beat-shift', `${Math.round((card.offsetHeight + gap) / 2)}px`);
+
+  const beat = (): void => {
+    overlay.classList.add('is-beat');
+    go.focus({ preventScroll: true });
+  };
+  if (reduced) {
+    beat();
+    requestAnimationFrame(() => overlay.classList.add('is-playing'));
+  } else {
+    requestAnimationFrame(() => overlay.classList.add('is-playing'));
+    timers.push(window.setTimeout(beat, UPDATE_BEAT_AT));
+  }
+  leaveIn(UPDATE_LEAVE_AT);
 }
 
 /** With game profiles, how long after starting in the tray the first check runs. */

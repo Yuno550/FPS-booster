@@ -349,6 +349,8 @@ export interface Settings {
   lastUpdateCheck: string;
   /** The version whose "what's new" you've been shown, or '' on a first run. */
   seenVersion: string;
+  /** The version whose update splash has played, so it plays once per version. */
+  splashVersion: string;
 }
 
 export type Phase = 'idle' | 'running' | 'done';

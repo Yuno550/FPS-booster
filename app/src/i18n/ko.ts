@@ -17,6 +17,8 @@ export const texts: Texts = {
   'nav.group.system': "시스템",
   'nav.selected': " 선택됨",
   'splash.welcome': "환영합니다",
+  'splash.updated': "{version}(으)로 업데이트됨",
+  'splash.continue': "계속",
   'shell.skip': "본문으로 건너뛰기",
   'shell.own': "TweakHawk",
   'shell.ownTitle': "TweakHawk가 창을 포함해 직접 사용하는 RAM과 CPU",

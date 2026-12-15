@@ -456,6 +456,7 @@ export function initialState(): AppState {
       checkUpdates: true,
       lastUpdateCheck: '',
       seenVersion: '',
+      splashVersion: '',
     },
     live: makeLive(),
     usb: { phase: 'done', report: sampleUsb(), before: null, checkedAt: hoursAgo(0), error: '' },

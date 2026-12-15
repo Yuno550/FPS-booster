@@ -17,6 +17,8 @@ export const texts: Texts = {
   'nav.group.system': "Система",
   'nav.selected': " вибрано",
   'splash.welcome': "Ласкаво просимо",
+  'splash.updated': "Оновлено до {version}",
+  'splash.continue': "Продовжити",
   'shell.skip': "Перейти до вмісту",
   'shell.own': "TweakHawk",
   'shell.ownTitle': "ОЗП і ЦП, які використовує сам TweakHawk разом зі своїм вікном",

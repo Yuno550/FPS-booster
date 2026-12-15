@@ -17,6 +17,8 @@ export const texts: Texts = {
   'nav.group.system': "システム",
   'nav.selected': " 選択中",
   'splash.welcome': "ようこそ",
+  'splash.updated': "{version} に更新しました",
+  'splash.continue': "続ける",
   'shell.skip': "コンテンツへ移動",
   'shell.own': "TweakHawk",
   'shell.ownTitle': "TweakHawk自身がウィンドウを含めて使っているRAMとCPU",

@@ -17,6 +17,8 @@ export const texts: Texts = {
   'nav.group.system': "Hệ thống",
   'nav.selected': " đã chọn",
   'splash.welcome': "Chào mừng",
+  'splash.updated': "Đã cập nhật lên {version}",
+  'splash.continue': "Tiếp tục",
   'shell.skip': "Chuyển đến nội dung",
   'shell.own': "TweakHawk",
   'shell.ownTitle': "RAM và CPU mà chính TweakHawk dùng, kể cả cửa sổ của nó",

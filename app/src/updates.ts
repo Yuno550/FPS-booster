@@ -1,7 +1,7 @@
 // Auto-update and "What's new": the small rules the actions and the views
 // share. Pure, so the tests can call them without the app.
 import { APP_VERSION } from './version.js';
-import type { Settings, UpdateCheck, UpdateOffer, UpdateProgress } from './types.js';
+import type { ChangelogVersion, Settings, UpdateCheck, UpdateOffer, UpdateProgress } from './types.js';
 
 /** The automatic check runs at most once in this long. */
 const AUTO_CHECK_EVERY_MS = 20 * 60 * 60 * 1000;
@@ -88,6 +88,59 @@ export function updatedSince(seen: string, current = APP_VERSION): string {
   // Going back to an older version (or a saved value that isn't a version)
   // isn't an update, so Home says nothing then.
   return isNewer(seen, current) ? current : '';
+}
+
+/**
+ * True when this start should play the update splash: TweakHawk was
+ * updated since the last start, and the splash hasn't played for this
+ * version yet. The caller saves splashVersion before it plays, so a
+ * restart (or a crash during the splash) never plays it twice.
+ */
+export function updateSplashDue(
+  settings: Pick<Settings, 'seenVersion' | 'splashVersion'>,
+  current = APP_VERSION,
+): boolean {
+  if (settings.splashVersion === current) return false;
+  return updatedSince(settings.seenVersion, current) === current;
+}
+
+/** The longest highlight line the splash shows, in characters. */
+const HIGHLIGHT_MAX = 110;
+
+/**
+ * The top lines of a changelog entry for the update splash. New first,
+ * then quality of life, then fixes; known limits never. Items with a bold
+ * label ("Tidier updates: ...") come before plain ones, and a plain one
+ * (like a "nothing new" note) only shows when there are fewer than two.
+ */
+export function splashHighlights(entry: ChangelogVersion | undefined, max = 3): string[] {
+  if (!entry || max <= 0) return [];
+  const order: ChangelogVersion['sections'][number]['kind'][] = ['new', 'qol', 'fixed'];
+  const labelled: string[] = [];
+  const plain: string[] = [];
+  for (const kind of order) {
+    for (const section of entry.sections) {
+      if (section.kind !== kind) continue;
+      for (const group of section.groups) {
+        for (const item of group.items) {
+          const text = item.map((p) => p.text).join('').replace(/\s+/g, ' ').trim();
+          if (text === '') continue;
+          (item[0]?.bold ? labelled : plain).push(shorten(text, HIGHLIGHT_MAX));
+        }
+      }
+    }
+  }
+  // Two labelled lines are enough; a plain line only fills a short list.
+  if (labelled.length >= Math.min(2, max)) return labelled.slice(0, max);
+  return [...labelled, ...plain].slice(0, max);
+}
+
+/** Cuts a line at a word before `max` characters and adds an ellipsis. */
+function shorten(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(' ');
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.]+$/, '')}…`;
 }
 
 /** "1.2.3" or "1.2.3-beta.4" split into parts, or null when it isn't one. */
