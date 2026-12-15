@@ -15,7 +15,7 @@ pub const PAGES: &[(&str, &str)] = &[
     // Settings > System > Display > Graphics: which graphics chip each game uses.
     ("graphics", "ms-settings:display-advancedgraphics"),
     // Settings > System > Storage > Storage Sense.
-    ("storageSense", "ms-settings:storagesense"),
+    ("storageSense", "ms-settings:storagepolicies"),
     // Settings > System > Display (click Advanced display on Windows 11 for
     // refresh rate and optional Dynamic refresh rate).
     ("displayAdvanced", "ms-settings:display-advanced"),
@@ -39,7 +39,7 @@ mod tests {
         assert_eq!(settings_uri("powerSleep"), Some("ms-settings:powersleep"));
         assert_eq!(settings_uri("batterySaver"), Some("ms-settings:batterysaver"));
         assert_eq!(settings_uri("graphics"), Some("ms-settings:display-advancedgraphics"));
-        assert_eq!(settings_uri("storageSense"), Some("ms-settings:storagesense"));
+        assert_eq!(settings_uri("storageSense"), Some("ms-settings:storagepolicies"));
         assert_eq!(settings_uri("displayAdvanced"), Some("ms-settings:display-advanced"));
         assert_eq!(PAGES.len(), 6, "a new page is a deliberate change, with its own test");
     }

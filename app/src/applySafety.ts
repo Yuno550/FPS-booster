@@ -40,7 +40,7 @@ export function picksCleanup(s: AppState): boolean {
 export const REVERTABLE_FIXES = [
   'gamemode', 'dvr', 'vfx', 'transparency', 'bgapps', 'widgets', 'tips', 'mouse', 'hags', 'windowed', 'power', 'usb-suspend', 'wifi-power',
   'pcie-aspm', 'ssd-trim', 'fast-startup', 'delivery-opt', 'access-hotkeys', 'copilot-off', 'recall-off', 'hibernate-off', 'ultimate-plan',
-  'usb-hub-power', 'store-bg-deny', 'browser-bg', 'restart-apps', 'screen-off-battery',
+  'usb-hub-power', 'store-bg-deny', 'browser-bg', 'restart-apps', 'screen-off-battery', 'x3d-balanced',
 ];
 
 /** The banner after Fixes ran: only fixes Windows changed (from Apply's

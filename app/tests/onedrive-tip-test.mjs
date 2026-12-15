@@ -129,7 +129,7 @@ assert.ok(!isOneDrive('Dropbox') && !isOneDrive('Drive'));
     'powerSleep=ms-settings:powersleep',
     'batterySaver=ms-settings:batterysaver',
     'graphics=ms-settings:display-advancedgraphics',
-    'storageSense=ms-settings:storagesense',
+    'storageSense=ms-settings:storagepolicies',
     'displayAdvanced=ms-settings:display-advanced',
   ], 'only these hardcoded pages (see do-it-for-me-test for the UI side)');
   const main = readFileSync(resolve('src-tauri', 'src', 'main.rs'), 'utf8');
