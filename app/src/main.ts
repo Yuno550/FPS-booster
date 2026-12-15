@@ -654,6 +654,10 @@ function noteVersion(): void {
 }
 
 void connect().then((real) => {
+  // The splash starts once settings are in, so a saved Reduce motion counts.
+  // Started hidden in the tray, nobody would see it.
+  if (real) void backend.startedInTray().catch(() => false).then((hidden) => { if (!hidden) showLaunchSplash(); });
+  else showLaunchSplash();
   if (!real) {
     // Browser preview, or the app on Mac or Linux: put the samples back.
     if (insideApp) update((s) => Object.assign(s, { ...initialState(), welcome: s.welcome, settings: s.settings, route: s.route }));
@@ -729,8 +733,7 @@ function showLaunchSplash(): void {
   const reduced = reducedMotion();
   const overlay = document.createElement('div');
   overlay.className = `splash-overlay${reduced ? ' is-reduced' : ''}`;
-  overlay.setAttribute('role', 'presentation');
-  overlay.setAttribute('aria-label', t('splash.label'));
+  overlay.setAttribute('aria-hidden', 'true');
 
   const inner = document.createElement('div');
   inner.className = 'splash-inner';
@@ -773,8 +776,6 @@ function showLaunchSplash(): void {
     window.setTimeout(() => overlay.remove(), fadeMs);
   }, holdMs);
 }
-
-showLaunchSplash();
 
 /** With game profiles, how long after starting in the tray the first check runs. */
 const TRAY_SCAN_DELAY_MS = 60_000;
