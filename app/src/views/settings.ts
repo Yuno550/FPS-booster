@@ -106,8 +106,8 @@ function undoRow(s: AppState): SafeHtml {
           ? t('settings.undo.sub')
           : t('settings.undo.preview')}</p>
       </div>
-      <button class="btn btn-small" data-action="undoAll" data-key="undo" aria-describedby="undo-note"
-        ${!s.real || isBusy(s) ? html`aria-disabled="true"` : ''}>${busy ? t('settings.undo.busy') : t('settings.undo.button')}</button>
+      <button class="btn btn-small" data-action="askUndoAll" data-key="undo" aria-describedby="undo-note"
+        ${isBusy(s) ? html`aria-disabled="true"` : ''}>${busy ? t('settings.undo.busy') : t('settings.undo.button')}</button>
     </li>`;
 }
 
@@ -169,8 +169,8 @@ function historySafetyCards(s: AppState): SafeHtml {
         <h3 class="safety-tile-title">${t('settings.undo')}</h3>
         <p class="card-sub">${s.real ? t('settings.undo.sub') : t('settings.undo.preview')}</p>
         <div class="card-actions">
-          <button class="btn btn-small btn-danger" data-action="undoAll" data-key="history-undo"
-            ${!s.real || isBusy(s) ? html`aria-disabled="true"` : ''}>${undoBusy ? t('settings.undo.busy') : t('settings.undo.button')}</button>
+          <button class="btn btn-small btn-danger" data-action="askUndoAll" data-key="history-undo"
+            ${isBusy(s) ? html`aria-disabled="true"` : ''}>${undoBusy ? t('settings.undo.busy') : t('settings.undo.button')}</button>
         </div>
       </article>
       <article class="card safety-tile">
