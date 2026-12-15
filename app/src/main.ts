@@ -746,6 +746,10 @@ function showLaunchSplash(): void {
   glow.className = 'splash-glow';
   const ring = document.createElement('div');
   ring.className = 'splash-ring';
+  const ring2 = document.createElement('div');
+  ring2.className = 'splash-ring splash-ring-2';
+  const sheen = document.createElement('div');
+  sheen.className = 'splash-sheen';
 
   // Exact vector paths from public/assets/logo.svg split into animated layers.
   const NS = 'http://www.w3.org/2000/svg';
@@ -788,7 +792,7 @@ function showLaunchSplash(): void {
   );
 
   svg.append(defs, headGroup, boltGroup);
-  wrap.append(glow, ring, svg);
+  wrap.append(glow, ring, ring2, svg, sheen);
 
   const wordWrap = document.createElement('div');
   wordWrap.className = 'splash-wordmark-wrap';
@@ -803,10 +807,10 @@ function showLaunchSplash(): void {
   overlay.append(inner);
   document.body.appendChild(overlay);
 
-  // Trigger animation on next frame, then fade out and remove.
+  // Trigger animation on next frame, then dissolve smoothly into the app.
   requestAnimationFrame(() => overlay.classList.add('is-playing'));
-  const holdMs = reduced ? 320 : 1220;
-  const fadeMs = reduced ? 120 : 280;
+  const holdMs = reduced ? 340 : 1920;
+  const fadeMs = reduced ? 140 : 480;
   window.setTimeout(() => {
     overlay.classList.add('is-leaving');
     window.setTimeout(() => overlay.remove(), fadeMs);
