@@ -75,7 +75,8 @@ const fresh = (route) => update((s) => { Object.assign(s, initialState()); s.rou
   assert.ok(u.crumbs.length > 1);
   const fileId = all.findIndex((n) => !n.children && !n.unread);
   assert.equal(sampleView(root, fileId), null, 'files have no view');
-  assert.ok(!JSON.stringify(root).includes('OwnerName'), 'the sample user folder has no real name');
+  const usersFolder = all.find((n) => n.name === 'Users');
+  assert.deepEqual(usersFolder.children.map((c) => c.name), ['Player'], 'the only sample user folder is the made-up Player');
 }
 
 // --- 3. Storage tab: drives, scan, drill down, Explorer, escaping -------------
