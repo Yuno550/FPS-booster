@@ -1628,13 +1628,24 @@ th[aria-sort="ascending"] .th-sort.is-active::after { content: " ↑"; }
   border: 1.5px solid rgba(255, 190, 71, 0.55);
   opacity: 0; transform: scale(0.68); pointer-events: none;
 }
-.splash-logo {
-  position: relative; z-index: 1; width: 136px; height: 136px;
-  opacity: 0; transform: translate(12px, -16px) scale(0.9);
+.splash-svg {
+  position: relative; z-index: 1; width: 148px; height: 148px; overflow: visible;
+}
+.splash-head {
+  transform-box: fill-box; transform-origin: center;
+  opacity: 0; transform: translateX(-28px) scale(0.94);
+}
+.splash-eye-flash {
+  transform-box: fill-box; transform-origin: center;
+  opacity: 0; transform: scale(0.6);
+}
+.splash-bolt {
+  transform-box: fill-box; transform-origin: center;
+  opacity: 0; transform: translate(36px, -48px) scale(0.88);
 }
 .splash-wordmark-wrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .splash-wordmark {
-  font: 800 30px/1.1 var(--font-display); letter-spacing: -0.025em; color: var(--text);
+  font: 800 32px/1.1 var(--font-display); letter-spacing: -0.025em; color: var(--text);
   opacity: 0; transform: translateY(10px);
 }
 .splash-bar {
@@ -1642,19 +1653,32 @@ th[aria-sort="ascending"] .th-sort.is-active::after { content: " ↑"; }
   background: linear-gradient(90deg, #e2e8f0 0%, #ffbe47 65%, #f5a623 100%);
   opacity: 0; transform: scaleX(0);
 }
-.splash-overlay.is-playing .splash-logo { animation: splash-strike 320ms var(--ease-spring) 80ms forwards; }
-.splash-overlay.is-playing .splash-glow { animation: splash-glow 440ms var(--ease-out) 160ms forwards; }
-.splash-overlay.is-playing .splash-ring { animation: splash-pulse 480ms var(--ease-out) 180ms forwards; }
-.splash-overlay.is-playing .splash-wordmark { animation: splash-word 300ms var(--ease-out) 320ms forwards; }
-.splash-overlay.is-playing .splash-bar { animation: splash-bar 280ms var(--ease-out) 420ms forwards; }
-.splash-overlay.is-reduced.is-playing .splash-logo,
+.splash-overlay.is-playing .splash-head { animation: splash-head 320ms var(--ease-out) 40ms forwards; }
+.splash-overlay.is-playing .splash-bolt { animation: splash-bolt 260ms var(--ease-spring) 210ms forwards; }
+.splash-overlay.is-playing .splash-glow { animation: splash-glow 440ms var(--ease-out) 230ms forwards; }
+.splash-overlay.is-playing .splash-ring { animation: splash-pulse 480ms var(--ease-out) 250ms forwards; }
+.splash-overlay.is-playing .splash-eye-flash { animation: splash-eye 520ms var(--ease-out) 330ms forwards; }
+.splash-overlay.is-playing .splash-wordmark { animation: splash-word 320ms var(--ease-out) 410ms forwards; }
+.splash-overlay.is-playing .splash-bar { animation: splash-bar 300ms var(--ease-out) 500ms forwards; }
+.splash-overlay.is-reduced.is-playing .splash-head,
+.splash-overlay.is-reduced.is-playing .splash-bolt,
 .splash-overlay.is-reduced.is-playing .splash-wordmark,
 .splash-overlay.is-reduced.is-playing .splash-bar,
 .splash-overlay.is-reduced.is-playing .splash-glow { animation: fade-in 160ms ease-out forwards; transform: none; }
-.splash-overlay.is-reduced.is-playing .splash-ring { animation: none; opacity: 0; }
-@keyframes splash-strike {
-  0% { opacity: 0; transform: translate(12px, -16px) scale(0.9); }
+.splash-overlay.is-reduced.is-playing .splash-ring,
+.splash-overlay.is-reduced.is-playing .splash-eye-flash { animation: none; opacity: 0; }
+@keyframes splash-head {
+  0% { opacity: 0; transform: translateX(-28px) scale(0.94); }
   100% { opacity: 1; transform: none; }
+}
+@keyframes splash-bolt {
+  0% { opacity: 0; transform: translate(36px, -48px) scale(0.88); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes splash-eye {
+  0% { opacity: 0; transform: scale(0.6); }
+  28% { opacity: 1; transform: scale(1.18); }
+  100% { opacity: 0; transform: scale(1); }
 }
 @keyframes splash-glow {
   0% { opacity: 0; transform: scale(0.65); }
