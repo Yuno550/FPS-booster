@@ -1210,7 +1210,7 @@ export const en = {
   'name.preset.balanced': 'Balanced',
   'name.preset.quality': 'Best looks',
   'name.fix.power': 'High performance power plan',
-  'name.fix.gamemode': 'Game Mode',
+  'name.fix.gamemode': 'Windows Game Mode',
   'name.fix.dvr': 'Xbox Game Bar capture off',
   'name.fix.windowed': 'Windowed game optimizations',
   'name.fix.vfx': 'Visual effects for speed',
