@@ -8,7 +8,11 @@
 //! being applied and then undone there.
 //!
 //! Each test puts back what it changed, and checks that Undo put back
-//! exactly what was there before.
+//! exactly what was there before. If a test fails partway, its `PutBack`
+//! guard undoes its fixes, removes the backup it left and puts the power plan
+//! and registry values back, so the next test starts clean.
+//!
+//! `live_script_scan_states_and_ignore` takes about two minutes on a laptop.
 
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -84,9 +88,104 @@ fn start_on_balanced() -> String {
     before
 }
 
+/// The faster plan the power fix and Game mode would switch to from here.
+/// None on a PC with only Balanced and an OEM plan (no High performance or
+/// Ultimate), or on a dual-CCD X3D chip: then both leave the plan alone.
+fn fast_plan_here() -> Option<PowerPlan> {
+    if is_x3d() {
+        return None;
+    }
+    frameforge_core::rules::power_target_for(&power::read().expect("powercfg reads the plans"), super::fixes::is_portable_now())
+}
+
+fn backup_exists() -> bool {
+    files::backup_path().map(|p| p.exists()).unwrap_or(false)
+}
+
+/// Puts the PC back when a live test stops partway: a failed assert panics
+/// past the test's own clean-up at the end. Made first thing in every test.
+/// On a normal return it does nothing, the test has put everything back.
+/// Each step is best effort and never panics (a panic while panicking aborts).
+struct PutBack {
+    plan: String,
+    plans: Vec<String>,
+    values: Vec<(&'static str, &'static str, Option<RegData>)>,
+    had_backup: bool,
+    game_mode_was_on: bool,
+}
+
+impl PutBack {
+    fn new() -> Self {
+        let power = power::read().ok();
+        let mut list = watched();
+        list.push((RUN, TEST_APP));
+        PutBack {
+            plan: power.as_ref().map(|p| p.active_guid.clone()).unwrap_or_default(),
+            plans: power.map(|p| p.plans.into_iter().map(|p| p.guid).collect()).unwrap_or_default(),
+            values: list.into_iter().map(|(p, n)| (p, n, reg::read(p, n))).collect(),
+            had_backup: backup_exists(),
+            game_mode_was_on: super::game_mode_is_on(),
+        }
+    }
+}
+
+impl Drop for PutBack {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            return;
+        }
+        eprintln!("live test stopped partway: putting the PC back");
+        if !self.game_mode_was_on && super::game_mode_is_on() {
+            if let Err(e) = super::game_mode(false, true, false, None) {
+                eprintln!("  Game mode off: {e}");
+            }
+        }
+        // The test's own fixes first, from the backup they wrote, then the
+        // backup itself, so the next test doesn't start with one.
+        if !self.had_backup && backup_exists() {
+            match super::undo() {
+                Ok(r) => eprintln!("  undo: {} put back, left {:?}", r.restored, r.left),
+                Err(e) => eprintln!("  undo: {e}"),
+            }
+            if let Ok(path) = files::backup_path() {
+                if path.exists() {
+                    if let Err(e) = std::fs::remove_file(&path) {
+                        eprintln!("  remove {}: {e}", path.display());
+                    }
+                }
+            }
+        }
+        for (path, name, was) in &self.values {
+            if reg::read(path, name) == *was {
+                continue;
+            }
+            let done = match was {
+                Some(v) => reg::restore(path, name, v),
+                None => reg::delete(path, name),
+            };
+            if let Err(e) = done {
+                eprintln!("  {path}\\{name}: {e}");
+            }
+        }
+        let Ok(now) = power::read() else { return };
+        if !self.plan.is_empty() && !now.active_guid.eq_ignore_ascii_case(&self.plan) {
+            if let Err(e) = power::set_active(&plan(&self.plan)) {
+                eprintln!("  power plan: {e}");
+            }
+        }
+        // Plan copies the test made (Ultimate copies) go too.
+        for p in now.plans.iter().filter(|p| !self.plans.iter().any(|g| g.eq_ignore_ascii_case(&p.guid))) {
+            if let Err(e) = power::delete_plan(&p.guid) {
+                eprintln!("  remove plan {}: {e}", p.name);
+            }
+        }
+    }
+}
+
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_scan_reads_this_pc() {
+    let _put_back = PutBack::new();
     let started = Instant::now();
     let report = super::scan().expect("scan works");
     println!("scan took {:?}, score {}, device {:?}", started.elapsed(), report.score, report.device);
@@ -117,6 +216,7 @@ fn live_scan_reads_this_pc() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_fixes_apply_then_undo_puts_everything_back() {
+    let _put_back = PutBack::new();
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let plan_before = start_on_balanced();
     // A pretend startup app, so the startup fix has one to turn off.
@@ -133,6 +233,9 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     reg::restore(DIRECTX_USER, DIRECTX_GLOBAL, &RegData::Str("VRROptimizeEnable=0;".into())).expect("seed DirectX settings");
     let has_windowed = windows_build() >= 22621;
     println!("windows build {}, windowed games fix offered: {has_windowed}", windows_build());
+    // A PC with only Balanced and an OEM plan has nothing faster to switch to.
+    let fast = fast_plan_here();
+    println!("fast plan from Balanced: {fast:?}");
     let before = snapshot();
     // What Windows itself says about window animations, not the registry.
     let animations_before = apply_now::animations_on();
@@ -145,9 +248,11 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     let report = super::apply(&ids, &[frameforge_core::rules::startup_id(APPROVED_RUN, TEST_APP)], &[], None, None).expect("apply runs");
     println!("applied: {:?}\nproblems: {:?}\nnotes: {:?}", report.applied, report.problems, report.notes);
 
-    for want in ["Power plan", "Game Mode", "Game Bar capture", "Visual effects", "Transparency", "Background apps", "Startup apps"] {
+    for want in ["Game Mode", "Game Bar capture", "Visual effects", "Transparency", "Background apps", "Startup apps"] {
         assert!(report.applied.iter().any(|a| a == want), "{want} should be applied");
     }
+    let power_applied = report.applied.iter().any(|a| a == "Power plan");
+    assert_eq!(power_applied, fast.is_some(), "Power plan is applied only when a faster plan exists");
     // A runner's temp folder may hold no file older than a day: then nothing
     // is deleted and it says so, instead of "Deleted 0".
     assert!(
@@ -169,7 +274,11 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     assert!(report.problems.iter().any(|p| p.contains("\"bios\"")), "unknown ids are refused");
 
     // Check each change really landed.
-    assert_ne!(active_guid(), BALANCED, "power plan switched to a fast one");
+    if fast.is_some() {
+        assert_ne!(active_guid(), BALANCED, "power plan switched to a fast one");
+    } else {
+        assert_eq!(active_guid(), BALANCED, "no faster plan here, so the plan is left alone");
+    }
     assert_eq!(reg::read_u32(GAMEBAR, "AutoGameModeEnabled"), Some(1));
     assert_eq!(reg::read_u32(GAMEDVR, "AppCaptureEnabled"), Some(0));
     assert_eq!(reg::read_u32(GAMECONFIG, "GameDVR_Enabled"), Some(0));
@@ -198,7 +307,9 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
     for c in &after.checks {
         println!("  after: {:?} {}: {}", c.status, c.area, c.detail);
     }
-    assert!(after.checks.iter().any(|c| c.area.contains("Power") && c.status == Status::Good), "power check is good now");
+    if fast.is_some() {
+        assert!(after.checks.iter().any(|c| c.area.contains("Power") && c.status == Status::Good), "power check is good now");
+    }
     for area in ["Power plan", "Game Mode", "Game Bar capture", "Windowed games", "Visual effects", "Transparency"] {
         if let Some(c) = after.checks.iter().find(|c| c.area == area) {
             assert!(
@@ -247,6 +358,7 @@ fn live_fixes_apply_then_undo_puts_everything_back() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_compatibility_flags_for_a_running_program() {
+    let _put_back = PutBack::new();
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let me = std::env::current_exe().expect("own path");
     let exe = me.file_name().unwrap().to_string_lossy().to_string();
@@ -291,6 +403,7 @@ fn live_compatibility_flags_for_a_running_program() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_use_graphics_card_for_a_running_program() {
+    let _put_back = PutBack::new();
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     // This test program is running and isn't part of Windows, like a game.
     let me = std::env::current_exe().expect("own path");
@@ -335,6 +448,7 @@ fn live_use_graphics_card_for_a_running_program() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_phase_two_fixes_apply_then_undo() {
+    let _put_back = PutBack::new();
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let plan_before = start_on_balanced();
     let mouse_names = ["MouseSpeed", "MouseThreshold1", "MouseThreshold2"];
@@ -414,6 +528,7 @@ fn live_phase_two_fixes_apply_then_undo() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_calm_windows_fixes_apply_then_undo() {
+    let _put_back = PutBack::new();
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let admin = is_admin();
     let mut targets = frameforge_core::preview::targets_for("widgets", false, None, admin);
@@ -466,6 +581,7 @@ fn live_calm_windows_fixes_apply_then_undo() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_startup_check_spots_an_unclean_exit() {
+    let _put_back = PutBack::new();
     let mark = files::folder().unwrap().join("running.txt");
     // Nothing runs with process id 4294967290.
     std::fs::create_dir_all(mark.parent().unwrap()).unwrap();
@@ -488,13 +604,20 @@ fn live_startup_check_spots_an_unclean_exit() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_game_mode_switches_and_comes_back() {
+    let _put_back = PutBack::new();
     let plan_before = start_on_balanced();
     assert!(!super::game_mode_is_on());
+    let fast = fast_plan_here();
+    println!("fast plan from Balanced: {fast:?}");
 
     let on = super::game_mode(true, true, false, None).expect("game mode on");
     println!("on: {on:?}");
     assert!(on.on);
-    assert_ne!(active_guid(), BALANCED, "fast plan while playing");
+    if fast.is_some() {
+        assert_ne!(active_guid(), BALANCED, "fast plan while playing");
+    } else {
+        assert_eq!(active_guid(), BALANCED, "no faster plan here, so Game mode leaves the plan alone");
+    }
     assert!(super::game_mode_is_on(), "remembered as on, even after a restart");
 
     let again = super::game_mode(true, true, false, None).expect("game mode on twice");
@@ -515,6 +638,7 @@ fn live_game_mode_switches_and_comes_back() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_restore_point_answers_clearly() {
+    let _put_back = PutBack::new();
     let started = Instant::now();
     let result = super::restore_point();
     println!("restore point after {:?}: {result:?}", started.elapsed());
@@ -530,6 +654,7 @@ fn live_restore_point_answers_clearly() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_presets_on_a_pc_without_nvidia_or_amd() {
+    let _put_back = PutBack::new();
     let report = super::scan().expect("scan");
     println!("gpus: {:?}, presets: {:?}", report.pc.gpu, report.presets);
     for id in ["maxfps", "balanced", "quality"] {
@@ -566,6 +691,7 @@ fn is_ping(name: &str) -> bool {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_calm_background_apps_and_put_them_back() {
+    let _put_back = PutBack::new();
     assert!(!calm::is_on(), "nothing calmed before the test");
     let speed = sys::PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
     let (child, pid) = ping(60);
@@ -699,6 +825,7 @@ fn live_calm_background_apps_and_put_them_back() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_running_games_sees_a_started_program() {
+    let _put_back = PutBack::new();
     let wanted = vec!["ping.exe".to_string(), "not-a-game.exe".to_string()];
     let child = Kill(Command::new("ping").args(["-n", "30", "127.0.0.1"]).spawn().expect("start ping"));
     std::thread::sleep(Duration::from_millis(500));
@@ -713,6 +840,7 @@ fn live_running_games_sees_a_started_program() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_fps_test() {
+    let _put_back = PutBack::new();
     let status = super::presentmon_status().expect("status");
     println!("presentmon: found {:?} in {}", status.found, status.folder);
     if status.found.is_none() {
@@ -763,6 +891,7 @@ fn live_fps_test() {
 #[test]
 #[ignore = "reads the graphics card for a few seconds; run on CI with --ignored"]
 fn live_fps_sampler_only_reads() {
+    let _put_back = PutBack::new();
     let before = snapshot();
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let handle = {
@@ -798,6 +927,7 @@ fn live_fps_sampler_only_reads() {
 #[test]
 #[ignore = "runs PowerShell on the PresentMon file CI downloads; run on CI with --ignored"]
 fn live_presentmon_signature_check() {
+    let _put_back = PutBack::new();
     let dir = super::files::folder().expect("app data folder").join("tools");
     let names: Vec<String> = std::fs::read_dir(&dir)
         .map(|it| it.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect())
@@ -824,6 +954,7 @@ fn live_presentmon_signature_check() {
 #[test]
 #[ignore = "reads this machine's folders; run on CI with --ignored"]
 fn live_windows_folders_come_from_windows() {
+    let _put_back = PutBack::new();
     let sys32 = super::sys::system32();
     assert!(sys32.join("powercfg.exe").is_file(), "{}", sys32.display());
     assert!(sys32.join(r"WindowsPowerShell\v1.0\powershell.exe").is_file());
@@ -833,6 +964,7 @@ fn live_windows_folders_come_from_windows() {
 #[test]
 #[ignore = "reads live counters; run on CI with --ignored"]
 fn live_gpu_use_reads_like_task_manager() {
+    let _put_back = PutBack::new();
     // The fps test may have opened the counters already; if not, the first
     // second has nothing to compare with.
     let _first = super::live::read();
@@ -848,6 +980,7 @@ fn live_gpu_use_reads_like_task_manager() {
 #[test]
 #[ignore = "reads live counters; run on CI with --ignored"]
 fn live_gpu_heat_reads_or_says_none() {
+    let _put_back = PutBack::new();
     // gpu_temp itself, not read(), so the GPU use test still gets the first read.
     let t = super::live::gpu_temp();
     println!("gpu heat: {t:?}");
@@ -874,6 +1007,7 @@ extern "system" {
 #[test]
 #[ignore = "makes a shared memory block named like HWiNFO's; run on CI with --ignored"]
 fn live_cpu_heat_from_hwinfo_block() {
+    let _put_back = PutBack::new();
     use frameforge_core::cpu_heat::sample_hwinfo_block;
     assert_eq!(super::cpu_heat::from_hwinfo(), None, "no HWiNFO open yet");
 
@@ -922,6 +1056,7 @@ fn remove_lhm_namespace() {
 #[test]
 #[ignore = "adds a WMI list named like LibreHardwareMonitor's; run on CI with --ignored"]
 fn live_cpu_heat_from_librehardwaremonitor_wmi() {
+    let _put_back = PutBack::new();
     use frameforge_core::cpu_heat::Source;
     remove_lhm_namespace();
     let ask = || std::thread::spawn(|| super::cpu_heat::from_wmi(Source::LibreHardwareMonitor)).join().unwrap();
@@ -968,6 +1103,7 @@ instance of Sensor { Identifier = "/gpu-nvidia/0/temperature/0"; Name = "GPU Cor
 #[test]
 #[ignore = "reads the PC; run on CI with --ignored"]
 fn live_usb_ports_read_this_pc() {
+    let _put_back = PutBack::new();
     let nodes = super::usb::nodes();
     assert!(nodes.len() > 10, "Windows lists more than 10 devices, got {}", nodes.len());
     assert!(nodes.iter().all(|n| !n.id.is_empty()));
@@ -998,6 +1134,7 @@ fn live_usb_ports_read_this_pc() {
 #[test]
 #[ignore = "reads the PC; run on CI with --ignored"]
 fn live_driver_panel_reads_only() {
+    let _put_back = PutBack::new();
     let before = super::files::load_gpu_backup().unwrap();
     let panel = super::driver_panel(false, false).expect("reading the panel never fails on a working PC");
     println!("Driver panel: {} ({} rows) {}", panel.app, panel.rows.len(), panel.problem);
@@ -1014,6 +1151,7 @@ fn live_driver_panel_reads_only() {
 #[test]
 #[ignore = "reads the PC; run on CI with --ignored"]
 fn live_hardware_reads_only() {
+    let _put_back = PutBack::new();
     let before = super::files::load_backup().ok();
     for s in super::dxgi::screens() {
         println!("DXGI: {} on {} ({} MB)", s.device, s.chip, s.vram >> 20);
@@ -1045,6 +1183,7 @@ fn live_hardware_reads_only() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_start_with_windows_on_off_and_undo() {
+    let _put_back = PutBack::new();
     use frameforge_core::backup::registry_id;
     use frameforge_core::startup::{run_command, RUN_KEY, RUN_NAME};
 
@@ -1098,6 +1237,7 @@ fn live_start_with_windows_on_off_and_undo() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_scan_states_match_windows() {
+    let _put_back = PutBack::new();
     use frameforge_core::model::SettingState;
     let find = |r: &frameforge_core::model::ScanReport, area: &str| r.checks.iter().find(|c| c.area == area).cloned();
     let game_mode_before = reg::read(GAMEBAR, "AutoGameModeEnabled");
@@ -1182,6 +1322,7 @@ fn script_score(text: &str) -> u32 {
 #[test]
 #[ignore = "changes Game Mode, then puts it back; run on CI with --ignored --test-threads=1"]
 fn live_script_scan_states_and_ignore() {
+    let _put_back = PutBack::new();
     let game_mode_before = reg::read(GAMEBAR, "AutoGameModeEnabled");
     let backup_before = files::backup_path().unwrap().exists();
 
@@ -1237,6 +1378,7 @@ fn live_script_scan_states_and_ignore() {
 #[test]
 #[ignore = "changes Game Mode and transparency, then puts them back; run on CI with --ignored --test-threads=1"]
 fn live_revert_only_the_changes_between_tests() {
+    let _put_back = PutBack::new();
     use frameforge_core::paths::{GAMEBAR, PERSONALIZE};
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let gm_before = reg::read(GAMEBAR, "AutoGameModeEnabled");
@@ -1279,6 +1421,7 @@ fn live_revert_only_the_changes_between_tests() {
 #[test]
 #[ignore = "changes Game Mode, then puts it back; run on CI with --ignored --test-threads=1"]
 fn live_drift_guard_finds_a_setting_that_went_back() {
+    let _put_back = PutBack::new();
     use frameforge_core::paths::GAMEBAR;
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let gm_before = reg::read(GAMEBAR, "AutoGameModeEnabled");
@@ -1328,6 +1471,7 @@ fn live_drift_guard_finds_a_setting_that_went_back() {
 #[test]
 #[ignore = "reads this PC; run on CI with --ignored"]
 fn live_own_usage_reads_this_process() {
+    let _put_back = PutBack::new();
     let first = super::own_usage().expect("reads its own process");
     println!("first: {first:?}");
     assert!(first.processes >= 1);
@@ -1404,6 +1548,7 @@ fn area_for(title: &str) -> &str {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_new_fixes_since_nov26_apply_then_undo() {
+    let _put_back = PutBack::new();
     use frameforge_core::paths as p;
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let mut findings: Vec<String> = Vec::new();
@@ -1633,6 +1778,7 @@ fn live_new_fixes_since_nov26_apply_then_undo() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_hibernation_and_plan_copy_undo() {
+    let _put_back = PutBack::new();
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let mut findings: Vec<String> = Vec::new();
 
@@ -1710,6 +1856,7 @@ fn live_hibernation_and_plan_copy_undo() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_script_undo_puts_back_new_fixes() {
+    let _put_back = PutBack::new();
     use frameforge_core::paths as p;
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let sticky_runner = reg::read(p::ACCESS_STICKY, "Flags");
@@ -1757,6 +1904,7 @@ fn live_script_undo_puts_back_new_fixes() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_old_kit_copy_is_used_up_after_undo_all() {
+    let _put_back = PutBack::new();
     use frameforge_core::paths as p;
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let runner = reg::read(p::GAMEDVR, "AppCaptureEnabled");
@@ -1804,6 +1952,7 @@ fn live_old_kit_copy_is_used_up_after_undo_all() {
 #[test]
 #[ignore = "changes the PC; run on CI with --ignored"]
 fn live_ram_bloat_fixes_apply_then_undo() {
+    let _put_back = PutBack::new();
     use frameforge_core::{bloat, paths as p};
     assert!(!files::backup_path().unwrap().exists(), "start with no backup");
     let mut findings: Vec<String> = Vec::new();

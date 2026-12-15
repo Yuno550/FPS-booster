@@ -208,7 +208,7 @@ const X3D_KEPT: &str = "Kept your power plan: Ryzen X3D chips need Balanced to p
 /// type from WMI, then whether Windows lists a battery), so the fix picks
 /// the same plan the scan showed. Ultimate is never picked there. If WMI
 /// can't be reached, Windows' own power status stands in for the battery.
-fn is_portable_now() -> bool {
+pub(super) fn is_portable_now() -> bool {
     let wmi = super::wmi_reads::connect(None).ok();
     let reading = frameforge_core::device::DeviceReading {
         chassis_types: wmi.as_ref().map(super::wmi_reads::chassis_types).unwrap_or_default(),
