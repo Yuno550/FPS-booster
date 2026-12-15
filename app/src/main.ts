@@ -923,7 +923,12 @@ function playUpdateSplash(overlay: HTMLElement, inner: HTMLElement, reduced: boo
     }
   };
   document.addEventListener('keydown', onKey, true);
-  overlay.addEventListener('click', close);
+  // A click closes it, except on the What's new lines, so they can be
+  // selected and copied.
+  overlay.addEventListener('click', (e) => {
+    if (e.target instanceof Element && e.target.closest('.splash-news')) return;
+    close();
+  });
   // Reading the lines: the splash waits while the pointer is on the card.
   card.addEventListener('pointerenter', () => window.clearTimeout(leaveTimer));
   card.addEventListener('pointerleave', () => { if (!closed) leaveIn(UPDATE_LINGER); });

@@ -177,6 +177,19 @@ await check('normal: Esc, a click and Continue each skip it, and focus goes back
   }
 });
 
+await check('normal: a click on the What\'s new lines keeps it open', async () => {
+  const { context, page } = await openUpdated();
+  try {
+    await waitUntil(page, isBeat, null, 3000);
+    if (!(await page.evaluate(() => !!document.querySelector('.splash-news li')))) return 'no What\'s new lines to click';
+    await page.click('.splash-news li');
+    await page.waitForTimeout(400);
+    if (!(await page.evaluate(hasSplash))) return 'a click on a line closed it';
+    await page.click('.splash-continue');
+    await waitUntil(page, noSplash, null, 1500);
+  } finally { await context.close(); }
+});
+
 await check('normal: it waits while the pointer is on the card', async () => {
   const { context, page } = await openUpdated();
   try {
