@@ -1653,6 +1653,11 @@ th[aria-sort="ascending"] .th-sort.is-active::after { content: " ↑"; }
   background: linear-gradient(90deg, #e2e8f0 0%, #ffbe47 65%, #f5a623 100%);
   opacity: 0; transform: scaleX(0);
 }
+.splash-welcome {
+  margin-top: 2px;
+  font: 500 14px/1.2 var(--font); letter-spacing: 0.08em; color: var(--text-2);
+  opacity: 0; transform: translateY(10px);
+}
 .splash-overlay.is-playing .splash-head { animation: splash-head 420ms var(--ease-out) 60ms forwards; }
 .splash-overlay.is-playing .splash-bolt { animation: splash-bolt 340ms var(--ease-spring) 280ms forwards; }
 .splash-overlay.is-playing .splash-glow { animation: splash-glow 560ms var(--ease-out) 300ms forwards; }
@@ -1660,10 +1665,12 @@ th[aria-sort="ascending"] .th-sort.is-active::after { content: " ↑"; }
 .splash-overlay.is-playing .splash-eye-flash { animation: splash-eye 660ms var(--ease-out) 430ms forwards; }
 .splash-overlay.is-playing .splash-wordmark { animation: splash-word 420ms var(--ease-out) 540ms forwards; }
 .splash-overlay.is-playing .splash-bar { animation: splash-bar 390ms var(--ease-out) 660ms forwards; }
+.splash-overlay.is-playing .splash-welcome { animation: splash-word 380ms var(--ease-out) 740ms forwards; }
 .splash-overlay.is-reduced.is-playing .splash-head,
 .splash-overlay.is-reduced.is-playing .splash-bolt,
 .splash-overlay.is-reduced.is-playing .splash-wordmark,
 .splash-overlay.is-reduced.is-playing .splash-bar,
+.splash-overlay.is-reduced.is-playing .splash-welcome,
 .splash-overlay.is-reduced.is-playing .splash-glow { animation: fade-in 160ms ease-out forwards; transform: none; }
 .splash-overlay.is-reduced.is-playing .splash-ring,
 .splash-overlay.is-reduced.is-playing .splash-eye-flash { animation: none; opacity: 0; }
