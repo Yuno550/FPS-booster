@@ -1517,4 +1517,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "从下次启动起，Windows 会用显卡运行这些游戏：{list}。",
   'notice.gpuAddGames': "请先添加游戏",
   'notice.gpuAddGamesLine': "在此屏幕的“游戏配置文件”中添加游戏，TweakHawk 会在每次启动时将其设为使用显卡。",
+  'notice.gpuAllChosen': "每个游戏都已有自己的显卡选择，因此没有做任何更改",
 };

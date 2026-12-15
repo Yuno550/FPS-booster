@@ -830,6 +830,7 @@ export const actions: Record<string, (arg: string) => void> = {
     const step = s0.fixes.find((f) => f.id === id);
     if (!step || !canDoItForMe(s0, step) || isBusy(s0)) return;
     if (DO_IT_FOR_ME[id] === 'gameProfiles') {
+      // Only games with no choice yet: a game you set to off stays off.
       const exes = profilesWithoutCard(s0);
       if (s0.settings.profiles.length === 0) {
         update((s) => {
@@ -838,9 +839,13 @@ export const actions: Record<string, (arg: string) => void> = {
         });
         return;
       }
+      if (exes.length === 0) {
+        update((s) => { s.notice = { tone: 'good', title: t('notice.gpuAllChosen'), lines: [] }; });
+        return;
+      }
       update((s) => {
-        for (const p of s.settings.profiles) p.graphicsCard = true;
-        s.notice = { tone: 'good', title: t('notice.gpuProfilesOn'), lines: [t('notice.gpuProfilesLine', { list: (exes.length ? exes : s.settings.profiles.map((p) => p.exe)).join(', ') })] };
+        for (const p of s.settings.profiles) if (p.graphicsCard === undefined) p.graphicsCard = true;
+        s.notice = { tone: 'good', title: t('notice.gpuProfilesOn'), lines: [t('notice.gpuProfilesLine', { list: exes.join(', ') })] };
       });
       saveSettings();
       return;

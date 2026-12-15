@@ -1517,4 +1517,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "Windows lancera chacun d'eux sur la carte graphique dès son prochain démarrage : {list}.",
   'notice.gpuAddGames': "Ajoutez d'abord vos jeux",
   'notice.gpuAddGamesLine': "Ajoutez un jeu dans « Profils de jeu » sur cet écran, et TweakHawk le passe sur la carte graphique à chaque démarrage.",
+  'notice.gpuAllChosen': "Chaque jeu a déjà son propre choix de carte graphique, donc rien n'a changé",
 };

@@ -1517,4 +1517,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "Windows draait deze vanaf hun volgende start op de videokaart: {list}.",
   'notice.gpuAddGames': "Voeg eerst je spellen toe",
   'notice.gpuAddGamesLine': "Voeg op dit scherm een spel toe onder ‘Gameprofielen’, en TweakHawk zet het bij elke start op de videokaart.",
+  'notice.gpuAllChosen': "Elk spel heeft al een eigen keuze voor de videokaart, dus er is niets veranderd",
 };

@@ -1517,4 +1517,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "Windows будет запускать их на видеокарте со следующего запуска: {list}.",
   'notice.gpuAddGames': "Сначала добавьте игры",
   'notice.gpuAddGamesLine': "Добавьте игру в «Профили игр» на этом экране, и TweakHawk будет переключать её на видеокарту при каждом запуске.",
+  'notice.gpuAllChosen': "У каждой игры уже есть свой выбор видеокарты, поэтому ничего не изменилось",
 };

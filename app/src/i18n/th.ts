@@ -1517,4 +1517,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "Windows จะรันแต่ละเกมบนการ์ดจอตั้งแต่การเปิดครั้งถัดไป: {list}",
   'notice.gpuAddGames': "เพิ่มเกมของคุณก่อน",
   'notice.gpuAddGamesLine': "เพิ่มเกมใน \"โปรไฟล์เกม\" บนหน้าจอนี้ แล้ว TweakHawk จะตั้งให้ใช้การ์ดจอทุกครั้งที่เกมเริ่ม",
+  'notice.gpuAllChosen': "ทุกเกมมีการเลือกการ์ดจอของตัวเองอยู่แล้ว จึงไม่มีอะไรเปลี่ยน",
 };

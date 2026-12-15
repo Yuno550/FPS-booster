@@ -66,7 +66,8 @@ export function skippedSteps(s: AppState, fixes: Fix[]): Fix[] {
   return fixes.filter((f) => f.infoOnly && s.settings.skippedSteps.includes(f.id));
 }
 
-/** Game profiles that don't use the graphics card yet. */
+/** Game profiles with no graphics card choice yet. One you turned off
+ *  stays off: "Do it for me" only fills in the blanks. */
 export function profilesWithoutCard(s: AppState): string[] {
-  return s.settings.profiles.filter((p) => p.graphicsCard !== true).map((p) => p.exe);
+  return s.settings.profiles.filter((p) => p.graphicsCard === undefined).map((p) => p.exe);
 }

@@ -1035,6 +1035,7 @@ export const en = {
   'notice.gpuProfilesLine': 'Windows runs each of these on the graphics card from its next start: {list}.',
   'notice.gpuAddGames': 'Add your games first',
   'notice.gpuAddGamesLine': 'Add a game under Game profiles on this screen, and TweakHawk sets it to the graphics card each time it starts.',
+  'notice.gpuAllChosen': 'Every game already has its own graphics card choice, so nothing changed',
   'notice.theFpsTestDidnt': "The fps test didn't finish",
   'notice.thePasteHasNo': 'The paste has no game profiles in it.',
   'notice.thePowerPlanAnd': 'The power plan, background apps and Wallpaper Engine switches are all off in Settings, so Game mode has nothing to switch. Turn one on in Settings first.',

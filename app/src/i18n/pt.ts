@@ -1517,4 +1517,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "O Windows vai rodar cada um na placa de vídeo a partir da próxima abertura: {list}.",
   'notice.gpuAddGames': "Adicione seus jogos primeiro",
   'notice.gpuAddGamesLine': "Adicione um jogo em \"Perfis de jogo\" nesta tela, e o TweakHawk o coloca na placa de vídeo sempre que ele abrir.",
+  'notice.gpuAllChosen': "Cada jogo já tem sua própria escolha de placa de vídeo, então nada mudou",
 };

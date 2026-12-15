@@ -1517,4 +1517,5 @@ export const texts: Texts = {
   'notice.gpuProfilesLine': "Windows sẽ chạy từng game này trên card đồ họa từ lần mở tiếp theo: {list}.",
   'notice.gpuAddGames': "Hãy thêm game trước",
   'notice.gpuAddGamesLine': "Thêm game trong \"Hồ sơ game\" ở màn hình này, và TweakHawk sẽ đặt nó dùng card đồ họa mỗi khi khởi động.",
+  'notice.gpuAllChosen': "Mỗi game đã có lựa chọn card đồ họa riêng, nên không có gì thay đổi",
 };
