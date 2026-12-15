@@ -4,7 +4,7 @@
 // built yet say so, and their switch is off and locked.
 import { isBusy } from '../busy.js';
 import { toggle } from '../components/controls.js';
-import { languages, t } from '../i18n/index.js';
+import { languageFor, languages, t } from '../i18n/index.js';
 import type { TextKey } from '../i18n/en.js';
 import { icon } from '../icons.js';
 import { html, SafeHtml } from '../ui.js';
@@ -232,17 +232,15 @@ function info(label: TextKey, value: string): SafeHtml {
   return html`<li class="row"><div class="row-text"><p class="row-title">${t(label)}</p></div><p class="row-value muted">${value}</p></li>`;
 }
 
-/** Only shows once a second language has been added. */
+/** A drop-down with each language named in its own language. */
 function languageRow(s: AppState): SafeHtml {
-  if (languages.length < 2) return html``;
+  const picked = languageFor(s.settings.language).code;
   return html`
     <li class="row">
       <div class="row-text"><p class="row-title">${t('settings.language')}</p></div>
-      <div class="segmented" role="group" aria-label="${t('settings.language')}">
-        ${languages.map((l) => html`
-          <button class="seg ${s.settings.language === l.code ? 'is-active' : ''}" aria-pressed="${String(s.settings.language === l.code)}"
-            data-action="setLanguage" data-arg="${l.code}" data-key="lang-${l.code}" lang="${l.code}">${l.name}</button>`)}
-      </div>
+      <select class="field" data-change="setLanguage" data-key="language" aria-label="${t('settings.language')}">
+        ${languages.map((l) => html`<option value="${l.code}" lang="${l.code}" dir="${l.rtl ? 'rtl' : 'ltr'}" ${picked === l.code ? html`selected` : ''}>${l.name}</option>`)}
+      </select>
     </li>`;
 }
 

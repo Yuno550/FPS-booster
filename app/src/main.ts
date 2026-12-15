@@ -2,7 +2,7 @@
 // the screen for the current route, and listens for clicks.
 import { actions, refreshStartup } from './actions.js';
 import { backend, connect, onEvent, onEventData } from './backend.js';
-import { t, setLanguage } from './i18n/index.js';
+import { direction, languageFor, t, setLanguage } from './i18n/index.js';
 import type { TextKey } from './i18n/en.js';
 import { icon, IconName } from './icons.js';
 import { initialState, LIVE_POINTS, nextLive } from './mock.js';
@@ -409,8 +409,11 @@ let lastConfirm: AppState['applyConfirm'] = null;
 
 function render(): void {
   const s = getState();
-  setLanguage(s.settings.language);
-  document.documentElement.lang = s.settings.language;
+  // A saved code the app doesn't know (an old or hand-edited setting) shows English.
+  const lang = languageFor(s.settings.language);
+  setLanguage(lang.code, render);
+  document.documentElement.lang = lang.code;
+  document.documentElement.dir = direction(lang.code);
   // Remember which control had keyboard focus, so it keeps focus after redraw,
   // and where the caret was in a text box, so typing isn't thrown to the end.
   const focused = document.activeElement as HTMLElement | null;
