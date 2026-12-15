@@ -114,7 +114,7 @@ export const FIX_AREAS: Record<string, string> = {
   'sched-tasks': 'Scheduled updaters',
   // Do it yourself.
   driver: 'GPU driver', rebar: 'Resizable BAR', xmp: 'RAM speed', 'screen-cable': 'Screen cable', charger: 'Charger',
-  'battery-saver': 'Battery saver', 'pcie-slot': 'PCIe lanes', 'x3d-balanced': 'Power plan', 'x3d-driver': 'X3D driver',
+  'battery-saver': 'Battery saver', 'pcie-slot': 'PCIe lanes', 'x3d-balanced': 'Power plan', 'power-mode': 'Power plan', 'x3d-driver': 'X3D driver',
   'laptop-gpu': 'PC type', 'laptop-mode': 'PC type', 'laptop-cool': 'PC type', 'built-in-games': 'PC type',
 };
 

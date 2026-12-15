@@ -43,6 +43,7 @@ const DO_IT_NOTES: Record<string, TextKey> = {
 export const STEP_PAGES: Record<string, Exclude<SettingsPage, 'installedApps'>> = {
   'battery-saver': 'batterySaver',
   'laptop-gpu': 'graphics',
+  'power-mode': 'powerSleep',
 };
 
 /** Whether "Do it for me" shows on this step. The graphics card choice

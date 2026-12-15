@@ -677,6 +677,8 @@ pub fn read_all() -> Readings {
         app_privacy_deny,
         browsers,
         restart_apps,
+        // Power mode (Windows 11): read only, never set.
+        power_mode_ac: reg::read_text(r"HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes", "ActiveOverlayAcPowerScheme"),
     }
 }
 

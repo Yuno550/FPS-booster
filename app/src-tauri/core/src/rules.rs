@@ -64,6 +64,25 @@ pub fn balanced_plan(power: &PowerReading) -> Option<PowerPlan> {
     power.plans.iter().find(|p| p.guid.eq_ignore_ascii_case(BALANCED_GUID)).cloned()
 }
 
+/// Windows 11's "Best performance" Power mode, as saved in
+/// ActiveOverlayAcPowerScheme.
+pub const BEST_PERFORMANCE_MODE: &str = "ded574b5-45a0-4f42-8737-46345c09c238";
+
+/// Power mode is worth a look: Windows 11, plugged in, no plan fix on
+/// offer, a plan that shows the Power mode list (Windows hides it on High
+/// performance, Ultimate and Power saver), and a mode we read that isn't
+/// Best performance. A mode we couldn't read says nothing.
+fn power_mode_low(r: &Readings, plan_fix: bool, on_battery: bool) -> bool {
+    let Ok(power) = &r.power else { return false };
+    let plan = active_plan(power);
+    let hides_list = [HIGH_PERF_GUID, ULTIMATE_GUID, POWER_SAVER_GUID].iter().any(|g| plan.guid.eq_ignore_ascii_case(g));
+    r.windows_build >= 22000
+        && !on_battery
+        && !plan_fix
+        && !hides_list
+        && r.power_mode_ac.as_deref().is_some_and(|m| !m.trim().eq_ignore_ascii_case(BEST_PERFORMANCE_MODE))
+}
+
 pub fn active_plan(power: &PowerReading) -> PowerPlan {
     power
         .plans
@@ -178,6 +197,9 @@ struct Facts {
     x3d: bool,
     x3d_plan_wrong: bool,
     x3d_driver_missing: bool,
+    /// Windows 11's Power mode, plugged in, isn't Best performance, on a
+    /// plan that shows the Power mode list.
+    power_mode_low: bool,
     /// (lanes now, lanes the card can use) on a desktop.
     pcie_narrow: Option<(u32, u32)>,
     /// Resizable BAR is off on a card that supports it.
@@ -1893,6 +1915,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
     let lost: u32 = checks.iter().map(|c| c.penalty).sum();
     let score = 100u32.saturating_sub(lost);
 
+    let mode_low = power_mode_low(r, target.is_some(), on_battery);
     let facts = Facts {
         power_target: target,
         is_laptop,
@@ -1922,6 +1945,7 @@ pub fn build_report(r: &Readings) -> ScanReport {
         x3d,
         x3d_plan_wrong,
         x3d_driver_missing,
+        power_mode_low: mode_low,
         pcie_narrow,
         rebar_off,
         active_plan: r.power.as_ref().ok().map(active_plan),
@@ -2687,6 +2711,15 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
             "With no graphics card, the biggest fps gains come from the game's own settings.".into(),
             0,
             "In each game: set the resolution to 1280x720 or turn on FSR or XeSS upscaling, pick the Low preset, and turn off shadows and anti-aliasing first. Close the browser and launchers while you play. The full list is on the Graphics mode screen.",
+        ));
+    }
+    if f.power_mode_low {
+        fixes.push(diy(
+            "power-mode",
+            "Set Power mode to Best performance".into(),
+            "Windows 11's Power mode is on a setting that saves energy over speed when plugged in.".into(),
+            0,
+            "Open Settings > System > Power & battery (Power on a desktop), find Power mode, and pick Best performance. It only changes how Windows uses power when plugged in, and you can pick Balanced again any time.",
         ));
     }
     if f.x3d_plan_wrong {
@@ -4437,6 +4470,35 @@ mod tests {
         r.unreadable.clear();
         r.wifi_power_ac = Some(9);
         assert_eq!(check(&build_report(&r), "Wi-Fi power saving").status, Status::Unknown, "a value Windows doesn't have");
+    }
+
+    #[test]
+    fn power_mode_step_only_when_it_can_help() {
+        let has = |r: &Readings| build_report(r).fixes.iter().any(|f| f.id == "power-mode" && f.info_only);
+        let mut r = gaming_pc();
+        r.windows_build = 22631;
+        let balanced = PowerPlan { guid: BALANCED_GUID.into(), name: "Balanced".into() };
+        r.power = Ok(PowerReading { active_guid: BALANCED_GUID.into(), plans: vec![balanced.clone()] });
+        assert!(power_target(r.power.as_ref().unwrap()).is_none(), "no plan fix on offer here");
+
+        r.power_mode_ac = None;
+        assert!(!has(&r), "a mode we couldn't read says nothing");
+        r.power_mode_ac = Some(BEST_PERFORMANCE_MODE.to_uppercase());
+        assert!(!has(&r), "already Best performance");
+        r.power_mode_ac = Some(String::new());
+        assert!(has(&r), "Balanced mode");
+        r.power_mode_ac = Some("961cc777-2547-4f9d-8174-7d86181b8a7a".into());
+        assert!(has(&r), "Best power efficiency");
+        let desk = r.device.clone();
+        r.device = device::DeviceReading { chassis_types: vec![10], has_battery: true, power: Some(device::PowerSource { on_battery: true, percent: Some(80), saver_on: false }) };
+        assert!(!has(&r), "on battery, Power mode works differently");
+        r.device = desk;
+
+        r.windows_build = 19045;
+        assert!(!has(&r), "Windows 10 has no such list");
+        r.windows_build = 22631;
+        r.power = Ok(PowerReading { active_guid: HIGH_PERF_GUID.into(), plans: vec![balanced, PowerPlan { guid: HIGH_PERF_GUID.into(), name: "High performance".into() }] });
+        assert!(!has(&r), "High performance hides the Power mode list");
     }
 
     #[test]

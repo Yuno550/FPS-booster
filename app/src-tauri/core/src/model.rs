@@ -781,6 +781,9 @@ pub struct Readings {
     pub browsers: crate::bloat::BrowserReads,
     /// RestartApps in your sign-in settings: 1 = apps come back after sign-in.
     pub restart_apps: Option<u32>,
+    /// Windows 11's Power mode when plugged in: the overlay id in
+    /// ActiveOverlayAcPowerScheme. Empty = Balanced. None = not read.
+    pub power_mode_ac: Option<String>,
 }
 
 impl Readings {
@@ -881,6 +884,7 @@ impl Readings {
             app_privacy_deny: None,
             browsers: crate::bloat::BrowserReads::default(),
             restart_apps: None,
+            power_mode_ac: None,
         }
     }
 }
