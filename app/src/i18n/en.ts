@@ -1529,3 +1529,6 @@ export const en = {
 };
 
 export type TextKey = keyof typeof en;
+
+/** One language's text. A key it leaves out shows in English. */
+export type Texts = Partial<Record<TextKey, string>>;

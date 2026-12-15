@@ -158,4 +158,46 @@ for (const k of ['on', 'off', 'normal', 'eco', 'notRunning', 'none', 'flags', 'u
   assert.ok(!en[key].includes('—'), `${key} has no em dash`);
 }
 
-console.log(`i18n checks: ok (${keys.length} keys, ${checked} calls)`);
+// 6. Every language file. Each one is in the list, names only keys en.ts
+//    has, keeps exactly the {blanks} of the English text, has no stray
+//    brace and no empty text. A key it leaves out shows in English, so
+//    those are only counted, unless I18N_STRICT=1 asks for every key.
+const { languages, languageFor, direction } = await import(`${dist}/js/i18n/index.js`);
+const codes = languages.map((l) => l.code);
+assert.equal(new Set(codes).size, codes.length, 'a language code is listed twice');
+assert.equal(new Set(languages.map((l) => l.name)).size, codes.length, 'a language name is listed twice');
+assert.equal(codes[0], 'en', 'English comes first: it is the fallback');
+const langFiles = readdirSync(join(src, 'i18n')).filter((f) => f.endsWith('.ts') && f !== 'en.ts' && f !== 'index.ts').map((f) => f.slice(0, -3));
+for (const f of langFiles) assert.ok(codes.includes(f), `i18n/${f}.ts isn't in the language list`);
+for (const l of languages) {
+  assert.deepEqual(Intl.getCanonicalLocales(l.locale).length, 1, `${l.code} has a bad locale ${l.locale}`);
+  if (l.code !== 'en') {
+    assert.ok(langFiles.includes(l.code), `${l.code} is listed but i18n/${l.code}.ts is missing`);
+    assert.equal(typeof l.load, 'function', `${l.code} has no file to load`);
+  }
+}
+assert.equal(languageFor('xx').code, 'en', 'an unknown code falls back to English');
+for (const c of ['ar', 'ur']) assert.equal(direction(c), 'rtl', `${c} is written right to left`);
+assert.equal(direction('en'), 'ltr', 'English is written left to right');
+
+const strict = process.env.I18N_STRICT === '1';
+const gaps = [];
+for (const l of languages.filter((x) => x.load)) {
+  const texts = await l.load();
+  for (const [k, v] of Object.entries(texts)) {
+    assert.ok(k in en, `${l.code}.ts has ${k}, which en.ts doesn't have`);
+    assert.equal(typeof v, 'string', `${l.code}.ts ${k} isn't text`);
+    assert.ok(v.trim() !== '', `${l.code}.ts ${k} is empty`);
+    assert.ok(!/[{}]/.test(v.replace(/\{\w+\}/g, '')), `${l.code}.ts ${k} has a brace that isn't a {name} blank: ${v}`);
+    assert.deepEqual(blanks(v), blanks(en[k]), `${l.code}.ts ${k} has blanks ${blanks(v).join(', ') || 'none'}, English has ${blanks(en[k]).join(', ') || 'none'}`);
+  }
+  const missing = keys.filter((k) => !(k in texts));
+  if (missing.length) gaps.push(`${l.code} ${missing.length} (first: ${missing[0]})`);
+}
+if (gaps.length) {
+  const note = `i18n: keys still in English: ${gaps.join('; ')}`;
+  if (strict) assert.fail(note);
+  console.log(note);
+}
+
+console.log(`i18n checks: ok (${keys.length} keys, ${checked} calls, ${languages.length} languages${strict ? ', strict' : ''})`);
