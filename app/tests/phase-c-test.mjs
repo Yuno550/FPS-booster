@@ -89,7 +89,7 @@ const SAVED = Date.UTC(2026, 10, 20, 12) / 1000;
   assert.equal(getState().driftOpen, true);
   let o = renderHome(getState()).value;
   assert.ok(o.includes('This is what Restore will change. Nothing has changed yet.'));
-  assert.ok(o.includes('Turn on Game Mode') && o.includes('Turn off Xbox Game Bar capture'));
+  assert.ok(o.includes('Turn on Windows Game Mode') && o.includes('Turn off Xbox Game Bar capture'));
   assert.ok(o.includes('AutoGameModeEnabled'), "the fix's own What will this change? list");
   assert.ok(o.includes('Each change saves the old value first, is read back from Windows, and Undo puts it back.'));
   assert.ok(o.includes('data-action="askApply" data-arg="restore"') && o.includes('Restore now'));
@@ -104,7 +104,7 @@ const SAVED = Date.UTC(2026, 10, 20, 12) / 1000;
   actions.restoreSetup('');
   const n = getState().notice;
   assert.equal(n.title, 'Preview: nothing was changed');
-  assert.equal(n.lines[0], 'In the app, this would put back: Turn on Game Mode, Turn off Xbox Game Bar capture.');
+  assert.equal(n.lines[0], 'In the app, this would put back: Turn on Windows Game Mode, Turn off Xbox Game Bar capture.');
   assert.equal(getState().drift, null);
   assert.equal(getState().driftOpen, false);
 }

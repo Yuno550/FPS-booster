@@ -27,7 +27,7 @@ const { actions } = await import(`${dist}/js/actions.js`);
   assert.ok(!ids.includes('gamemode') && !ids.includes('power'), 'both fixes hidden');
   assert.ok(ids.includes('dvr'), 'other fixes stay');
   const o = renderFixes(s).value;
-  assert.ok(!o.includes('Turn on Game Mode'), 'the Fixes screen leaves it out');
+  assert.ok(!o.includes('Turn on Windows Game Mode'), 'the Fixes screen leaves it out');
   assert.ok(o.includes('Turn off Xbox Game Bar capture'));
 }
 
