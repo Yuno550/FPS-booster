@@ -138,9 +138,50 @@ pub fn install_blocked(changing: bool, game_mode_on: bool) -> Option<&'static st
     }
 }
 
+/// The version in the name of a folder that Tauri's updater left in the temp
+/// folder, or None when the folder isn't one. The updater saves each
+/// downloaded installer in `<app>-<version>-updater-<random>` and then closes
+/// the app to run it, so it never gets to delete it: each update would leave
+/// a few MB behind. Only folders named exactly like that are ever touched.
+pub fn leftover_dir_version<'a>(name: &'a str, app: &str) -> Option<&'a str> {
+    let rest = name.strip_prefix(app)?.strip_prefix('-')?;
+    let (version, random) = rest.rsplit_once("-updater-")?;
+    let random_ok = (1..=16).contains(&random.len()) && random.bytes().all(|b| b.is_ascii_alphanumeric());
+    (!app.is_empty() && random_ok && version_ok(version)).then_some(version)
+}
+
+/// The files the updater writes in such a folder: the installer, named
+/// `<app>-<version>-installer.exe` (or `.msi`). Nothing else gets deleted.
+pub fn leftover_file_ok(file: &str, app: &str, version: &str) -> bool {
+    let stem = format!("{app}-{version}-installer");
+    file.strip_prefix(stem.as_str()).is_some_and(|ext| ext.eq_ignore_ascii_case(".exe") || ext.eq_ignore_ascii_case(".msi"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leftovers() {
+        let v = leftover_dir_version("TweakHawk-0.1.0-beta.5.1-updater-a1B2c3", "TweakHawk");
+        assert_eq!(v, Some("0.1.0-beta.5.1"));
+        assert_eq!(leftover_dir_version("TweakHawk-0.1.0-updater-x", "TweakHawk"), Some("0.1.0"));
+        // Other apps, other folders and odd names are left alone.
+        assert_eq!(leftover_dir_version("OtherApp-0.1.0-updater-abc", "TweakHawk"), None);
+        assert_eq!(leftover_dir_version("TweakHawkX-0.1.0-updater-abc", "TweakHawk"), None);
+        assert_eq!(leftover_dir_version("TweakHawk-0.1.0-updater-", "TweakHawk"), None);
+        assert_eq!(leftover_dir_version("TweakHawk-0.1.0-updater-a.b", "TweakHawk"), None);
+        assert_eq!(leftover_dir_version("TweakHawk-notaversion-updater-abc", "TweakHawk"), None);
+        assert_eq!(leftover_dir_version("TweakHawk-0.1.0-updater-abcdefghijklmnopq", "TweakHawk"), None);
+        assert_eq!(leftover_dir_version("tmp.n8PhihTzs5", "TweakHawk"), None);
+        assert_eq!(leftover_dir_version("-0.1.0-updater-abc", ""), None);
+
+        assert!(leftover_file_ok("TweakHawk-0.1.0-beta.5.1-installer.exe", "TweakHawk", "0.1.0-beta.5.1"));
+        assert!(leftover_file_ok("TweakHawk-0.1.0-installer.MSI", "TweakHawk", "0.1.0"));
+        assert!(!leftover_file_ok("TweakHawk-0.1.0-installer.exe.bak", "TweakHawk", "0.1.0"));
+        assert!(!leftover_file_ok("TweakHawk-0.1.1-installer.exe", "TweakHawk", "0.1.0"));
+        assert!(!leftover_file_ok("notes.txt", "TweakHawk", "0.1.0"));
+    }
 
     const KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFCQ0RFRgpSV1RFU1RLRVk=";
 

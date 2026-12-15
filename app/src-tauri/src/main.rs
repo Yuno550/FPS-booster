@@ -729,6 +729,10 @@ fn main() {
             // Without a tray icon a hidden window could never be opened again.
             let hidden = in_tray && tray_ok;
             STARTED_IN_TRAY.store(hidden, Ordering::SeqCst);
+            // Installers that earlier updates left in the temp folder, off the
+            // start-up path so opening the window never waits on the disk.
+            let app_name = app.package_info().name.clone();
+            std::thread::spawn(move || updates::clean_leftovers(&app_name));
             if !hidden {
                 if let Some(w) = app.get_webview_window("main") {
                     w.show()?;

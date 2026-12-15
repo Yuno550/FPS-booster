@@ -4,7 +4,8 @@
 //! its notes, and nothing downloads until you press Update now. Tauri's
 //! updater then downloads the new installer, refuses it unless its signature
 //! matches the public key in `updater.pub`, and runs it. The installer
-//! closes TweakHawk and opens the new version.
+//! closes TweakHawk and opens the new version. The next start deletes the
+//! downloaded installer the updater had to leave in the temp folder.
 //!
 //! The rules (key, address, versions, notes) live in
 //! `frameforge_core::update` and are tested there.
@@ -119,6 +120,36 @@ mod imp {
             .map_err(|e| friendly(&e.to_string()))
     }
 
+    /// Deletes the installers that earlier updates left in the temp folder
+    /// (see `update::leftover_dir_version`). Only TweakHawk's own updater
+    /// folders, only the installer file in each, and the folder only when
+    /// that leaves it empty. A file still in use just stays until next time.
+    pub fn clean_leftovers(app_name: &str) {
+        clean_leftovers_in(&std::env::temp_dir(), app_name);
+    }
+
+    pub(super) fn clean_leftovers_in(temp: &std::path::Path, app_name: &str) {
+        let Ok(entries) = std::fs::read_dir(temp) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(version) = name.to_str().and_then(|n| update::leftover_dir_version(n, app_name)) else { continue };
+            // A real folder only, never a link that points somewhere else.
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else { continue };
+            if !meta.is_dir() || meta.file_type().is_symlink() {
+                continue;
+            }
+            let Ok(files) = std::fs::read_dir(entry.path()) else { continue };
+            for file in files.flatten() {
+                let real_file = file.file_type().is_ok_and(|t| t.is_file());
+                if real_file && file.file_name().to_str().is_some_and(|f| update::leftover_file_ok(f, app_name, version)) {
+                    let _ = std::fs::remove_file(file.path());
+                }
+            }
+            // Fails, and so keeps the folder, if anything else is in it.
+            let _ = std::fs::remove_dir(entry.path());
+        }
+    }
+
     /// The updater's errors in plain words. A bad signature is said plainly,
     /// because it means the download was not from TweakHawk's owner.
     fn friendly(e: &str) -> String {
@@ -147,6 +178,46 @@ mod imp {
     pub async fn install(_app: AppHandle, _version: String, _changing: bool) -> Result<(), String> {
         Err("Updates only work in the Windows app.".into())
     }
+
+    pub fn clean_leftovers(_app_name: &str) {}
 }
 
-pub use imp::{check, install};
+pub use imp::{check, clean_leftovers, install};
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::fs;
+
+    #[test]
+    fn clean_leftovers_deletes_only_old_update_installers() {
+        let root = std::env::temp_dir().join(format!("tweakhawk-cleanup-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let dir = |name: &str| {
+            let p = root.join(name);
+            fs::create_dir_all(&p).unwrap();
+            p
+        };
+        // A normal leftover: installer only, so file and folder both go.
+        let old = dir("TweakHawk-0.1.0-beta.5-updater-ab12CD");
+        fs::write(old.join("TweakHawk-0.1.0-beta.5-installer.exe"), b"x").unwrap();
+        // Something else in the folder: the installer goes, the rest and the folder stay.
+        let mixed = dir("TweakHawk-0.1.0-beta.5.1-updater-zz9");
+        fs::write(mixed.join("TweakHawk-0.1.0-beta.5.1-installer.exe"), b"x").unwrap();
+        fs::write(mixed.join("keep.txt"), b"x").unwrap();
+        // Not ours: untouched.
+        let other = dir("OtherApp-1.0.0-updater-abc");
+        fs::write(other.join("OtherApp-1.0.0-installer.exe"), b"x").unwrap();
+        let loose = root.join("TweakHawk-0.1.0-beta.5-installer.exe");
+        fs::write(&loose, b"x").unwrap();
+
+        super::imp::clean_leftovers_in(&root, "TweakHawk");
+
+        assert!(!old.exists(), "the old leftover folder is gone");
+        assert!(!mixed.join("TweakHawk-0.1.0-beta.5.1-installer.exe").exists());
+        assert!(mixed.join("keep.txt").exists(), "other files stay");
+        assert!(other.join("OtherApp-1.0.0-installer.exe").exists(), "other apps stay");
+        assert!(loose.exists(), "loose files in temp stay");
+        fs::remove_dir_all(&root).unwrap();
+    }
+}
