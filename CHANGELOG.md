@@ -4,6 +4,28 @@ All notable changes to TweakHawk are listed here, newest first. Versions follow 
 
 The app shows this file in **Settings > Updates and what's new**, so each version keeps the same four parts: `### New`, `### Quality of life`, `### Bug fixes` and `### Known limits`, with `####` groups inside them if needed. `app/scripts/changelog.mjs` checks the layout when the app builds.
 
+## [0.1.0-beta.5.1] - 2026-12-15
+
+A small UI polish patch for beta 5. It stops the app window from sliding sideways while scrolling and hides the bright grey Windows scrollbar across the app.
+
+### New
+
+- No new features in this patch; this release focuses on the scroll and scrollbar fixes below.
+
+### Quality of life
+
+- **Hidden scrollbars:** the grey Windows scrollbar is hidden across the sidebar and main area, while mouse wheel, trackpad and keyboard scrolling keep working.
+
+### Bug fixes
+
+- **No sideways drift:** locked horizontal scrolling and sideways overscroll on the page, sidebar and main area so the window no longer slides left or right while scrolling.
+
+### Known limits
+
+- The 20 translations haven't been checked by native speakers yet. If a line reads oddly in your language, please report it.
+- The game strip doesn't show over games in exclusive fullscreen.
+- The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against `SHA256SUMS.txt` before running it.
+
 ## [0.1.0-beta.5] - 2026-12-15
 
 The fifth beta. TweakHawk now speaks 21 languages and has a new look: a darker carbon-graphite design with amber accents, a grouped sidebar and a short launch animation. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.

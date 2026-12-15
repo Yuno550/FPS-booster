@@ -122,7 +122,10 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+html, body { height: 100%; overflow-x: hidden; overscroll-behavior: none; }
+/* Hide scrollbars visually while keeping wheel, trackpad, and keyboard scrolling. */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
 body {
   margin: 0;
   /* One faint gold light from the top over the canvas. */
@@ -168,7 +171,7 @@ button { font: inherit; color: inherit; }
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; min-width: 0; min-height: 0; }
 
 .sidebar {
-  display: flex; flex-direction: column; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; min-height: 0; overflow-x: hidden; overflow-y: auto;
   padding: var(--s-5) var(--s-3) var(--s-3);
   background: var(--sidebar); border-inline-end: 1px solid rgba(255, 255, 255, 0.07);
 }
@@ -272,7 +275,7 @@ button { font: inherit; color: inherit; }
   color: #ffe7a3; background: rgba(245, 197, 66, 0.1); border: 1px solid rgba(245, 197, 66, 0.3);
 }
 
-.main { overflow-y: auto; outline: none; min-height: 0; scrollbar-gutter: stable; }
+.main { overflow-x: hidden; overflow-y: auto; overscroll-behavior-x: none; outline: none; min-height: 0; scrollbar-gutter: auto; }
 .page { max-width: 1180px; margin: 0 auto; padding: var(--s-6) 28px var(--s-10); display: grid; gap: var(--s-5); align-content: start; }
 /* The charts scale with their width, so Results stays narrower to keep their labels small. */
 /* My games uses the same width as every other tab, so the title doesn't jump. */

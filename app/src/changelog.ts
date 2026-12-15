@@ -3,6 +3,97 @@ import type { ChangelogVersion } from './types.js';
 
 export const changelog: ChangelogVersion[] = [
   {
+    "version": "0.1.0-beta.5.1",
+    "date": "2026-12-15",
+    "summary": "A small UI polish patch for beta 5. It stops the app window from sliding sideways while scrolling and hides the bright grey Windows scrollbar across the app.",
+    "sections": [
+      {
+        "kind": "new",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "No new features in this patch; this release focuses on the scroll and scrollbar fixes below.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "qol",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "Hidden scrollbars:",
+                  "bold": true
+                },
+                {
+                  "text": " the grey Windows scrollbar is hidden across the sidebar and main area, while mouse wheel, trackpad and keyboard scrolling keep working.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "fixed",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "No sideways drift:",
+                  "bold": true
+                },
+                {
+                  "text": " locked horizontal scrolling and sideways overscroll on the page, sidebar and main area so the window no longer slides left or right while scrolling.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "limits",
+        "groups": [
+          {
+            "title": "",
+            "items": [
+              [
+                {
+                  "text": "The 20 translations haven't been checked by native speakers yet. If a line reads oddly in your language, please report it.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The game strip doesn't show over games in exclusive fullscreen.",
+                  "bold": false
+                }
+              ],
+              [
+                {
+                  "text": "The installer still isn't code-signed, so Windows SmartScreen warns about it. Check the download against SHA256SUMS.txt before running it.",
+                  "bold": false
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.1.0-beta.5",
     "date": "2026-12-15",
     "summary": "The fifth beta. TweakHawk now speaks 21 languages and has a new look: a darker carbon-graphite design with amber accents, a grouped sidebar and a short launch animation. Like the earlier betas, it passes its tests on Windows in GitHub Actions but hasn't been run on many real gaming PCs yet.",
