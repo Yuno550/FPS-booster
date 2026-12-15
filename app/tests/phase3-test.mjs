@@ -61,10 +61,10 @@ const run = (over) => ({
   assert.equal(by['Stutter spikes per minute'].verdict, 'better', 'fewer spikes is better');
   assert.equal(by['Stutter spikes per minute'].change, '-50%');
   assert.equal(c.summary, 'After Most fps averaged 10% more fps than Baseline, and its 1% low was 10% lower.');
-  assert.deepEqual(c.settings, ['Graphics mode: none → Most fps', 'Fixes on in B only: Game Mode, High performance power plan']);
+  assert.deepEqual(c.settings, ['Graphics mode: none → Most fps', 'Fixes on in B only: Windows Game Mode, High performance power plan']);
   assert.deepEqual(c.warnings, [], 'same game, length and driver: nothing to warn about');
   // B against A the other way round flips the words.
-  assert.ok(compareRuns(b, a).settings.includes('Fixes on in A only: Game Mode, High performance power plan'));
+  assert.ok(compareRuns(b, a).settings.includes('Fixes on in A only: Windows Game Mode, High performance power plan'));
 }
 {
   // Inside 3% on both: too close to call, and the summary says so.

@@ -2077,7 +2077,7 @@ fn fix_list(f: &Facts) -> Vec<Fix> {
     if f.game_mode_off {
         fixes.push(fix(
             "gamemode",
-            "Turn on Game Mode".into(),
+            "Turn on Windows Game Mode".into(),
             "Windows gives your game priority and pauses update installs while you play.",
             Risk::Safe,
             f.penalty("Game Mode"),

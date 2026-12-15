@@ -90,7 +90,7 @@ actions.restoreSetup('');
 assert.deepEqual(win.calls, [], 'nothing runs until the preview is open');
 actions.toggleDriftRestore('');
 o = renderHome(getState()).value;
-assert.ok(o.includes('Turn on Game Mode') && o.includes('the Most fps graphics mode'));
+assert.ok(o.includes('Turn on Windows Game Mode') && o.includes('the Most fps graphics mode'));
 actions.restoreSetup('');
 assert.equal(getState().busy, 'restore');
 actions.restoreSetup('');
@@ -99,7 +99,7 @@ assert.deepEqual(win.calls.splice(0), ['apply gamemode startup=0', 'preset maxfp
 s = getState();
 assert.equal(s.busy, null);
 assert.equal(s.notice.title, 'Your setup is restored');
-assert.ok(s.notice.lines[0].startsWith('Put back: Turn on Game Mode, the Most fps graphics mode.'));
+assert.ok(s.notice.lines[0].startsWith('Put back: Turn on Windows Game Mode, the Most fps graphics mode.'));
 assert.equal(s.drift, null, 'the fresh check shows nothing changed');
 assert.equal(s.driftOpen, false);
 assert.equal(s.history[s.history.length - 1].note, 'Restored my good setup');

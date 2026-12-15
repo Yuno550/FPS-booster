@@ -21,7 +21,7 @@ const sample = initialState();
 const ROWS = [
   { at: '2026-11-30T10:05:00Z', kind: 'driver', key: 'nv-latency', name: 'Low Latency Mode', before: 'Off', after: 'On', status: 'applied', source: 'app', canPutBack: true },
   { at: '2026-11-30T10:04:00Z', kind: 'preset', key: 'balanced', name: 'Balanced preset', before: 'Your own driver settings', after: 'Balanced preset', status: 'applied', source: 'app', canPutBack: true },
-  { at: '2026-11-30T10:00:00Z', kind: 'fix', key: 'gamemode', name: 'Turn on Game Mode', before: 'AutoGameModeEnabled: 0', after: '1', status: 'applied', source: 'app', canPutBack: true },
+  { at: '2026-11-30T10:00:00Z', kind: 'fix', key: 'gamemode', name: 'Turn on Windows Game Mode', before: 'AutoGameModeEnabled: 0', after: '1', status: 'applied', source: 'app', canPutBack: true },
   { at: '2026-11-30T09:00:00Z', kind: 'fix', key: 'dvr', name: 'Turn off Xbox Game Bar capture', before: '1', after: '0', status: 'applied', source: 'script', canPutBack: false },
   { at: '2026-11-30T08:00:00Z', kind: 'fix', key: 'all', name: 'Undo all', before: '3 setting(s)', after: 'Everything is back', status: 'put-back', source: 'app', canPutBack: true },
 ];
@@ -137,9 +137,9 @@ const src = (f) => readFileSync(resolve(f), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(out.includes('tag-bad">Failed<'), 'a failed line');
   const buttons = (out.match(/data-action="putBackChange"/g) ?? []).length;
   assert.equal(buttons, sampleChanges.filter((c) => c.canPutBack).length, 'Put back only where offered');
-  assert.ok(out.includes('aria-label="Put back Turn on Game Mode"'));
+  assert.ok(out.includes('aria-label="Put back Turn on Windows Game Mode"'));
   // First is newest.
-  assert.ok(out.indexOf('Low Latency Mode') < out.indexOf('Turn on Game Mode'));
+  assert.ok(out.indexOf('Low Latency Mode') < out.indexOf('Turn on Windows Game Mode'));
 
   actions.putBackChange('fix:gamemode');
   const rows = getState().changes;
@@ -190,7 +190,7 @@ calls();
   const c = calls();
   assert.equal(c[0], 'revert_changes');
   assert.ok(c.includes('run_scan') && c.indexOf('change_history') > c.indexOf('run_scan'), 'checks again, then reads History');
-  assert.equal(getState().notice.title, 'Turn on Game Mode is back how it was');
+  assert.equal(getState().notice.title, 'Turn on Windows Game Mode is back how it was');
   assert.deepEqual(getState().applyBanner.fixes, ['dvr'], 'the banner no longer offers it');
 
   // A preset: Undo preset.
