@@ -2032,8 +2032,9 @@ export const actions: Record<string, (arg: string) => void> = {
     update((s) => { s.showAllProblems = !s.showAllProblems; });
   },
 
-  /** The top bar's Undo everything asks first in a notice, since one stray
-   *  click there would put back every change. Its button runs Undo all. */
+  /** Undo everything (sidebar) and Undo all (History, Settings) ask first in
+   *  a notice, since one stray click would put back every change. Its button
+   *  runs Undo all. In preview it only says what would happen. */
   askUndoAll() {
     const s0 = getState();
     if (isBusy(s0)) return;

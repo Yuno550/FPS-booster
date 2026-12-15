@@ -436,9 +436,21 @@ export function renderFixes(s: AppState): SafeHtml {
           ${picked.length === 0
             ? html`<p class="card-value">${t('fixes.plan.none')}</p><p class="card-sub">${t('fixes.plan.noneSub')}</p>`
             : html`
+              <div class="plan-score">
+                <div class="plan-score-text">
+                  <span class="plan-score-label">${t('fixes.plan.projected')}</span>
+                  <span class="plan-score-nums">
+                    <span class="plan-score-now">${shownScore(s)}</span>
+                    <span class="card-arrow" aria-hidden="true">→</span>
+                    <span class="plan-score-next">${Math.min(100, shownScore(s) + gain)}</span>
+                  </span>
+                </div>
+                ${gain > 0 ? html`<span class="tag tag-good">+${gain}</span>` : ''}
+              </div>
               <p class="card-value">${picked.length === 1 ? t('fixes.plan.one') : t('fixes.plan.many', { n: picked.length })}</p>
               <p class="card-sub">${gain === 1 ? t('fixes.gainOne') : t('fixes.gain', { n: gain })}</p>
               <ul class="plan-list">${picked.map((f) => html`<li><span>${f.title}${f.restart ? html` <span class="tag tag-restart">${restartBadge(f.restart)}</span>` : ''}</span></li>`)}</ul>
+              <p class="plan-safety">${icon('shield')}<span>${t('fixes.plan.safetyNote')}</span></p>
               ${s.real
                 ? html`<button class="btn btn-primary btn-block" data-action="askApply" data-arg="fixes" aria-describedby="apply-note" data-key="apply"
                     ${blocked ? html`aria-disabled="true"` : ''}>${applying ? t('fixes.applying') : picked.length === 1 ? t('fixes.applyOne') : t('fixes.applyMany')}</button>`
