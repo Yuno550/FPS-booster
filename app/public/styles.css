@@ -1306,6 +1306,13 @@ select.field option { background: var(--surface); color: var(--text); }
   .bento-side { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); align-items: start; }
 }
 @media (max-width: 1120px) {
+  /* A row with a button bar (like the corner picker) keeps its label whole
+     and moves the bar under it when both don't fit. */
+  .row:has(> .segmented) { flex-wrap: wrap; }
+  .row:has(> .segmented) > .row-text { flex: 1 0 auto; max-width: 100%; }
+  .row:has(> .segmented) > .segmented { margin-inline-start: auto; }
+}
+@media (max-width: 1120px) {
   /* The steps stack, each a plain rounded bar. */
   .home-steps { flex-direction: column; gap: 3px; }
   .step, .step:first-child, .step:last-child { margin-inline-start: 0; padding: var(--s-2) var(--s-3); clip-path: none; border-radius: 9px; }
